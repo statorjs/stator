@@ -4,7 +4,7 @@ How items earn a place here: Stator 1.0 shipped only after a full application ([
 
 This file lists what is open. What shipped is in the [changelog](packages/stator/CHANGELOG.md) and the specs under [`.chisel/specs/`](.chisel/specs/); each category ends with a one-line record of what left the list.
 
-*Last revised 2026-11-22, at 3.0.3.*
+*Last revised 2026-11-27, at 3.0.4.*
 
 ## Committed for 3.1
 
@@ -17,6 +17,17 @@ The full plan, with what runs in parallel, is in [`implementation-plan-3-1-throu
 - **Body size limits for uploads and API routes**: `requests.maxBodyBytes` in config and `maxBodyBytes` per route, 413 over the limit. No default in 3.1 (a warning over 1 MiB); 1 MiB at 4.0. Spec: [`request-body-size-limits`](.chisel/specs/request-body-size-limits-for-uploads-and-api-routes.md).
 - **An unlisted image width is answered, not refused** *(merged, waiting for the release)*: `?w=` off `images.widths` redirects to the next listed width up, and past the largest to the original; it was a 400, which a browser shows as a broken image. Found on tonysull.co, where a package helper asked for a width the site does not list. It belongs with the refusal work: the server gives a request it cannot take as given a useful answer. `stator dev` logs the first request for each unlisted width, with the page that asked, so the template gets found. Spec: [`an-unlisted-image-width`](.chisel/specs/an-unlisted-image-width-is-answered-by-the-next-one-up.md).
 - **Machine-hash esbuild target → `'node24'`** *(merged, waiting for the release)*: `server/machine-hash.ts` bundled for `node20`; it now bundles for `node24`. The hash is taken over the bundle's minified output, so only a machine using syntax esbuild rewrote for Node 20 (an import attribute, for example) gets a new hash; measured across seven apps, the two targets produce identical bytes. Still a minor with a changeset that says so. The literal stays a literal: the hash has to come out the same on any Node.
+
+**Fixes from the November review.** A review written on 2026-11-21 was rechecked against 3.0.4 on 2026-11-27. These are the findings rated high that have a contained fix; each ships in 3.1 with a short spec and the test that was missing. Order and reasons are in the [plan](.chisel/specs/implementation-plan-3-1-through-3-3.md#31-fixes-from-the-november-review).
+
+- **The derived `Cache-Control` respects middleware**: a `Cache-Control` already on the response is never overwritten, a request carrying `Authorization` never gets a derived header, and a data route's 3xx is not marked `public`. Middleware that gates on a raw cookie sets `no-store` itself.
+- **A trust marker cannot be forged by parsed JSON**: the template layer recognised its own values by plain properties, which a value from a store or a remote API could carry.
+- **A static attribute value reaches the browser as written**: a `"`, a `${` or a backtick in a quoted attribute was corrupted or interpolated by the compiler.
+- **An `after` delay longer than about 24.8 days fires on time**: it fired after 1 ms.
+- **A failed app-store write while an app entry effect settles is logged**: it was an unhandled rejection, which ends the process.
+- **`#` subpath imports work in the build**: they worked in dev, and the built route lost its CSS and islands.
+- **An island component under `routes/` does not crash `stator start`**.
+- **Handler lookup uses own keys**: an event named `constructor` or `toString` was treated as handled. An engine edit, so it goes out with 3.1's one session reset.
 
 ## Example starters
 
@@ -93,14 +104,15 @@ Shipped: the `/server/runtime` tier split (2.12, re-export removed in 3.0), the 
 **Why this category**: not new surface — places the framework silently does the *wrong* thing on a natural template, found by an example and confirmed with a runnable repro. These jump the evidence queue: a correctness bug on a documented pattern is a bigger liability than any missing primitive.
 
 - **The compose/identity seam is the standing complexity risk** *(watch, not a task)*: slot scopes, key scopes, element ids — the addressing layer under the bindings. It generated the composition-boundary bugs, and a new binding *kind* re-tests it. The diff-*kind* surface stays small on purpose (see [`recompute-model`](.chisel/docs/recompute-model.md)); the guardrail is on this seam — a new binding kind or position earns its place only after it regression-tests the seam and clears the same evidence bar as any primitive. The guardrail's first hard call: item reads inside `when`/`match`/`defer` arms are a compile error, not a supported position. *Revisit trigger*: two more real templates carrying find-by-id machine reads inside arms for item-local data.
-- **A page that peeks claims is marked `public` for everyone** *(confirmed 2026-11-22; patch specced: [`a-claims-read-always-withdraws-derived-caching`](.chisel/specs/a-claims-read-always-withdraws-derived-caching.md))*: the anonymous render of a claims-peeking page goes out `public` with no `Vary`, so a shared cache may serve it to a signed-in visitor. When the two renders allocate different slot ids (a plain ternary on claims), patches for the signed-in render land on the wrong elements of the anonymous HTML. Details and fix candidates in the [plan](.chisel/specs/implementation-plan-3-1-through-3-3.md).
-- **A CDN-stale live page reload-loops after a deploy** *(confirmed 2026-11-22; patch specced: [`a-build-mismatch-reload-is-guarded-against-a-stale-cache`](.chisel/specs/a-build-mismatch-reload-is-guarded-against-a-stale-cache.md))*: a build-id mismatch on `/__sse` triggers a bare `location.reload()` with no guard, and a cache that keeps serving the old HTML loops the tab until the edge entry expires.
-- **A session change under an open tab lands patches on the wrong elements** *(confirmed 2026-11-22; patch specced: [`a-layout-fingerprint`](.chisel/specs/a-layout-fingerprint-reloads-a-page-whose-ids-no-longer-match.md))*: slot and element ids are positional, so a plain conditional or component choice on a value that changes after the page loaded (claims, on sign-in in another tab, sign-out, or Back after sign-in) shifts every id after it when an arm holds a binding, and the next sync is applied to a page laid out differently. `when()`/`match()` are unaffected. Details in the [plan](.chisel/specs/implementation-plan-3-1-through-3-3.md).
-- **A page served by a catch-all is patched from the wrong route** *(confirmed 2026-11-22; patch specced: [`a-page-served-by-a-fall-through-names-its-route`](.chisel/specs/a-page-served-by-a-fall-through-names-its-route.md))*: a GET falls through a 404 to a catch-all, but `/__sse` and `/__events` use the first route matching the path, so the catch-all's page is synced, patched and event-gated from a different template. The layout fingerprint exempts 404 renders until this lands.
+- **A re-entrant send leaves an actor out of step** *(confirmed 2026-11-27; design first; an engine edit, so 3.2 at the earliest)*: an emit listener that sends back into the same actor while a send is in progress leaves the state value, the `after` timers and the pending entry effect disagreeing. The likely shape is a queue: a send made during a send runs after it. What the inner `send()` returns then needs deciding.
+- **A live page bound only to a derived machine never updates** *(confirmed 2026-11-27; design first)*: fan-out looks up bindings by the binding's own machine, so a page that shows only a machine which reads a session machine gets no patch when the source changes.
+- **Moving a keyed row re-runs an island's `setup()`** *(confirmed by reading 2026-11-27; design first)*: a move is a remove and an insert, so the island connects again: listeners are added twice, bound text nodes are duplicated and the seed is applied again.
+- **Template syntax errors are never checked** *(confirmed 2026-11-27; needs its own spec)*: the compiler does not read the parser's diagnostics, so `</br>`, a stray `);` or an HTML comment in a template compiles to wrong output with no error. `examples/desksmith/templates/base-layout.stator` prints its comment as text today.
+- **Open findings from the November review, not yet scheduled**: the rest of the recheck (medium and low) is unpromoted. The ones most likely to be hit: a keyed row whose root is a `when`/`match` region makes later index-based ops miss; `defer()` inside a machine-bound arm comes back empty on a live re-render; a timer on a fresh machine's initial state never fires; GET pages write to the store without the session lock; files under `static/assets/` are deleted from `dist` when the app has an island; `stator test` drops every flag; `createDevApp` ignores `sameSite`; spread accepts `srcdoc`, `style` and framework attribute names; the island shell skips the URL-scheme guard on first render.
 - **The event gate is by event type, not by machine**: `/__events` accepts an event when some page offers that type, whichever machine it targets. Tightening it to (machine, type) is future work.
 - **Coalescing outbox** *(measurement-gated)*: at most one pending write per slot on a connection's queue. Bounded writes and the per-connection write queue shipped in 2.10; this is what remains of the [SSE delivery spec](.chisel/specs/sse-delivery-bounded-writes-the-outbox-and-fan-out-at-scale.md).
 
-Shipped: the composition-boundary bugs (#20), comment-marker regions and template-parsed patches with real-browser tests (1.8), and bounded concurrent SSE writes with a per-connection write queue (2.10).
+Shipped: the composition-boundary bugs (#20), comment-marker regions and template-parsed patches with real-browser tests (1.8), bounded concurrent SSE writes with a per-connection write queue (2.10), and the four cache and identity fixes of 3.0.4 (a claims read withdraws derived caching, the build-mismatch reload guard, the layout fingerprint, a fall-through page names its route).
 
 ## Investigations
 
@@ -146,8 +158,8 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 
 The plan, with what runs in parallel and what was parked, is in [`implementation-plan-3-1-through-3-3`](.chisel/specs/implementation-plan-3-1-through-3-3.md).
 
-1. **Patches**: `stator dev` ignoring `config.events`, the `stator check` warning for render-time branches, and the four bugs under Runtime correctness (claims caching, the reload guard, the layout fingerprint, the fall-through route).
-2. **3.1, forms and the wire**: refusal reasons over 4xx, client hardening, body limits, `defineDataRoute`, the `reads` rename as aliases, the `node24` hash target, unlisted image widths answered by redirect (its PR merges early and waits; nothing releases as 3.1 before the rest lands).
+1. **Patches**: shipped in 3.0.4.
+2. **3.1, forms and the wire**: refusal reasons over 4xx, client hardening, body limits, `defineDataRoute`, the `reads` rename as aliases, the `node24` hash target, unlisted image widths answered by redirect (its PR merges early and waits; nothing releases as 3.1 before the rest lands), and the fixes from the November review.
 3. **3.2**: event payload schemas.
 4. Alongside, as they merge: `stator inspect` / `stator viz`, the SEO recipe with `indie-blog`, the "Running scripts" recipe.
 5. **4.0**: schemas required for every `defineMachine` event, carrying the [4.0 ledger](#40-ledger).
