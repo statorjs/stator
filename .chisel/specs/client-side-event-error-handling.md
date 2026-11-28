@@ -1,8 +1,8 @@
 ---
 title: Client-side event error handling
-status: draft
+status: in-progress
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-11-28
 area: client
 ---
 
@@ -375,13 +375,13 @@ If only one of the 3.1 rows ships beyond hardening, it should be the bubbling ta
 
 ## Open Questions
 
-- **Does `data-stator-failed` meet the evidence bar?** Recommended yes, on the argument above. The fallback is to ship only the bubbling events and the recipes in 3.1 and add the attribute when a starter with no islands wants failure feedback.
-- **Should the attribute carry the refusal code** (a second attribute, `data-stator-refusal="full"`)? It would let a server template pre-render one message per code and let CSS choose. It is small, but it puts an app's vocabulary into an attribute. Recommended: wait.
-- **When does `data-stator-failed` clear, besides the next send from the same element?** Candidates: any committed send within the same form; a timeout. Recommended: only the next send. Anything else is a policy.
-- **Should the runtime resync by itself on divergence?** On a live route, a missing target or a `stator:patch-error` could rebuild the channel and take the initial sync. It is the right remedy, and it risks a loop if the page's markup is simply wrong (client code removed a server-owned node). Recommended: observable in 3.1, automatic only after the time-travel devtool work has looked at the same edge cases.
-- **A 4xx or 5xx on `/__events` during a deploy.** Retrying 502, 503 and 504 under the same `eventId` is safe and would hide most restarts. It belongs to the connection-lifecycle design; listed here so it is not lost.
-- **`from` on island `dispatch()`**, so a failure in an island bubbles from its element to an enclosing scope. No use yet: the island has the result.
-- **Should a 422 on an enhanced form submit set `data-stator-failed="refused"`?** It cannot tell a refusal from any other 422 without an envelope convention for API routes, which the reasons spec leaves open. Recommended: `error` for every non-2xx enhanced submit until that is decided.
+None open. Each item that was here, as it now stands:
+
+- **`data-stator-failed`.** Parked by the decision record. Trigger: an example with no islands wanting failure feedback. The three questions about it are parked with it and are decided when it is promoted: a `data-stator-refusal="<code>"` companion attribute (recommended then: wait for a no-island page that needs per-reason text), when it clears besides the next send from the same element (recommended then: only that), and what a 422 on an enhanced form submit sets (recommended then: `error` for every non-2xx enhanced submit, until API routes have an envelope convention).
+- **Automatic resync on divergence.** Not in this change. Divergence is observable (`stator:patch-error`, shipped in #290); whether the runtime rebuilds the channel by itself belongs to [[client-time-travel-devtool]], which looks at the same edge cases.
+- **Retrying a 502, 503 or 504 on `/__events` during a deploy.** Not in this change. It belongs to the connection-lifecycle design (ROADMAP, presence / connection-lifecycle).
+- **`from` on island `dispatch()`.** Decided: not in 3.1. An island has the result in hand and is its own boundary, so its `stator:dispatch-refused` and `stator:dispatch-error` fire on `window` (`feat/bubbling-dispatch-events`). Parked with a trigger: an island whose failures should reach an enclosing scope.
+- **`stator:event-sent` from the sending element.** Parked. Rung 3 gives it the same treatment so a scope can reset on the next send from inside it; the decision record moved only the two failure events, and they are what shipped. Trigger: the scope recipe (PR C) or an app's scope needing to reset on a send from inside it.
 
 ## Implementation Notes
 
@@ -404,3 +404,7 @@ ROADMAP entries to add when this is accepted: under Primitives, "Scoped event er
 - **In 3.1:** the hardening (`dispatch()` never rejects; a per-patch `try` with `stator:patch-error`; the replay cache keeps the status; a 422 on `/__events` logs at `debug`; a refusal is detected by its body), and failure events fired from the sending element with `bubbles: true`.
 - **Parked, waiting for evidence:** the `data-stator-failed` attribute. Trigger: an example with no islands wanting failure feedback.
 - Connection state, session expiry and a route-level error page remain separate designs.
+
+## Status (2026-11-28)
+
+In progress. Built from the decision record's "In 3.1" list: `dispatch()` never rejects (#289, #290), a refusal is detected by its body (#289), the per-patch `try` with `stator:patch-error` (#290), and the failure events fired from the sending element with `bubbles: true` (`feat/bubbling-dispatch-events`, PR B without the attribute). Remaining from that list, both server-side and owned by [[refused-dispatch-reasons]] PR 3: the replay cache keeping the status, and a 422 on `/__events` logging at `debug`. PR C (docs) is in the implementation notes but not in the decision record's list, and is not started.

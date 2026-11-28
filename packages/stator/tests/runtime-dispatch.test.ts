@@ -423,3 +423,161 @@ describe('enhanced form submit (data-stator-enhance)', () => {
     )
   })
 })
+
+describe('outcome events fire from the sending element and bubble', () => {
+  /** Listen on `target` for `name`, recording each event (removed in afterEach). */
+  function listenOn(target: EventTarget, name: string, onEvent?: (e: Event) => void): Event[] {
+    const seen: Event[] = []
+    const fn = (e: Event) => {
+      seen.push(e)
+      onEvent?.(e)
+    }
+    target.addEventListener(name, fn)
+    cleanups.push(() => target.removeEventListener(name, fn))
+    return seen
+  }
+
+  const refusal = { code: 'full', message: 'No seats left.' }
+  const answers = {
+    'stator:dispatch-refused': () =>
+      Response.json({ patches: [], committed: false, refusal }, { status: 422 }),
+    'stator:dispatch-error': () => Response.json({ error: 'nope' }, { status: 403 }),
+  }
+
+  for (const [name, answer] of Object.entries(answers)) {
+    it(`${name}: an ancestor receives it from the button, and window receives it too`, async () => {
+      document.body.innerHTML = `<section><button data-event-click='${DESCRIPTOR}'>go</button></section>`
+      init()
+      stubGlobal(
+        'fetch',
+        mock.fn(async () => answer()),
+      )
+      const section = document.querySelector('section')!
+      const btn = document.querySelector('button')!
+      const atSection = listenOn(section, name)
+      const atWindow = listenOn(window, name)
+
+      btn.click()
+      await flush()
+
+      assert.equal(atSection.length, 1)
+      assert.equal(atSection[0]!.target, btn)
+      assert.equal(atSection[0]!.bubbles, true)
+      assert.equal(atWindow.length, 1)
+      assert.equal(atWindow[0], atSection[0])
+    })
+
+    it(`${name}: stopPropagation() on the ancestor keeps it from window`, async () => {
+      document.body.innerHTML = `<section><button data-event-click='${DESCRIPTOR}'>go</button></section>`
+      init()
+      stubGlobal(
+        'fetch',
+        mock.fn(async () => answer()),
+      )
+      const atSection = listenOn(document.querySelector('section')!, name, (e) =>
+        e.stopPropagation(),
+      )
+      const atWindow = listenOn(window, name)
+
+      document.querySelector('button')!.click()
+      await flush()
+
+      assert.equal(atSection.length, 1)
+      assert.equal(atWindow.length, 0)
+    })
+
+    it(`${name}: an element removed while its POST was in flight still produces it on window`, async () => {
+      document.body.innerHTML = `<section><button data-event-click='${DESCRIPTOR}'>go</button></section>`
+      init()
+      const d = deferred<Response>()
+      stubGlobal(
+        'fetch',
+        mock.fn(() => d.promise),
+      )
+      const section = document.querySelector('section')!
+      const atSection = listenOn(section, name)
+      const atWindow = listenOn(window, name)
+
+      document.querySelector('button')!.click()
+      section.innerHTML = '' // a patch replaced the region holding the button
+      d.resolve(answer())
+      await flush()
+
+      assert.equal(atSection.length, 0)
+      assert.equal(atWindow.length, 1)
+      assert.equal(atWindow[0]!.target, window)
+    })
+  }
+
+  it('event.detail is unchanged: the same fields as when the events fired on window', async () => {
+    document.body.innerHTML = `<button data-event-click='${DESCRIPTOR}'>go</button>`
+    init()
+    const btn = document.querySelector('button')!
+    const refused = listenOn(window, 'stator:dispatch-refused')
+    const errors = listenOn(window, 'stator:dispatch-error')
+
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => answers['stator:dispatch-refused']()),
+    )
+    btn.click()
+    await flush()
+    const refusedDetail = (refused[0] as CustomEvent).detail
+    assert.deepStrictEqual(Object.keys(refusedDetail).sort(), [
+      'event',
+      'machine',
+      'refusal',
+      'timestamp',
+    ])
+    assert.deepStrictEqual(
+      { ...refusedDetail, timestamp: 0 },
+      { machine: 'CartMachine', event: { type: 'ADD' }, refusal, timestamp: 0 },
+    )
+
+    const spy = mock.fn(async () => answers['stator:dispatch-error']())
+    stubGlobal('fetch', spy)
+    btn.click()
+    await flush()
+    const errorDetail = (errors[0] as CustomEvent).detail
+    const [, reqInit] = spy.mock.calls[0]!.arguments as unknown as [string, RequestInit]
+    const { eventId } = JSON.parse(reqInit.body as string)
+    assert.deepStrictEqual(
+      { ...errorDetail, timestamp: 0 },
+      {
+        machine: 'CartMachine',
+        event: { type: 'ADD' },
+        eventId,
+        phase: 'http',
+        status: 403,
+        message: 'nope',
+        timestamp: 0,
+      },
+    )
+    assert.equal(typeof errorDetail.timestamp, 'number')
+  })
+
+  it('a data-event-submit form and an enhanced form are the elements the events fire from', async () => {
+    document.body.innerHTML = `<div id="scope"><form data-event-submit='${DESCRIPTOR}'></form><form data-stator-enhance action="/submit" method="post"><input name="a" value="1"></form></div>`
+    init()
+    const [eventForm, enhancedForm] = Array.from(document.querySelectorAll('form'))
+    const scope = document.getElementById('scope')!
+    const refused = listenOn(scope, 'stator:dispatch-refused')
+    const errors = listenOn(scope, 'stator:dispatch-error')
+
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => answers['stator:dispatch-refused']()),
+    )
+    eventForm!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    assert.equal(refused[0]?.target, eventForm)
+
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => new Response('nope', { status: 500 })),
+    )
+    enhancedForm!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    assert.equal(errors[0]?.target, enhancedForm)
+  })
+})
