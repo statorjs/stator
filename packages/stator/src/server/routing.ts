@@ -3,7 +3,7 @@ import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
-import type { AnyMachineDef, EventOf, ReadsMap } from './define-machine.ts'
+import type { AnyMachineDef, EventOf, PeersMap } from './define-machine.ts'
 
 /** Machine context passed to a route's render function. Keyed by machine name. */
 export type RouteContext = Record<string, unknown>
@@ -90,17 +90,26 @@ export type RouteRenderContext = RouteContext & {
 
 export interface RouteDefinition {
   readonly __isStatorRoute: true
+  /** The machines the page loads (`machines:`). Normalized to `[]`. */
+  machines: AnyMachineDef[]
+  /** The same array as `machines`, under its old name. The field the server
+   *  reads until 4.0; prefer `machines` in new code. */
   reads: AnyMachineDef[]
   render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
   /** When true, the rendered page opens an SSE channel that receives
-   *  patches when any of the route's `reads:` machines change state — from
+   *  patches when any of the route's `machines:` change state — from
    *  any session, not just the viewer's own POSTs. Opt-in: routes without
    *  this flag operate purely on POST request/response. */
   live: boolean
 }
 
 export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> {
-  reads: TReads
+  /** The machines the page loads for a request, one render-context entry
+   *  each. */
+  machines?: TReads
+  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
+   *  both is an error. */
+  reads?: TReads
   render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
   live?: boolean
 }
@@ -108,12 +117,35 @@ export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> 
 export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   config: DefineRouteConfig<TReads>,
 ): RouteDefinition {
+  const machines = declaredMachines(config, 'defineRoute')
   return {
     __isStatorRoute: true,
-    reads: [...config.reads],
+    machines,
+    reads: machines,
     render: config.render,
     live: config.live ?? false,
   }
+}
+
+/**
+ * The machine list a route config declares, under `machines` or its
+ * deprecated old name `reads`, copied. Both set is an error, unless they are
+ * the same array (what a config spread from another one carries).
+ */
+function declaredMachines(
+  config: { machines?: ReadonlyArray<AnyMachineDef>; reads?: ReadonlyArray<AnyMachineDef> },
+  where: string,
+): AnyMachineDef[] {
+  if (
+    config.machines !== undefined &&
+    config.reads !== undefined &&
+    config.machines !== config.reads
+  ) {
+    throw new Error(
+      `stator: ${where} got both machines and reads — keep machines (reads is its old name).`,
+    )
+  }
+  return [...(config.machines ?? config.reads ?? [])]
 }
 
 export function isStatorRoute(v: unknown): v is RouteDefinition {
@@ -174,6 +206,11 @@ export interface ApiRouteDefinition {
   readonly __isStatorApiRoute: true
   /** Largest request body this route accepts, in bytes, when it set one. */
   maxBodyBytes?: number
+  /** The machines the handler may dispatch to (`machines:`). Normalized to
+   *  `[]`. */
+  machines: AnyMachineDef[]
+  /** The same array as `machines`, under its old name. The field the server
+   *  reads until 4.0. */
   reads: AnyMachineDef[]
   handler: (
     request: RouteRequest,
@@ -190,6 +227,10 @@ export interface DefineApiRouteConfig<TReads extends ReadonlyArray<AnyMachineDef
    *  `requests.maxBodyBytes` for this route and method, up or down.
    *  `Infinity` accepts any size. A body over it is answered 413. */
   maxBodyBytes?: number
+  /** The machines the handler may dispatch to. */
+  machines?: TReads
+  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
+   *  both is an error. */
   reads?: TReads
   handler: (
     request: RouteRequest,
@@ -201,7 +242,7 @@ export interface DefineApiRouteConfig<TReads extends ReadonlyArray<AnyMachineDef
  * A data route, the 3.0 spelling: `method: 'GET'` makes `defineApiRoute`
  * build a read-only data route typed with `{ machines }`.
  *
- * @deprecated Use `defineDataRoute({ reads, handler, revision })`, which
+ * @deprecated Use `defineDataRoute({ machines, handler, revision })`, which
  * takes the same fields without `method` and builds the same definition.
  * This form keeps working through 3.x and is removed in 4.0.
  */
@@ -226,10 +267,12 @@ export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   const command = config as DefineApiRouteConfig<TReads>
   if (command.maxBodyBytes !== undefined)
     assertBodyLimit(command.maxBodyBytes, 'defineApiRoute maxBodyBytes')
+  const machines = declaredMachines(command, 'defineApiRoute')
   return {
     __isStatorApiRoute: true,
     ...(command.maxBodyBytes !== undefined ? { maxBodyBytes: command.maxBodyBytes } : {}),
-    reads: command.reads ? [...command.reads] : [],
+    machines,
+    reads: machines,
     handler: command.handler,
   }
 }
@@ -255,10 +298,10 @@ export interface QueryRouteHelpers<
 > {
   /** Read proxies keyed by machine name — the same shape a page's render
    *  context uses (selector + context reads; no send). Typed off the route's
-   *  `reads:` tuple (`ReadsMap`), so `machines.SitesMachine` is a real proxy
+   *  `machines:` tuple (`PeersMap`), so `machines.SitesMachine` is a real proxy
    *  and a mistyped name is a compile error rather than `unknown`. The default
    *  keeps the erased runtime definition loose. */
-  machines: ReadsMap<TReads>
+  machines: PeersMap<TReads>
 }
 
 /** What a data GET handler may return: a raw `Response` (passed through
@@ -270,6 +313,10 @@ export type QueryRouteResult = Response | string | object
 
 export interface QueryRouteDefinition {
   readonly __isStatorQueryRoute: true
+  /** The machines the handler reads (`machines:`). Normalized to `[]`. */
+  machines: AnyMachineDef[]
+  /** The same array as `machines`, under its old name. The field the server
+   *  reads until 4.0. */
   reads: AnyMachineDef[]
   handler: (
     request: RouteRequest,
@@ -278,10 +325,14 @@ export interface QueryRouteDefinition {
   revision?: () => string | number | Promise<string | number>
 }
 
-/** A data route's config: `reads`, the read-only `handler`, and an optional
- *  `revision`. No `method` (the export is `GET`) and no `maxBodyBytes` (a
+/** A data route's config: `machines`, the read-only `handler`, and an
+ *  optional `revision`. No `method` (the export is `GET`) and no `maxBodyBytes` (a
  *  GET has no body). */
 export interface DefineDataRouteConfig<TReads extends ReadonlyArray<AnyMachineDef> = readonly []> {
+  /** The machines the handler reads, as `{ machines }` read proxies. */
+  machines?: TReads
+  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
+   *  both is an error. */
   reads?: TReads
   handler: (
     request: RouteRequest,
@@ -306,13 +357,13 @@ export interface DefineQueryRouteConfig<TReads extends ReadonlyArray<AnyMachineD
 
 /**
  * Define a read-only data route, exported as `GET`. The handler gets
- * `{ machines }`, read proxies typed off `reads`; there is no `dispatch`.
+ * `{ machines }`, read proxies typed off `machines:`; there is no `dispatch`.
  * It returns a `Response`, a string, or a JSON-serializable value, and an
  * optional `revision` answers conditional GETs without running the handler.
  *
  * ```ts
  * export const GET = defineDataRoute({
- *   reads: [Cart],
+ *   machines: [Cart],
  *   handler: (_request, { machines }) => ({ items: machines.CartMachine.items }),
  * })
  * ```
@@ -320,9 +371,11 @@ export interface DefineQueryRouteConfig<TReads extends ReadonlyArray<AnyMachineD
 export function defineDataRoute<TReads extends ReadonlyArray<AnyMachineDef> = readonly []>(
   config: DefineDataRouteConfig<TReads>,
 ): QueryRouteDefinition {
+  const machines = declaredMachines(config, 'defineDataRoute')
   return {
     __isStatorQueryRoute: true,
-    reads: config.reads ? [...config.reads] : [],
+    machines,
+    reads: machines,
     handler: config.handler,
     revision: config.revision,
   }

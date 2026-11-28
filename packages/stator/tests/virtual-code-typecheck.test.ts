@@ -416,3 +416,78 @@ for (const ambient of ['bundled', 'project'] as const)
       )
     })
   })
+
+// `Stator.machines` is the 3.1 name for `Stator.reads`. It exists only in the
+// project ambient (this release's `StatorMacros`); the frozen bundled shape
+// describes releases that had only `reads`, so there it is an unknown macro,
+// which is right for those projects. `Stator.reads` stays, marked deprecated.
+describe('virtual code under real tsc: Stator.machines and the deprecated Stator.reads', () => {
+  const ROUTE_MACHINES = ROUTE_GOOD.replace('Stator.reads(', 'Stator.machines(')
+  const emit = (ambient: AmbientSource) => {
+    const out = join(dir, `machines-${ambient}`)
+    mkdirSync(out, { recursive: true })
+    writeFileSync(join(out, 'cart-machine.ts'), CART_MACHINE)
+    const files: Record<string, string> = {}
+    for (const [name, src] of [
+      ['customer-layout', LAYOUT],
+      ['route-machines', ROUTE_MACHINES],
+      ['route-reads', ROUTE_GOOD],
+    ] as const) {
+      const file = join(out, `${name}.tsx`)
+      writeFileSync(file, toVirtualCode(src, { ambient }).tsx.code.replace(/\.stator'/g, "'"))
+      files[name] = file
+    }
+    return files
+  }
+
+  it('the project ambient types Stator.machines exactly as Stator.reads', () => {
+    const diags = diagnosticsFor(emit('project'))
+    assert.deepStrictEqual(diags.get('route-machines'), [])
+    assert.deepStrictEqual(diags.get('route-reads'), [])
+  })
+
+  it('the frozen bundled ambient does not know Stator.machines', () => {
+    const diags = diagnosticsFor(emit('bundled'))
+    assert.match(diags.get('route-machines')!.join('\n'), /Property 'machines' does not exist/)
+    assert.deepStrictEqual(diags.get('route-reads'), [])
+  })
+
+  it('the project ambient marks Stator.reads deprecated, naming Stator.machines', () => {
+    const files = emit('project')
+    const program = ts.createProgram(Object.values(files), {
+      strict: true,
+      jsx: ts.JsxEmit.Preserve,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      skipLibCheck: true,
+    })
+    const checker = program.getTypeChecker()
+    const tagsOf = (file: string, member: string) => {
+      const sf = program.getSourceFile(file)!
+      let found: ts.JSDocTagInfo[] | undefined
+      const visit = (n: ts.Node): void => {
+        if (
+          ts.isPropertyAccessExpression(n) &&
+          ts.isIdentifier(n.expression) &&
+          n.expression.text === 'Stator' &&
+          n.name.text === member
+        ) {
+          found = checker.getSymbolAtLocation(n.name)?.getJsDocTags(checker)
+        }
+        ts.forEachChild(n, visit)
+      }
+      visit(sf)
+      assert.ok(found, `no Stator.${member} in ${file}`)
+      return found
+    }
+    const deprecated = tagsOf(files['route-reads']!, 'reads').find((t) => t.name === 'deprecated')
+    assert.ok(deprecated)
+    assert.match(ts.displayPartsToString(deprecated.text), /Renamed Stator\.machines/)
+    assert.equal(
+      tagsOf(files['route-machines']!, 'machines').some((t) => t.name === 'deprecated'),
+      false,
+    )
+  })
+})

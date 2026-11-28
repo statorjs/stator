@@ -60,7 +60,7 @@ const inlineMarker = (i: number): string => `\0statorInlineScript${i}\0`
 // author's template, so it can't collide with real content.
 const INLINE_MARKER_RE = /\0statorInlineScript(\d+)\0/g
 
-const ROUTE_ONLY_MARKERS = new Set(['request', 'response', 'reads'])
+const ROUTE_ONLY_MARKERS = new Set(['request', 'response', 'machines', 'reads'])
 
 export interface LowerMeta {
   /** This file's body contains a `<children>` placeholder (so the compiled

@@ -26,6 +26,10 @@ export interface StatorMacros {
   /** A component's props, typed by `P`. */
   props<P>(): P
   /** A route's machine bindings, one instance per def, in order. */
+  machines<const T extends readonly AnyMachineDef[]>(
+    defs: T,
+  ): { -readonly [K in keyof T]: InstanceOf<T[K]> }
+  /** @deprecated Renamed Stator.machines. Removed in 4.0. */
   reads<const T extends readonly AnyMachineDef[]>(
     defs: T,
   ): { -readonly [K in keyof T]: InstanceOf<T[K]> }

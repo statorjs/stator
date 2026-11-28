@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { syncTypes } from '../../build/index.ts'
 import { walkFiles } from '../../build/islands.ts'
@@ -9,7 +10,13 @@ import { islandMachineErrors } from '../../build/machines.ts'
 import { routeOfferedEvents } from '../../build/offered-events.ts'
 import { sourceId } from '../../build/source-id.ts'
 import type { VirtualSource } from '../../build/sync.ts'
-import { CompileError, compile, compileWarnings, regionResolverFor } from '../../compiler/index.ts'
+import {
+  CompileError,
+  compile,
+  compileWarnings,
+  locAt,
+  regionResolverFor,
+} from '../../compiler/index.ts'
 import { decodeMappings, type SourceMapV3 } from '../../compiler/source-map.ts'
 import type { CliContext } from '../run.ts'
 
@@ -37,8 +44,9 @@ export interface CheckOptions {
  * compiler's contract stamp (`library-islands.ts`), walking from
  * `opts.routesDir` (default `<dir>/routes`), skipped with a note when that
  * directory doesn't exist; (5) a `tsc --noEmit`-equivalent pass via the
- * TypeScript API over the nearest `tsconfig.json`.
- * Compiler warnings print alongside the compile step but don't fail the check.
+ * TypeScript API over the nearest `tsconfig.json`, which also reports every
+ * use of `@deprecated` Stator API in the app (`deprecatedUses`).
+ * Compiler and deprecation warnings print but don't fail the check.
  */
 export async function checkStack(root: string, opts: CheckOptions = {}): Promise<void> {
   const dir = opts.dir ? resolve(root, opts.dir) : root
@@ -89,6 +97,9 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   if (!parsed) throw new Error(`could not parse ${configPath}`)
 
   const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options })
+  const deprecations = deprecatedUses(program, root, origins)
+  if (deprecations.length > 0) process.stderr.write(`${deprecations.join('\n\n')}\n\n`)
+  warnings.push(...deprecations)
   // A generated check file is never emitted, so a `declaration: true`
   // tsconfig's declaration diagnostics don't apply to it.
   const undeclared = new Set<ts.Diagnostic>()
@@ -134,6 +145,141 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   process.stdout.write(
     `stator check: ok — ${written} .stator.d.ts, ${appFiles} app files (${frameworkFiles} framework files)${warned}\n`,
   )
+}
+
+/** This package's own root, real path: what "declared by Stator" is measured
+ *  against, beside any installed copy under `node_modules/@statorjs/stator`. */
+const slashed = (p: string): string => p.replace(/\\/g, '/')
+const STATOR_ROOT = `${slashed(realpathSync(fileURLToPath(new URL('../../..', import.meta.url))))}/`
+
+const declaredByStator = (decl: ts.Declaration): boolean => {
+  const f = decl.getSourceFile().fileName.replace(/\\/g, '/')
+  return f.startsWith(`${STATOR_ROOT}src/`) || f.includes('/node_modules/@statorjs/stator/')
+}
+
+/** A `@deprecated` tag's text on one line. */
+const adviceText = (tag: ts.JSDocDeprecatedTag): string =>
+  (ts.getTextOfJSDocComment(tag.comment) ?? '').replace(/\s+/g, ' ').trim()
+
+/**
+ * Every use of `@deprecated` Stator API in the app's own files, as located
+ * warnings. Read from the program's types, not a list of names: a use is
+ * reported when the declaration it resolves to is in `@statorjs/stator` and
+ * carries a `@deprecated` JSDoc tag, whose text is the advice. Covers a
+ * reference (`Stator.reads`, `helpers.reads`, an imported type), a property
+ * set in an object literal (`reads:` in a definer's config, which TypeScript's
+ * own deprecation hints do not cover), a destructured property
+ * (`({ reads }) => …`), and a call resolving to a deprecated overload
+ * (`defineApiRoute({ method: 'GET' })`). A use in a generated check file is
+ * reported at its `.stator` source, and only when it maps to one, so code the
+ * compiler generates is never reported.
+ */
+export function deprecatedUses(
+  program: ts.Program,
+  root: string,
+  origins: Map<string, Origin>,
+): string[] {
+  const checker = program.getTypeChecker()
+  const rootPrefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
+  const generatedDir = `${rootPrefix}.stator/`
+  const out: string[] = []
+
+  /** The advice of a symbol every declaration of which is a deprecated
+   *  Stator declaration; undefined otherwise. */
+  const adviceOf = (symbol: ts.Symbol | undefined): string | undefined => {
+    if (!symbol) return undefined
+    const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+    const decls = target.declarations ?? []
+    if (decls.length === 0 || !decls.every(declaredByStator)) return undefined
+    const tags = decls.map((d) => ts.getJSDocDeprecatedTag(d))
+    if (tags.some((t) => !t)) return undefined
+    return adviceText(tags[0]!)
+  }
+  const propertyAdvice = (type: ts.Type | undefined, name: string): string | undefined =>
+    type ? adviceOf(checker.getPropertyOfType(checker.getApparentType(type), name)) : undefined
+
+  for (const sf of program.getSourceFiles()) {
+    const fileName = sf.fileName.replace(/\\/g, '/')
+    if (!fileName.startsWith(rootPrefix) || fileName.includes('/node_modules/')) continue
+    if (sf.isDeclarationFile) continue
+    const origin = origins.get(fileName)
+    if (!origin && fileName.startsWith(generatedDir)) continue
+    const seen = new Set<number>()
+
+    const report = (node: ts.Node, what: string, advice: string): void => {
+      const start = node.getStart(sf)
+      if (seen.has(start)) return
+      seen.add(start)
+      let text = sf.text
+      let file = fileName
+      let at = start
+      if (origin) {
+        const mapped = origin.locate(start, node.getWidth(sf), sf.text)
+        if (!mapped) return
+        text = origin.text
+        file = origin.file
+        at = mapped[0]
+      }
+      const loc = locAt(text, at)
+      const message = `${what} is deprecated${advice ? `: ${advice}` : '.'}`
+      out.push(
+        `${relPath(root, file)}:${loc.line}:${loc.column} - warning: ${message}\n\n${loc.frame}`,
+      )
+    }
+
+    const visit = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
+        const decl = checker.getResolvedSignature(n)?.declaration
+        if (decl && !ts.isJSDocSignature(decl) && declaredByStator(decl)) {
+          const tag = ts.getJSDocDeprecatedTag(decl)
+          const callee = ts.isPropertyAccessExpression(n.expression)
+            ? n.expression.name
+            : n.expression
+          if (tag && adviceOf(checker.getSymbolAtLocation(callee)) === undefined) {
+            report(callee, `this form of ${callee.getText(sf)}()`, adviceText(tag))
+          }
+        }
+      }
+      if (ts.isIdentifier(n)) {
+        const parent = n.parent
+        const declaresName =
+          (ts.isPropertyAssignment(parent) ||
+            ts.isShorthandPropertyAssignment(parent) ||
+            ts.isBindingElement(parent)) &&
+          parent.name === n
+        if (!declaresName) {
+          const advice = adviceOf(checker.getSymbolAtLocation(n))
+          if (advice !== undefined) {
+            const what =
+              ts.isPropertyAccessExpression(parent) &&
+              parent.name === n &&
+              ts.isIdentifier(parent.expression)
+                ? `${parent.expression.text}.${n.text}`
+                : n.text
+            report(n, `'${what}'`, advice)
+          }
+        }
+      }
+      if (
+        (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) &&
+        ts.isObjectLiteralExpression(n.parent) &&
+        (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name))
+      ) {
+        const advice = propertyAdvice(checker.getContextualType(n.parent), n.name.text)
+        if (advice !== undefined) report(n.name, `'${n.name.text}'`, advice)
+      }
+      if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && !n.dotDotDotToken) {
+        const key = n.propertyName ?? n.name
+        if (ts.isIdentifier(key)) {
+          const advice = propertyAdvice(checker.getTypeAtLocation(n.parent), key.text)
+          if (advice !== undefined) report(key, `'${key.text}'`, advice)
+        }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return out
 }
 
 /** Where a generated check file's diagnostics land in its `.stator` source. */

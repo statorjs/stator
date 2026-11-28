@@ -16,7 +16,7 @@ import type { ScannedRegions } from './split.ts'
  * one of two origins:
  *   - `Stator.request.claims()`;
  *   - a property or method read of a machine handle: a name destructured from
- *     `Stator.reads([...])`, or one destructured from `Stator.props()` that
+ *     `Stator.machines([...])` (or `Stator.reads`, its old name), or one destructured from `Stator.props()` that
  *     the template passes to `read()`.
  * Member access, method calls on the value, operators, casts and
  * destructuring are followed; a call to a free function is not.
@@ -226,7 +226,7 @@ function frontmatterBindings(frontmatter: string, readTargets: ReadonlySet<strin
       if (!decl.initializer) continue
       const init = unwrap(decl.initializer)
       const names = boundNames(decl.name)
-      if (isStatorCall(init, 'reads')) {
+      if (isStatorCall(init, 'machines') || isStatorCall(init, 'reads')) {
         if (ts.isArrayBindingPattern(decl.name)) for (const n of names) bindings.handles.add(n)
         continue
       }

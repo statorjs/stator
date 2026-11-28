@@ -41,6 +41,16 @@ const [cart] = Stator.reads([CartMachine])
     assert.equal(read(css), '.x { color: red }')
   })
 
+  it('maps a Stator.machines fence into the tsx embed as it does Stator.reads', () => {
+    const src = `---
+const [cart] = Stator.machines([CartMachine])
+---
+<main>{read(cart, c => c.total)}</main>`
+    const tsx = new StatorVirtualCode(snap(src)).embeddedCodes.find((c) => c.id === 'tsx')!
+    assert.ok(read(tsx).includes('Stator.machines([CartMachine])'))
+    assert.ok(read(tsx).includes('read(cart, c => c.total)'))
+  })
+
   it('the root code carries an identity mapping gated to verification only', () => {
     // This is what routes the stator diagnostics service to the source doc
     // with 1:1 positions, without inviting TS/CSS features onto it.

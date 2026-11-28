@@ -22,7 +22,8 @@ const [cart, products] = Stator.reads([CartMachine, ProductsMachine])
 
     assert.ok(serverCode.includes("import { defineRoute } from '@statorjs/stator/server'"))
     assert.ok(serverCode.includes('export const GET = defineRoute({'))
-    assert.ok(serverCode.includes('reads: [CartMachine, ProductsMachine],'))
+    // Emitted under the new name, whichever spelling the fence used.
+    assert.ok(serverCode.includes('machines: [CartMachine, ProductsMachine],'))
     assert.ok(serverCode.includes('render: (__ctx, __req) => {'))
     // positional binding via runtime machine .name keys, typed as the editor types them
     assert.ok(
@@ -59,6 +60,88 @@ Stator.response.headers.set('x-test', '1')
     })
     assert.ok(serverCode.includes("const lang = __req.headers.get('accept-language')"))
     assert.ok(serverCode.includes("__ctx.response.headers.set('x-test', '1')"))
+  })
+
+  describe('Stator.machines, and Stator.reads as its deprecated old name', () => {
+    const route = (fence: string) =>
+      `---\nimport Cart from '../machines/cart.ts'\nimport Prices from '../machines/prices.ts'\n${fence}\n---\n<p>{read(cart, (c) => c.total)}</p>`
+    const serverOf = (fence: string) =>
+      compile(route(fence), { id: 'routes/x.stator', kind: 'route' }).serverCode
+
+    it('Stator.machines lowers to the same bindings and a machines: config', () => {
+      const code = serverOf('const [cart, prices] = Stator.machines([Cart, Prices])')
+      assert.ok(code.includes('machines: [Cart, Prices],'))
+      assert.ok(!code.includes('reads:'))
+      assert.ok(
+        code.includes(
+          'const [cart, prices] = [__ctx[Cart.name] as __InstanceOf<typeof Cart>, __ctx[Prices.name] as __InstanceOf<typeof Prices>]',
+        ),
+      )
+    })
+
+    it('Stator.reads compiles to exactly what Stator.machines does', () => {
+      assert.equal(
+        serverOf('const [cart, prices] = Stator.reads([Cart, Prices])'),
+        serverOf('const [cart, prices] = Stator.machines([Cart, Prices])'),
+      )
+    })
+
+    it('two calls of one spelling still combine', () => {
+      const code = serverOf(
+        'const [cart] = Stator.machines([Cart])\nconst [prices] = Stator.machines([Prices])',
+      )
+      assert.ok(code.includes('machines: [Cart, Prices],'))
+    })
+
+    it('both spellings in one fence is an error at the second, naming the one to keep', () => {
+      assert.throws(
+        () =>
+          serverOf(
+            'const [cart] = Stator.machines([Cart])\nconst [prices] = Stator.reads([Prices])',
+          ),
+        (e: unknown) => {
+          assert.ok(e instanceof CompileError)
+          assert.match(
+            e.message,
+            /uses both Stator\.machines and Stator\.reads — keep Stator\.machines \(Stator\.reads is its old name\)/,
+          )
+          assert.equal(e.loc?.line, 5)
+          return true
+        },
+      )
+    })
+
+    it('names the spelling used when it is misplaced or malformed', () => {
+      assert.throws(
+        () => compile(`---\nconst [x] = Stator.machines([M])\n---\n<p/>`, { kind: 'component' }),
+        /Stator\.machines\(\) is only available in a route page/,
+      )
+      assert.throws(
+        () => serverOf('const [cart] = Stator.machines(Cart)'),
+        /Stator\.machines\(\.\.\.\) takes an array of machines/,
+      )
+      assert.throws(
+        () => serverOf('const [cart] = Stator.reads(Cart)'),
+        /Stator\.reads\(\.\.\.\) takes an array of machines/,
+      )
+    })
+
+    it('Stator.props in a route points at Stator.machines, with the old name for older releases', () => {
+      assert.throws(
+        () =>
+          compile(`---\nconst { x } = Stator.props<{ x: number }>()\n---\n<p>{x}</p>`, {
+            kind: 'route',
+          }),
+        /Use Stator\.machines\(\[\.\.\.\]\) \(Stator\.reads before 3\.1\) to access machines/,
+      )
+    })
+
+    it('Stator.machines in the template markup is the frontmatter-only error', () => {
+      assert.throws(
+        () => compile(`---\n---\n<p>{Stator.machines([])}</p>`, { kind: 'component' }),
+        /only available in a route page's frontmatter/,
+      )
+    })
   })
 
   it('errors on an unknown pragma', () => {

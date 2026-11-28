@@ -390,3 +390,107 @@ describe('stator check: events sent to app machines', () => {
     assert.equal(await checkStack(root), undefined)
   })
 })
+
+describe('stator check: uses of deprecated Stator API', () => {
+  const PRICES =
+    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "export default defineMachine({\n  name: 'Prices',\n  lifecycle: 'app',\n" +
+    "  context: { cents: 1 },\n  initial: 'ready',\n  states: { ready: {} },\n" +
+    '  selectors: { cents: (ctx) => ctx.cents },\n})\n'
+
+  const TSCONFIG = JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      noEmit: true,
+      target: 'ES2022',
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      rootDirs: ['.', '.stator/types', '.stator/check'],
+      jsx: 'preserve',
+    },
+    include: ['**/*.ts', '**/*.stator', '.stator/check/**/*.tsx'],
+  })
+
+  async function app(route: string, files: Record<string, string>): Promise<void> {
+    await scaffold(route)
+    await writeFile(join(root, 'tsconfig.json'), TSCONFIG)
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true })
+      await writeFile(join(root, path), text)
+    }
+  }
+  const run = async (): Promise<{ err: string; out: string }> => {
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    const stdout = mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
+    const text = (m: typeof stderr) => m.mock.calls.map((c) => String(c.arguments[0])).join('')
+    return { err: text(stderr), out: text(stdout) }
+  }
+
+  it('warns at each old spelling, in .ts and in .stator, and still passes', async () => {
+    await app(
+      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.reads([Prices])\n---\n" +
+        '<p>{prices.cents}</p>\n',
+      {
+        'lib/prices.ts': PRICES,
+        'lib/cart.ts':
+          "import { defineMachine } from '@statorjs/stator/machine'\n" +
+          "import Prices from './prices.ts'\n" +
+          "export default defineMachine({\n  name: 'Cart',\n  lifecycle: 'session',\n" +
+          '  reads: [Prices],\n' +
+          "  events: {} as { type: 'ADD' },\n  context: { n: 0 },\n  initial: 'open',\n" +
+          '  states: { open: { on: { ADD: { when: (_c, _e, { reads }) => reads.Prices.cents > 0,\n' +
+          '    do: (ctx, _e, helpers) => { ctx.n = helpers.reads.Prices.cents } } } } },\n' +
+          '  selectors: {},\n})\n',
+        'lib/routes.ts':
+          "import { defineApiRoute, defineDataRoute, defineRoute } from '@statorjs/stator/server'\n" +
+          "import Prices from './prices.ts'\n" +
+          "export const page = defineRoute({ reads: [Prices], render: () => '' as never })\n" +
+          "export const post = defineApiRoute({ reads: [Prices], handler: () => new Response('') })\n" +
+          "export const data = defineDataRoute({ reads: [Prices], handler: () => 'x' })\n" +
+          "export const get = defineApiRoute({ method: 'GET', handler: () => 'x' })\n",
+      },
+    )
+    const { err, out } = await run()
+    const warned = (at: string, what: string) =>
+      assert.ok(err.includes(`${at} - warning: '${what}' is deprecated`), `${at} ${what}\n${err}`)
+    warned('routes/index.stator:3:25', 'Stator.reads')
+    assert.ok(err.includes('Renamed Stator.machines. Removed in 4.0.'))
+    warned('lib/cart.ts:6:3', 'reads')
+    warned('lib/cart.ts:10:51', 'reads')
+    warned('lib/cart.ts:11:49', 'helpers.reads')
+    warned('lib/routes.ts:3:35', 'reads')
+    warned('lib/routes.ts:4:38', 'reads')
+    warned('lib/routes.ts:5:39', 'reads')
+    assert.ok(
+      err.includes('lib/routes.ts:6:20 - warning: this form of defineApiRoute() is deprecated'),
+      err,
+    )
+    assert.ok(err.includes('Use `defineDataRoute({ machines, handler, revision })`'))
+    assert.match(out, /, 8 warnings\n/)
+  })
+
+  it('says nothing about the new spellings, or about non-Stator deprecations', async () => {
+    await app(
+      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.machines([Prices])\n---\n" +
+        '<p>{prices.cents}</p>\n',
+      {
+        'lib/prices.ts': PRICES,
+        'lib/own.ts':
+          '/** @deprecated the app’s own */\nexport const old = 1\nexport const uses = old\n',
+        'lib/routes.ts':
+          "import { defineApiRoute, defineDataRoute, defineRoute } from '@statorjs/stator/server'\n" +
+          "import Prices from './prices.ts'\n" +
+          "export const page = defineRoute({ machines: [Prices], render: () => '' as never })\n" +
+          "export const post = defineApiRoute({ machines: [Prices], handler: () => new Response('') })\n" +
+          'export const data = defineDataRoute({ machines: [Prices], handler: (_r, { machines }) => String(machines.Prices.cents) })\n',
+      },
+    )
+    const { err, out } = await run()
+    assert.ok(!err.includes('deprecated'), err)
+    assert.ok(out.includes('stator check: ok') && !out.includes('warning'), out)
+  })
+})
