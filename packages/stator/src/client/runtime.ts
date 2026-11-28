@@ -14,7 +14,9 @@
  *   4. Apply directives (navigate, reload, etc.) after patches.
  *   5. Dispatch `stator:*` CustomEvents on `window` at protocol edges so
  *      inspectors and devtools can observe the traffic without monkey-
- *      patching. See "Observability hooks" below for the contract.
+ *      patching. See "Observability hooks" below for the contract. The two
+ *      outcome events (`stator:dispatch-refused`, `stator:dispatch-error`)
+ *      fire from the sending element and bubble to `window`.
  */
 
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
@@ -385,14 +387,15 @@ async function dispatchEvent(
   if (el) beginPending(el)
   try {
     // `postEvent` fires `stator:event-sent` and `stator:patches-received`.
-    const result = await postEvent({ ...descriptor, eventId: newEventId() }, routeKey)
+    // The outcome events fire from `el` and bubble (see transport.ts).
+    const result = await postEvent({ ...descriptor, eventId: newEventId() }, routeKey, el)
     if (!result.ok) return
     // A 200, or a 422 that carries a refusal: both are envelopes.
     applyEnvelope(result.envelope)
     // An answer that did not commit is reported, not dropped: a template send
     // has no caller, so the window event is how the page learns of it.
     const { committed, refusal } = answerOf(result)
-    if (!committed) emitDispatchRefused(descriptor, refusal)
+    if (!committed) emitDispatchRefused(descriptor, refusal, el)
   } finally {
     if (el) endPending(el)
   }
@@ -418,7 +421,7 @@ async function submitForm(form: HTMLFormElement): Promise<void> {
       })
     } catch (err) {
       console.error('stator: network error during form submit', err)
-      emitDispatchError({ phase: err instanceof TimeoutError ? 'timeout' : 'network' }, {})
+      emitDispatchError({ phase: err instanceof TimeoutError ? 'timeout' : 'network' }, {}, form)
       return
     }
     if (!res.ok) {
@@ -428,6 +431,7 @@ async function submitForm(form: HTMLFormElement): Promise<void> {
       emitDispatchError(
         { phase: 'http', status: res.status, ...(message !== undefined ? { message } : {}) },
         {},
+        form,
       )
       return
     }

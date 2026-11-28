@@ -356,6 +356,37 @@ describe('client dispatch (island → server wire)', () => {
     })
   })
 
+  it('an island dispatch fires its outcome events on window: there is no sending element', async () => {
+    document.body.innerHTML = '<section></section>'
+    const seen: Array<{ name: string; target: EventTarget | null; bubbled: boolean }> = []
+    const section = document.querySelector('section')!
+    const atWindow = (e: Event) => seen.push({ name: e.type, target: e.target, bubbled: false })
+    const atSection = (e: Event) => seen.push({ name: e.type, target: e.target, bubbled: true })
+    for (const name of ['stator:dispatch-refused', 'stator:dispatch-error']) {
+      window.addEventListener(name, atWindow)
+      section.addEventListener(name, atSection)
+    }
+    const errSpy = mock.method(console, 'error', () => {})
+    try {
+      stubFetch(async () =>
+        Response.json({ committed: false, refusal: { code: 'full' } }, { status: 422 }),
+      )
+      await dispatch(Cart, { type: 'ADD' } as never)
+      stubFetch(async () => Response.json({ error: 'nope' }, { status: 403 }))
+      await dispatch(Cart, { type: 'ADD' } as never)
+      assert.deepStrictEqual(seen, [
+        { name: 'stator:dispatch-refused', target: window, bubbled: false },
+        { name: 'stator:dispatch-error', target: window, bubbled: false },
+      ])
+    } finally {
+      errSpy.mock.restore()
+      for (const name of ['stator:dispatch-refused', 'stator:dispatch-error']) {
+        window.removeEventListener(name, atWindow)
+        section.removeEventListener(name, atSection)
+      }
+    }
+  })
+
   /** The refusal spec's result table ("The client"), one test per row: the
    *  resolved result and which window event fires. */
   describe('the result table, row by row', () => {
