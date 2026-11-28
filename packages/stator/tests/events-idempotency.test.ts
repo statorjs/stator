@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { record, replayFor } from '../src/server/event-dedupe.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -167,5 +168,59 @@ describe('/__events idempotency (eventId replay cache)', () => {
     const cookie = await cookieFor(app, '/')
     const res = await postIncrement(app, cookie, 'x'.repeat(129))
     assert.equal(res.status, 400)
+  })
+})
+
+describe('/__events replay keeps the status', () => {
+  const root = resolve(fixtures, 'refusals')
+  const desk = (app: StatorApp, cookie: string, event: object, eventId: string) =>
+    app.fetch(
+      new Request('http://localhost/__events', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Stator-Route': 'GET /desk',
+          Cookie: cookie,
+        },
+        body: JSON.stringify({ machine: 'DeskMachine', event, eventId }),
+      }),
+    )
+
+  it('a retried refused event replays the same body and a 422, without asking the guard again', async () => {
+    const app = await createApp({
+      machinesDir: resolve(root, 'machines'),
+      routesDir: resolve(root, 'routes'),
+    })
+    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const first = await desk(app, cookie, { type: 'REGISTER', email: 'dup@x' }, 'reg-1')
+    assert.equal(first.status, 422)
+    const firstBody = await first.text()
+    assert.ok(firstBody.includes('"refusal"'))
+
+    // The desk closes: asked again, REGISTER would be a bare 200.
+    assert.equal((await desk(app, cookie, { type: 'CLOSE' }, 'close-1')).status, 200)
+
+    const retry = await desk(app, cookie, { type: 'REGISTER', email: 'dup@x' }, 'reg-1')
+    assert.equal(retry.status, 422)
+    assert.match(retry.headers.get('content-type') ?? '', /^application\/json/)
+    assert.equal(await retry.text(), firstBody)
+  })
+
+  it('a retried committed event still replays a 200', async () => {
+    const app = await boot()
+    const cookie = await cookieFor(app, '/')
+    const first = await postIncrement(app, cookie, 'evt-ok')
+    const firstBody = await first.text()
+    const retry = await postIncrement(app, cookie, 'evt-ok')
+    assert.equal(retry.status, 200)
+    assert.equal(await retry.text(), firstBody)
+  })
+
+  it('an entry recorded without a status replays as 200', () => {
+    const sid = crypto.randomUUID()
+    record(sid, 'old-entry', '{"committed":true}')
+    assert.deepStrictEqual(replayFor(sid, 'old-entry'), { body: '{"committed":true}', status: 200 })
+    record(sid, 'refused', '{"committed":false}', 422)
+    assert.deepStrictEqual(replayFor(sid, 'refused'), { body: '{"committed":false}', status: 422 })
   })
 })

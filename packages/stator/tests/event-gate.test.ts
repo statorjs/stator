@@ -142,3 +142,22 @@ describe('the event gate (built app, read from the manifest)', () => {
     assert.equal((await send(app, '/', 'CHARGE_OK')).status, 403)
   })
 })
+
+describe('the event gate turns an event away before its guard', () => {
+  it('an unoffered event a guard would refuse with a reason gets its 403 and no refusal key', async () => {
+    const fixture = resolve(here, 'fixtures/refusals')
+    const app = await createApp({
+      machinesDir: resolve(fixture, 'machines'),
+      routesDir: resolve(fixture, 'routes'),
+    })
+    const res = await app.fetch(
+      new Request('http://localhost/__events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /desk' },
+        body: JSON.stringify({ machine: 'DeskMachine', event: { type: 'PROBE' } }),
+      }),
+    )
+    assert.equal(res.status, 403)
+    assert.deepStrictEqual(await res.json(), { error: 'route "GET /desk" offers no event "PROBE"' })
+  })
+})

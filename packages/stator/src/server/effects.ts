@@ -9,6 +9,18 @@ import { fanOut } from './sse.ts'
 
 const effectLog = scopedLogger('effect')
 
+/** An event with no caller (an effect completion, an `after` send) refused
+ *  with a reason. Logged at debug and kept nowhere: the code only, never the
+ *  message or issues. */
+export function logRefusal(
+  log: ReturnType<typeof scopedLogger>,
+  machine: string,
+  event: string,
+  code: string,
+): void {
+  log.debug({ machine, event, code }, 'event with no caller refused')
+}
+
 /**
  * Process-wide registry of IN-FLIGHT effect invocations. Two consumers:
  *   - hydration re-invoke dampening: a restore hook only re-fires a pending
@@ -113,7 +125,9 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
-      await dispatchToApp(store, def as AnyMachineDef, completion as never)
+      const result = await dispatchToApp(store, def as AnyMachineDef, completion as never)
+      // A completion has no caller to tell: the reason goes to the log only.
+      if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {
       effectLog.error(
         { machine: machineName, effectId, err: String(err) },
@@ -278,7 +292,9 @@ export async function reenterSessionEvent(
       // cross-machine listeners like any other event.
       await runtime.loadGraph([def])
       runtime.wireSubscriptions()
-      const touched = runtime.processEvent(machineName, event)
+      const { touched, refusal } = runtime.dispatchEvent(machineName, event)
+      // A timer or a completion has no caller to tell: the log only.
+      if (refusal) logRefusal(effectLog, machineName, event.type, refusal.code)
       // Settle the entry-effect marker this completion belongs to (no-op if
       // the state moved on and the marker died with it).
       const settled =

@@ -8,7 +8,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
-import type { Directive } from '../wire/index.ts'
+import type { Directive, WireEnvelope } from '../wire/index.ts'
 import { applyRenderedEffects, runApiRoute } from './api-route.ts'
 import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
@@ -62,7 +62,8 @@ function handledEvents(def: AnyMachineDef): ReadonlySet<string> {
   return set
 }
 
-const httpLog = scopedLogger('http')
+/** Exported for tests that watch the request logger's levels. */
+export const httpLog = scopedLogger('http')
 
 export interface HttpConfig {
   routes: DiscoveredRoute[]
@@ -344,8 +345,11 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     const status = c.res.status
     const isLive = c.req.path === '/__sse'
     // Successful requests log at debug (one line per asset is prod noise); 4xx
-    // warns and 5xx errors stay visible at the default level.
-    httpLog[status >= 500 ? 'error' : status >= 400 ? 'warn' : 'debug'](
+    // warns and 5xx errors stay visible at the default level. A 422 from
+    // /__events is a guard's refusal (a visitor's typo, not a fault), so it
+    // logs at debug like a 200.
+    const refused = status === 422 && c.req.path === '/__events'
+    httpLog[status >= 500 ? 'error' : status >= 400 && !refused ? 'warn' : 'debug'](
       {
         method: c.req.method,
         path: c.req.path,
@@ -867,7 +871,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       if (body.eventId) {
         const cached = replayFor(sessionId, body.eventId)
         if (cached !== undefined) {
-          return c.body(cached, 200, { 'Content-Type': 'application/json' })
+          return c.body(cached.body, cached.status as ContentfulStatusCode, {
+            'Content-Type': 'application/json',
+          })
         }
       }
       const runtime = new SessionRuntime(sessionId, config.store)
@@ -888,7 +894,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // the response reloads the page instead of patching it.
         const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
-        const touched = runtime.processEvent(body.machine, body.event)
+        const { touched, refusal } = runtime.dispatchEvent(body.machine, body.event)
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —
@@ -922,13 +928,20 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // channel already had a backlog, fan-out queued them behind it instead
         // (two channels to one page must not reorder a positional list op), so
         // the response carries none.
-        const envelope = {
+        const committed = touched.size > 0
+        const envelope: WireEnvelope = {
           patches: originatorQueued ? [] : patches,
           directives: reload ? [reload] : [],
-          committed: touched.size > 0,
+          committed,
         }
-        if (body.eventId) record(sessionId, body.eventId, JSON.stringify(envelope))
-        return c.json(envelope)
+        // A guard that refused with a reason answers 422 with the same
+        // envelope and the reason beside `committed: false`. A bare refusal
+        // stays a 200, byte for byte as before: a 422 always has a
+        // `refusal`, a 200 never does.
+        const status = !committed && refusal ? 422 : 200
+        if (status === 422) envelope.refusal = refusal
+        if (body.eventId) record(sessionId, body.eventId, JSON.stringify(envelope), status)
+        return c.json(envelope, status)
       } finally {
         runtime.dispose()
       }
