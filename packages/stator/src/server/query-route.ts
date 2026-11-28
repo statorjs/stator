@@ -4,7 +4,12 @@ import { isResponseLike } from './api-route.ts'
 import { scheduleSessionEffects } from './effects.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
-import { markDerivedCaching, withContextHeaders } from './response-context.ts'
+import {
+  type DerivedCachingConfig,
+  deriveCacheControl,
+  markDerivedCaching,
+  withContextHeaders,
+} from './response-context.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
 import type {
@@ -13,7 +18,7 @@ import type {
   QueryRouteResult,
   RouteContext,
 } from './routing.ts'
-import { getOrCreateSessionId, peekSessionId, sessionUse } from './session.ts'
+import { getOrCreateSessionId, peekSessionId } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 
@@ -59,7 +64,7 @@ export async function runQueryRoute(
    *  bypasses Hono's per-route param extraction). */
   params?: Record<string, string>,
   /** Layer-3 derived Cache-Control values (absent → never emitted). */
-  caching?: { sMaxAge: number; staleWhileRevalidate: number },
+  caching?: DerivedCachingConfig,
 ): Promise<Response> {
   // Lazy layer 1: only session-machine reads establish; an app-only data
   // route (a feed, a sitemap) renders sessionless and stays CDN-cacheable.
@@ -146,33 +151,24 @@ export async function runQueryRoute(
   }
 }
 
-/** Layer 3 — derived Cache-Control, same proof as pages: no session reads
- *  declared, no session use, claims or request inputs read while handling,
- *  handler set nothing itself. Applied to 200 and 304 alike (a 304's headers update the cached
- *  entry's lifetime). */
+/** Layer 3 — derived Cache-Control, the rule pages use
+ *  (`deriveCacheControl`). Applied to 200 and 304 alike (a 304's headers
+ *  update the cached entry's lifetime). */
 function applyDerivedCaching(
   c: Context,
   res: Response,
-  opts: { caching?: { sMaxAge: number; staleWhileRevalidate: number }; needsSession: boolean },
+  opts: { caching?: DerivedCachingConfig; needsSession: boolean },
 ): void {
-  const use = sessionUse(c)
-  if (
-    !opts.caching ||
-    opts.needsSession ||
-    use.used ||
-    use.claimsRead ||
-    use.varied ||
-    res.status >= 400 ||
-    res.headers.has('cache-control')
-  ) {
-    return
-  }
+  const value = deriveCacheControl(c, {
+    caching: opts.caching,
+    needsSession: opts.needsSession,
+    status: res.status,
+    headers: res.headers,
+  })
+  if (!value) return
   try {
+    res.headers.set('cache-control', value)
     markDerivedCaching(c)
-    res.headers.set(
-      'cache-control',
-      `public, max-age=0, s-maxage=${opts.caching.sMaxAge}, stale-while-revalidate=${opts.caching.staleWhileRevalidate}`,
-    )
   } catch {
     // Immutable headers (proxied Response) — the handler's call.
   }

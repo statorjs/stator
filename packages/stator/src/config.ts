@@ -118,8 +118,10 @@ export interface StatorConfig {
    *  responses the framework can PROVE anonymous-identical — every declared
    *  read app-lifecycle, no session use or claims read while handling — it
    *  emits `Cache-Control: public, s-maxage, stale-while-revalidate` so a
-   *  CDN can absorb anonymous traffic. Hand-set headers always win; pages
-   *  that read session machines are never marked. On by default under
+   *  CDN can absorb anonymous traffic. A `Cache-Control` set by middleware
+   *  or the handler always wins; pages that read session machines,
+   *  redirects, errors and requests carrying `Authorization` are never
+   *  marked. On by default under
    *  `stator start` (60s / 300s); set to `false` to disable; dev never
    *  emits (editing must always re-render). */
   caching?:

@@ -29,6 +29,8 @@ import { runQueryRoute } from './query-route.ts'
 import { initialSyncPatches, recompute } from './recompute.ts'
 import { type RenderResult, renderRoute } from './render.ts'
 import {
+  type DerivedCachingConfig,
+  deriveCacheControl,
   markDerivedCaching,
   withContextHeaders,
   withdrawCachingForCookies,
@@ -119,7 +121,7 @@ export interface HttpConfig {
    *  PROVE anonymous-identical (no session reads declared, no session use or
    *  claims read while handling, nothing hand-set). Absent → never emitted
    *  (the dev servers leave it off so editing always re-renders). */
-  caching?: { sMaxAge: number; staleWhileRevalidate: number }
+  caching?: DerivedCachingConfig
 }
 
 /** Placeholder sid for session-free page renders — `loadGraph` loads only
@@ -1141,7 +1143,7 @@ async function renderGetCandidate(
   store: MachineStore,
   headExtras?: (filePath: string) => string | Promise<string>,
   buildId?: string,
-  caching?: { sMaxAge: number; staleWhileRevalidate: number },
+  caching?: DerivedCachingConfig,
   images?: ImagesRenderInfo,
   /** Set when this route is not the path's first match: the page names it. */
   pattern?: string,
@@ -1215,36 +1217,27 @@ async function renderGetCandidate(
       scheduleSessionEffects(runtime, store, sessionId)
     }
 
-    // Layer 3 — derived Cache-Control: the page is PROVABLY anonymous-
-    // identical (no session reads declared, no session use, claims or
-    // request inputs read during handling) and the route didn't hand-set
-    // the header. The
-    // framework says what it can prove; hand-set always wins. Computed here
-    // but only ever WRITTEN from `commit`, below — this render may be a
-    // losing, discarded candidate under cascading, and only the winner's
-    // headers may reach `c` (the same reason `applyRenderedEffects` is
-    // deferred to `commit` rather than called here).
-    const use = sessionUse(c)
-    const deriveCacheControl =
-      !!caching &&
-      !needsSession &&
-      !use.used &&
-      !use.claimsRead &&
-      !use.varied &&
-      result.response.status < 300 &&
-      result.response.cookies.length === 0 &&
-      !result.response.headers.has('cache-control')
+    // Layer 3 — derived Cache-Control (`deriveCacheControl` holds the rule,
+    // shared with data routes). Computed here but only ever WRITTEN from
+    // `commit`, below — this render may be a losing, discarded candidate
+    // under cascading, and only the winner's headers may reach `c` (the same
+    // reason `applyRenderedEffects` is deferred to `commit` rather than
+    // called here).
+    const derivedCacheControl = deriveCacheControl(c, {
+      caching,
+      needsSession,
+      status: result.response.status,
+      headers: result.response.headers,
+      setsCookies: result.response.cookies.length > 0,
+    })
 
     return {
       status: result.response.status,
       commit: () => {
         applyRenderedEffects(c, result.response)
-        if (deriveCacheControl) {
+        if (derivedCacheControl) {
           markDerivedCaching(c)
-          c.header(
-            'Cache-Control',
-            `public, max-age=0, s-maxage=${caching!.sMaxAge}, stale-while-revalidate=${caching!.staleWhileRevalidate}`,
-          )
+          c.header('Cache-Control', derivedCacheControl)
         }
         return c.html(html)
       },
