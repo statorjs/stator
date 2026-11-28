@@ -83,7 +83,8 @@ function injectImports(globals: readonly string[], modulePath: string, userCode:
 // includes `send`/`state`/`snapshot` (what a route-level binding actually is,
 // and what authors type props with). The engine flavor is selectors-only (the
 // read-only view actions get via `helpers.reads`) and would make every
-// `Stator.reads` binding unassignable to component props.
+// `Stator.machines` (formerly `Stator.reads`) binding unassignable to
+// component props.
 const BUNDLED_TYPE_IMPORTS =
   "import type { AnyMachineDef as __SMachineDef } from '@statorjs/stator/machine';\n" +
   "import type { InstanceOf as __SInstanceOf } from '@statorjs/stator/template';\n"
@@ -92,8 +93,9 @@ const INTRINSICS_IMPORT =
 
 /**
  * Per-file ambient scaffold prepended to every virtual TSX. `Stator` (the macro
- * surface, module-scoped) makes `Stator.props`/`reads`/… resolve — `reads` typed
- * through `InstanceOf` so a route's bindings infer their machine instance types.
+ * surface, module-scoped) makes `Stator.props`/`machines`/… resolve — `machines`
+ * (and `reads`, its old name) typed through `InstanceOf` so a route's bindings
+ * infer their machine instance types.
  * The **global** JSX namespace is permissive (`extends Record<string, any>`), so
  * directives + custom elements don't flood false errors; it must be `declare
  * global` because TS resolves `JSX.IntrinsicElements` globally, and `extends

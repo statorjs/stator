@@ -481,7 +481,8 @@ interface FrontmatterParts {
   hoisted: string
   body: string
   propsType?: string
-  /** Route only: the machine identifiers from `Stator.reads([...])`. */
+  /** Route only: the machine identifiers from `Stator.machines([...])` (or
+   *  its deprecated old name `Stator.reads`). */
   reads: string[]
   /** Route only: pragma flags (`// @stator live`). */
   pragmas: Set<string>
@@ -496,8 +497,9 @@ const VALID_PRAGMAS = new Set(['live'])
  *
  * Component and island: `Stator.props<P>()` → `props` (an island's `P` is its
  * shell's props, on top of its `static attrs`). Route/request/response/pragmas
- * are errors. Route: `Stator.reads([A,B])` RHS → `[__ctx[A.name] as …, __ctx[B.name] as …]`
- * (and `[A,B]` captured for the `reads:` config); `Stator.request` → `__req`;
+ * are errors. Route: `Stator.machines([A,B])` (or its deprecated old name
+ * `Stator.reads`) RHS → `[__ctx[A.name] as …, __ctx[B.name] as …]` (and `[A,B]`
+ * captured for the `machines:` config); `Stator.request` → `__req`;
  * `Stator.response` → `__ctx.response`. `Stator.props` is an error.
  */
 function processFrontmatter(
@@ -516,6 +518,8 @@ function processFrontmatter(
   const body: string[] = []
   let propsType: string | undefined
   const reads: string[] = []
+  // Which spelling the fence used first; mixing the two is an error.
+  let machinesMacro: 'machines' | 'reads' | undefined
 
   const locInFm = (node: ts.Node): DiagnosticLocation =>
     locAt(source, fmStart + node.getStart(sf), file)
@@ -561,7 +565,7 @@ function processFrontmatter(
         if (kind === 'route') {
           throw new CompileError(
             'stator: Stator.props() is not available in a route page (a route has no parent props). ' +
-              'Use Stator.reads([...]) to access machines.',
+              'Use Stator.machines([...]) (Stator.reads before 3.1) to access machines.',
             locInFm(n),
           )
         }
@@ -571,17 +575,34 @@ function processFrontmatter(
         repls.push([n.getStart(sf), n.getEnd(), 'props'])
         return
       }
-      if (ts.isCallExpression(n) && isStatorCall(n, 'reads')) {
+      const macro =
+        ts.isCallExpression(n) && isStatorCall(n, 'machines')
+          ? 'machines'
+          : ts.isCallExpression(n) && isStatorCall(n, 'reads')
+            ? 'reads'
+            : undefined
+      if (macro && ts.isCallExpression(n)) {
         if (kind !== 'route') {
           throw new CompileError(
-            'stator: Stator.reads() is only available in a route page. ' +
+            `stator: Stator.${macro}() is only available in a route page. ` +
               'A component receives machines as props.',
             locInFm(n),
           )
         }
+        if (machinesMacro && machinesMacro !== macro) {
+          throw new CompileError(
+            'stator: this route uses both Stator.machines and Stator.reads — keep ' +
+              'Stator.machines (Stator.reads is its old name).',
+            locInFm(n),
+          )
+        }
+        machinesMacro = macro
         const arg = n.arguments[0]
         if (!arg || !ts.isArrayLiteralExpression(arg)) {
-          throw new CompileError('stator: Stator.reads(...) takes an array of machines', locInFm(n))
+          throw new CompileError(
+            `stator: Stator.${macro}(...) takes an array of machines`,
+            locInFm(n),
+          )
         }
         const ids = arg.elements.map((el) => el.getText(sf))
         reads.push(...ids)
@@ -884,7 +905,7 @@ function emitRoute(fm: FrontmatterParts, htmlExpr: string, _meta: LowerMeta): st
   if (fm.hoisted) lines.push(fm.hoisted)
   lines.push('')
   lines.push('export const GET = defineRoute({')
-  lines.push(`  reads: [${fm.reads.join(', ')}],`)
+  lines.push(`  machines: [${fm.reads.join(', ')}],`)
   if (fm.pragmas.has('live')) lines.push('  live: true,')
   lines.push('  render: (__ctx, __req) => {')
   if (fm.body) lines.push(fm.body)

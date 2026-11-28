@@ -3,7 +3,7 @@
 // mistyped machine name is a compile error. Regression for the data-route
 // typing gap (the POC worked around it with `as InstanceOf<typeof Sites>`).
 // Checked by `tsc --noEmit`; run via the package `typecheck` script.
-import { defineApiRoute } from '../src/server/index.ts'
+import { defineApiRoute, defineDataRoute } from '../src/server/index.ts'
 import CounterMachine from './fixtures/machines/counter.ts'
 
 // `machines.CounterMachine` is a typed proxy: its selectors resolve to their
@@ -49,4 +49,23 @@ defineApiRoute({
     machines.CounterMachine
     return {}
   },
+})
+
+// `machines:` (3.1) is the new name for `reads:` and types the handler the
+// same way, on defineDataRoute and on the deprecated GET form alike.
+defineDataRoute({
+  machines: [CounterMachine],
+  handler: (_req, { machines }) => {
+    const n: number = machines.CounterMachine.count
+    // @ts-expect-error count is a number, not a string
+    const wrong: string = machines.CounterMachine.count
+    // @ts-expect-error a machine not in machines: is not on the map
+    machines.CounterMachien.count
+    return { n, wrong }
+  },
+})
+defineApiRoute({
+  method: 'GET',
+  machines: [CounterMachine],
+  handler: (_req, { machines }) => ({ n: machines.CounterMachine.count satisfies number }),
 })

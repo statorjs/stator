@@ -1,8 +1,8 @@
 ---
 title: 'The reads family rename ships as aliases: machines on routes, peers on machines'
-status: draft
+status: shipped
 created: 2026-11-22
-updated: 2026-11-27
+updated: 2026-11-28
 area: runtime
 ---
 
@@ -27,7 +27,7 @@ The rename was scheduled for 3.0 and did not land (ROADMAP, Surface hygiene). Th
 
 ## Constraints
 
-- Non-breaking at runtime. One type-level exception is known and listed under Open Questions (hand-built helper stubs in tests).
+- Non-breaking at runtime. One type-level exception is known and accepted (hand-built helper stubs in tests; see Decisions).
 - `read()` is not touched.
 - The frozen `BUNDLED_STATOR` shape in `compiler/virtual-code.ts` is not edited. It describes releases before 3.0, which only had `reads`.
 - The extension's bundled compiler must accept both spellings for as long as any supported release has either.
@@ -47,7 +47,7 @@ Verified against `main` at 3.0.3 (2026-11-22).
 
 That last point is deliberate. The cacheability proof is `route.reads.some((def) => def.lifecycle === 'session')` in `http.ts` and `query-route.ts`; the event gate loads `[...route.reads, originDef]` in `http.ts`. Four larger features are in flight in those files. An alias release that leaves them alone collides with none of them. The internal rename is one mechanical commit at 4.0.
 
-**The compiler.** In `compiler/compile.ts`, `processFrontmatter` accepts `Stator.machines(...)` and `Stator.reads(...)` and lowers both the same way. A fence that uses both is a `CompileError` at the second call. `emitRoute` emits `machines: [...]`, so compiled routes never trip the deprecation warning themselves. The three messages that say `Stator.reads` change to `Stator.machines`. `ROUTE_ONLY_MARKERS` in `compiler/lower.ts` gains `'machines'`. `COMPILED_CONTRACT` does not move: it covers what compiled components import from `/template` and `/client`, and routes are not shipped by libraries.
+**The compiler.** In `compiler/compile.ts`, `processFrontmatter` accepts `Stator.machines(...)` and `Stator.reads(...)` and lowers both the same way. A fence that uses both is a `CompileError` at the second call. `emitRoute` emits `machines: [...]`, so compiled routes never trip the deprecation warning themselves. The two messages about a misplaced or malformed call name the spelling the fence used; the one that gives advice (`Stator.props()` in a route) names the new spelling with the old one in parentheses: `Use Stator.machines([...]) (Stator.reads before 3.1)`. `compiler/render-time-branch.ts` follows handles from either spelling. `ROUTE_ONLY_MARKERS` in `compiler/lower.ts` gains `'machines'`. `COMPILED_CONTRACT` does not move: it covers what compiled components import from `/template` and `/client`, and routes are not shipped by libraries.
 
 **The engine.** `DefineMachineConfig` (`engine/define-machine.ts`) gains `peers?: TReads` and keeps `reads?: TReads`, deprecated. Both set throws at definition. `MachineDef` gains `peers`, the same array as `reads`. `ActionHelpers` (`engine/types.ts`) becomes `{ peers: R; reads: R }` with `reads` deprecated, and every site that builds the helpers object puts one proxy under both keys:
 
@@ -67,7 +67,9 @@ Bundled-compiler tolerance, checked in both directions:
 - *Old extension, new project.* `compile()` at 3.0.3 does not reject an unknown `Stator.*` call in a fence. Run against a route that uses `Stator.machines([Cart])`, it compiles without error. The extension already published therefore shows no false error; types come from the project.
 - *New extension, old project.* The bundled compiler lowers `Stator.reads` as before. It must not warn about it: `compileWarnings` is what the language server calls (`packages/language-server/src/diagnostics.ts`), and a deprecation there would fire on a 3.0 project that has no `machines` to move to. So the deprecation warning does not go in `compileWarnings`.
 
-**The `stator check` warning.** `check` already builds a `ts.Program` over the app and the virtual TSX of every `.stator` file (`cli/commands/check.ts`), and the macros in that TSX are typed from the project's `StatorMacros`. One pass over the app's own source files asks the checker for the symbol behind each property name, property access and binding element, and reports it when the symbol carries a `deprecated` JSDoc tag and is declared inside `@statorjs/stator`. Positions in generated files go through the existing `toStatorSource` mapping. This covers `Stator.reads` in a fence, `reads:` in all three definers, and `helpers.reads` however it is destructured, with no pattern matching on the word `reads`, and it will report the next deprecation for free. Output is tsc-shaped, counted in the existing `N warnings` summary, and never fails the check.
+**The `stator check` warning.** `check` already builds a `ts.Program` over the app and the virtual TSX of every `.stator` file (`cli/commands/check.ts`), and the macros in that TSX are typed from the project's `StatorMacros`. One pass over the app's own source files (`deprecatedUses`) asks the checker what each reference, object-literal property, destructured property and call resolves to, and reports it when that declaration carries a `@deprecated` JSDoc tag and is declared inside `@statorjs/stator`; the tag's text is the advice. A reference is the symbol at an identifier (`Stator.reads`, `helpers.reads`, an imported `ReadsMap`); a property set in an object literal is looked up on the literal's contextual type (`reads:` in a definer's config); a destructured property on the pattern's type (`({ reads }) => …`); a call through its resolved signature (`defineApiRoute({ method: 'GET' })`, whose other overload is not deprecated). Positions in generated files go through the existing origin mapping, and a use with no source position (code the compiler generated) is not reported. There is no list of names: the next deprecation is reported for free. Output is located like the compiler's warnings (`file:line:col - warning: 'reads' is deprecated: ` followed by the tag's advice, and a code frame), counted in the `N warnings` summary, and never fails the check.
+
+TypeScript's own deprecation hints (the language service's suggestion diagnostics, codes 6385 and 6387) were the first choice, and they were measured on a scratch app: they report `helpers.reads`, a destructured `{ reads }` and the deprecated `defineApiRoute` overload, but not a property set in an object literal, so not `reads:` on any definer, which is the most common use. They also need a language service rather than the plain `ts.Program` `check` builds. The walk asks the same checker the same question and covers all four shapes.
 
 **No dev warning.** The first draft had the dev server log one line per process naming the files that use an old spelling, which needed each definition to record which spelling declared it. Cut on 2026-11-27: that record is a field on every definition, and in the engine, for the sake of one deprecated name. The `@deprecated` tag shows in the editor, and `stator check` runs before every `stator build`, so an app that builds is told. An app that only ever runs `stator dev`, in an editor without the language server, hears nothing until 4.0.
 
@@ -78,7 +80,7 @@ Bundled-compiler tolerance, checked in both directions:
 
 An app that upgrades and renames in one deploy pays once. So does a release that carries this alongside the other engine-hash change already committed for 3.1 (the `node24` target), which is the reason to put the engine half in that release.
 
-**Packages built on Stator.** A package that ships route handlers or machines (`@indiepub/stator`) runs its `defineApiRoute({ reads })` against the app's Stator. It keeps working through 3.x and shows up in the app's dev warning by file. It can move to the new names only when its peer range starts at the alias release, and must move before 4.0.
+**Packages built on Stator.** A package that ships route handlers or machines (`@indiepub/stator`) runs its `defineApiRoute({ reads })` against the app's Stator. It keeps working through 3.x. `stator check` reports only the app's own files, so the package's uses are not listed in the app. It can move to the new names only when its peer range starts at the alias release, and must move before 4.0.
 
 **First-party content.** `create-stator` fetches templates from `examples/` on `main` at scaffold time and pins `@statorjs/stator` to `STATOR_RANGE`. Examples renamed on `main` before the alias release is published would scaffold apps that do not compile. The sweep of examples, docs and READMEs is therefore its own PR, merged after the publish, in the same change that bumps `STATOR_RANGE`.
 
@@ -95,12 +97,12 @@ An app that upgrades and renames in one deploy pays once. So does a release that
 - **A deprecation warning in `compileWarnings`.** One place for editor and CLI, and wrong in the editor on any project older than the alias release.
 - **Wait for 4.0 and break once.** No alias code, and every app, package and example changes on the same day as everything else in a major.
 
-## Open Questions
+## Decisions
 
-- **Hand-built helper stubs fail typecheck.** A test that calls a selector or guard directly with `{ reads: stub }` (`examples/weather/tests/panels.test.ts`) fails once `ActionHelpers` requires `peers`. The starters' tsconfig includes `**/*.ts`, so the tests are in the program `stator check` types, and `stator build` runs `check` first. Runtime is unaffected. Options: accept it and say so in the changeset (recommended; the fix is one word and the codemod makes it); or leave `helpers.reads` alone until 4.0 and rename only the declarations.
-- **Is `peers` final?** Recommended yes, provided presence takes a different word.
-- **Does `PeersMap` earn a second exported name?** It is one alias. The alternative is documenting `helpers.peers` as typed by something called `ReadsMap` for a whole major.
-- **Should the bundled compiler's messages mention both names?** `Use Stator.machines([...])` is wrong advice on a 3.0 project open in a newer extension. A parenthetical (`Stator.reads before 3.x`) costs a few words.
+- **Hand-built helper stubs fail typecheck, accepted.** A test that calls a selector or guard directly with `{ reads: stub }` typed as `ActionHelpers` (`examples/weather/tests/panels.test.ts`) fails once `ActionHelpers` has `peers`. Runtime is unaffected. PR 1's changeset states it and the fix (`{ peers: stub, reads: stub }`, or a cast).
+- **`peers` is final.** It shipped in PR 1. Presence, when it is designed, takes a different word.
+- **`PeersMap` is exported, `ReadsMap` is its deprecated alias.** As PR 1 shipped it (`engine/types.ts`). The route half uses `PeersMap` for a data handler's `{ machines }` (`QueryRouteHelpers`, `server/routing.ts`).
+- **The bundled compiler names both spellings where its advice depends on the release.** The extension can be newer than the project, so `Use Stator.machines([...]) (Stator.reads before 3.1)`. Messages about a call the author wrote name the spelling they used, and none warns about `Stator.reads`.
 
 ## Implementation Notes
 
@@ -116,11 +118,14 @@ Three PRs. Changesets: minor for the first two, none for the third.
 **PR 2, the route half (`machines`), the deprecation reporting.**
 
 - `packages/stator/src/server/routing.ts`
-- `packages/stator/src/compiler/compile.ts`, `compiler/lower.ts`, `compiler/virtual-code.ts` (comments only)
+- `packages/stator/src/compiler/compile.ts`, `compiler/lower.ts`, `compiler/render-time-branch.ts`, `compiler/virtual-code.ts` (comments only)
 - `packages/stator/src/editor.ts`
 - `packages/stator/src/cli/commands/check.ts`
-- `packages/language-server/src/diagnostics.ts` (comment), `packages/language-server/tests/diagnostics.test.ts` (asserts the message text), `packages/language-server/tests/language-plugin.test.ts`
-- Tests: `tests/compiler-route.test.ts`, `tests/compiler-diagnostics.test.ts`, `tests/compiler-virtual-code.test.ts`, `tests/virtual-code-typecheck.test.ts`, `tests/check.test.ts` (the warning, located in a `.stator` and in a `.ts`), `tests/data-route-reads-typing.test-d.ts`, and the contract fingerprint test unchanged.
+- `packages/language-server/tests/diagnostics.test.ts` (its existing message assertion passes unchanged, since a misplaced call's message names the spelling used), `packages/language-server/tests/language-plugin.test.ts`
+- Docs: `reference/server.md`, `reference/cli.md`, `concepts/the-stator-file.md` (the new names, the old ones as deprecated); no example switches.
+- Tests: `tests/route-machines-aliases.test.ts` and `.test-d.ts` (all three definers, both spellings, neither, both-set throws, one shared array is not both), `tests/compiler-route.test.ts` (the emitted config is now `machines:`; that one assertion changed), `tests/virtual-code-typecheck.test.ts` (project ambient types `Stator.machines`, bundled does not, `Stator.reads` carries the tag), `tests/check.test.ts` (the warning, located in a `.stator` and in a `.ts`, for every deprecated spelling; nothing for the new ones or for an app's own deprecations), `tests/data-route-reads-typing.test-d.ts`, language-server tests; the contract fingerprint test and `tests/engine-hash.test.ts` unchanged.
+
+Not in this change: PR 3, the sweep of examples, docs, fixtures and READMEs to the new names, which waits for 3.1 on npm and is mechanical.
 
 **PR 3, the sweep, after publish.** Generated by `scripts/rename-reads.mjs`; regenerate instead of rebasing.
 

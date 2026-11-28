@@ -62,17 +62,20 @@ Not exported here. A machine is defined with `defineMachine` from [`@statorjs/st
 function defineRoute(config: DefineRouteConfig): RouteDefinition
 
 interface DefineRouteConfig {
-  reads: MachineDef[]
+  machines?: MachineDef[]   // 3.1+
+  reads?: MachineDef[]      // deprecated: the old name of machines, removed in 4.0
   render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
   live?: boolean
 }
 ```
 
-Defines a GET page. `reads` declares the machines the page renders from; `render` receives a context keyed by machine name plus a reserved `response` object (`status`, `headers`, and a `cookies.set`/`cookies.delete` helper) for response-level concerns. `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query`, and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`).
+Defines a GET page. `machines` declares the machines the page renders from; `render` receives a context keyed by machine name plus a reserved `response` object (`status`, `headers`, and a `cookies.set`/`cookies.delete` helper) for response-level concerns. `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query`, and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`).
 
-Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `reads` machines change — from any session, not just the viewer's own POSTs. Without it, the route operates purely on request/response.
+Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `machines` change — from any session, not just the viewer's own POSTs. Without it, the route operates purely on request/response.
 
 `RouteDefinition`, `RouteRequest`, `RouteRenderContext`, `RouteResponseContext`, and `RouteCookieOptions` are all exported.
+
+**`machines` is the new name for `reads`** (3.1), on `defineRoute`, `defineApiRoute` and `defineDataRoute` alike, and `Stator.machines([...])` is the new name for `Stator.reads([...])` in a `.stator` route. The old names keep working through 3.x with the same meaning, are marked `@deprecated` (struck through in the editor, and listed with file and line by `stator check`), and are removed in 4.0. Declaring both `machines` and `reads` on one route throws when the route is defined. The definitions carry the list as `machines` and, until 4.0, as `reads`.
 
 ## defineApiRoute
 
@@ -83,7 +86,8 @@ function defineApiRoute(config: DefineQueryRouteConfig): QueryRouteDefinition  /
 
 interface DefineApiRouteConfig {
   maxBodyBytes?: number   // largest request body, in bytes; overrides requests.maxBodyBytes
-  reads?: MachineDef[]
+  machines?: MachineDef[] // 3.1+
+  reads?: MachineDef[]    // deprecated: the old name of machines, removed in 4.0
   handler: (request: RouteRequest, helpers: ApiRouteHelpers) => ApiRouteResult | Promise<ApiRouteResult>
 }
 
@@ -92,7 +96,7 @@ interface DefineQueryRouteConfig extends DefineDataRouteConfig {
 }
 ```
 
-Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `reads` graph.
+Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `machines` graph.
 
 `maxBodyBytes` caps this route's request body for its method, overriding `requests.maxBodyBytes` in [config](/reference/config/) up or down; `Infinity` accepts any size, and anything else that is not a positive number throws when the route is defined. A body over the limit is answered `413` whatever the handler does: a declared `Content-Length` over it is refused before the handler runs, and a chunked body makes the handler's read (`request.formData()`, `json()`, `text()`, `arrayBuffer()`, or `request.raw`) reject with a **`BodyTooLargeError`** (`name: 'BodyTooLargeError'`, `limit: number`, exported from `@statorjs/stator/server`). The handler can let it throw. A data route has no `maxBodyBytes`: a GET has no body.
 
@@ -119,13 +123,14 @@ Related exports: `ApiRouteDefinition`, `ApiRouteHelpers`, `BodyTooLargeError`, `
 function defineDataRoute(config: DefineDataRouteConfig): QueryRouteDefinition
 
 interface DefineDataRouteConfig {
-  reads?: MachineDef[]
+  machines?: MachineDef[]   // 3.1+
+  reads?: MachineDef[]      // deprecated: the old name of machines, removed in 4.0
   handler: (request: RouteRequest, helpers: QueryRouteHelpers) => QueryRouteResult | Promise<QueryRouteResult>
   revision?: () => string | number | Promise<string | number>
 }
 ```
 
-Defines a read-only **data route**, exported as `GET`. The handler receives `helpers.machines` (read proxies keyed by machine name and typed off `reads`, the same shape a page render context uses) and no `dispatch`. A plain return value is served as JSON; a string takes its `Content-Type` from the URL's extension; a raw `Response` passes through verbatim. Synthesized responses carry a strong `ETag` and answer `If-None-Match` with 304. `revision` is a cheap fingerprint of everything the body depends on: when set, the `ETag` derives from it and a matching `If-None-Match` is answered 304 without running the handler. There is no `method` field (the export is `GET`) and no `maxBodyBytes` (a GET has no body). Exported under any other name, discovery rejects it. See the [API routes guide](/guides/api-routes/#data-get-routes).
+Defines a read-only **data route**, exported as `GET`. The handler receives `helpers.machines` (read proxies keyed by machine name and typed off `machines`, the same shape a page render context uses) and no `dispatch`. A plain return value is served as JSON; a string takes its `Content-Type` from the URL's extension; a raw `Response` passes through verbatim. Synthesized responses carry a strong `ETag` and answer `If-None-Match` with 304. `revision` is a cheap fingerprint of everything the body depends on: when set, the `ETag` derives from it and a matching `If-None-Match` is answered 304 without running the handler. There is no `method` field (the export is `GET`) and no `maxBodyBytes` (a GET has no body). Exported under any other name, discovery rejects it. See the [API routes guide](/guides/api-routes/#data-get-routes).
 
 ```ts title="routes/cart.json.ts"
 import { defineDataRoute } from '@statorjs/stator/server'

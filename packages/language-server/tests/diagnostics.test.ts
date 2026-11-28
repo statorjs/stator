@@ -57,6 +57,35 @@ describe('stator semantic diagnostics', () => {
     assert.equal(statorDiagnostics(src, '/app/templates/page.stator').length, 1)
   })
 
+  it('accepts Stator.machines and Stator.reads in a route, with no deprecation warning', () => {
+    // The bundled compiler may be newer than the project: a 3.0 project has
+    // only Stator.reads, so warning about it here would be wrong advice.
+    // `stator check` and the project's own types report the deprecation.
+    for (const macro of ['machines', 'reads']) {
+      const src = ['---', `const [m] = Stator.${macro}([])`, '---', '<div>x</div>', ''].join('\n')
+      assert.deepStrictEqual(statorDiagnostics(src, '/app/routes/page.stator'), [])
+    }
+  })
+
+  it('flags Stator.machines in a component, naming the spelling used', () => {
+    const src = ['---', 'const [m] = Stator.machines([])', '---', '<div>x</div>', ''].join('\n')
+    const [d] = statorDiagnostics(src, '/app/templates/widget.stator')
+    assert.ok(d!.message.includes('Stator.machines() is only available in a route page'))
+    assert.equal(d!.range.start.line, 1)
+  })
+
+  it('names both spellings where advice depends on the release', () => {
+    const src = [
+      '---',
+      'const { x } = Stator.props<{ x: number }>()',
+      '---',
+      '<p>{x}</p>',
+      '',
+    ].join('\n')
+    const [d] = statorDiagnostics(src, '/app/routes/page.stator')
+    assert.ok(d!.message.includes('Use Stator.machines([...]) (Stator.reads before 3.1)'))
+  })
+
   it('anchors coarse-location errors at the top of the file instead of dropping them', () => {
     // Client tag↔class name mismatches only know the file, not a token —
     // they surface at 0:0 rather than disappearing.

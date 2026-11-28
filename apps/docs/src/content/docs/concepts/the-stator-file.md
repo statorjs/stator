@@ -27,7 +27,7 @@ Only the body is required. A pure presentational component is just a body; a rou
 The `---` fences hold server-side setup: imports (machines are imported **type-only** in components), and the `Stator.*` markers that the compiler rewrites:
 
 - **`Stator.props<P>()`** — a component's typed props. `const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()`.
-- **`Stator.reads([...])`** — a route's live machine instances, in order. Routes only.
+- **`Stator.machines([...])`** — a route's live machine instances, in order. Routes only. 3.1+; before 3.1 it is `Stator.reads([...])`, which keeps working through 3.x as a deprecated alias and is removed in 4.0. A fence uses one or the other, not both.
 - **`Stator.request` / `Stator.response`** — a route's request context and response surface (status, headers, cookies). Routes only.
 
 The compiler enforces which markers are legal in which kind of file: `Stator.props` in a component, the route markers in a route, and it errors if you cross them.
