@@ -6,7 +6,8 @@
  *
  * - **Wire** subscribes to the public `stator:*` CustomEvent contract the
  *   client runtime dispatches on `window` and renders one row per outgoing
- *   event (↑) and per incoming patch batch (↓), plus a brief flash on each
+ *   event (↑) and per incoming patch batch (↓), a row per failure (✕) and
+ *   per refusal (⊘, with the refusal's code), plus a brief flash on each
  *   patched element.
  * - **Machines** fetches `/@stator/inspect` — the dev server's cookie-scoped
  *   state endpoint — into a master-detail view: a nav listing every machine
@@ -489,6 +490,26 @@ function mount(): void {
         <span class="stator-inspector-machine">${escapeHtml(machine ?? 'form')}</span>
         <span class="stator-inspector-event-type">${escapeHtml(phase)}</span>
         <span class="stator-inspector-params">${escapeHtml(params)}</span>
+      </div>`,
+      (e as CustomEvent).detail,
+    )
+  })
+
+  // A refusal is an answer, not a failure: its own row, with the code the
+  // guard gave (none for a bare `committed: false`).
+  window.addEventListener('stator:dispatch-refused', (e: Event) => {
+    const { machine, event, refusal, timestamp } = (e as CustomEvent).detail
+    const reason = refusal
+      ? escapeHtml(refusal.code)
+      : '<span class="stator-inspector-dim">no reason</span>'
+    addEntry(
+      'up',
+      `<div class="stator-inspector-summary">
+        <span class="stator-inspector-time">${fmtTime(timestamp)}</span>
+        <span class="stator-inspector-arrow">⊘</span>
+        <span class="stator-inspector-machine">${escapeHtml(machine)}</span>
+        <span class="stator-inspector-event-type">${escapeHtml(event?.type)} refused</span>
+        <span class="stator-inspector-params">${reason}</span>
       </div>`,
       (e as CustomEvent).detail,
     )

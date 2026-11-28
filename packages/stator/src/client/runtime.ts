@@ -23,7 +23,9 @@ import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
 import {
+  answerOf,
   emitDispatchError,
+  emitDispatchRefused,
   errorMessageOf,
   fetchWithTimeout,
   pageLayout,
@@ -387,6 +389,10 @@ async function dispatchEvent(
     if (!result.ok) return
     // A 200, or a 422 that carries a refusal: both are envelopes.
     applyEnvelope(result.envelope)
+    // An answer that did not commit is reported, not dropped: a template send
+    // has no caller, so the window event is how the page learns of it.
+    const { committed, refusal } = answerOf(result)
+    if (!committed) emitDispatchRefused(descriptor, refusal)
   } finally {
     if (el) endPending(el)
   }

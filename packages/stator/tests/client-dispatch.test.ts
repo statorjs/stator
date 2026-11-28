@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it, mock } from 'node:test'
 import { dispatch } from '../src/client/dispatch.ts'
 import type { AnyMachineDef } from '../src/engine/index.ts'
-import { stubGlobal, unstubAllGlobals } from './helpers/mocks.ts'
+import { advanceTimersAsync, stubGlobal, unstubAllGlobals, useFakeTimers } from './helpers/mocks.ts'
 
 /** The identity stub a browser bundle sees for a server-machine import
  *  (see vite/stub.ts) — dispatch only reads `.name`. */
@@ -11,6 +11,7 @@ const Cart = { name: 'CartMachine' } as AnyMachineDef
 
 afterEach(() => {
   unstubAllGlobals()
+  mock.timers.reset()
 })
 
 function stubFetch(response: () => Promise<Response>) {
@@ -194,7 +195,12 @@ describe('client dispatch (island → server wire)', () => {
       const errSpy = mock.method(console, 'error', () => {})
       try {
         const result = await dispatch(Cart, { type: 'ADD' } as never)
-        assert.deepStrictEqual(result, { ok: true, committed: false, patchCount: 0 })
+        assert.deepStrictEqual(result, {
+          ok: true,
+          committed: false,
+          patchCount: 0,
+          refusal: { code: 'full', message: 'No seats left.' },
+        })
         assert.deepStrictEqual(errors.seen, [])
         assert.equal(errSpy.mock.callCount(), 0)
         assert.equal(spy.mock.callCount(), 1)
@@ -346,6 +352,212 @@ describe('client dispatch (island → server wire)', () => {
       } finally {
         pushSpy.mock.restore()
         errSpy.mock.restore()
+      }
+    })
+  })
+
+  /** The refusal spec's result table ("The client"), one test per row: the
+   *  resolved result and which window event fires. */
+  describe('the result table, row by row', () => {
+    const issue = { path: ['email'], message: 'That email is already on the roster.' }
+
+    /** Dispatch against a stubbed answer; collect both window events. */
+    async function run(answer: (url?: string, init?: RequestInit) => Promise<Response>) {
+      stubFetch(answer as () => Promise<Response>)
+      const refused: unknown[] = []
+      const errors: unknown[] = []
+      const onRefused = (e: Event) => refused.push((e as CustomEvent).detail)
+      const onError = (e: Event) => errors.push((e as CustomEvent).detail)
+      window.addEventListener('stator:dispatch-refused', onRefused)
+      window.addEventListener('stator:dispatch-error', onError)
+      const errSpy = mock.method(console, 'error', () => {})
+      const warnSpy = mock.method(console, 'warn', () => {})
+      try {
+        const result = await dispatch(Cart, { type: 'REGISTER', email: 'a@b.c' } as never)
+        return { result, refused, errors }
+      } finally {
+        errSpy.mock.restore()
+        warnSpy.mock.restore()
+        window.removeEventListener('stator:dispatch-refused', onRefused)
+        window.removeEventListener('stator:dispatch-error', onError)
+      }
+    }
+
+    /** The detail fields a test can predict (the timestamp it cannot). */
+    function withoutTimestamp(details: unknown[]): unknown[] {
+      return details.map((d) => {
+        const { timestamp, ...rest } = d as { timestamp: unknown }
+        assert.equal(typeof timestamp, 'number')
+        return rest
+      })
+    }
+
+    it('200, committed: ok, committed, no refusal, no window event', async () => {
+      const { result, refused, errors } = await run(async () =>
+        Response.json({ patches: [], committed: true }),
+      )
+      assert.deepStrictEqual(result, { ok: true, committed: true, patchCount: 0 })
+      assert.deepStrictEqual(refused, [])
+      assert.deepStrictEqual(errors, [])
+    })
+
+    it('200, bare committed: false: ok, not committed, no refusal; dispatch-refused with no refusal', async () => {
+      const { result, refused, errors } = await run(async () =>
+        Response.json({ patches: [], committed: false }),
+      )
+      assert.deepStrictEqual(result, { ok: true, committed: false, patchCount: 0 })
+      assert.equal('refusal' in result, false)
+      assert.deepStrictEqual(withoutTimestamp(refused), [
+        { machine: 'CartMachine', event: { type: 'REGISTER', email: 'a@b.c' } },
+      ])
+      assert.equal('refusal' in (refused[0] as object), false)
+      assert.deepStrictEqual(errors, [])
+    })
+
+    it('a 200 never carries a refusal, even if its body has one', async () => {
+      const { result, refused } = await run(async () =>
+        Response.json({ patches: [], committed: false, refusal: { code: 'full' } }),
+      )
+      assert.deepStrictEqual(result, { ok: true, committed: false, patchCount: 0 })
+      assert.equal('refusal' in (refused[0] as object), false)
+    })
+
+    it('422 with a refusal: ok, not committed, the refusal; dispatch-refused with it', async () => {
+      const refusal = { code: 'duplicate', message: 'Already registered.', issues: [issue] }
+      const { result, refused, errors } = await run(async () =>
+        Response.json({ patches: [], directives: [], committed: false, refusal }, { status: 422 }),
+      )
+      assert.deepStrictEqual(result, { ok: true, committed: false, patchCount: 0, refusal })
+      assert.deepStrictEqual(withoutTimestamp(refused), [
+        { machine: 'CartMachine', event: { type: 'REGISTER', email: 'a@b.c' }, refusal },
+      ])
+      assert.deepStrictEqual(errors, [])
+    })
+
+    it('422 with a code only: the refusal is just the code', async () => {
+      const { result, refused } = await run(async () =>
+        Response.json(
+          { patches: [], committed: false, refusal: { code: 'full' } },
+          { status: 422 },
+        ),
+      )
+      assert.deepStrictEqual(result.refusal, { code: 'full' })
+      assert.partialDeepStrictEqual(refused, [{ refusal: { code: 'full' } }])
+    })
+
+    for (const status of [400, 403, 404, 413, 401]) {
+      it(`${status} with a JSON error: not ok, error with the message; dispatch-error only`, async () => {
+        const { result, refused, errors } = await run(async () =>
+          Response.json({ error: `said ${status}` }, { status }),
+        )
+        assert.deepStrictEqual(result, {
+          ok: false,
+          committed: false,
+          patchCount: 0,
+          error: { phase: 'http', status, message: `said ${status}` },
+        })
+        assert.equal(result.refusal, undefined)
+        assert.deepStrictEqual(refused, [])
+        assert.partialDeepStrictEqual(errors, [
+          { machine: 'CartMachine', phase: 'http', status, message: `said ${status}` },
+        ])
+      })
+    }
+
+    it('422 with no refusal in the body: not ok, error 422 with the message; dispatch-error only', async () => {
+      const { result, refused, errors } = await run(async () =>
+        Response.json({ error: 'not admitted to this route' }, { status: 422 }),
+      )
+      assert.deepStrictEqual(result, {
+        ok: false,
+        committed: false,
+        patchCount: 0,
+        error: { phase: 'http', status: 422, message: 'not admitted to this route' },
+      })
+      assert.deepStrictEqual(refused, [])
+      assert.equal(errors.length, 1)
+    })
+
+    it('5xx, or a non-2xx with a non-JSON body: not ok, error with the status only; dispatch-error only', async () => {
+      for (const res of [
+        () => new Response('Internal Server Error', { status: 500 }),
+        () => new Response('<html>Bad gateway</html>', { status: 502 }),
+        () => new Response('<html>nope</html>', { status: 403 }),
+      ]) {
+        const { result, refused, errors } = await run(async () => res())
+        const status = res().status
+        assert.deepStrictEqual(result, {
+          ok: false,
+          committed: false,
+          patchCount: 0,
+          error: { phase: 'http', status },
+        })
+        assert.deepStrictEqual(refused, [])
+        assert.equal(errors.length, 1)
+      }
+    })
+
+    it('2xx with a body that is not a JSON object: malformed response body; dispatch-error only', async () => {
+      const { result, refused, errors } = await run(async () => new Response('ok', { status: 200 }))
+      assert.deepStrictEqual(result, {
+        ok: false,
+        committed: false,
+        patchCount: 0,
+        error: { phase: 'http', status: 200, message: 'malformed response body' },
+      })
+      assert.deepStrictEqual(refused, [])
+      assert.equal(errors.length, 1)
+    })
+
+    it('network failure after two retries: phase network; dispatch-error only', async () => {
+      useFakeTimers()
+      const pending = run(async () => {
+        throw new TypeError('network down')
+      })
+      await advanceTimersAsync(1_300)
+      const { result, refused, errors } = await pending
+      assert.deepStrictEqual(result, {
+        ok: false,
+        committed: false,
+        patchCount: 0,
+        error: { phase: 'network' },
+      })
+      assert.deepStrictEqual(refused, [])
+      assert.equal(errors.length, 1)
+    })
+
+    it('timeout after two retries: phase timeout; dispatch-error only', async () => {
+      useFakeTimers()
+      const pending = run(
+        (_url, init) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener('abort', () => rej(new Error('aborted')))
+          }),
+      )
+      await advanceTimersAsync(35_000)
+      const { result, refused, errors } = await pending
+      assert.deepStrictEqual(result, {
+        ok: false,
+        committed: false,
+        patchCount: 0,
+        error: { phase: 'timeout' },
+      })
+      assert.deepStrictEqual(refused, [])
+      assert.equal(errors.length, 1)
+    })
+
+    it('refusal and error are never both present', async () => {
+      const answers = [
+        async () => Response.json({ committed: true }),
+        async () => Response.json({ committed: false }),
+        async () => Response.json({ committed: false, refusal: { code: 'x' } }, { status: 422 }),
+        async () => Response.json({ error: 'no' }, { status: 403 }),
+        async () => Response.json({ error: 'no' }, { status: 422 }),
+      ]
+      for (const answer of answers) {
+        const { result } = await run(answer)
+        assert.ok(result.refusal === undefined || result.error === undefined)
+        if (result.refusal) assert.equal(result.committed, false)
       }
     })
   })

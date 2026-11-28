@@ -238,6 +238,74 @@ describe('delegated dispatch (data-event-* → /__events)', () => {
     assert.equal(btn.hasAttribute('data-stator-pending'), false)
   })
 
+  it('a template send answered 422 fires dispatch-refused with the refusal, no dispatch-error, and clears pending', async () => {
+    document.body.innerHTML = `<button data-event-click='${DESCRIPTOR}'>go</button>`
+    init()
+    const refusal = { code: 'full', message: 'No seats left.' }
+    const d = deferred<Response>()
+    stubGlobal(
+      'fetch',
+      mock.fn(() => d.promise),
+    )
+    const refused = listen('stator:dispatch-refused')
+    const errors = listen('stator:dispatch-error')
+
+    const btn = document.querySelector('button')!
+    btn.click()
+    assert.equal(btn.hasAttribute('data-stator-pending'), true)
+    d.resolve(Response.json({ patches: [], committed: false, refusal }, { status: 422 }))
+    await flush()
+
+    assert.equal(refused.length, 1)
+    const detail = refused[0] as Record<string, unknown>
+    assert.deepStrictEqual(
+      { ...detail, timestamp: 0 },
+      { machine: 'CartMachine', event: { type: 'ADD' }, refusal, timestamp: 0 },
+    )
+    assert.equal(typeof detail.timestamp, 'number')
+    assert.deepStrictEqual(errors, [])
+    assert.equal(btn.hasAttribute('data-stator-pending'), false)
+  })
+
+  it('a template send answered with a bare committed: false fires dispatch-refused with no refusal', async () => {
+    document.body.innerHTML = `<button data-event-click='${DESCRIPTOR}'>go</button>`
+    init()
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [], committed: false })),
+    )
+    const refused = listen('stator:dispatch-refused')
+    const errors = listen('stator:dispatch-error')
+
+    const btn = document.querySelector('button')!
+    btn.click()
+    await flush()
+
+    assert.partialDeepStrictEqual(refused, [{ machine: 'CartMachine', event: { type: 'ADD' } }])
+    assert.equal('refusal' in (refused[0] as object), false)
+    assert.deepStrictEqual(errors, [])
+    assert.equal(btn.hasAttribute('data-stator-pending'), false)
+  })
+
+  it('a committed template send and a failed one fire no dispatch-refused', async () => {
+    document.body.innerHTML = `<button data-event-click='${DESCRIPTOR}'>go</button>`
+    init()
+    const refused = listen('stator:dispatch-refused')
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [], committed: true })),
+    )
+    document.querySelector('button')!.click()
+    await flush()
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ error: 'nope' }, { status: 403 })),
+    )
+    document.querySelector('button')!.click()
+    await flush()
+    assert.deepStrictEqual(refused, [])
+  })
+
   it('aborts a hung POST at the deadline and emits phase timeout', async () => {
     useFakeTimers()
     document.body.innerHTML = `<button data-event-click='${DESCRIPTOR}'>go</button>`
