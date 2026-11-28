@@ -47,7 +47,7 @@ button[data-stator-pending] {
 }
 ```
 
-You never toggle a loading flag yourself — the attribute is runtime-owned, counted across rapid dispatches, and cleared on every failure path. Failure handling is built in too: a network drop or timeout retries twice with backoff, and every dispatch carries an idempotency key, so a retry whose first attempt actually landed replays the original response instead of adding to the cart twice. If the request still can't get through, a `stator:dispatch-error` event fires on `window` and the dev inspector shows it as a row. Try it — set DevTools Network to "Slow 3G" and click "Add to cart."
+You never toggle a loading flag yourself — the attribute is runtime-owned, counted across rapid dispatches, and cleared on every failure path. Failure handling is built in too: a network drop or timeout retries twice with backoff, and every dispatch carries an idempotency key, so a retry whose first attempt actually landed replays the original response instead of adding to the cart twice. If the request still can't get through, a `stator:dispatch-error` event fires from the button and bubbles up to `window`, and the dev inspector shows it as a row. An event the cart answered but did not commit, because a guard said no or its current state doesn't handle the event, fires `stator:dispatch-refused` instead; [When an event doesn't go through](/guides/event-failures/) shows how to turn both into a message. Try it — set DevTools Network to "Slow 3G" and click "Add to cart."
 
 ## The wire patch
 

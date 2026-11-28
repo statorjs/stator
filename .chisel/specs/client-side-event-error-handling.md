@@ -1,6 +1,6 @@
 ---
 title: Client-side event error handling
-status: in-progress
+status: shipped
 created: 2026-11-22
 updated: 2026-11-28
 area: client
@@ -393,7 +393,7 @@ Three small PRs for 3.1, after [[refused-dispatch-reasons]] PR 1 (the transport)
 
 If the attribute is declined, PR B is `emitFrom` and its four tests.
 
-**PR C — docs (M).** A guide section "When an event doesn't go through" in `guides/dispatching-events.md` (or its own page under Guides): the result table from the reasons spec, the island branch, the attribute with the `:has()` sample, the toast recipe, the scope recipe, and a paragraph on what none of them catch (divergence, island faults, connection state). `tutorial/05-handling-events.md`: its failure paragraph gains the attribute. Style `data-stator-failed` in the four examples that style `data-stator-pending` (`apps/store`, `desksmith`, `live-poll`, `weather`), in the post-release example sweep. `examples/registration`: `UNSENT` reads `error.phase`.
+**PR C — docs (M).** As written (`docs/when-an-event-does-not-go-through`): a guide page, `guides/event-failures.md` ("When an event doesn't go through"), linked from `guides/dispatching-events.md` and from the docs contents page. It has the outcome table (the reasons spec's result table, by outcome), the island branch with a client machine that shows a refusal's `code`, `message` and `issues`, the two bubbling events with their `detail` shapes, the page-level toast recipe (a `window` listener in a layout island), the scope recipe (an island that listens on its parent element and calls `stopPropagation()`), and a section on what none of them catch (`stator:patch-error`, island faults, connection state). `tutorial/05-handling-events.md`: its failure paragraph says the event bubbles from the button and names `stator:dispatch-refused`, with a link to the page. Not written, because the attribute was parked: the `data-stator-failed` sample and its `:has()` CSS, and styling it in the examples. `examples/registration`'s `UNSENT` reading `error.phase` is left to the registration change.
 
 Nothing here changes the engine, the server or the wire.
 
@@ -407,4 +407,4 @@ ROADMAP entries to add when this is accepted: under Primitives, "Scoped event er
 
 ## Status (2026-11-28)
 
-In progress. Built from the decision record's "In 3.1" list: `dispatch()` never rejects (#289, #290), a refusal is detected by its body (#289), the per-patch `try` with `stator:patch-error` (#290), and the failure events fired from the sending element with `bubbles: true` (`feat/bubbling-dispatch-events`, PR B without the attribute). Remaining from that list, both server-side and owned by [[refused-dispatch-reasons]] PR 3: the replay cache keeping the status, and a 422 on `/__events` logging at `debug`. PR C (docs) is in the implementation notes but not in the decision record's list, and is not started.
+Shipped. Everything the decision record put "In 3.1" is built: `dispatch()` never rejects (#289, #290), a refusal is detected by its body (#289), the per-patch `try` with `stator:patch-error` (#290), the replay cache keeping the status and a 422 on `/__events` logging at `debug` (#304, `server/event-dedupe.ts`, `server/http.ts`), and the failure events fired from the sending element with `bubbles: true` (#300, PR B without the attribute). PR C, the docs, is `docs/when-an-event-does-not-go-through`, as described under Implementation Notes. `data-stator-failed` stays parked with its trigger (Open Questions).
