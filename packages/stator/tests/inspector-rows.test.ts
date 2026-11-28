@@ -88,4 +88,33 @@ describe('dev inspector', () => {
     )
     assert.ok(!lines.some((l) => l.startsWith('reads ')))
   })
+
+  /** The summary text of the newest wire row. */
+  function newestRow(): string {
+    const row = shadow.querySelector('.stator-inspector-body .stator-inspector-summary')
+    return (row?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  }
+
+  it('lists a refusal as its own row with the code', () => {
+    window.dispatchEvent(
+      new CustomEvent('stator:dispatch-refused', {
+        detail: {
+          machine: 'Cart',
+          event: { type: 'CHECKOUT' },
+          refusal: { code: 'empty', message: 'The cart is empty.' },
+          timestamp: Date.now(),
+        },
+      }),
+    )
+    assert.match(newestRow(), /⊘ Cart CHECKOUT refused empty$/)
+  })
+
+  it('lists a bare refusal with no reason', () => {
+    window.dispatchEvent(
+      new CustomEvent('stator:dispatch-refused', {
+        detail: { machine: 'Cart', event: { type: 'CHECKOUT' }, timestamp: Date.now() },
+      }),
+    )
+    assert.match(newestRow(), /⊘ Cart CHECKOUT refused no reason$/)
+  })
 })

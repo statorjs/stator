@@ -9,13 +9,23 @@
  * `stator:dispatch-error` CustomEvent fires on window once per dispatch when
  * the failure is final.
  *
+ * Refusal contract: an answer that did not commit (a 422 with a refusal, or a
+ * 200 with `committed: false`) is not a failure. Both callers fire
+ * `stator:dispatch-refused` for it through `emitDispatchRefused`, after the
+ * envelope is applied; it never fires `stator:dispatch-error`.
+ *
  * Observability: `postEvent` fires `stator:event-sent` once per dispatch and
  * `stator:patches-received` when an envelope arrives, so both callers (a
  * template send and an island `dispatch()`) show in the inspector alike.
  */
 
+import type { Refusal } from '../engine/index.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { clientId } from './client-id.ts'
+
+/** The `/__events` answer as the client reads it: the wire envelope, and on a
+ *  422 the `refusal` the machine gave (only ever with `committed: false`). */
+export type EventEnvelope = WireEnvelope & { refusal?: Refusal }
 
 /** App-level deadline for event POSTs — browsers' own connection timeouts are
  *  far too long to leave an interaction hanging on a flaky link. */
@@ -55,6 +65,35 @@ export function emitDispatchError(
   emit('stator:dispatch-error', { ...context, ...error, timestamp: Date.now() })
 }
 
+/** Fire `stator:dispatch-refused` for an answered event that did not commit.
+ *  `refusal` is present only when the machine's guard gave a reason (a 422);
+ *  a bare `committed: false` fires with no `refusal` key. */
+export function emitDispatchRefused(
+  context: { machine: string; event: { type: string } },
+  refusal: Refusal | undefined,
+): void {
+  emit('stator:dispatch-refused', {
+    machine: context.machine,
+    event: context.event,
+    ...(refusal !== undefined ? { refusal } : {}),
+    timestamp: Date.now(),
+  })
+}
+
+/** What an answered event did. A 422 carrying a refusal never committed and is
+ *  the only answer with a `refusal`; a 200 committed unless its envelope says
+ *  `committed: false` (an envelope without the field is a pre-3.0 answer). */
+export function answerOf(answer: { status: 200 | 422; envelope: EventEnvelope }): {
+  committed: boolean
+  refusal?: Refusal
+} {
+  if (answer.status === 422) {
+    const { refusal } = answer.envelope
+    return refusal !== undefined ? { committed: false, refusal } : { committed: false }
+  }
+  return { committed: answer.envelope.committed ?? true }
+}
+
 /** `fetch` with the app-level deadline applied via AbortController. */
 export async function fetchWithTimeout(input: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController()
@@ -85,7 +124,7 @@ export function pagePattern(): string | null | undefined {
 /** `status` is 200 for any 2xx. A 422 is an answer only when its body carries
  *  a refusal; any other 422 is a failed request. */
 export type PostEventResult =
-  | { ok: true; status: 200 | 422; envelope: WireEnvelope }
+  | { ok: true; status: 200 | 422; envelope: EventEnvelope }
   | { ok: false; error: DispatchError }
 
 /** A response body parsed once: the JSON value, or `undefined` when the body
@@ -197,16 +236,16 @@ export async function postEvent(
     const parsed = parseBody(text)
     if (res.ok) {
       if (isObject(parsed)) {
-        received(parsed as WireEnvelope)
-        return { ok: true, status: 200, envelope: parsed as WireEnvelope }
+        received(parsed as EventEnvelope)
+        return { ok: true, status: 200, envelope: parsed as EventEnvelope }
       }
       error = { phase: 'http', status: res.status, message: 'malformed response body' }
       console.error('stator: malformed response body', res.status, text)
       break
     }
     if (res.status === 422 && carriesRefusal(parsed)) {
-      received(parsed as WireEnvelope)
-      return { ok: true, status: 422, envelope: parsed as WireEnvelope }
+      received(parsed as EventEnvelope)
+      return { ok: true, status: 422, envelope: parsed as EventEnvelope }
     }
     const message = errorStringOf(parsed)
     error = { phase: 'http', status: res.status, ...(message !== undefined ? { message } : {}) }
