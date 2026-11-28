@@ -1,4 +1,4 @@
-import type { SendResult } from '../engine/index.ts'
+import type { RefusalOf, SendResult } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { assertBodyLimit } from './body-limit.ts'
@@ -177,8 +177,12 @@ export interface ApiRouteHelpers {
    *  fires cross-machine subscriptions. The machine must be in the route's
    *  loaded graph (its `reads`, transitively). Answers `{ committed }`, plus
    *  `refusal` when the machine's guard refused with a reason; what the
-   *  reason becomes (a JSON field, a 422) is the handler's call. */
-  dispatch: <D extends AnyMachineDef>(machine: D, event: EventOf<D>) => Promise<SendResult>
+   *  reason becomes (a JSON field, a 422) is the handler's call. The
+   *  refusal's `code` is typed by the machine's `refusals:` vocabulary. */
+  dispatch: <D extends AnyMachineDef>(
+    machine: D,
+    event: EventOf<D>,
+  ) => Promise<SendResult<RefusalOf<D>>>
   /** Rotate the session id — the fixation defense for privilege changes.
    *  Call on login (state moves to a fresh id; the old id becomes worthless
    *  to anyone who captured it) and on logout with `{ clear: true }` (the

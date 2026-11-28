@@ -1,4 +1,4 @@
-import type { AnyMachineDef, EventOf, Refusal, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, Refusal, RefusalOf, SendResult } from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -13,13 +13,14 @@ import { fanOut } from './sse.ts'
  *
  * Typed like client dispatch: the machine is addressed by its imported def
  * and the event checks against its declared union. Answers `{ committed }`,
- * plus `refusal` when the machine's guard refused with a reason.
+ * plus `refusal` when the machine's guard refused with a reason; its `code`
+ * is typed by the machine's `refusals:` vocabulary.
  */
 export async function dispatchToApp<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventOf<D>,
-): Promise<SendResult> {
+): Promise<SendResult<RefusalOf<D>>> {
   const name = machine.name
   const handle = store.appInstance(name)
   if (!handle) {
@@ -53,7 +54,10 @@ export async function dispatchToApp<D extends AnyMachineDef>(
     // processed event from a guard-dropped duplicate.
     // A webhook can also answer a duplicate by the guard's code.
     const committed = touched.has(name)
-    return !committed && refusal ? { committed, refusal } : { committed }
+    // The vocabulary that narrows the code is type-level only (`refusals:`).
+    return (!committed && refusal ? { committed, refusal } : { committed }) as SendResult<
+      RefusalOf<D>
+    >
   } finally {
     runtime.dispose()
   }

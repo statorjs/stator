@@ -22,7 +22,7 @@ import { routeOfferedEvents } from '../build/offered-events.ts'
 import { routeCssMap, routeCssPath } from '../build/route-css.ts'
 import { sourceId } from '../build/source-id.ts'
 import { CompileError, compile, formatCompileError, regionResolverFor } from '../compiler/index.ts'
-import type { AnyMachineDef, EventOf, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
 import { findFreePort, installGracefulShutdown, printDevBanner } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
@@ -71,7 +71,10 @@ import { InMemoryStore } from './store.ts'
 export interface NativeDevApp {
   fetch: (request: Request) => Response | Promise<Response>
   readonly hono: Hono
-  dispatchToApp<D extends AnyMachineDef>(machine: D, event: EventOf<D>): Promise<SendResult>
+  dispatchToApp<D extends AnyMachineDef>(
+    machine: D,
+    event: EventOf<D>,
+  ): Promise<SendResult<RefusalOf<D>>>
   listen: (port: number) => Promise<{ port: number }>
   close: () => Promise<void>
 }

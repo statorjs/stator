@@ -4,7 +4,7 @@
  * island needs; these are also the symbols an author references directly.
  */
 
-export type { Refusal, RefusalIssue } from '../engine/index.ts'
+export type { Refusal, RefusalIssue, RefusalOf } from '../engine/index.ts'
 export { attrValue, setAttr } from '../wire/attr-value.ts'
 export { bind, bindSlot, effect } from './bind.ts'
 export type { DispatchResult } from './dispatch.ts'

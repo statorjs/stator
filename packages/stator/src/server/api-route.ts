@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { setCookie } from 'hono/cookie'
+import type { RefusalOf, SendResult } from '../engine/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
@@ -71,9 +72,13 @@ export async function runApiRoute(
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
           const committed = dispatched.touched.size > 0
-          return !committed && dispatched.refusal
-            ? { committed, refusal: dispatched.refusal }
-            : { committed }
+          // The engine records the code as a plain string; the vocabulary
+          // that narrows it is type-level only (`refusals:`).
+          return (
+            !committed && dispatched.refusal
+              ? { committed, refusal: dispatched.refusal }
+              : { committed }
+          ) as SendResult<RefusalOf<typeof machine>>
         },
         rotateSession: (opts) => {
           rotation = { clear: opts?.clear === true }

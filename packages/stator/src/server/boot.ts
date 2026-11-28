@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { AnyMachineDef, EventOf, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
 import type { StatorConfigData } from './context.ts'
 import type { ModuleLoader } from './discovery.ts'
 
@@ -23,7 +23,10 @@ const BOOT_BRAND = Symbol.for('stator.boot.definition')
 export interface BootContext {
   /** Feed an event into an APP-lifecycle machine — the bound `dispatchToApp`.
    *  Boot has no session, so it operates on the app plane only. */
-  dispatchToApp<D extends AnyMachineDef>(machine: D, event: EventOf<D>): Promise<SendResult>
+  dispatchToApp<D extends AnyMachineDef>(
+    machine: D,
+    event: EventOf<D>,
+  ): Promise<SendResult<RefusalOf<D>>>
   /** Curated framework config (the same view middleware sees via `stator(c)`):
    *  `origin`, `trustedOrigins`, `sameSite`, `cors`. No adapters or secret. */
   readonly config: StatorConfigData

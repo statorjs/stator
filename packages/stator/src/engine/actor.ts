@@ -10,13 +10,14 @@ import type {
   TransitionConfig,
 } from './types.ts'
 
-/** What one `send` did. */
-export interface SendResult {
+/** What one `send` did. `Code` is the machine's refusal vocabulary
+ *  (`RefusalOf<D>`); it is `string` when the machine declares none. */
+export interface SendResult<Code extends string = string> {
   /** A transition matched and fired. */
   committed: boolean
   /** Present only when `committed` is false and a guard said why
    *  (`helpers.refuse`). With several candidates, the first refusal recorded. */
-  refusal?: Refusal
+  refusal?: Refusal<Code>
 }
 
 /** The actor surface the rest of the framework consumes. Designed to the

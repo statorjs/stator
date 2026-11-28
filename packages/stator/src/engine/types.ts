@@ -210,11 +210,13 @@ export interface TransitionConfig<
   S extends string,
   R = Record<string, any>,
   EAll extends EventObject = EventObject,
+  Rc extends string = string,
 > {
   /** Target state. Omit for a self-transition (action only, no state change). */
   to?: S
-  /** Guard — transition is skipped if it returns false. */
-  when?: Guard<C, E, R>
+  /** Guard — transition is skipped if it returns false. `refuse`'s code is
+   *  the machine's `refusals:` vocabulary (`string` when undeclared). */
+  when?: Guard<C, E, R, Rc>
   /** Action — mutates the draft context. */
   do?: Action<C, E, R>
   /** Declared emit(s) to fire after the action commits. */
@@ -229,19 +231,32 @@ export type Transition<
   S extends string,
   R = Record<string, any>,
   EAll extends EventObject = EventObject,
-> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll>
+  Rc extends string = string,
+> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll, Rc>
 
 /** The `on` map: each event type maps to a transition (or an ordered array of
  *  guarded candidates — first whose `when` passes wins) whose action/guard see
  *  the event NARROWED to exactly that type. */
-export type OnMap<C, E extends EventObject, S extends string, R = Record<string, any>> = {
+export type OnMap<
+  C,
+  E extends EventObject,
+  S extends string,
+  R = Record<string, any>,
+  Rc extends string = string,
+> = {
   [K in E['type']]?:
-    | Transition<C, Extract<E, { type: K }>, S, R, E>
-    | Array<Transition<C, Extract<E, { type: K }>, S, R, E>>
+    | Transition<C, Extract<E, { type: K }>, S, R, E, Rc>
+    | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc>>
 }
 
-export interface StateNode<C, E extends EventObject, S extends string, R = Record<string, any>> {
-  on?: OnMap<C, E, S, R>
+export interface StateNode<
+  C,
+  E extends EventObject,
+  S extends string,
+  R = Record<string, any>,
+  Rc extends string = string,
+> {
+  on?: OnMap<C, E, S, R, Rc>
   /** Async I/O run on *entering* this state (a fresh start at the initial state,
    *  or a value-changing transition — never on hydration), host-scheduled like a
    *  transition effect. `EAll` is the machine's full event union. See
@@ -314,6 +329,7 @@ export interface MachineDef<
   S extends string = string,
   Sel extends SelectorMap<C> = SelectorMap<C>,
   Name extends string = string,
+  Rc extends string = string,
 > {
   readonly __isStatorMachine: true
   name: Name
@@ -351,6 +367,9 @@ export interface MachineDef<
   /** Type-level carriers — never read at runtime. */
   readonly __context: C
   readonly __event: E
+  /** The refusal vocabulary (`refusals:`). Type-level only: `defineMachine`
+   *  does not set it, so it is absent at runtime. Read it with `RefusalOf`. */
+  readonly __refusal?: Rc
 }
 
 /** The "top type" for a machine def — used wherever a heterogeneous collection
@@ -359,7 +378,7 @@ export interface MachineDef<
  *  action-parameter positions), so a specific `MachineDef<{...}>` is NOT
  *  assignable to `MachineDef<unknown>` — only `any` admits every concrete def.
  *  Callsite type-safety is recovered via `ReadsMap` inference, not here. */
-export type AnyMachineDef = MachineDef<any, any, any, any, any>
+export type AnyMachineDef = MachineDef<any, any, any, any, any, any>
 
 /** The instance-facing shape of a machine: each selector exposed as a property
  *  carrying that selector's return type (callable if the selector returns a
@@ -399,6 +418,16 @@ export type AppMachineSendRefused =
  *  error, instead of `state: string` swallowing it. */
 export type StateNameOf<D extends AnyMachineDef> =
   D extends MachineDef<any, any, infer S, any, any> ? S : string
+
+/** The refusal codes a machine declares with `refusals:`, or `string` when it
+ *  declares none. Types `refuse`'s code in its guards and `refusal.code` on
+ *  every dispatch result addressed to it. */
+export type RefusalOf<D extends AnyMachineDef> = CodesOrString<
+  D extends MachineDef<any, any, any, any, any, infer Rc> ? Rc : string
+>
+
+/** `string` for the `any` an `AnyMachineDef` carries, else the codes. */
+type CodesOrString<Rc> = 0 extends 1 & Rc ? string : Rc
 
 export function isStatorMachine(v: unknown): v is AnyMachineDef {
   return (

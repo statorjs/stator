@@ -23,6 +23,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
                                 // when the current state doesn't declare the event (a state-
                                 // scoped handler always wins, even if its guard drops)
   events?: E                    // typed event surface — pass `{} as MyEvents`
+  refusals?: Rc                 // typed refusal codes — pass `{} as 'invalid' | 'full'`; 3.1+
   selectors?: Record<string, (ctx: C, helpers?) => unknown>  // helpers.peers for cross-machine views
   peers?: MachineDef[]          // machines this one consults (typed helpers.peers); 3.1+
   reads?: MachineDef[]          // deprecated: the old name of peers, removed in 4.0
@@ -94,6 +95,18 @@ REGISTER: {
 
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 
+**A typed vocabulary.** `refusals` declares the codes a machine refuses with. Like `events`, it is a phantom carrier: pass `{} as 'invalid' | 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back. Without `refusals`, a code is any `string`.
+
+```ts
+defineMachine({
+  name: 'DeskMachine',
+  lifecycle: 'session',
+  events: {} as DeskEvents,
+  refusals: {} as 'invalid' | 'duplicate' | 'full',
+  // …
+})
+```
+
 - The first `refuse` call during one `send` is the one reported. Later calls in the same `send` still return `false` and record nothing.
 - With an array of candidates, a reason is reported only when every candidate refused. A candidate whose guard passes commits the event and drops whatever an earlier one recorded, and so does a guard that calls `refuse` and then returns `true`.
 - An event the current state does not handle, and a guard that returns `false` without calling `refuse`, are refused with no reason. The framework adds no codes of its own.
@@ -123,9 +136,9 @@ interface Actor<C, E> {
   on(emitName: string, listener: (event) => void): () => void
 }
 
-interface SendResult {
+interface SendResult<Code extends string = string> {
   committed: boolean            // a transition matched and fired
-  refusal?: Refusal             // only with committed: false, and only when a guard called refuse
+  refusal?: Refusal<Code>       // only with committed: false, and only when a guard called refuse
 }
 ```
 
@@ -234,6 +247,7 @@ Type-level plumbing, exported for tooling and advanced typing:
 - `Snapshot<C>` — `{ value: string[]; context: C; enteredAt?: number; pendingEntry?: { effectId: string } }`; serializes to the Store and seeds a client island on upgrade. `enteredAt` lets a restoring host re-arm `after` timers with elapsed credit; `pendingEntry` marks an entry effect whose completion never settled, so the host re-invokes it.
 - `Action`, `Guard`, `ActionHelpers`, `GuardHelpers` — the function shapes transitions are built from; `GuardHelpers` adds `refuse`.
 - `Refusal`, `RefusalIssue`, `SendResult` — what `actor.send` returns, and the reason a guard gave (see [Refusing with a reason](#refusing-with-a-reason)).
+- `RefusalOf<Def>` — a machine's refusal codes from its `refusals` carrier, or `string` when it declares none; what `refusal.code` on a dispatch result is typed as.
 - `EntryEffect`, `AfterEntry` — the state-entry effect and timeout-entry shapes.
 - `Transition`, `TransitionConfig`, `StateNode` — the transition-graph node types.
 - `EmitDeclaration`, `EmitsConfig` — normalized emit declarations.
