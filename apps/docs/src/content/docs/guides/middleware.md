@@ -71,6 +71,8 @@ async (c, next) => {
 
 Reading claims withdraws [derived caching](/reference/config/#notes) from that response, whatever the read returns, so keep the read inside the path check: middleware that calls `claims()` on every request leaves no page cacheable.
 
+A gate that reads something else, such as a raw cookie or a request header, is invisible to that proof. Have it set the header itself: `c.header('Cache-Control', 'private, no-store')` before `await next()`. A `Cache-Control` already on the response is never replaced by the derived one. A request carrying an `Authorization` header never gets a derived header, so `basicAuth()` and `bearerAuth()` gates are covered without it.
+
 Claims are a **projection**, not a second source of truth. Your machine still owns identity; claims carry only what the machine-unaware edge needs to gate. Keep them minimal and they can't meaningfully drift.
 
 **Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). `clearSession()` deletes the session outright (logout on a shared machine). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
