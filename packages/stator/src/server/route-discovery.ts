@@ -232,6 +232,9 @@ export function sortRoutes(routes: DiscoveredRoute[]): DiscoveredRoute[] {
   })
 }
 
+/** What the build names a component's browser entry, beside `x.stator.ts`. */
+const CLIENT_ENTRY_SUFFIX = '.stator.client.ts'
+
 async function walkRouteFiles(dir: string): Promise<string[]> {
   const out: string[] = []
   // A missing routes dir means "no routes yet", not an error.
@@ -250,6 +253,11 @@ async function walkRouteFiles(dir: string): Promise<string[]> {
     // `.stator` route pages compile (via the loader) to a module exporting GET;
     // `.ts`/`.js` carry API handlers (and merge with a same-named page).
     if (ext !== '.ts' && ext !== '.js' && ext !== '.stator') continue
+    // An island kept under routes/ compiles to `x.stator.ts` (no GET, so it
+    // is skipped below like any utility) plus its browser entry
+    // `x.stator.client.ts`, which defines custom elements at top level and
+    // cannot be imported in Node. Never a route; dev never sees one.
+    if (e.name.endsWith(CLIENT_ENTRY_SUFFIX)) continue
     out.push(full)
   }
   return out
