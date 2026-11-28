@@ -12,7 +12,7 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 
 ## What it teaches
 
-**Forms without two-way binding.** The inputs own the draft — the platform's `required` / `type=email` / `min` / `max` / `maxlength` guard it natively, and nothing ever writes into a control the user is typing in. The commit boundary is one typed dispatch. A refused dispatch comes back `committed: false` and the form keeps your typing.
+**Forms without two-way binding.** The inputs own the draft — the platform's `required` / `type=email` / `min` / `max` / `maxlength` guard it natively, and nothing ever writes into a control the user is typing in. The commit boundary is one typed dispatch. A refused dispatch comes back `committed: false`, with the desk's reason (`invalid`, `duplicate` or `full`, from the machine's typed `refusals:`) in `result.refusal`: a duplicate email lands under the email field, a sold-out party in the form's alert line, and the form keeps your typing.
 
 **Two validation tiers, one set of rules.**
 

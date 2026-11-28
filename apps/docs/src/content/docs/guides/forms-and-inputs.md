@@ -39,7 +39,7 @@ async submit(e: Event) {
 }
 ```
 
-The machine's guards run server-side and a refusal comes back `committed: false` — the form keeps the visitor's typing. Only your own successful commit clears the field, and `form.reset()` returns it to the server-rendered defaults. That is the safe writeback moment: the framework never writes into a control you are typing in.
+The machine's guards run server-side and a refusal comes back `committed: false`, with the guard's reason in `result.refusal` when it gave one (see [Errors the server finds](#errors-the-server-finds)) — the form keeps the visitor's typing. Only your own successful commit clears the field, and `form.reset()` returns it to the server-rendered defaults. That is the safe writeback moment: the framework never writes into a control you are typing in.
 
 ## Pre-fill is an attribute at render
 
@@ -62,6 +62,52 @@ Per-field feedback is a client machine fed by events and displayed with `read()`
 ```
 
 Run the same pure rule functions in the browser for instant feedback and in the machine's guard for enforcement — the server never trusts the client's copy. Truth rules the browser can't answer (duplicates, capacity) live only in the guard. The [registration starter](https://github.com/statorjs/stator/tree/main/examples/registration) shows the full two-tier arrangement.
+
+## Errors the server finds
+
+Some rules only the server can answer: is this email already registered, are there seats left. The guard that checks one says why it refuses with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and the reason comes back on the island's `dispatch()` result (the server answers 422). A field-level problem goes in `issues`, keyed by the field's name; a problem with the whole submission goes in `message`:
+
+```ts
+// machines/desk.ts
+refusals: {} as 'invalid' | 'duplicate' | 'full',
+// …
+REGISTER: {
+  when: (_ctx, ev, { reads, refuse }) => {
+    const clean = cleanRegistration(ev)
+    if (!clean) return refuse('invalid', { issues: registrationIssues(ev) })
+    const roster = reads.RosterMachine
+    if (roster.attendees.some((a) => a.email === clean.email))
+      return refuse('duplicate', {
+        issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
+      })
+    if (roster.seatsTaken + clean.seats > roster.capacity)
+      return refuse('full', { message: 'Not enough seats are left for a party that size.' })
+    return true
+  },
+  emit: 'REGISTERED',
+},
+```
+
+The island hands the refusal to the same client machine that holds the browser-side checks, and the same `read()` slots display it, so a server-found duplicate shows under the email field exactly where a client-found typo does. No template changes, and the inputs are never written:
+
+```ts
+const result = await dispatch(DeskMachine, { type: 'REGISTER', ...fields })
+if (!result.ok) this.checks.send('UNSENT')
+else if (result.committed) { /* reset, confirm */ }
+else this.checks.send({ type: 'REFUSED', refusal: result.refusal })
+
+// in the Checks machine
+REFUSED: (s, e) => {
+  const at = (field: string) =>
+    e.refusal?.issues?.find((i) => i.path[0] === field)?.message ?? null
+  s.nameError = at('name')
+  s.emailError = at('email')
+  s.seatsError = at('seats')
+  s.refusal = e.refusal?.message ?? (e.refusal?.issues ? null : 'The desk refused this registration.')
+},
+```
+
+A refusal is the answer to one dispatch, not state: the desk machine stores nothing, and a refresh shows a clean form. `refusals:` on the machine makes `refuse('duplicat')` and `result.refusal?.code === 'duplicat'` compile errors. A guard that returns plain `false` is still a refusal with no reason (a 200 with `committed: false`), which suits a stale click, such as editing a row someone else just removed.
 
 ## What about live input masks?
 

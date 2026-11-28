@@ -50,6 +50,32 @@ export type Registration = {
   updates: boolean
 }
 
+/** One rule's failure, keyed by the field it is about. The shape a desk
+ *  refusal's `issues` carries (`{ path, message }`), written out here so this
+ *  file keeps no framework imports. */
+export type FieldIssue = { path: string[]; message: string }
+
+/** Every shape rule a raw submission fails, one issue per field, in form
+ *  order. Empty when `cleanRegistration` would accept it. The desk sends
+ *  these back with an `'invalid'` refusal, and the form shows each under its
+ *  field. */
+export function registrationIssues(raw: {
+  name: unknown
+  email: unknown
+  seats: unknown
+  ticket: unknown
+}): FieldIssue[] {
+  const issues: FieldIssue[] = []
+  const rules = [
+    ['name', nameError(raw.name)],
+    ['email', emailError(raw.email)],
+    ['seats', seatsError(raw.seats)],
+    ['ticket', ticketError(raw.ticket)],
+  ] as const
+  for (const [field, message] of rules) if (message) issues.push({ path: [field], message })
+  return issues
+}
+
 /** Normalize a raw submission, or refuse it: trimmed name, lowercased email,
  *  every shape rule passed. One function, called by the island, the desk
  *  guard, and the roster's arrival re-check. */

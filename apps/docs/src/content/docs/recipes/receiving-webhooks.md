@@ -28,16 +28,17 @@ export const POST = defineApiRoute({
     }
 
     const event = JSON.parse(body)
-    const { committed } = await app.dispatchToApp(BillingMachine, {
+    const { committed, refusal } = await app.dispatchToApp(BillingMachine, {
       type: 'PAYMENT_EVENT',
       deliveryId: event.id,                        // the provider's unique event id
       kind: event.type,
       data: event.data,
     })
 
-    // 200 whether we processed it or a guard dropped a duplicate — either way,
-    // don't make the provider retry.
-    return new Response(committed ? 'processed' : 'duplicate', { status: 200 })
+    // 200 whether we processed it or the guard refused a duplicate — either
+    // way, don't make the provider retry.
+    const outcome = committed ? 'processed' : refusal?.code === 'duplicate' ? 'duplicate' : 'ignored'
+    return new Response(outcome, { status: 200 })
   },
 })
 ```
@@ -67,8 +68,11 @@ At-least-once delivery means duplicates are normal, not exceptional. Stator has 
 
 ```ts
 // machines/billing.ts
+refusals: {} as 'duplicate',
+// …
 PAYMENT_EVENT: {
-  when: (ctx, ev) => !ctx.processed.includes(ev.deliveryId),   // seen it? drop it.
+  when: (ctx, ev, { refuse }) =>
+    !ctx.processed.includes(ev.deliveryId) || refuse('duplicate'),   // seen it? say so.
   do: (ctx, ev) => {
     ctx.processed.push(ev.deliveryId)
     applyPayment(ctx, ev)
@@ -76,10 +80,10 @@ PAYMENT_EVENT: {
 },
 ```
 
-A duplicate hits the guard, fails it, and *does not transition* — so `dispatchToApp` returns `{ committed: false }`. That's the signal the route reads to tell "processed" from "already handled".
+A duplicate hits the guard, which refuses it by name, and *does not transition* — so `dispatchToApp` returns `{ committed: false, refusal: { code: 'duplicate' } }`. That code is what the route reads to tell "processed" from "already handled", and `refusals:` on the machine makes a misspelled code a compile error.
 
-:::note[`committed` is your idempotency signal]
-`{ committed: true }` means the event moved the machine. `false` means a guard dropped it — here, a duplicate. Same 200 either way, because the provider's job is done in both cases.
+:::note[The refusal code is your idempotency signal]
+`{ committed: true }` means the event moved the machine. `refusal.code === 'duplicate'` means the guard recognised a delivery it has seen. Reading the code rather than `committed: false` keeps a duplicate apart from any other reason the machine might decline (a state that does not handle the event, a second guard added later). Same 200 either way, because the provider's job is done in both cases.
 :::
 
 ## Answer fast, work in effects

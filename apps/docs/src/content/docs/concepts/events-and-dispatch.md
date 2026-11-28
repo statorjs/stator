@@ -37,8 +37,8 @@ An interaction costs one round trip carrying a small JSON body each way. While t
 
 The server is where guards live, so the server's answer — not the click — is what happened. A dispatch reports three separate facts:
 
-- **ok** — the server processed the event and answered. A non-2xx status, a body that is not a JSON envelope, a network failure and a timeout are all `ok: false`, with the server's `error` sentence as `error.message` when it sent one.
-- **committed** — the event actually committed a transition. A guard dropping an event is a *normal outcome*, not an error: `ok && !committed` means the machine declined, and the UI shouldn't pretend otherwise.
+- **ok** — the server processed the event and answered. A non-2xx status (other than a refusal's 422, which is an answer), a body that is not a JSON envelope, a network failure and a timeout are all `ok: false`, with the server's `error` sentence as `error.message` when it sent one.
+- **committed** — the event actually committed a transition. A guard dropping an event is a *normal outcome*, not an error: `ok && !committed` means the machine declined, and the UI shouldn't pretend otherwise. When the guard said why, with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), the result carries it as `refusal` (`{ code, message?, issues? }`) and the server answered 422. The reason is the answer to that one dispatch: the machine stores nothing, so a reason that later guards act on belongs in a state instead (a declined payment is a `declined` state).
 - **patchCount** — what changed on *this* page. A committed event can legitimately patch zero slots here (the machines it touched aren't bound on this route) — the state still changed, and live routes elsewhere still see it.
 
 This is also why there is no optimistic-update layer: a button that announces success before `committed` is guessing at a guard's decision. The [latency question](/introduction/why-stator/#the-latency-question) covers what Stator does instead — and when the honest answer is "this state belongs in a [client island](/guides/client-components/)".
@@ -52,7 +52,7 @@ Concurrent events to the same session are **serialized** — a per-session lock 
 ## Three faces, one primitive
 
 - **Template handlers** — `instance.send(event)` on a read instance, serialized at render (above). The default for pages.
-- **Client islands** — `dispatch(Machine, event)` from `@statorjs/stator/client`. The imported server machine collapses to a `{ name }` stub in the bundle; the event types travel, the machine's body never does. Returns the `ok`/`committed`/`patchCount` result explicitly.
+- **Client islands** — `dispatch(Machine, event)` from `@statorjs/stator/client`. The imported server machine collapses to a `{ name }` stub in the bundle; the event types travel, the machine's body never does. Returns the `ok`/`committed`/`patchCount` result explicitly, with `refusal` when a guard gave a reason.
 - **Server code** — `dispatch(Machine, event)` in an [API route](/guides/api-routes/), and [`dispatchToApp`](/guides/app-machines/) for server-originated events (webhooks, cron) with no session attached.
 
 Same addressing, same typing, same commit semantics — the sender's location is the only difference. The [dispatching guide](/guides/dispatching-events/) covers each in detail.

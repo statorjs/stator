@@ -46,8 +46,9 @@ A machine an island imports only to dispatch to collapses to an identity stub (`
 
 `dispatch` resolves — it never throws — with a `DispatchResult` reporting three separate facts:
 
-- **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status, or a body that is not a JSON envelope.
+- **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status other than a refusal's 422, or a body that is not a JSON envelope. A refusal is an answer, so it is `ok: true`.
 - **`committed`** — the event committed a transition. `ok && !committed` means a guard dropped it, and the UI should not pretend something happened.
+- **`refusal`** — present only with `ok: true` and `committed: false`, when the machine's guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason): `{ code, message?, issues? }`. The server answers such a refusal with a **422** carrying the usual envelope plus `refusal`; a guard that returns plain `false`, or an event the current state does not handle, is still a 200 with no `refusal`. `code` is typed by the machine's `refusals:` vocabulary.
 - **`patchCount`** — patches applied to *this* page. A committed event may patch zero slots here if the machines it touched aren't bound on the current route.
 - **`error`** — present only when `ok` is false: `{ phase: 'network' | 'timeout' | 'http', status?, message? }`. `message` is the server's own sentence for a turned-away request (a 400, 403, 404 or 413 answers `{ "error": "…" }`), and is absent when the body was not JSON.
 

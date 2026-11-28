@@ -5,6 +5,7 @@ import {
   emailError,
   MAX_SEATS_PER_PARTY,
   nameError,
+  registrationIssues,
   seatsError,
   ticketError,
 } from '../lib/rules.ts'
@@ -71,5 +72,22 @@ describe('cleanRegistration', () => {
     assert.equal(cleanRegistration({ name: 'Ada', email: 'nope', seats: 1, ticket: 'vip' }), null)
     assert.equal(cleanRegistration({ name: 'Ada', email: 'a@b.c', seats: 9, ticket: 'vip' }), null)
     assert.equal(cleanRegistration({ name: 'Ada', email: 'a@b.c', seats: 1, ticket: 'nope' }), null)
+  })
+})
+
+describe('registrationIssues', () => {
+  it('names every field a rule rejects, in form order, with that rule\'s message', () => {
+    assert.deepStrictEqual(registrationIssues({ name: 'X', email: 'not-an-email', seats: 0, ticket: 'nope' }), [
+      { path: ['name'], message: nameError('X') },
+      { path: ['email'], message: emailError('not-an-email') },
+      { path: ['seats'], message: seatsError(0) },
+      { path: ['ticket'], message: ticketError('nope') },
+    ])
+  })
+  it('is empty exactly when cleanRegistration accepts', () => {
+    const ok = { name: 'Ada', email: 'a@b.c', seats: 1, ticket: 'vip' }
+    assert.deepStrictEqual(registrationIssues(ok), [])
+    assert.ok(cleanRegistration(ok))
+    assert.deepStrictEqual(registrationIssues({ ...ok, seats: '1' }), [{ path: ['seats'], message: seatsError('1') }])
   })
 })
