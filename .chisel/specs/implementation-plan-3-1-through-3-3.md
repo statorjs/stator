@@ -59,7 +59,7 @@ Three facts about the tree decide the order.
 | --- | --- |
 | `server/routing.ts` (`DefineApiRouteConfig`, the route object literal) | any method → body limits → reasons (hosts) → rename (route half) → schemas (doors) |
 | `server/http.ts` | cache-bug fixes (`deriveCacheControl`, the `/__sse` build check) → body limits (one early middleware) → the middleware cache rule (the derived header, `query-route.ts` with it) → reasons (`/__events` statuses, log level) → schemas (`/__events` validation, the hand-written envelope check) |
-| `server/route-discovery.ts` | any method (the export-name check) → islands under `routes/` |
+| `server/route-discovery.ts` | `defineDataRoute` (the discovery messages) → islands under `routes/` |
 | `engine/types.ts`, `engine/define-machine.ts`, `engine/actor.ts` | reasons (engine) → rename (engine half) → own-key handler lookup → schemas |
 | `client/transport.ts`, `client/dispatch.ts`, `client/runtime.ts` | reload-loop guard → client reads 4xx bodies → hardening → reasons (client) with bubbling events |
 
@@ -156,7 +156,7 @@ Added 2026-11-27. A nine-part review of the framework was written on 2026-11-21 
 | `#` subpath imports resolve in the build as they do in dev | `build/` | beside wave 1 |
 | Handler lookup uses own keys only | `engine/actor.ts` | on the engine stack, after the `node24` target |
 | The derived `Cache-Control` and middleware (below) | `server/http.ts`, `server/query-route.ts` | after body limits, before reasons (hosts) |
-| An island component under `routes/` is not loaded as a route | `server/route-discovery.ts` | after any method |
+| An island component under `routes/` is not loaded as a route | `server/route-discovery.ts` | after `defineDataRoute` |
 
 **The middleware cache rule**, decided 2026-11-27. Three changes to the derived header, on pages and data routes alike:
 
@@ -222,7 +222,7 @@ The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../
 
 At most four worktrees are busy at once on the planned 3.1 features (routes, engine, client, CLI/docs) and one in 3.2. The review fixes that share no files with them each take a worktree of their own.
 
-**Where 3.1 stands, 2026-11-27.** Built and waiting for review, none merged: lanes A, B and C in full (any method, body limits and their docs; reasons in the engine, the rename's engine half, the `node24` target; client reads 4xx bodies, hardening). In progress: the review fixes that run beside wave 1, and own-key lookup on the engine stack. Not started, because each needs something merged first: the middleware cache rule, the island-under-`routes/` fix, the reasons join (hosts and wire, client refusals with bubbling events, the typed vocabulary, `registration` and docs), and the rename's route half. Three one-line client follow-ups from the engine lane go with the join: `client/use.ts` gives island helpers `peers` beside `reads`, its `send` is typed to return the result it now returns, and the inspector's labels say "peers".
+**Where 3.1 stands, 2026-11-28.** Merged, waiting for the release: all of wave 1 (#283 to #297). That is body limits and their docs, `defineDataRoute` (it replaced any method, #282, closed); reasons in the engine, the rename's engine half, the `node24` target, own-key lookup; client reads 4xx bodies (with `DispatchResult` as a union on `ok`), hardening; and the review fixes for `match()`, long `after` delays, app-effect store failures, trust markers, `#` imports and static attributes. Being built, three worktrees: the middleware cache rule then reasons (hosts and wire); the island-under-`routes/` fix and the rename's route half with `stator check` reporting deprecated uses; the client follow-ups (`peers` in `client/use.ts`, its `send` type, inspector labels), client refusals, and bubbling events. Not started: the typed vocabulary, `registration` and docs for reasons, and one PR that shortens the 3.1 changesets and moves the changelog to PR links. Open, undecided: a GET route that may dispatch (OAuth callbacks, confirmation links), which `recipes/sealed-state.md` shows with a sample that cannot work; a 4.0 candidate is to let a command route be exported as `GET`.
 
 ## Parked
 
