@@ -206,7 +206,7 @@ The PR breakdown is in the spec, which is being revised to this record.
 | `zod` removed from `package.json` | 3.2 |
 | Root `media/` convention dir | 2.11 |
 
-The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../ROADMAP.md#40-ledger). One candidate was added on 2026-11-22: a route's 404 becomes final, with an explicit hand-off to a catch-all.
+The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../ROADMAP.md#40-ledger). One candidate was added on 2026-11-22: a route's 404 becomes final, with an explicit hand-off to a catch-all. A second was added on 2026-11-28: every file under `routes/` exports a route and a `_` prefix opts a file or directory out; its 3.x form is a warning from dev boot and `stator check`, which can reuse the warning path the rename's route half adds, and is not built yet.
 
 ### Sequencing summary
 
