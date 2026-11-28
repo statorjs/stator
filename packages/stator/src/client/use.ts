@@ -5,19 +5,24 @@ import {
   type EventOf,
   isStatorMachine,
   type MachineDef,
+  type SendResult,
   type Snapshot,
 } from '../engine/index.ts'
 
-const CLIENT_HELPERS = {
-  reads: new Proxy(
-    {},
-    {
-      get(_t, prop: string) {
-        throw new Error(`stator: client machines have no reads (accessed reads.${prop})`)
-      },
+/** The helpers an island machine's selectors receive. Client machines have no
+ *  peers; one proxy serves `peers` and its deprecated old name `reads`, as the
+ *  server's helpers do, and throws on any access. */
+const CLIENT_PEERS = new Proxy(
+  {},
+  {
+    get(_t, prop: string) {
+      throw new Error(
+        `stator: client machines have no peers (accessed peers.${prop}, or its old name reads.${prop})`,
+      )
     },
-  ),
-} as never
+  },
+)
+const CLIENT_HELPERS = { peers: CLIENT_PEERS, reads: CLIENT_PEERS } as never
 
 /** Event names sendable as a bare string: only members whose shape is
  *  satisfied by `{ type }` alone — an event with a required payload must be
@@ -38,12 +43,15 @@ export type BareEventTypes<E extends { type: string }> = E extends { type: infer
  *     instance proxy). This is what `bind:text={qty.count}` reads.
  *   - `send(event)` to drive transitions, typed to the machine's event union
  *     (declared `events:`, derived from `on` keys, or loose for data-only).
+ *     It returns the engine's `SendResult`: `{ committed, refusal? }`.
  *   - the underlying actor (non-enumerable) for the binding loop to subscribe.
  */
 export interface ClientInstanceBase<
   E extends { type: string } = { type: string; [k: string]: unknown },
 > {
-  send(event: E | BareEventTypes<E>): void
+  /** Deliver an event to the machine. The result is the engine's: whether a
+   *  transition fired and, when none did, the refusal a guard gave. */
+  send(event: E | BareEventTypes<E>): SendResult
   /** @internal — the actor a binding subscribes to. */
   readonly __actor: AnyActor
 }
@@ -160,8 +168,8 @@ export function use<D extends MachineDef>(
       get: () => {
         const ctx = actor.getSnapshot().context
         const sel = def.selectors[key]
-        // Client machines have no cross-machine reads; pass a stub so the
-        // shared SelectorMap signature holds.
+        // Client machines have no peers; pass a stub so the shared
+        // SelectorMap signature holds.
         return sel ? sel(ctx, CLIENT_HELPERS) : (ctx as Record<string, unknown>)[key]
       },
     })

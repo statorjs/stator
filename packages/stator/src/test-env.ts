@@ -76,6 +76,10 @@ function installWindow(win: object): void {
     'DOMParser',
     'requestAnimationFrame',
     'cancelAnimationFrame',
+    // Node 25 and later define both as globals, and `localStorage` reads as
+    // undefined there unless the process was given `--localstorage-file`.
+    'localStorage',
+    'sessionStorage',
   ]) {
     if (w[key] !== undefined) define(key, bind(key, w[key]))
   }

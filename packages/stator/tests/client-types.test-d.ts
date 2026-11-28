@@ -185,3 +185,16 @@ import { read } from '../src/template/index.ts'
 read(sel, (s) => s.count, 0)
 // @ts-expect-error the fallback must match what the selector returns
 read(sel, (s) => s.count, 'none')
+
+// ---------------------------------------------------------------------------
+// send returns the engine's SendResult: committed, and a refusal when a guard
+// gave one. A caller that ignores it is unaffected.
+// ---------------------------------------------------------------------------
+import type { Refusal, SendResult } from '../src/engine/index.ts'
+
+const _sent: SendResult = sel.send('RESET')
+const _committed: boolean = sel.send({ type: 'PICK', color: 'kelp' }).committed
+const _refusal: Refusal | undefined = draft.send('CLEAR').refusal
+void _sent
+void _committed
+void _refusal
