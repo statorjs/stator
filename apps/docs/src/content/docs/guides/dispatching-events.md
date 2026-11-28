@@ -76,6 +76,6 @@ An event body is capped at 64 KiB (`events.maxBytes`); a larger one is refused w
 
 Every event POST carries an `eventId`. Network and timeout failures retry with backoff under the same id, and the server's replay cache makes a duplicate that did arrive safe to re-send — so a flaky connection can't apply an event twice. Non-2xx responses are terminal immediately: the server saw the event and answered. Their body is read, so the server's `error` string reaches `result.error.message` and the window event's `message`.
 
-When a failure is final, a `stator:dispatch-error` CustomEvent fires on `window`, so one listener can own the "something didn't go through" UI for the whole page. Template `on:` handlers post through the same transport, so this contract holds for them too.
+When a failure is final, a `stator:dispatch-error` CustomEvent fires, so one `window` listener can own the "something didn't go through" UI for the whole page. An island's `dispatch()` fires it on `window`; a template `on:` handler posts through the same transport and fires it from the element that sent the event, from where it bubbles to `window`.
 
 What to show when an event is refused or fails, in an island and on a page with no island, is in [When an event doesn't go through](/guides/event-failures/).
