@@ -11,6 +11,8 @@ Routes are files under `routes/`. A `.stator` file is a page; a `.ts` file is an
 
 `routes/index.stator` → `/`, `routes/cart.stator` → `/cart`. Discovery is automatic.
 
+A file under `routes/` that exports no route, such as a helper or a component (a client component included) kept next to the page that imports it, gets no URL and works as an ordinary import, in dev and in a build.
+
 ## Path params
 
 A `[name]` segment captures into `request.params` (always strings):
