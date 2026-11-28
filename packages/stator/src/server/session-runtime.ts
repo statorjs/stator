@@ -1,13 +1,21 @@
-import { createActor, type EffectInvocation, type EffectSession } from '../engine/index.ts'
+import {
+  createActor,
+  type EffectInvocation,
+  type EffectSession,
+  type Refusal,
+} from '../engine/index.ts'
 import type { AnyMachineDef } from './define-machine.ts'
 import { type DispatchContext, recordTouch, withDispatchContext } from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
+import { scopedLogger } from './logger.ts'
 import { buildDispatchEvent, MAX_CASCADE_DEPTH, type MachineStore } from './machine-store.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { CLAIMS_KEY } from './session.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
 import { armAfterTimers, cancelAfterTimers } from './timers.ts'
+
+const runtimeLog = scopedLogger('runtime')
 
 /**
  * Per-request scope for session-lifecycle machine actors. Created at the
@@ -224,10 +232,22 @@ export class SessionRuntime {
               )
             }
             const before = targetHandle.actor.getCommitCount()
-            targetHandle.actor.send(
-              buildDispatchEvent(emitted, sub.dispatch, crossLifecycle ? sid : undefined) as never,
+            const delivered = buildDispatchEvent(
+              emitted,
+              sub.dispatch,
+              crossLifecycle ? sid : undefined,
             )
+            const result = targetHandle.actor.send(delivered as never)
             if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)
+            // A subscriber's reason is not the caller's: the origin committed,
+            // and the subscriber may hold other sessions' state. The code
+            // only; never the message or issues.
+            else if (result?.refusal) {
+              runtimeLog.debug(
+                { machine: targetName, event: delivered.type, code: result.refusal.code },
+                'subscriber refused a delivered event',
+              )
+            }
           } finally {
             this.cascadeDepth -= 1
             this.cascadeTrail.pop()
@@ -258,6 +278,19 @@ export class SessionRuntime {
    * Throws if the origin machine isn't loaded — call `loadGraph` first.
    */
   processEvent(machineName: string, event: { type: string; [k: string]: unknown }): Set<string> {
+    return this.dispatchEvent(machineName, event).touched
+  }
+
+  /**
+   * `processEvent`, plus the origin machine's refusal when its guard gave a
+   * reason. Only the origin's: a subscriber that refuses a delivered emit is
+   * logged at debug and not reported. `refusal` is present only when the
+   * origin committed nothing.
+   */
+  dispatchEvent(
+    machineName: string,
+    event: { type: string; [k: string]: unknown },
+  ): { touched: Set<string>; refusal?: Refusal } {
     const handle = this.actors.get(machineName)
     if (!handle) {
       throw new Error(
@@ -271,13 +304,17 @@ export class SessionRuntime {
       touched: new Set<string>([machineName]),
     }
     const before = handle.actor.getCommitCount()
+    let refusal: Refusal | undefined
     withDispatchContext(ctx, () => {
-      handle.actor.send(event as never)
+      refusal = handle.actor.send(event as never)?.refusal
     })
     // A guard-dropped / unhandled event committed nothing: it must not count
     // as touched (no persist, no fan-out, and `committed: false` on the wire).
-    if (handle.actor.getCommitCount() === before) ctx.touched.delete(machineName)
-    return ctx.touched
+    if (handle.actor.getCommitCount() === before) {
+      ctx.touched.delete(machineName)
+      if (refusal) return { touched: ctx.touched, refusal }
+    }
+    return { touched: ctx.touched }
   }
 
   /** Write the current persisted snapshot for each touched machine back to

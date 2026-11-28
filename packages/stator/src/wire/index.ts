@@ -10,6 +10,8 @@
  * handle it.
  */
 
+import type { Refusal } from '../engine/types.ts'
+
 /** Slot positions (data-slot) vs element identities (data-stator-id) — the
  *  two addressing dimensions, orthogonal to the op. */
 export type SlotTarget = { kind: 'slot'; id: string }
@@ -67,4 +69,8 @@ export interface WireEnvelope {
    *  patches, committed: false) from a committed one that happened to patch
    *  nothing on this page. */
   committed?: boolean
+  /** POST /__events only, and only with `committed: false`: why the target
+   *  machine refused, when its guard said (`helpers.refuse`). A response that
+   *  carries it is a 422; a 200 never does. Never sent on SSE frames. */
+  refusal?: Refusal
 }

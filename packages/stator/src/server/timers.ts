@@ -1,6 +1,6 @@
 import type { AnyMachineDef } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
-import { reenterSessionEvent } from './effects.ts'
+import { logRefusal, reenterSessionEvent } from './effects.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 
@@ -130,7 +130,11 @@ export function armAfterTimers(
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
         def.lifecycle === 'app'
-          ? dispatchToApp(store, def, entry.send as never).then(() => {})
+          ? dispatchToApp(store, def, entry.send as never).then((result) => {
+              if (result.refusal) {
+                logRefusal(timerLog, def.name, entry.send.type, result.refusal.code)
+              }
+            })
           : reenterSessionEvent(store, scope, def.name, entry.send)
       void fire.catch((err) => {
         timerLog.error(

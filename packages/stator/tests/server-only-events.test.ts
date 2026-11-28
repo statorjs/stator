@@ -104,3 +104,23 @@ describe('serverOnly wire gate at /__events', () => {
     assert.notEqual((await post(app, cookie, { type: 'CHARGE' })).status, 403)
   })
 })
+
+describe('serverOnly turns an event away before its guard', () => {
+  it('a server-only event a guard would refuse with a reason gets its 403 and no refusal key', async () => {
+    const fixture = resolve(here, 'fixtures/refusals')
+    const app = await createApp({
+      events: { gate: 'off' },
+      machinesDir: resolve(fixture, 'machines'),
+      routesDir: resolve(fixture, 'routes'),
+    })
+    const res = await app.fetch(
+      new Request('http://localhost/__events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /desk' },
+        body: JSON.stringify({ machine: 'DeskMachine', event: { type: 'AUDIT_OK' } }),
+      }),
+    )
+    assert.equal(res.status, 403)
+    assert.deepStrictEqual(await res.json(), { error: 'event type "AUDIT_OK" is server-only' })
+  })
+})

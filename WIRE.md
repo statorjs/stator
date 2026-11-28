@@ -55,20 +55,43 @@ Body:
 
 Validation: `machine` must be a string referring to a discovered machine; `event.type` must be a string. Extra fields on `event` are passed through. `eventId` is an optional client-generated idempotency key (string, 1–128 chars) — additive per the "ignore unknown" rule; omitting it restores pre-key behavior.
 
-Success response: `200 OK` with `{ "patches": [...] }` per the patch shape below.
+Success response: `200 OK` with the envelope `{ "patches": [...], "directives": [...], "committed": <boolean> }`, patches per the shape below. `committed` says whether the event transitioned the target machine. A `committed: false` with no reason (the current state does not handle the event, or a guard returned `false`) is still a `200`.
 
-**Idempotent replay.** When an `eventId` is present, the server caches the serialized response body per `(session, eventId)` (last 32 per session, in-process — single-replica is a 1.0 constraint) and answers a duplicate POST with the cached body verbatim: no re-apply, no fan-out, no effects. That's what makes a client retry safe after a *lost response* — the commit happened once, and the retry just recovers its patches. Positional keyed-list ops (`insert`/`remove`/`move`) are why replay-not-reprocess is load-bearing. Clients retry only network failures and timeouts, with backoff, reusing the same `eventId`; a non-2xx response is never retried — the server saw the event and answered.
+**Refusal.** When the target machine's guard refused with a reason (`helpers.refuse(code, { message?, issues? })`) and no candidate passed, the response is `422 Unprocessable Content` with the same envelope plus `refusal`:
 
-Error responses carry a JSON body `{ "error": "<sentence>" }`. The client reads it and hands the sentence to app code as `DispatchError.message`; a `400` for a body that fails to parse also carries `detail`, which is for the console and is not passed on.
+```json
+{
+  "patches": [],
+  "directives": [],
+  "committed": false,
+  "refusal": {
+    "code": "duplicate",
+    "issues": [{ "path": ["email"], "message": "That email is already on the roster." }]
+  }
+}
+```
 
-| Status | Cause |
-|---|---|
-| `400` | Missing `X-Stator-Route` header, malformed route key, event body fails schema validation (with `detail`), an `@`-reserved event type, or an event type no part of the machine's chart handles |
-| `403` | Cross-site write, the route's middleware refuses this caller (or answers its own 4xx status, passed through), an app machine posted to directly, a `serverOnly` event, or an event the route does not offer (`events.gate: 'enforce'`) |
-| `404` | Unknown route key, a route key naming a data route, or unknown machine name |
-| `413` | Event body larger than `events.maxBytes` |
+`code` is a string from the machine's own vocabulary; `message` (a sentence) and `issues` (each `{ path: (string | number)[], message }`, an empty path meaning the whole event) are optional. `patches` is always empty on a 422, since nothing committed; the field stays so one parser reads both statuses. A 422 always has a `refusal` and a 200 never does. Only the origin machine's reason is reported: a subscriber that refuses an emit delivered to it is not the caller's business. A refusal is never sent on SSE frames, and a request gets one only after every admission check below has passed, so it is not a way to learn which machines or events exist. A client tells a refusal from any other 422 (an app middleware's own, a proxy's error page) by the body: a `refusal` object with a string `code`.
 
-The client treats each of these as a failed request, and a `2xx` whose body is not a JSON object the same way. A middleware that would redirect the caller is not an error: it answers `200` with a `navigate` directive and `committed: false`.
+**Idempotent replay.** When an `eventId` is present, the server caches the serialized response body per `(session, eventId)` (last 32 per session, in-process — single-replica is a 1.0 constraint) and answers a duplicate POST with the cached body and its status verbatim (a refusal replays as a `422`, without asking the guard again): no re-apply, no fan-out, no effects. That's what makes a client retry safe after a *lost response* — the commit happened once, and the retry just recovers its patches. Positional keyed-list ops (`insert`/`remove`/`move`) are why replay-not-reprocess is load-bearing. Clients retry only network failures and timeouts, with backoff, reusing the same `eventId`; a non-2xx response is never retried — the server saw the event and answered.
+
+Two body shapes exist and the status says which: an envelope (the machine was asked) or `{ "error": "<sentence>" }` (the request was turned away before any machine saw it). The client reads the error sentence and hands it to app code as `DispatchError.message`; a `400` for a body that fails to parse also carries `detail`, which is for the console and is not passed on.
+
+| Case | Status | Body |
+|---|---|---|
+| Committed | `200` | envelope, `committed: true` |
+| Not handled in the current state, or a guard returned `false` without `refuse()` | `200` | envelope, `committed: false`, no `refusal` |
+| The page's middleware would redirect this caller | `200` | envelope, `committed: false`, a `navigate` directive |
+| A guard called `refuse()` and no candidate passed | `422` | envelope, `committed: false`, `refusal` |
+| Missing `X-Stator-Route` header, malformed route key, body is not JSON or fails the envelope schema (with `detail`), an `@`-reserved event type, or an event type no part of the machine's chart handles | `400` | `{ error }` |
+| Unknown route key, a route key naming a data route, or unknown machine name | `404` | `{ error }` |
+| An app machine posted to directly, a `serverOnly` event, or an event the route does not offer (`events.gate: 'enforce'`) | `403` | `{ error }` |
+| The route's middleware refuses this caller | the middleware's status when it is 4xx or 5xx, else `403` | `{ error: 'not admitted to this route' }` |
+| Event body larger than `events.maxBytes` | `413` | `{ error }` |
+| Cross-site write (checked before routing) | `403` | `{ error: 'cross-site request blocked' }` |
+| A guard, action or render threw | `500` | not JSON |
+
+The client treats every `{ error }` row, the `500`, a `422` with no `refusal`, and a `2xx` whose body is not a JSON object as a failed request. A middleware that would redirect the caller is not an error.
 
 ## Patches
 
@@ -141,7 +164,7 @@ Element ids are flat sequential identifiers (`e0`, `e1`, …) allocated on deman
 
 ## The SSE push channel
 
-Routes declared `live: true` open `GET /__sse?route=<route-key>`. The framing is standard event-stream `data:` lines; each frame's payload is the same envelope a POST response carries — `{ patches: [...] }` (and optionally `directives`; POST responses additionally carry `committed: boolean`, whether the event transitioned any machine — a guard-dropped event is HTTP 200 with `committed: false`). A POST response can also carry no patches at all: when the page's own live channel already has writes queued for it, the diff is queued behind them and arrives over the stream instead, so the two channels cannot reorder a positional list op. Patches are diffed per connection against that connection's own binding baseline, so successive pushes are deltas, not resets. On connect, the server first pushes an **initial sync** — every binding's current value (keyed lists as one wholesale `html` reset) — so a page that missed changes between render and connect converges; clients apply it like any other frame. The initial sync is also the whole reconnect story: a dropped or watchdog-stale channel reopens (browser auto-reconnect or a client rebuild) and the fresh connection's sync converges the DOM in place — frames are unsequenced and individually unreplayable, and directives missed during an outage are gone. The server also sends an observable ping frame (`{"ping":true}`) every 25s; a visible page that misses two pings closes the half-open channel and reconnects. Comment frames (`: open`, `: keep-alive`) hold the connection through proxies; clients ignore them per the SSE spec.
+Routes declared `live: true` open `GET /__sse?route=<route-key>`. The framing is standard event-stream `data:` lines; each frame's payload is the same envelope a POST response carries — `{ patches: [...] }` (and optionally `directives`; POST responses additionally carry `committed: boolean`, whether the event transitioned any machine — a guard-dropped event is HTTP 200 with `committed: false`, unless the guard gave a reason, which is a 422 with `refusal`). A POST response can also carry no patches at all: when the page's own live channel already has writes queued for it, the diff is queued behind them and arrives over the stream instead, so the two channels cannot reorder a positional list op. Patches are diffed per connection against that connection's own binding baseline, so successive pushes are deltas, not resets. On connect, the server first pushes an **initial sync** — every binding's current value (keyed lists as one wholesale `html` reset) — so a page that missed changes between render and connect converges; clients apply it like any other frame. The initial sync is also the whole reconnect story: a dropped or watchdog-stale channel reopens (browser auto-reconnect or a client rebuild) and the fresh connection's sync converges the DOM in place — frames are unsequenced and individually unreplayable, and directives missed during an outage are gone. The server also sends an observable ping frame (`{"ping":true}`) every 25s; a visible page that misses two pings closes the half-open channel and reconnects. Comment frames (`: open`, `: keep-alive`) hold the connection through proxies; clients ignore them per the SSE spec.
 
 ### Build handshake
 

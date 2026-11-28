@@ -1,4 +1,4 @@
-import type { AnyMachineDef, EventOf } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, Refusal, SendResult } from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -12,13 +12,14 @@ import { fanOut } from './sse.ts'
  * live SSE connection whose route reads a touched machine.
  *
  * Typed like client dispatch: the machine is addressed by its imported def
- * and the event checks against its declared union.
+ * and the event checks against its declared union. Answers `{ committed }`,
+ * plus `refusal` when the machine's guard refused with a reason.
  */
 export async function dispatchToApp<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventOf<D>,
-): Promise<{ committed: boolean }> {
+): Promise<SendResult> {
   const name = machine.name
   const handle = store.appInstance(name)
   if (!handle) {
@@ -38,8 +39,9 @@ export async function dispatchToApp<D extends AnyMachineDef>(
   const runtime = new SessionRuntime(`@app-dispatch:${name}`, store)
   try {
     const before = handle.actor.getCommitCount()
+    let refusal: Refusal | undefined
     withDispatchContext({ runtime, touched }, () => {
-      handle.actor.send(event as never)
+      refusal = handle.actor.send(event as never)?.refusal
     })
     if (handle.actor.getCommitCount() === before) touched.delete(name)
     for (const touchedName of touched) {
@@ -49,7 +51,9 @@ export async function dispatchToApp<D extends AnyMachineDef>(
     // Same contract as client and API-route dispatch: did the TARGET machine
     // actually commit a transition? Webhook receivers use this to tell a
     // processed event from a guard-dropped duplicate.
-    return { committed: touched.has(name) }
+    // A webhook can also answer a duplicate by the guard's code.
+    const committed = touched.has(name)
+    return !committed && refusal ? { committed, refusal } : { committed }
   } finally {
     runtime.dispose()
   }

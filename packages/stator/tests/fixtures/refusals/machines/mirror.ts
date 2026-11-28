@@ -1,0 +1,15 @@
+import { defineMachine } from '../../../../src/server/define-machine.ts'
+import Inbox from './inbox.ts'
+
+/** Refuses, with a reason, every delivery the inbox emits. */
+export default defineMachine({
+  name: 'MirrorMachine',
+  lifecycle: 'app',
+  subscribes: [{ from: Inbox, event: 'delivered', dispatch: 'COPY' }],
+  events: {} as { type: 'COPY' },
+  context: {},
+  initial: 'ready',
+  states: {
+    ready: { on: { COPY: { when: (_ctx, _ev, { refuse }) => refuse('mirror-off') } } },
+  },
+})

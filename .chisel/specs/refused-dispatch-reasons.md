@@ -1,8 +1,8 @@
 ---
 title: Refused-dispatch reasons
-status: draft
+status: in-progress
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-11-28
 area: engine
 ---
 
@@ -346,7 +346,7 @@ defineMachine({
 
 ### Client machines
 
-A `machine()` client machine gets no `refuse` in its typed `on` map (`client/machine.ts` `TypedClientOnMap` guards take `(ctx, ev)`), and `use()`'s `send` keeps returning `void` (`client/use.ts:46`). A client machine's state is page-local by definition, so "write the error to context" has neither of the problems that rule it out on the server. A portable `defineMachine` machine run through `use()` can call `refuse`, because it is the same engine; the reason is dropped. Revisit on evidence.
+A `machine()` client machine gets no `refuse` in its typed `on` map (`client/machine.ts` `TypedClientOnMap` guards take `(ctx, ev)`), so it cannot give a reason. A client machine's state is page-local by definition, so "write the error to context" has neither of the problems that rule it out on the server. A portable `defineMachine` machine run through `use()` can call `refuse`, because it is the same engine, and `use()`'s `send` returns the engine's `SendResult`, so the caller gets the reason (typed since #298).
 
 ### Where each piece lives
 
@@ -380,16 +380,33 @@ A `machine()` client machine gets no `refuse` in its typed `on` map (`client/mac
 - **Retrying 502, 503 and 504.** The `eventId` makes it safe, and a restarting server answers exactly these. Left out: it changes the documented rule ("a status is never retried") and belongs to a connection-lifecycle design, not this one.
 - **Report every candidate's refusal as a list.** Rejected as surface with no consumer. First-recorded is deterministic and is what one guard produces.
 
+## Decisions
+
+Settled by the decision record, by a merged PR, or by PR 3 (hosts and wire).
+
+- **First refusal or last, across a candidate array.** First wins (decision record). Shipped in PR 2.
+- **An event the current state does not handle carries no framework code** (no `'unhandled'`). Decision record. Shipped in PR 2.
+- **The 400's `detail` does not reach `DispatchError`.** It is for the console and is the framework's wording, not the app's. Shipped in PR 1; `WIRE.md` says so.
+- **Island dispatches in the inspector's wire log.** `stator:event-sent` and `stator:patches-received` now fire from the shared transport, so an island dispatch shows its send (#290, [[client-side-event-error-handling]] PR A).
+- **The replay cache keeps the status beside the body** (both decision records). An entry recorded without a status replays as 200, which is the status of every response that carries no refusal. PR 3.
+- **A 422 on `/__events` logs at `debug`**; every other 4xx still logs at `warn` (client-error-handling decision record). PR 3.
+- **Only the origin's refusal is reported.** A session-runtime subscriber that refuses a delivered emit is logged at `debug` with the machine, the event type and the code, never the message or issues. PR 3.
+- **Events with no caller** (effect completions and `after` sends, session and app alike) log a refusal at `debug` with the same three fields and keep it nowhere. PR 3.
+- **API-route `dispatch` and `dispatchToApp` return `{ committed, refusal? }`** (the engine's `SendResult`), `refusal` only beside `committed: false`. The API-route handler chooses what the reason becomes; the framework does not turn it into a status. PR 3.
+- **`use()`'s `send` is typed as the `SendResult` it returns.** It already returned it at runtime; only the type was missing. Decided 2026-11-28, shipped in #298.
+
+### Not in this change
+
+- An app→app subscriber that refuses a delivered emit (wired at app boot, `server/machine-store.ts`) is not logged. Its result is dropped as before; the origin's caller never sees it either way.
+- Template `machine.send(...)` outside a render keeps returning `undefined`.
+
 ## Open Questions
 
-- **First refusal or last, across a candidate array?** First is specified. Last has an argument (the final candidate is the fallback, so its reason is "why nothing matched"). No real machine in the repo has two reasoned candidates yet.
-- **Should an event the current state does not handle carry a framework code** (`'unhandled'`)? It would let a client tell "the guard said no" from "not now". Left out: it is a code no app declared, and the agent-tools availability pipeline already answers "not now" before the call.
+Left for PR 4 (client), PR 5 (typed vocabulary) and later.
+
 - **`data` on a refusal** (`{ code: 'full', data: { left: 2 } }`), for client-owned wording and i18n. Wait for the i18n investigation (ROADMAP) or a second app.
 - **Server-template forms.** With 3.2 schemas, `on:submit` could collect `FormData` into the event and the schema would check it, removing the island from a simple form. That needs string coercion and a way to show issues without an island, which is the binding this spec declines. Recorded as the follow-up question, not designed.
 - **Should a 4xx from an API route have its envelope applied by an enhanced form?** A handler that answers 422 with `{ directives: [...] }` gets its body dropped today. Reading the `error` string is specified here; applying an envelope on a non-2xx is not, because no app has asked and API-route envelopes are 200 by construction (`server/api-route.ts`).
-- **Should the 400's `detail`** (a Zod dump for a malformed envelope, `http.ts:703`) reach `DispatchError`? Specified as no: it is for the console, and it is the framework's wording, not the app's.
-- **Island dispatches in the inspector's wire log.** Decided and shipped (#290): `postEvent` fires `stator:event-sent` and `stator:patches-received` for island `dispatch()` as for template sends.
-- **`use()` send returning `SendResult`.** Decided (2026-11-28, Tony): `use()`'s `send` is typed as the `SendResult` it already returned at runtime (`fix/client-peers-follow-ups`).
 
 ## Implementation Notes
 

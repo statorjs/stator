@@ -66,11 +66,14 @@ export async function runApiRoute(
           // here don't produce patches. (Patches from API-route dispatches
           // would need a target page; that's a future spec.)
           // The target machine is addressed by its def; read the name off it.
-          const dispatchedTouched = runtime.processEvent(machine.name, event)
-          for (const name of dispatchedTouched) touched.add(name)
+          const dispatched = runtime.dispatchEvent(machine.name, event)
+          for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
-          return { committed: dispatchedTouched.size > 0 }
+          const committed = dispatched.touched.size > 0
+          return !committed && dispatched.refusal
+            ? { committed, refusal: dispatched.refusal }
+            : { committed }
         },
         rotateSession: (opts) => {
           rotation = { clear: opts?.clear === true }
