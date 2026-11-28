@@ -30,10 +30,6 @@ import type { Refusal } from '../engine/index.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { clientId } from './client-id.ts'
 
-/** The `/__events` answer as the client reads it: the wire envelope, and on a
- *  422 the `refusal` the machine gave (only ever with `committed: false`). */
-export type EventEnvelope = WireEnvelope & { refusal?: Refusal }
-
 /** App-level deadline for event POSTs — browsers' own connection timeouts are
  *  far too long to leave an interaction hanging on a flaky link. */
 export const FETCH_TIMEOUT_MS = 10_000
@@ -103,7 +99,7 @@ export function emitDispatchRefused(
 /** What an answered event did. A 422 carrying a refusal never committed and is
  *  the only answer with a `refusal`; a 200 committed unless its envelope says
  *  `committed: false` (an envelope without the field is a pre-3.0 answer). */
-export function answerOf(answer: { status: 200 | 422; envelope: EventEnvelope }): {
+export function answerOf(answer: { status: 200 | 422; envelope: WireEnvelope }): {
   committed: boolean
   refusal?: Refusal
 } {
@@ -144,7 +140,7 @@ export function pagePattern(): string | null | undefined {
 /** `status` is 200 for any 2xx. A 422 is an answer only when its body carries
  *  a refusal; any other 422 is a failed request. */
 export type PostEventResult =
-  | { ok: true; status: 200 | 422; envelope: EventEnvelope }
+  | { ok: true; status: 200 | 422; envelope: WireEnvelope }
   | { ok: false; error: DispatchError }
 
 /** A response body parsed once: the JSON value, or `undefined` when the body
@@ -257,16 +253,16 @@ export async function postEvent(
     const parsed = parseBody(text)
     if (res.ok) {
       if (isObject(parsed)) {
-        received(parsed as EventEnvelope)
-        return { ok: true, status: 200, envelope: parsed as EventEnvelope }
+        received(parsed as WireEnvelope)
+        return { ok: true, status: 200, envelope: parsed as WireEnvelope }
       }
       error = { phase: 'http', status: res.status, message: 'malformed response body' }
       console.error('stator: malformed response body', res.status, text)
       break
     }
     if (res.status === 422 && carriesRefusal(parsed)) {
-      received(parsed as EventEnvelope)
-      return { ok: true, status: 422, envelope: parsed as EventEnvelope }
+      received(parsed as WireEnvelope)
+      return { ok: true, status: 422, envelope: parsed as WireEnvelope }
     }
     const message = errorStringOf(parsed)
     error = { phase: 'http', status: res.status, ...(message !== undefined ? { message } : {}) }
