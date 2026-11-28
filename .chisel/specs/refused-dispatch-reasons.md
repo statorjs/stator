@@ -388,8 +388,8 @@ A `machine()` client machine gets no `refuse` in its typed `on` map (`client/mac
 - **Server-template forms.** With 3.2 schemas, `on:submit` could collect `FormData` into the event and the schema would check it, removing the island from a simple form. That needs string coercion and a way to show issues without an island, which is the binding this spec declines. Recorded as the follow-up question, not designed.
 - **Should a 4xx from an API route have its envelope applied by an enhanced form?** A handler that answers 422 with `{ directives: [...] }` gets its body dropped today. Reading the `error` string is specified here; applying an envelope on a non-2xx is not, because no app has asked and API-route envelopes are 200 by construction (`server/api-route.ts`).
 - **Should the 400's `detail`** (a Zod dump for a malformed envelope, `http.ts:703`) reach `DispatchError`? Specified as no: it is for the console, and it is the framework's wording, not the app's.
-- **Island dispatches are missing from the inspector's wire log.** `stator:event-sent` and `stator:patches-received` are fired by the page runtime only (`runtime.ts:341`, `:407`); `dispatch()` fires neither, so a refused island dispatch shows as a refusal row with no send above it. Moving both emits into the shared transport is small and additive. Tracked in [[client-side-event-error-handling]].
-- **`use()` send returning `SendResult`.** One line, but it is surface. Waiting on a client machine that wants it.
+- **Island dispatches in the inspector's wire log.** Decided and shipped (#290): `postEvent` fires `stator:event-sent` and `stator:patches-received` for island `dispatch()` as for template sends.
+- **`use()` send returning `SendResult`.** Decided (2026-11-28, Tony): `use()`'s `send` is typed as the `SendResult` it already returned at runtime (`fix/client-peers-follow-ups`).
 
 ## Implementation Notes
 

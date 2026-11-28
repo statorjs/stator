@@ -211,4 +211,58 @@ describe('client runtime (3b stage 0)', () => {
     assert.equal(el.attr('unit-price', Number), 12.5)
     assert.equal(el.attr('missing', Number), undefined)
   })
+
+  it("use() hands an island machine's selectors peers beside reads, one map that throws on access", async () => {
+    const { defineMachine } = await import('../src/engine/index.ts')
+    const Panel = defineMachine({
+      name: 'Panel',
+      lifecycle: 'session',
+      context: { n: 0 },
+      initial: 'idle',
+      states: { idle: {} },
+      selectors: {
+        sameMap: (_ctx, helpers) => helpers.peers === helpers.reads,
+        viaPeers: (_ctx, helpers) => (helpers.peers as Record<string, unknown>).Stock,
+        viaReads: (_ctx, helpers) => (helpers.reads as Record<string, unknown>).Stock,
+      },
+    })
+    const panel = use(Panel)
+    assert.equal(panel.sameMap, true)
+    assert.throws(() => panel.viaPeers, /client machines have no peers \(accessed peers\.Stock/)
+    assert.throws(() => panel.viaReads, /client machines have no peers \(accessed peers\.Stock/)
+  })
+
+  it("use()'s send returns the engine's result: committed, or the refusal a guard gave", async () => {
+    const { defineMachine } = await import('../src/engine/index.ts')
+    const Seats = defineMachine({
+      name: 'Seats',
+      lifecycle: 'session',
+      events: {} as { type: 'TAKE'; n: number } | { type: 'RESET' },
+      context: { left: 2 },
+      initial: 'open',
+      states: {
+        open: {
+          on: {
+            TAKE: {
+              when: (ctx, ev, { refuse }) =>
+                ev.n <= ctx.left || refuse('full', { message: 'Not enough seats.' }),
+              do: (ctx, ev) => {
+                ctx.left -= ev.n
+              },
+            },
+          },
+        },
+      },
+      selectors: {},
+    })
+    const seats = use(Seats)
+    seats.__actor.start()
+    assert.deepStrictEqual(seats.send({ type: 'TAKE', n: 1 }), { committed: true })
+    assert.deepStrictEqual(seats.send({ type: 'TAKE', n: 5 }), {
+      committed: false,
+      refusal: { code: 'full', message: 'Not enough seats.' },
+    })
+    // A bare string send and an event the state does not handle: no reason.
+    assert.deepStrictEqual(seats.send('RESET'), { committed: false })
+  })
 })

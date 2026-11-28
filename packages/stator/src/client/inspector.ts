@@ -68,7 +68,8 @@ interface MachineDesc {
   events: string[]
   serverOnly: string[]
   selectors: string[]
-  reads: string[]
+  /** The machines declared in `peers:`. */
+  peers: string[]
   context: unknown
   hash?: string
 }
@@ -181,10 +182,11 @@ function machineDetail(
         `<span class="stator-inspector-chip${e.serverOnly ? ' stator-inspector-chip--server' : ''}" title="${e.serverOnly ? 'server-only — clients may not dispatch this' : 'dispatchable'}${e.guarded ? '; guarded' : ''}">${escapeHtml(e.type)}${e.guarded ? '<span class="stator-inspector-chip-guard">?</span>' : ''}</span>`,
     )
     .join('')
-  // The graph glue: which machines this one reads, and which routes read it.
+  // The graph glue: which machines this one consults (its peers), and which
+  // routes read it.
   // Navigable routes render as real links (go look at the page showing this
   // machine); parameterized ones stay text.
-  const reads = m.reads.map(machineChip).join('')
+  const peers = m.peers.map(machineChip).join('')
   const readBy = payload.routes
     .filter((r) => Object.values(r.methods).some((meth) => meth.reads.includes(m.name)))
     .map((r) =>
@@ -200,7 +202,7 @@ function machineDetail(
       ${isStale(m, snap) ? `<span class="stator-inspector-stale" title="${STALE_TITLE}">stale</span>` : ''}
     </div>
     <div class="stator-inspector-accepts">accepts ${chips || '<span class="stator-inspector-dim">nothing in this state</span>'}</div>
-    ${reads ? `<div class="stator-inspector-accepts">reads ${reads}</div>` : ''}
+    ${peers ? `<div class="stator-inspector-accepts">peers ${peers}</div>` : ''}
     <div class="stator-inspector-accepts">read by ${readBy || '<span class="stator-inspector-dim">no routes</span>'}</div>
     <pre class="stator-inspector-context${snap ? '' : ' stator-inspector-context--initial'}">${escapeHtml(JSON.stringify(context, null, 2))}</pre>`
 }
@@ -375,7 +377,7 @@ function mount(): void {
         select('routes' in row.dataset ? ROUTES_SELECTION : (row.dataset.name ?? '')),
       )
     }
-    // Cross-link chips (route reads, a machine's own reads) select that machine.
+    // Cross-link chips (route reads, a machine's peers) select that machine.
     for (const chip of Array.from(
       machinesEl.querySelectorAll<HTMLButtonElement>('button[data-machine]'),
     )) {
