@@ -1,5 +1,6 @@
 import { cp, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { conditionTarget } from './reachability.ts'
 
 /**
  * The dependency half of the deploy artifact: what `dist/` needs beside its code
@@ -105,11 +106,15 @@ async function installedVersion(root: string, name: string): Promise<string | un
 }
 
 /**
- * The app's `imports` map as `dist/` needs it. The build compiles `x.stator` to
- * `x.stator.ts` and rewrites every `#…stator` specifier to `#…stator.ts`, so a
- * key or a target ending in `.stator` (a `*` pattern's included) gains the
- * `.ts` too; every other path is the same in `dist/` as in the source. Every
- * string leaf of a conditional or array target is rewritten alike.
+ * An `imports` map as `dist/` needs it. The build compiles `x.stator` to
+ * `x.stator.ts` and rewrites a `#…stator` specifier to `#…stator.ts` when the
+ * target it resolves to is in the app, so a key ending in `.stator` (a `*`
+ * pattern's included) gains the `.ts` too, unless the leaf taken under the
+ * `import`/`node`/`default` conditions names a package: a package's
+ * `@acme/ui/x.stator` is its own `exports` key, so key and specifier stay as
+ * written (`importsKeyIsPackage`, shared with the specifier rewrite). Every
+ * `./` leaf ending in `.stator`, of a conditional or array target too, gains
+ * the `.ts`; every other path is the same in `dist/` as in the source.
  */
 export function distImports(imports: Record<string, unknown>): Record<string, unknown> {
   const path = (p: string): string => (p.endsWith('.stator') ? `${p}.ts` : p)
@@ -121,7 +126,36 @@ export function distImports(imports: Record<string, unknown>): Record<string, un
     }
     return t
   }
-  return Object.fromEntries(Object.entries(imports).map(([k, v]) => [path(k), target(v)]))
+  return Object.fromEntries(
+    Object.entries(imports).map(([k, v]) => [importsKeyIsPackage(v) ? k : path(k), target(v)]),
+  )
+}
+
+/** Whether a `#` specifier matched to `target` names a package: the leaf the
+ *  runtime takes is not a `./` path in the app. A target with no leaf under
+ *  the import conditions counts as the app's, as before. */
+export function importsKeyIsPackage(target: unknown): boolean {
+  const taken = conditionTarget(target, undefined)
+  return taken !== undefined && !taken.startsWith('./')
+}
+
+/**
+ * A `package.json`'s text as `dist/` needs it: undefined when it is fine as
+ * it is, else the manifest with only `imports` rewritten by `distImports`.
+ * Used for the app root's copied manifest and for a nested one in a copied
+ * directory, which Node reads `#` imports from for the files under it.
+ */
+export function distManifestText(text: string): string | undefined {
+  let own: { imports?: unknown }
+  try {
+    own = JSON.parse(text) as typeof own
+  } catch {
+    return undefined
+  }
+  const imports = importsMap(own.imports)
+  const rewritten = imports && distImports(imports)
+  if (!rewritten || JSON.stringify(rewritten) === JSON.stringify(imports)) return undefined
+  return `${JSON.stringify({ ...own, imports: rewritten }, null, 2)}\n`
 }
 
 const importsMap = (value: unknown): Record<string, unknown> | undefined =>
@@ -154,16 +188,9 @@ export async function writeArtifactDeps(opts: {
     // Verbatim, unless its `imports` names a `.stator` path the build renamed:
     // then only that field changes. A frozen install compares the dependency
     // fields against the lockfile, never `imports`.
-    const text = await readFile(manifestPath, 'utf8')
-    const own = JSON.parse(text) as { imports?: unknown }
-    const imports = importsMap(own.imports)
-    const rewritten = imports && distImports(imports)
-    if (rewritten && JSON.stringify(rewritten) !== JSON.stringify(imports)) {
-      const out = { ...own, imports: rewritten }
-      await writeFile(join(outDir, 'package.json'), `${JSON.stringify(out, null, 2)}\n`)
-    } else {
-      await cp(manifestPath, join(outDir, 'package.json'))
-    }
+    const rewritten = distManifestText(await readFile(manifestPath, 'utf8'))
+    if (rewritten) await writeFile(join(outDir, 'package.json'), rewritten)
+    else await cp(manifestPath, join(outDir, 'package.json'))
     await cp(join(root, lockfile), join(outDir, lockfile))
     return {
       kind: 'copied',

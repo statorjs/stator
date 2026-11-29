@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { hashMachines } from '../server/machine-hash.ts'
-import { type ArtifactDeps, writeArtifactDeps } from './artifact.ts'
+import {
+  type ArtifactDeps,
+  distManifestText,
+  importsKeyIsPackage,
+  writeArtifactDeps,
+} from './artifact.ts'
 import { compileComponentFile } from './compile-component.ts'
 import { type CopySet, resolveCopySet } from './copy-set.ts'
 import { scanImports } from './imports.ts'
@@ -19,7 +24,7 @@ import {
   tagCollisions,
 } from './library-islands.ts'
 import { routeOfferedEvents } from './offered-events.ts'
-import { resolveSubpathImport, subpathImportTarget } from './reachability.ts'
+import { packageScope, resolveSubpathImport, subpathImportTarget } from './reachability.ts'
 import { routeCssMap, routeCssPath } from './route-css.ts'
 
 /**
@@ -218,13 +223,31 @@ export async function buildApp(config: BuildConfig): Promise<BuildResult> {
   for (const file of statorFiles) await rm(file)
 
   // Rewrite `.stator` import specifiers to the compiled `.stator.ts` sibling:
-  // relative ones and `#` subpath imports, which land in the app. A package's
-  // `@acme/blocks/x.stator` is its own `exports` key and stays as written.
+  // relative ones, and `#` subpath imports whose alias lands in the app. A
+  // package's `@acme/blocks/x.stator` is its own `exports` key and stays as
+  // written, and so does a `#` alias whose target names a package (`"#ui/*":
+  // "@acme/ui/*"`). The alias is read from the source file's package scope,
+  // the manifest `distImports` derives the artifact's from.
   const tsFiles = await walkFiles(outDir, (f) => f.endsWith('.ts'))
   for (const file of tsFiles) {
     const code = await readFile(file, 'utf8')
-    const rewritten = code.replace(/(['"])((?:\.{1,2}\/|#)[^'"]*\.stator)\1/g, '$1$2.ts$1')
+    const source = join(root, relative(outDir, file))
+    const rewritten = code.replace(
+      /(['"])((?:\.{1,2}\/|#)[^'"]*\.stator)\1/g,
+      (whole, q: string, spec: string) => {
+        const alias = spec.startsWith('#') ? subpathImportTarget(spec, source) : undefined
+        return alias && importsKeyIsPackage(alias.target) ? whole : `${q}${spec}.ts${q}`
+      },
+    )
     if (rewritten !== code) await writeFile(file, rewritten)
+  }
+
+  // A nested package.json in a copied directory is the package scope Node
+  // reads `#` imports from for the files under it, so its `imports` get the
+  // same `.stator` renaming as the root's. Otherwise it stays byte for byte.
+  for (const file of await walkFiles(outDir, (f) => basename(f) === 'package.json', skipDeps)) {
+    const rewritten = distManifestText(await readFile(file, 'utf8'))
+    if (rewritten) await writeFile(file, rewritten)
   }
 
   // The dependency half of the artifact: the app's own manifest + lockfile when
@@ -401,14 +424,15 @@ async function checkReach(
 
 /**
  * Refuse a built module whose `#` subpath import the artifact cannot resolve.
- * Dev resolves it through the app's `package.json`; `dist/` resolves it through
- * its own, which carries the app's `imports` with `.stator` paths renamed. An
- * import that still finds nothing there (the map lives in a `package.json`
- * above the app root, or a target leaves the copied tree) would fail at
- * `stator start`, so it fails the build, named by file, line and specifier
- * (a compiled `.stator` by file alone: its lines are the compiler's). Only
- * modules the app's graph reaches are checked. A target naming a package is
- * left to the install.
+ * Dev resolves it through the importer's package scope; `dist/` resolves it
+ * through the same scope in the artifact: `dist/package.json`, which carries
+ * the app's `imports` with `.stator` paths renamed, or a nested `package.json`
+ * copied with its directory and renamed alike. An import that still finds
+ * nothing there (the map lives in a `package.json` above the app root, or a
+ * target leaves the copied tree) would fail at `stator start`, so it fails the
+ * build, named by file, line and specifier (a compiled `.stator` by file
+ * alone: its lines are the compiler's). Only modules the app's graph reaches
+ * are checked. A target naming a package is left to the install.
  */
 async function checkSubpathImports(
   outDir: string,
@@ -416,7 +440,10 @@ async function checkSubpathImports(
   reached: ReadonlySet<string>,
 ): Promise<void> {
   const manifest = join(outDir, 'package.json')
-  const hasManifest = await exists(manifest)
+  // Only a manifest inside the artifact counts: one above `dist/` is not
+  // deployed with it.
+  const inArtifact = (pkgJson: string | undefined): pkgJson is string =>
+    pkgJson?.startsWith(outDir + sep) === true
   const problems: string[] = []
   for (const file of files) {
     const rel = relative(outDir, file).replace(/\\/g, '/')
@@ -426,20 +453,23 @@ async function checkSubpathImports(
     const code = await readFile(file, 'utf8')
     for (const imp of scanImports(code, file)) {
       if (!imp.spec.startsWith('#') || imp.typeOnly) continue
-      // Only the artifact's own manifest counts: one above `dist/` is not
-      // deployed with it.
       const found = subpathImportTarget(imp.spec, file)
-      const target = found?.pkgJson === manifest ? found.target : undefined
+      const target = inArtifact(found?.pkgJson) ? found.target : undefined
       if (target && (!target.startsWith('./') || resolveSubpathImport(imp.spec, file))) continue
       const compiled = /\.stator(\.client)?\.ts$/.test(file)
       const where = compiled
         ? rel.replace(/(\.client)?\.ts$/, '')
         : `${rel}:${code.slice(0, imp.start).split('\n').length}`
       const spec = compiled ? imp.spec.replace(/\.stator\.ts$/, '.stator') : imp.spec
-      const why = !hasManifest
+      const scope = packageScope(file)
+      const scopeName =
+        scope === manifest
+          ? "the app root's package.json"
+          : relative(outDir, scope ?? manifest).replace(/\\/g, '/')
+      const why = !inArtifact(scope)
         ? 'the app root has no package.json, so the artifact has no `imports` to resolve it from'
         : !target
-          ? "no key of the `imports` in the app root's package.json matches it"
+          ? `no key of the \`imports\` in ${scopeName} matches it`
           : `it maps to ${target}, which is not in the build output`
       problems.push(`  ${where}  '${spec}': ${why}`)
     }
@@ -449,10 +479,12 @@ async function checkSubpathImports(
     throw new Error(
       `stator build: ${n} \`#\` subpath import${n === 1 ? '' : 's'} would not resolve in the built app:\n` +
         `${problems.join('\n')}\n` +
-        "Declare each in the `imports` field of the app root's package.json, with a `./` target inside the app.",
+        "Declare each in the `imports` field of the app root's package.json (or of a nested package.json scoping the file), with a `./` target inside the app.",
     )
   }
 }
+
+const skipDeps = (name: string): boolean => name === 'node_modules'
 
 async function exists(path: string): Promise<boolean> {
   try {
