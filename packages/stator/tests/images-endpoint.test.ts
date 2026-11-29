@@ -389,3 +389,39 @@ describe('image transformer: EXIF orientation', () => {
     assert.equal(meta.height, 40)
   })
 })
+
+describe('image endpoint: redirects for names that need encoding', () => {
+  function dirWith(...names: string[]): string {
+    const dir = mkdtempSync(join(tmpdir(), 'stator-images-enc-'))
+    for (const name of names) writeFileSync(join(dir, name), PNG)
+    return dir
+  }
+
+  it('a non-Latin-1 name redirects to its encoded URL, and that URL answers', async () => {
+    const app = await boot({ dir: dirWith('写真.png'), path: '/media', widths: [192, 400] })
+    const encoded = encodeURIComponent('写真')
+    const res = await app.fetch(new Request(`http://localhost/media/${encoded}.webp?w=120`))
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), `/media/${encoded}.webp?w=192`)
+    const next = await app.fetch(new Request(`http://localhost${res.headers.get('location')}`))
+    assert.equal(next.status, 200)
+  })
+
+  it('a literal % and a space in a name stay encoded in the redirect', async () => {
+    const app = await boot({ dir: dirWith('100% off.png'), path: '/media', widths: [192, 400] })
+    const res = await app.fetch(new Request('http://localhost/media/100%25%20off.png?w=500'))
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), '/media/100%25%20off.png')
+    const next = await app.fetch(new Request(`http://localhost${res.headers.get('location')}`))
+    assert.equal(next.status, 200)
+  })
+
+  it('an unlisted width for an image that does not exist is a 404, not a cacheable redirect', async () => {
+    const app = await boot({ dir: dirWith('real.png'), path: '/media', widths: [192, 400] })
+    for (const path of ['/media/missing.webp?w=120', '/media/real.txt?w=120']) {
+      const res = await app.fetch(new Request(`http://localhost${path}`))
+      assert.equal(res.status, 404, path)
+      assert.equal(res.headers.get('location'), null, path)
+    }
+  })
+})

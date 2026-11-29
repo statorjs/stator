@@ -1,6 +1,6 @@
 ---
 title: 'An unlisted image width is answered by the next one up'
-status: ready
+status: shipped
 created: 2026-11-26
 updated: 2026-11-26
 area: server
@@ -28,6 +28,8 @@ The allowlist itself is right: variants are encoded on demand and cached on disk
 - The variant space stays `|widths| x |aspects|` plus the original per format.
 - "One spelling per width, so a CDN holds one copy of each variant" is an existing, tested property of the endpoint. Rounding must not weaken it.
 - Never round down: a smaller image than asked for is visibly soft, a larger one only costs bytes.
+- The redirect's `Location` is built from the decoded path, so each segment is encoded again. A name with a non-Latin-1 character cannot go in a header as-is (the response threw, a 500), and a literal `%` made the target undecodable. Fixed 2026-11-29, with the slow-encode fallback redirect, which had the same defect.
+- The redirect is cacheable, so it is given only for an image that exists and a format the endpoint serves. A missing image or an unknown extension is a 404 whatever width was asked for.
 
 ## Approach
 
@@ -45,10 +47,10 @@ Crops (`?w=&h=`) round the same way. The pair must still match an allowlisted as
 - **Keep the 400 and catch the mistake in `stator check`.** A type generated from `images.widths` would catch literal widths passed to Stator's helpers. It cannot catch a computed width or a URL built as a string, which is what caused the incident. Still worth doing on its own; it does not replace this.
 - **Round to the nearest width, up or down.** Rejected: rounding down serves a soft image.
 
-## Open Questions
+## Decided and parked
 
-- Should `stator dev` log a warning when it redirects an unlisted width, so the template gets fixed and the hop goes away?
-- Should the render state's widths be reachable by a package, so a helper like IndiePub's `avatarSrc` can call `servedWidth` with the site's list?
+- **`stator dev` logs the first request for each unlisted width**, with the page that asked. Decided yes and shipped with this change's follow-up.
+- **Parked: the render state's widths reachable by a package**, so a helper like IndiePub's `avatarSrc` can call `servedWidth` with the site's list. It comes back when a second package helper builds image URLs; until then the redirect covers it.
 
 ## Implementation Notes
 
