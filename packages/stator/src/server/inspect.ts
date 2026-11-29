@@ -81,7 +81,7 @@ export async function buildInspectPayload(opts: {
     for (const method of HTTP_METHODS) {
       const def = route[method]
       if (!def) continue
-      const reads = def.reads.map((d) => d.name)
+      const reads = def.machines.map((d) => d.name)
       if (isStatorRoute(def)) {
         methods[method] = { kind: 'page', reads, live: def.live }
       } else {

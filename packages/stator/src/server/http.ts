@@ -644,7 +644,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
 
       const runtime = new SessionRuntime(sessionId, config.store)
-      await runtime.loadGraph(route.reads)
+      await runtime.loadGraph(route.machines)
       const rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images: imagesInfo,
       })
@@ -878,7 +878,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
       const runtime = new SessionRuntime(sessionId, config.store)
       try {
-        await runtime.loadGraph([...route.reads, originDef])
+        await runtime.loadGraph([...route.machines, originDef])
         runtime.wireSubscriptions()
 
         // Baseline render for the diff runs UNDER the session lock — never
@@ -1165,7 +1165,7 @@ async function renderGetCandidate(
   // app-only (or read-free) page renders against the resumed sid when a
   // cookie arrived, or an inert placeholder — loadGraph loads session
   // machines only, so the placeholder never reaches the store.
-  const needsSession = route.reads.some((def) => def.lifecycle === 'session')
+  const needsSession = route.machines.some((def) => def.lifecycle === 'session')
   const sessionId = needsSession
     ? getOrCreateSessionId(c).sessionId
     : (peekSessionId(c) ?? ANONYMOUS_SID)
@@ -1175,7 +1175,7 @@ async function renderGetCandidate(
 
   const runtime = new SessionRuntime(sessionId, store)
   try {
-    await runtime.loadGraph(route.reads)
+    await runtime.loadGraph(route.machines)
     const result = await renderRoute(route, routeKey, sessionId, runtime, request, {
       images,
       status: discovered.isNotFoundFallback ? 404 : undefined,

@@ -113,7 +113,7 @@ export class MachineStore {
 
   private buildReaderIndex(): void {
     for (const def of this.defs.values()) {
-      for (const r of def.reads) {
+      for (const r of def.peers) {
         let list = this.readersBySource.get(r.name)
         if (!list) {
           list = []

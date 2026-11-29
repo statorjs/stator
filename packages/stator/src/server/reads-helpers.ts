@@ -26,7 +26,7 @@ export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
       return { peers, reads: peers }
     }
     const peers: Record<string, unknown> = {}
-    for (const r of def.reads) {
+    for (const r of def.peers) {
       const proxy = dc.runtime.proxyFor(r.name)
       if (!proxy) {
         throw new Error(

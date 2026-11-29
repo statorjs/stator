@@ -121,8 +121,8 @@ export function describeMachine(def: AnyMachineDef): MachineDescription {
     serverOnly: [...def.serverOnly],
     emits: Object.keys(def.emits),
     selectors: Object.keys(def.selectors),
-    peers: def.reads.map((d) => d.name),
-    reads: def.reads.map((d) => d.name),
+    peers: def.peers.map((d) => d.name),
+    reads: def.peers.map((d) => d.name),
     subscribes: def.subscribes.map((s) => ({
       from: s.from.name,
       event: s.event,

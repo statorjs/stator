@@ -65,7 +65,7 @@ export class SessionRuntime {
       if (def.lifecycle !== 'session') continue
       if (this.actors.has(def.name)) continue
       await this.loadOne(def)
-      queue.push(...def.reads)
+      queue.push(...def.peers)
       for (const sub of def.subscribes) queue.push(sub.from)
       for (const sub of this.store.subscribersOf(def.name)) {
         const targetDef = this.store.getDef(sub.targetName)
