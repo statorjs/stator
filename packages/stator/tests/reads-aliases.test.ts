@@ -162,17 +162,52 @@ describe('reads rename: peers on machines', () => {
     }
   })
 
-  it("a spread def with the other def's own array under the second name is still both", () => {
-    assert.throws(
-      () =>
-        defineMachine({
-          ...(WithPeers as object),
-          name: 'Ambiguous',
-          reads: WithReads.reads,
-          peers: Stock.peers,
-        } as never),
-      /got both peers and reads/,
-    )
+  it("an override that is another def's list, or a list two machines share, is taken", () => {
+    const shared = [Stock]
+    const UsesShared = defineMachine({
+      name: 'UsesShared',
+      lifecycle: 'session',
+      peers: shared,
+      context: {},
+      initial: 'a',
+      states: { a: {} },
+    })
+    const NoPeers = defineMachine({
+      name: 'NoPeers',
+      lifecycle: 'session',
+      context: {},
+      initial: 'a',
+      states: { a: {} },
+    })
+    const cases: Array<[string, object]> = [
+      ['peers: B.peers', { peers: WithPeers.peers }],
+      ['peers: shared', { peers: shared }],
+      ['peers: B.reads', { peers: WithReads.reads }],
+      ['reads: B.reads', { reads: WithReads.reads }],
+      ['reads: shared', { reads: shared }],
+    ]
+    for (const [label, override] of cases) {
+      const Variant = defineMachine({
+        ...(NoPeers as object),
+        name: `Variant ${label}`,
+        ...override,
+      } as never) as typeof UsesShared
+      const names = Variant.peers.map((d) => d.name)
+      assert.deepStrictEqual(names, ['StockMachine'], label)
+      assert.equal(Variant.reads, Variant.peers, label)
+    }
+    // A def owns its array: defining with a shared list does not tie the list
+    // to the def, and the list is not changed.
+    assert.notEqual(UsesShared.peers, shared)
+    assert.deepStrictEqual(shared, [Stock])
+  })
+
+  it('a def is spread with peers alone: reads stays readable but is not enumerable', () => {
+    assert.equal(WithPeers.reads, WithPeers.peers)
+    assert.ok(!Object.keys(WithPeers).includes('reads'))
+    const copy = { ...WithPeers } as Record<string, unknown>
+    assert.equal(copy.peers, WithPeers.peers)
+    assert.ok(!('reads' in copy))
   })
 
   it('a resolveHelpers stub under either key reaches a machine using either name', () => {

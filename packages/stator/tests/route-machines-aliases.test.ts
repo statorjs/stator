@@ -83,6 +83,24 @@ describe('routes declare machines:, with reads: as its old name', () => {
     }
   })
 
+  it("an override that is another definition's list is taken, under either name", () => {
+    for (const [name, define] of Object.entries(definers)) {
+      const empty = define({ machines: [] }) as object
+      const other = define({ machines: [CounterMachine] }) as {
+        machines: unknown[]
+        reads: unknown[]
+      }
+      for (const override of [{ machines: other.machines }, { reads: other.reads }]) {
+        const route = define({ ...empty, ...override }) as { machines: unknown[]; reads: unknown[] }
+        const label = `${name}: ${Object.keys(override)[0]}`
+        assert.deepStrictEqual(route.machines, [CounterMachine], label)
+        assert.equal(route.machines, route.reads, label)
+      }
+      assert.ok(!Object.keys(other).includes('reads'), name)
+      assert.ok(!('reads' in { ...other }), name)
+    }
+  })
+
   it('the both-set error names the definer', () => {
     assert.throws(
       () => defineApiRoute({ machines: [], reads: [], handler }),

@@ -118,27 +118,29 @@ export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   config: DefineRouteConfig<TReads>,
 ): RouteDefinition {
   const machines = declaredMachines(config, 'defineRoute')
-  return {
+  return hideReads({
     __isStatorRoute: true,
     machines,
     reads: machines,
     render: config.render,
     live: config.live ?? false,
-  }
+  })
 }
 
-// The machine list each route definition carries, under both `machines` and
-// `reads`. A definition spread back into a definer brings that one array
-// under both names, and an override of either leaves the other pointing at it.
+// The machine list each route definition owns. A definition's deprecated
+// `reads` alias is not enumerable, so a definition spread back into a definer
+// brings its list under `machines` only.
 const carriedMachines = new WeakSet<object>()
 
 /**
  * The machine list a route config declares, under `machines` or its
- * deprecated old name `reads`, copied. A config spread from a definition
- * (`{ ...base, machines: [Other] }`, or the 3.0 spelling
- * `{ ...base, reads: [Other] }`) has both names set: the one still holding
- * the definition's own array is the leftover, and the other is what the
- * author wrote. Two different arrays the author wrote is an error.
+ * deprecated old name `reads`, copied so the definition owns its array.
+ *
+ * Both names set to different arrays is an error when the author wrote both.
+ * It is not one when `machines` holds a definition's own array: that came
+ * from a spread (`{ ...base, reads: [Other] }`, the 3.0 way to override), so
+ * `reads` is what the author wrote. `{ ...base, machines: anything }` sets
+ * one name and never gets here, whatever array it passes.
  */
 function declaredMachines(
   config: { machines?: ReadonlyArray<AnyMachineDef>; reads?: ReadonlyArray<AnyMachineDef> },
@@ -147,18 +149,22 @@ function declaredMachines(
   const { machines, reads } = config
   let declared = machines ?? reads ?? []
   if (machines !== undefined && reads !== undefined && machines !== reads) {
-    const machinesCarried = carriedMachines.has(machines)
-    const readsCarried = carriedMachines.has(reads)
-    if (machinesCarried === readsCarried) {
+    if (carriedMachines.has(machines)) declared = reads
+    else if (!carriedMachines.has(reads)) {
       throw new Error(
         `stator: ${where} got both machines and reads — keep machines (reads is its old name).`,
       )
     }
-    declared = machinesCarried ? reads : machines
   }
-  const copy = [...declared]
-  carriedMachines.add(copy)
-  return copy
+  const own = [...declared]
+  carriedMachines.add(own)
+  return own
+}
+
+/** Make a definition's deprecated `reads` alias non-enumerable: still
+ *  readable as `route.reads`, but `{ ...route }` copies `machines` alone. */
+function hideReads<T extends { reads: unknown }>(definition: T): T {
+  return Object.defineProperty(definition, 'reads', { enumerable: false })
 }
 
 export function isStatorRoute(v: unknown): v is RouteDefinition {
@@ -285,13 +291,13 @@ export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   if (command.maxBodyBytes !== undefined)
     assertBodyLimit(command.maxBodyBytes, 'defineApiRoute maxBodyBytes')
   const machines = declaredMachines(command, 'defineApiRoute')
-  return {
+  return hideReads({
     __isStatorApiRoute: true,
     ...(command.maxBodyBytes !== undefined ? { maxBodyBytes: command.maxBodyBytes } : {}),
     machines,
     reads: machines,
     handler: command.handler,
-  }
+  })
 }
 
 export function isStatorApiRoute(v: unknown): v is ApiRouteDefinition {
@@ -389,13 +395,13 @@ export function defineDataRoute<TReads extends ReadonlyArray<AnyMachineDef> = re
   config: DefineDataRouteConfig<TReads>,
 ): QueryRouteDefinition {
   const machines = declaredMachines(config, 'defineDataRoute')
-  return {
+  return hideReads({
     __isStatorQueryRoute: true,
     machines,
     reads: machines,
     handler: config.handler,
     revision: config.revision,
-  }
+  })
 }
 
 export function isStatorQueryRoute(v: unknown): v is QueryRouteDefinition {

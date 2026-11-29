@@ -104,17 +104,20 @@ function normalizeEmits<C, E extends EventObject>(
   return out
 }
 
-// The peers array each def carries, under both `peers` and `reads`. A def
-// spread back into `defineMachine` brings that one array under both names,
-// and an override of either name leaves the other still pointing at it.
+// The peers array each def owns. A def's deprecated `reads` alias is not
+// enumerable, so a def spread back into `defineMachine` brings its array under
+// `peers` only.
 const carriedPeers = new WeakSet<object>()
 
 /**
  * The peers a config declares, under `peers` or its deprecated old name
- * `reads`. A config spread from a def (`{ ...Base, peers: [Other] }`, or the
- * 3.0 spelling `{ ...Base, reads: [Other] }`) has both names set: the one
- * still holding the def's own array is the leftover, and the other is what
- * the author wrote. Two different arrays the author wrote is an error.
+ * `reads`, copied so the def owns its array.
+ *
+ * Both names set to different arrays is an error when the author wrote both.
+ * It is not one when `peers` holds a def's own array: that came from a spread
+ * (`{ ...Base, reads: [Other] }`, the 3.0 way to override), so `reads` is
+ * what the author wrote. `{ ...Base, peers: anything }` sets one name and
+ * never gets here, whatever array it passes.
  */
 function declaredPeers(
   name: string,
@@ -123,17 +126,22 @@ function declaredPeers(
 ): AnyMachineDef[] {
   let declared = peers ?? reads ?? []
   if (peers !== undefined && reads !== undefined && peers !== reads) {
-    const peersCarried = carriedPeers.has(peers)
-    const readsCarried = carriedPeers.has(reads)
-    if (peersCarried === readsCarried) {
+    if (carriedPeers.has(peers)) declared = reads
+    else if (!carriedPeers.has(reads)) {
       throw new Error(
         `stator: machine "${name}" got both peers and reads — keep peers (reads is its old name).`,
       )
     }
-    declared = peersCarried ? reads : peers
   }
-  carriedPeers.add(declared)
-  return declared as AnyMachineDef[]
+  const own = [...declared]
+  carriedPeers.add(own)
+  return own
+}
+
+/** Make a def's deprecated alias non-enumerable: still readable as
+ *  `def.reads`, but `{ ...def }` copies the new name alone. */
+function hideAlias<T extends object>(def: T, key: keyof T & string): T {
+  return Object.defineProperty(def, key, { enumerable: false })
 }
 
 /**
@@ -181,8 +189,8 @@ export function defineMachine<
         `seed starts a SESSION machine from its claims, which an app machine does not have.`,
     )
   }
-  return {
-    __isStatorMachine: true,
+  const def = {
+    __isStatorMachine: true as const,
     name: config.name,
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
@@ -201,4 +209,5 @@ export function defineMachine<
     __context: undefined as unknown as C,
     __event: undefined as unknown as E,
   }
+  return hideAlias(def, 'reads')
 }
