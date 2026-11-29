@@ -140,6 +140,41 @@ describe('reads rename: peers on machines', () => {
     )
   })
 
+  it('a def spread back with one name overridden takes the override, under either name', () => {
+    const Other = defineMachine({
+      name: 'OtherMachine',
+      lifecycle: 'app',
+      context: {},
+      initial: 'a',
+      states: { a: {} },
+    })
+    for (const key of ['peers', 'reads'] as const) {
+      for (const base of [WithPeers, WithReads]) {
+        const Variant = defineMachine({
+          ...(base as object),
+          name: `Variant-${key}-${base.name}`,
+          [key]: [Other],
+        } as never) as typeof WithPeers
+        const names = Variant.peers.map((d) => d.name)
+        assert.deepStrictEqual(names, ['OtherMachine'], `${key} over ${base.name}`)
+        assert.equal(Variant.reads, Variant.peers)
+      }
+    }
+  })
+
+  it("a spread def with the other def's own array under the second name is still both", () => {
+    assert.throws(
+      () =>
+        defineMachine({
+          ...(WithPeers as object),
+          name: 'Ambiguous',
+          reads: WithReads.reads,
+          peers: Stock.peers,
+        } as never),
+      /got both peers and reads/,
+    )
+  })
+
   it('a resolveHelpers stub under either key reaches a machine using either name', () => {
     const stock = { StockMachine: { left: 1 } }
     for (const def of [WithPeers, WithReads]) {

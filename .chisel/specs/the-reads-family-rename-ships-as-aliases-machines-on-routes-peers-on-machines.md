@@ -20,6 +20,7 @@ The rename was scheduled for 3.0 and did not land (ROADMAP, Surface hygiene). Th
   - `peers: [...]` on `defineMachine`;
   - `helpers.peers` in actions, guards and selectors.
 - Declaring both spellings in one place is an error that names the one to keep.
+- A definition spread back into its definer with one name overridden (`defineMachine({ ...Base, peers: [Other] })`, or the 3.0 spelling `{ ...Base, reads: [Other] }`) takes the override. A definition carries its list under both names, so the spread sets both; the one still holding the definition's own array is the leftover. This threw "got both" until 2026-11-29, which broke `{ ...Base, reads: [...] }` in apps written for 3.0.
 - Old spellings are marked `@deprecated` in the types, and reported as warnings by `stator check` (never errors). Nothing is logged at runtime.
 - The editor shows the deprecation from the project's own types, and shows nothing on a project whose Stator predates the new names.
 - First-party docs, examples and scaffold templates use only the new names, and do not switch before the release that accepts them is on npm.

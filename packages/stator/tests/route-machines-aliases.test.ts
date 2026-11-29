@@ -69,6 +69,20 @@ describe('routes declare machines:, with reads: as its old name', () => {
     })
   }
 
+  it('a definition spread back with one name overridden takes the override, under either name', () => {
+    for (const [name, define] of Object.entries(definers)) {
+      const base = define({ machines: [] }) as object
+      for (const key of ['machines', 'reads']) {
+        const route = define({ ...base, [key]: [CounterMachine] }) as {
+          machines: unknown[]
+          reads: unknown[]
+        }
+        assert.deepStrictEqual(route.machines, [CounterMachine], `${name}: ${key}`)
+        assert.equal(route.machines, route.reads)
+      }
+    }
+  })
+
   it('the both-set error names the definer', () => {
     assert.throws(
       () => defineApiRoute({ machines: [], reads: [], handler }),

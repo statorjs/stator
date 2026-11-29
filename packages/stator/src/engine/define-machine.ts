@@ -104,6 +104,38 @@ function normalizeEmits<C, E extends EventObject>(
   return out
 }
 
+// The peers array each def carries, under both `peers` and `reads`. A def
+// spread back into `defineMachine` brings that one array under both names,
+// and an override of either name leaves the other still pointing at it.
+const carriedPeers = new WeakSet<object>()
+
+/**
+ * The peers a config declares, under `peers` or its deprecated old name
+ * `reads`. A config spread from a def (`{ ...Base, peers: [Other] }`, or the
+ * 3.0 spelling `{ ...Base, reads: [Other] }`) has both names set: the one
+ * still holding the def's own array is the leftover, and the other is what
+ * the author wrote. Two different arrays the author wrote is an error.
+ */
+function declaredPeers(
+  name: string,
+  peers: readonly AnyMachineDef[] | undefined,
+  reads: readonly AnyMachineDef[] | undefined,
+): AnyMachineDef[] {
+  let declared = peers ?? reads ?? []
+  if (peers !== undefined && reads !== undefined && peers !== reads) {
+    const peersCarried = carriedPeers.has(peers)
+    const readsCarried = carriedPeers.has(reads)
+    if (peersCarried === readsCarried) {
+      throw new Error(
+        `stator: machine "${name}" got both peers and reads — keep peers (reads is its old name).`,
+      )
+    }
+    declared = peersCarried ? reads : peers
+  }
+  carriedPeers.add(declared)
+  return declared as AnyMachineDef[]
+}
+
 /**
  * Derive the machine's capability classification.
  *
@@ -135,15 +167,7 @@ export function defineMachine<
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc>,
 ): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
-  // Both set is an error — unless they are the same array, which is what a
-  // def spread back into defineMachine (`{ ...Def, subscribes }`) carries.
-  if (config.peers !== undefined && config.reads !== undefined && config.peers !== config.reads) {
-    throw new Error(
-      `stator: machine "${config.name}" got both peers and reads — keep peers ` +
-        `(reads is its old name).`,
-    )
-  }
-  const reads = (config.peers ?? config.reads ?? []) as unknown as AnyMachineDef[]
+  const reads = declaredPeers(config.name, config.peers, config.reads)
   if (config.persist && config.lifecycle === 'session') {
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
