@@ -107,7 +107,7 @@ export async function discoverMachines(
 function validateReads(defs: AnyMachineDef[], dir: string): void {
   const byName = new Map(defs.map((d) => [d.name, d]))
   for (const def of defs) {
-    for (const dep of def.reads) {
+    for (const dep of def.peers) {
       if (!byName.has(dep.name)) {
         throw new Error(
           `stator: machine "${def.name}" declares "${dep.name}" in peers:, which was not ` +
@@ -144,7 +144,7 @@ function topoSort(defs: AnyMachineDef[]): AnyMachineDef[] {
     }
     color.set(def, GRAY)
     path.push(def)
-    for (const dep of def.reads) visit(dep)
+    for (const dep of def.peers) visit(dep)
     path.pop()
     color.set(def, BLACK)
     sorted.push(def)

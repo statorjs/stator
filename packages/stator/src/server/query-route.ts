@@ -68,7 +68,7 @@ export async function runQueryRoute(
 ): Promise<Response> {
   // Lazy layer 1: only session-machine reads establish; an app-only data
   // route (a feed, a sitemap) renders sessionless and stays CDN-cacheable.
-  const needsSession = route.reads.some((def) => def.lifecycle === 'session')
+  const needsSession = route.machines.some((def) => def.lifecycle === 'session')
 
   // The revision ledger: when the route declares a cheap fingerprint, the
   // ETag derives from it and a match answers 304 BEFORE the handler — the
@@ -96,14 +96,14 @@ export async function runQueryRoute(
     // The lock orders hydration of a session's machines. A route that reads
     // none has nothing to hydrate, and must not queue every anonymous caller
     // behind one shared id.
-    if (needsSession) await withSessionLock(sessionId, () => runtime.loadGraph(route.reads))
-    else await runtime.loadGraph(route.reads)
+    if (needsSession) await withSessionLock(sessionId, () => runtime.loadGraph(route.machines))
+    else await runtime.loadGraph(route.machines)
 
     // Same shape as a page's render context: proxies keyed by machine name.
     // Session machines come from the hydrated runtime, app machines resolve
     // through the long-lived app-instance fallback.
     const machines: RouteContext = {}
-    for (const def of route.reads) {
+    for (const def of route.machines) {
       const proxy = runtime.proxyFor(def.name)
       if (!proxy) {
         throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)

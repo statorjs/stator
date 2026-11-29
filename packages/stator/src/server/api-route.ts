@@ -56,7 +56,7 @@ export async function runApiRoute(
   return withSessionLock(sessionId, async () => {
     const runtime = new SessionRuntime(sessionId, store)
     try {
-      await runtime.loadGraph(route.reads)
+      await runtime.loadGraph(route.machines)
       runtime.wireSubscriptions()
 
       // Track which machines got touched so we can persist + fan-out.

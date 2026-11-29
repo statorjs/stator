@@ -117,7 +117,7 @@ export async function renderRoute(
     response: responseCtx,
   } as RouteRenderContext
 
-  for (const def of route.reads) {
+  for (const def of route.machines) {
     if (def.name === 'response') {
       throw new Error(
         'stator: a machine cannot be named "response"; the render context reserves that key',
