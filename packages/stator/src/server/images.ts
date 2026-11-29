@@ -325,10 +325,18 @@ function canonicalRedirect(config: ResolvedImagesConfig, rel: string, query: str
   return new Response(null, {
     status: 302,
     headers: {
-      Location: `${config.path}/${rel}${query}`,
+      Location: `${imageLocation(config, rel)}${query}`,
       'Cache-Control': 'public, max-age=3600',
     },
   })
+}
+
+/** The URL path of an image under the endpoint. `rel` arrives decoded, and a
+ *  `Location` built from it as-is breaks on anything that needed encoding: a
+ *  non-Latin-1 character cannot go in a header at all, and a literal `%`
+ *  makes the redirect target undecodable. Each segment is encoded again. */
+function imageLocation(config: ResolvedImagesConfig, rel: string): string {
+  return `${config.path}/${rel.split('/').map(encodeURIComponent).join('/')}`
 }
 
 /**
@@ -355,6 +363,9 @@ export async function serveImage(
       return new Response('w must be a positive integer', { status: 400 })
     }
   }
+  // Set when the size asked for is not a listed variant: the query of the
+  // variant that answers it ('' for the original).
+  let redirectQuery: string | undefined
   let height: number | undefined
   if (heightParam !== undefined) {
     // A crop needs both axes, and its shape must be an allowlisted aspect —
@@ -373,16 +384,14 @@ export async function serveImage(
     if (!Number.isFinite(rung)) {
       return new Response('a crop needs at least one width in images.widths', { status: 400 })
     }
-    if (rung !== w) {
-      return canonicalRedirect(config, rel, `?w=${rung}&h=${Math.round(rung / aspect)}`)
-    }
+    if (rung !== w) redirectQuery = `?w=${rung}&h=${Math.round(rung / aspect)}`
   } else if (width !== undefined) {
     // An unlisted width is answered by the next rung up, and past the top
     // rung by the original — as a redirect to that variant's one URL, so the
     // caller gets pixels at least as large as asked while the variant space
     // (and a CDN's copy count) stays exactly the allowlist.
     const rung = servedWidth(config.widths, width)
-    if (rung !== width) return canonicalRedirect(config, rel, rung === null ? '' : `?w=${rung}`)
+    if (rung !== width) redirectQuery = rung === null ? '' : `?w=${rung}`
   }
 
   const dot = rel.lastIndexOf('.')
@@ -392,6 +401,10 @@ export async function serveImage(
 
   const original = resolveOriginal(config, rel)
   if (!original) return new Response('not found', { status: 404 })
+
+  // Only now: the redirect is cacheable, so it is given for an image that
+  // exists and never for a path the endpoint would answer 404.
+  if (redirectQuery !== undefined) return canonicalRedirect(config, rel, redirectQuery)
 
   // Content-hash validators. ETags are per-URL and the
   // transform params ARE the URL, so hash(original) is the complete entropy;
@@ -479,7 +492,7 @@ export async function serveImage(
           return new Response(null, {
             status: 302,
             headers: {
-              Location: `${config.path}/${rel.slice(0, dot)}.${original.ext}`,
+              Location: imageLocation(config, `${rel.slice(0, dot)}.${original.ext}`),
               'Cache-Control': 'no-store',
             },
           })
