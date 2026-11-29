@@ -1,5 +1,12 @@
 # stator-vscode
 
+## 1.4.3
+
+### Patch Changes
+
+- 4fe478d: The bundled compiler accepts `Stator.machines([...])` beside `Stator.reads([...])` in a route, and its advice names both spellings.
+- 8dac853: The bundled compiler emits static attribute values as written and decodes entities in them. Nothing changes in the editor.
+
 ## 1.4.2
 
 ### Patch Changes

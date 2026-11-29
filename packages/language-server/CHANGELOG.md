@@ -1,5 +1,41 @@
 # @statorjs/language-server
 
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies [565593c]
+- Updated dependencies [99a86e8]
+- Updated dependencies [8971559]
+- Updated dependencies [4999aae]
+- Updated dependencies [430c28b]
+- Updated dependencies [f7cc4f9]
+- Updated dependencies [21f1f90]
+- Updated dependencies [fb3e98a]
+- Updated dependencies [1b9ab04]
+- Updated dependencies [9399fad]
+- Updated dependencies [7780195]
+- Updated dependencies [1de29f3]
+- Updated dependencies [474795c]
+- Updated dependencies [e21b0bf]
+- Updated dependencies [9954887]
+- Updated dependencies [45de40a]
+- Updated dependencies [4fe478d]
+- Updated dependencies [3a97de0]
+- Updated dependencies [20b5b29]
+- Updated dependencies [46fa5cb]
+- Updated dependencies [ff6a762]
+- Updated dependencies [06ad601]
+- Updated dependencies [4b08305]
+- Updated dependencies [3ba6a6d]
+- Updated dependencies [8dac853]
+- Updated dependencies [5b04c83]
+- Updated dependencies [6c4bddc]
+- Updated dependencies [430c28b]
+- Updated dependencies [28d7436]
+- Updated dependencies [d89fe10]
+  - @statorjs/stator@3.1.0
+
 ## 0.2.4
 
 ### Patch Changes
