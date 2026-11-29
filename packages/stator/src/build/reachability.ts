@@ -147,7 +147,7 @@ function resolveExports(spec: string, importer: string): string | undefined {
  *  remember a build's `dist/package.json` as missing from before it was
  *  written. The path keeps the importer's spelling (no realpath), so an app
  *  module reached through `imports` is named as its relative imports name it. */
-function packageScope(file: string): string | undefined {
+export function packageScope(file: string): string | undefined {
   let dir = dirname(file)
   for (;;) {
     const candidate = join(dir, 'package.json')
@@ -233,7 +233,10 @@ function mapTarget(map: Record<string, unknown>, subpath: string): string | unde
   return best ? conditionTarget(map[best.key], best.star) : undefined
 }
 
-function conditionTarget(target: unknown, star: string | undefined): string | undefined {
+/** The leaf of an `exports` or `imports` target taken under the `import`,
+ *  `node` and `default` conditions (first usable array entry), with `star`
+ *  substituted for `*` when given. */
+export function conditionTarget(target: unknown, star: string | undefined): string | undefined {
   if (typeof target === 'string') return star === undefined ? target : target.replaceAll('*', star)
   if (Array.isArray(target)) {
     for (const t of target) {
