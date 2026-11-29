@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 import type { Hono } from 'hono'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventOf, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
 import type { AppStore } from './app-store.ts'
 import { installGracefulShutdown, printStartupNotice } from './banner.ts'
@@ -187,7 +187,10 @@ export interface StatorApp {
   /** Server-originated dispatch to an APP-lifecycle machine — the entry
    *  point for webhooks and cron. Same contract as the standalone
    *  `dispatchToApp(store, …)`, bound to this app's store. */
-  dispatchToApp<D extends AnyMachineDef>(machine: D, event: EventOf<D>): Promise<SendResult>
+  dispatchToApp<D extends AnyMachineDef>(
+    machine: D,
+    event: EventOf<D>,
+  ): Promise<SendResult<RefusalOf<D>>>
   /** Break-glass: the raw Hono app. The unsupported paved-road exit — for
    *  sub-app mounts / protocol upgrades the framework surface doesn't cover.
    *  Mutate before `listen`. */

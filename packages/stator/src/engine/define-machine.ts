@@ -23,6 +23,7 @@ export interface DefineMachineConfig<
   TReads extends readonly AnyMachineDef[],
   Sel extends SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
+  Rc extends string = string,
 > {
   name: Name
   lifecycle: L
@@ -43,6 +44,12 @@ export interface DefineMachineConfig<
    *  union, so a name that isn't a real event is a compile error. The chart still
    *  handles them normally when the engine/effects raise them. */
   serverOnly?: readonly E['type'][]
+  /** Typed refusal vocabulary. Pass `{} as 'invalid' | 'duplicate'` — a
+   *  phantom carrier like `events`, read only for its type. `refuse`'s code in
+   *  this machine's guards is then checked against it, and so is
+   *  `refusal.code` on every dispatch result addressed to the machine.
+   *  Omitted, codes are `string`. */
+  refusals?: Rc
   /** SESSION machines only: where this session starts when it has no usable
    *  snapshot — a new session, or a snapshot reset after a deploy — given its
    *  claims (the same claims middleware reads with `stator(c).claims()`).
@@ -64,14 +71,14 @@ export interface DefineMachineConfig<
    *  Without that, `to:` string literals become competing inference
    *  candidates, and whenever they don't happen to cover every state the
    *  union silently collapses to the covered subset. */
-  states: Record<S, StateNode<C, E, NoInfer<S>, PeersMap<TReads>>>
+  states: Record<S, StateNode<C, E, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>>
   /** Machine-level transitions: handlers that apply in ANY state, consulted only
    *  when the current state does not declare the event (a state-scoped handler
    *  always wins). The home for a completion event whose handling must not depend
    *  on an unrelated machine-wide state — e.g. a per-record save completing while
    *  the machine is busy reloading the collection. Without this, such a
    *  completion is dropped wherever the current state has no handler for it. */
-  on?: OnMap<C, E, NoInfer<S>, PeersMap<TReads>>
+  on?: OnMap<C, E, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
   selectors?: Sel
   /** APP machines only: persist this machine's snapshot through the AppStore
    *  so its state survives restarts. Opt-in — caches and other
@@ -124,9 +131,10 @@ export function defineMachine<
   const TReads extends readonly AnyMachineDef[] = readonly [],
   Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
+  Rc extends string = string,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L>,
-): MachineDef<C, E, S, Sel, Name> & { lifecycle: L } {
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc>,
+): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
   // Both set is an error — unless they are the same array, which is what a
   // def spread back into defineMachine (`{ ...Def, subscribes }`) carries.
   if (config.peers !== undefined && config.reads !== undefined && config.peers !== config.reads) {
@@ -158,7 +166,7 @@ export function defineMachine<
     reads,
     subscribes: config.subscribes ?? [],
     serverOnly: config.serverOnly ?? [],
-    ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name>['seed'] } : {}),
+    ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
     emits: normalizeEmits<C, E>(config.emits),
     selectors: (config.selectors ?? {}) as Sel,
     capabilities: computeCapabilities(reads),

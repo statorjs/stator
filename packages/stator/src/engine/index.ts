@@ -46,6 +46,7 @@ export type {
   ReadsMap,
   Refusal,
   RefusalIssue,
+  RefusalOf,
   SelectorMap,
   Snapshot,
   StateNameOf,

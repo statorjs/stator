@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventOf, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
 import type { AppStore } from './app-store.ts'
 import { createNativeDevApp as createNative, type NativeDevApp } from './dev-native.ts'
 import type { Store } from './store.ts'
@@ -97,7 +97,10 @@ export interface DevApp {
    *  — the dev counterpart of `StatorApp.dispatchToApp`. Closes over the
    *  current store, surviving machine-edit rebuilds, so SSE fan-out reaches
    *  live connections. */
-  dispatchToApp<D extends AnyMachineDef>(machine: D, event: EventOf<D>): Promise<SendResult>
+  dispatchToApp<D extends AnyMachineDef>(
+    machine: D,
+    event: EventOf<D>,
+  ): Promise<SendResult<RefusalOf<D>>>
   /** Break-glass: the current raw Hono app (a getter — the dev server rebuilds
    *  it on edits, so mount inside the pipeline, not post-hoc). */
   readonly hono: Hono

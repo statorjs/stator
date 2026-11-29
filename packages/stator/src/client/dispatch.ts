@@ -1,4 +1,4 @@
-import type { AnyMachineDef, BrowserEventOf, Refusal } from '../engine/index.ts'
+import type { AnyMachineDef, BrowserEventOf, Refusal, RefusalOf } from '../engine/index.ts'
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
 import { newEventId } from './client-id.ts'
 import { answerOf, type DispatchError, emitDispatchRefused, postEvent } from './transport.ts'
@@ -8,8 +8,9 @@ import { answerOf, type DispatchError, emitDispatchRefused, postEvent } from './
  *  success never carries one, and a `refusal` exists only on an answer that
  *  did not commit. Every field reads (and destructures) without narrowing.
  *
- *  `Code` is the refusal vocabulary; it is `string` until machines declare
- *  their own. */
+ *  `Code` is the refusal vocabulary: `dispatch()` fills it with the target
+ *  machine's `refusals:` (`RefusalOf<D>`), and it is `string` when the
+ *  machine declares none. */
 export type DispatchResult<Code extends string = string> =
   | {
       /** The server processed the event and answered with an envelope: a 200,
@@ -65,7 +66,7 @@ export type DispatchResult<Code extends string = string> =
 export async function dispatch<D extends AnyMachineDef>(
   machine: D,
   event: BrowserEventOf<D>,
-): Promise<DispatchResult> {
+): Promise<DispatchResult<RefusalOf<D>>> {
   const body = { machine: machine.name, event: event as { type: string } }
   const result = await postEvent(
     { ...body, eventId: newEventId() },
@@ -95,5 +96,7 @@ export async function dispatch<D extends AnyMachineDef>(
   // `stator:dispatch-error`. Fired after the envelope is applied, as for a
   // template send.
   if (!committed) emitDispatchRefused(body, refusal)
-  return answer
+  // The code arrives as a plain string; the machine's `refusals:` vocabulary
+  // that narrows it is type-level only.
+  return answer as DispatchResult<RefusalOf<D>>
 }
