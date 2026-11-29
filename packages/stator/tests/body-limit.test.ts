@@ -3,6 +3,7 @@ import { request as httpRequest } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { describe, it, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { apiLog } from '../src/server/api-route.ts'
 import { limitLog } from '../src/server/body-limit.ts'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { BodyTooLargeError } from '../src/server/index.ts'
@@ -114,6 +115,21 @@ describe('body limit: counted length', () => {
 
   it('is a 413 when the handler catches the read and returns a 400', async () => {
     await assert413(await post(await limited(4096), '/upload?read=catch', chunked(10_000)), 4096)
+  })
+
+  it('is a 413 when the handler throws something else after the read, and that error is logged', async (t) => {
+    const app = await limited(4096)
+    const logged: string[] = []
+    t.mock.method(apiLog, 'warn', (obj: { err: string }, msg: string) => {
+      logged.push(`${msg}: ${obj.err}`)
+    })
+    await assert413(await post(app, '/upload?read=bug', chunked(10_000)), 4096)
+    assert.deepEqual(logged, [
+      'api route handler threw after its body passed the limit: TypeError: handler bug after the read',
+    ])
+    // The failed read wrapped in the handler's own error is the read: no line.
+    await assert413(await post(app, '/upload?read=wrap', chunked(10_000)), 4096)
+    assert.equal(logged.length, 1)
   })
 
   it('is a 413 when the handler returns its own Response', async () => {
