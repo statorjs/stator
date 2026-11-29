@@ -127,25 +127,38 @@ export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   }
 }
 
+// The machine list each route definition carries, under both `machines` and
+// `reads`. A definition spread back into a definer brings that one array
+// under both names, and an override of either leaves the other pointing at it.
+const carriedMachines = new WeakSet<object>()
+
 /**
  * The machine list a route config declares, under `machines` or its
- * deprecated old name `reads`, copied. Both set is an error, unless they are
- * the same array (what a config spread from another one carries).
+ * deprecated old name `reads`, copied. A config spread from a definition
+ * (`{ ...base, machines: [Other] }`, or the 3.0 spelling
+ * `{ ...base, reads: [Other] }`) has both names set: the one still holding
+ * the definition's own array is the leftover, and the other is what the
+ * author wrote. Two different arrays the author wrote is an error.
  */
 function declaredMachines(
   config: { machines?: ReadonlyArray<AnyMachineDef>; reads?: ReadonlyArray<AnyMachineDef> },
   where: string,
 ): AnyMachineDef[] {
-  if (
-    config.machines !== undefined &&
-    config.reads !== undefined &&
-    config.machines !== config.reads
-  ) {
-    throw new Error(
-      `stator: ${where} got both machines and reads — keep machines (reads is its old name).`,
-    )
+  const { machines, reads } = config
+  let declared = machines ?? reads ?? []
+  if (machines !== undefined && reads !== undefined && machines !== reads) {
+    const machinesCarried = carriedMachines.has(machines)
+    const readsCarried = carriedMachines.has(reads)
+    if (machinesCarried === readsCarried) {
+      throw new Error(
+        `stator: ${where} got both machines and reads — keep machines (reads is its old name).`,
+      )
+    }
+    declared = machinesCarried ? reads : machines
   }
-  return [...(config.machines ?? config.reads ?? [])]
+  const copy = [...declared]
+  carriedMachines.add(copy)
+  return copy
 }
 
 export function isStatorRoute(v: unknown): v is RouteDefinition {
