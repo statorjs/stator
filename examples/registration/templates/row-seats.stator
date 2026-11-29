@@ -13,6 +13,7 @@ const { seats } = Stator.props<{ rid: string; seats: number | ReadResult<number>
     ref:seats
     aria-label="Seats for this party"
     on:change={commit}
+    on:input={clear}
   />
 </row-seats>
 
@@ -23,6 +24,7 @@ const { seats } = Stator.props<{ rid: string; seats: number | ReadResult<number>
   // (uncontrolled, server-rendered pre-fill); `change` is the commit
   // boundary — one typed dispatch, guarded server-side against capacity.
   // `seats` is a live attr: another desk's change arrives in seatsChanged.
+  // A refusal's reason is shown with the platform's own validity bubble.
   export class RowSeats extends StatorElement {
     static attrs = { rid: String, seats: Number }
 
@@ -37,9 +39,24 @@ const { seats } = Stator.props<{ rid: string; seats: number | ReadResult<number>
       if (!rid) return
       const input = e.currentTarget as HTMLInputElement
       const result = await dispatch(DeskMachine, { type: 'SET_SEATS', id: rid, seats: input.valueAsNumber })
+      if (result.committed) return
       // Refused (over capacity, bad size): snap back to the roster's value —
-      // the safe writeback moment, since the change already blurred.
-      if (!result.committed && this.attrs.seats !== undefined) input.value = String(this.attrs.seats)
+      // the safe writeback moment, since the change already blurred — and
+      // say why when the desk did.
+      if (this.attrs.seats !== undefined) input.value = String(this.attrs.seats)
+      const refusal = result.refusal
+      if (refusal) {
+        input.setCustomValidity(
+          refusal.code === 'full'
+            ? 'Not enough seats are left to grow this party.'
+            : (refusal.issues?.[0]?.message ?? refusal.message ?? 'The desk refused that change.'),
+        )
+        input.reportValidity()
+      }
+    }
+
+    clear(e: Event) {
+      ;(e.currentTarget as HTMLInputElement).setCustomValidity('')
     }
   }
 </script>

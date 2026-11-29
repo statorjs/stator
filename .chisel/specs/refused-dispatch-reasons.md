@@ -1,6 +1,6 @@
 ---
 title: Refused-dispatch reasons
-status: in-progress
+status: shipped
 created: 2026-11-22
 updated: 2026-11-28
 area: engine
@@ -287,7 +287,7 @@ This is the whole of the server-template story in this spec, on purpose: a templ
 
 **The inspector** (`client/inspector.ts:479`) lists `stator:dispatch-error` as a `✕` row with the phase and the status. It adds the `message` to that row, and a row for `stator:dispatch-refused` showing the code. Nothing in it treats a non-2xx as fatal: its patch log is driven by `stator:patches-received`, which a 422 fires with an empty list like any committed-nothing response.
 
-**Enhanced form submits** (`runtime.ts:364`, `data-stator-enhance`) post to an API route, not to `/__events`, and drop a non-2xx body the same way. They get the same reading: a JSON `error` string reaches the `stator:dispatch-error` detail as `message`. Whether a 4xx from an API route should have an envelope applied (its directives, say) is an open question below; an API route that answers 422, which this spec invites under "Hosts", is otherwise still a dead end for an enhanced form.
+**Enhanced form submits** (`runtime.ts:364`, `data-stator-enhance`) post to an API route, not to `/__events`, and drop a non-2xx body the same way. They get the same reading: a JSON `error` string reaches the `stator:dispatch-error` detail as `message`. Whether a 4xx from an API route should have an envelope applied (its directives, say) is parked (see Parked); an API route that answers 422, which this spec invites under "Hosts", is otherwise still a dead end for an enhanced form.
 
 **A page from before the deploy.** Islands and `/static/client.js` are built with the app, so client and server normally agree. A tab opened before a deploy that added `refuse()` runs the old transport against the new server, and reads the 422 as `{ ok: false, error: { phase: 'http', status: 422 } }`: the form says it could not send when in fact it was refused. Nothing is committed either way, live routes reload on their next reconnect (the build-id handshake, `http.ts:565`), and a non-live page corrects on its next navigation. Shipping the transport PR a release ahead of the first `refuse()` narrows the window further. Accepted.
 
@@ -339,10 +339,11 @@ defineMachine({
 })
 ```
 
-- `DefineMachineConfig` and `MachineDef` gain a trailing type parameter `Rc extends string = string`; `AnyMachineDef` gets the sixth `any`. `refuse`'s first argument is `Rc` in that machine's guards, so a typo is a compile error.
-- `RefusalOf<D>` reads it back; `dispatch<D>()` returns `DispatchResult<RefusalOf<D>>`, and the API-route and app dispatch results do the same. The island's `result.refusal?.code === 'duplicat'` fails to compile.
+- `DefineMachineConfig`, `defineMachine` and `MachineDef` gain a trailing type parameter `Rc extends string = string`; `AnyMachineDef` gets the sixth `any`. `TransitionConfig`, `Transition`, `OnMap` and `StateNode` gain the same trailing parameter, so `when`'s `GuardHelpers` carries it: `refuse`'s first argument is `Rc` in that machine's guards (state `on` maps, candidate arrays, the machine-level `on`), and a typo is a compile error. Inside `DefineMachineConfig` those positions are `NoInfer<Rc>`, so a `refuse(...)` call is never an inference candidate; `Rc` comes from the carrier or defaults to `string`.
+- `MachineDef` carries the union as an optional, type-only `__refusal?: Rc`. `defineMachine` does not set it and does not copy `refusals` onto the def (as with `events`), so the def object, `describeMachine()` and the engine hash are unchanged by this piece. A machine that adds `refusals: {}` changes its own machine hash once, as adding `events: {}` does, because that hash is of the machine's source.
+- `RefusalOf<D>` reads it back (`string` without a carrier, and for `AnyMachineDef`). `SendResult` is `SendResult<Code extends string = string>`. `dispatch<D>()` returns `DispatchResult<RefusalOf<D>>`; API-route `dispatch` and `dispatchToApp` (standalone and every bound method) return `SendResult<RefusalOf<D>>`. The island's `result.refusal?.code === 'duplicat'` fails to compile, and so does the same comparison in a `.stator` island under `stator check`.
 - Omitted, everything is `string` and nothing is checked, which is the 3.1 behavior for every existing machine.
-- It lands as its own PR after the untyped path works, and is the one piece of this spec that can be dropped without touching the rest.
+- `use()`'s `send` on a client instance still returns `SendResult` with `string` codes: `ClientInstanceBase` is generic on the event union only (see "Not in this change").
 
 ### Client machines
 
@@ -399,14 +400,15 @@ Settled by the decision record, by a merged PR, or by PR 3 (hosts and wire).
 
 - An app→app subscriber that refuses a delivered emit (wired at app boot, `server/machine-store.ts`) is not logged. Its result is dropped as before; the origin's caller never sees it either way.
 - Template `machine.send(...)` outside a render keeps returning `undefined`.
+- `use()`'s `send` on a client instance returns `SendResult` with `string` codes, not the machine's `refusals:` vocabulary.
 
-## Open Questions
+## Parked
 
-Left for PR 4 (client), PR 5 (typed vocabulary) and later.
+Everything this spec specified is built. These were raised and left out on purpose; each names what would bring it back.
 
-- **`data` on a refusal** (`{ code: 'full', data: { left: 2 } }`), for client-owned wording and i18n. Wait for the i18n investigation (ROADMAP) or a second app.
-- **Server-template forms.** With 3.2 schemas, `on:submit` could collect `FormData` into the event and the schema would check it, removing the island from a simple form. That needs string coercion and a way to show issues without an island, which is the binding this spec declines. Recorded as the follow-up question, not designed.
-- **Should a 4xx from an API route have its envelope applied by an enhanced form?** A handler that answers 422 with `{ directives: [...] }` gets its body dropped today. Reading the `error` string is specified here; applying an envelope on a non-2xx is not, because no app has asked and API-route envelopes are 200 by construction (`server/api-route.ts`).
+- **`data` on a refusal** (`{ code: 'full', data: { left: 2 } }`), for client-owned wording and i18n. Comes back with the i18n investigation (ROADMAP), or a second app that needs a number in a client-worded refusal that is not already readable state.
+- **Server-template forms.** With 3.2 schemas, `on:submit` could collect `FormData` into the event and the schema would check it, removing the island from a simple form. That needs string coercion and a way to show issues without an island, which is the binding this spec declines. Comes back when [[event-payload-schemas]] ships and an app wants a fielded form without an island; [[client-side-event-error-handling]] holds the scope question.
+- **An enhanced form applying an API route's 4xx envelope.** A handler that answers 422 with `{ directives: [...] }` gets its envelope dropped; only the `error` string is read. Comes back when an app's API route answers an enhanced form with a non-2xx envelope it needs applied (API-route envelopes are 200 by construction today, `server/api-route.ts`).
 
 ## Implementation Notes
 
@@ -422,9 +424,9 @@ No existing test asserts a 200 on a path that becomes a 422, because no machine 
 
 **PR 4 — client refusals (S).** `client/dispatch.ts` (`refusal` on the result), `client/transport.ts` (`stator:dispatch-refused`), `client/runtime.ts` (fire it for template sends), `client/index.ts` (exports), `client/inspector.ts` (the refused row and its code). Tests: `tests/client-dispatch.test.ts` (the result table above, row by row), `tests/client-runtime.test.ts` (a template send answered 422 fires `stator:dispatch-refused` with the refusal, fires no `stator:dispatch-error`, and clears `data-stator-pending`; a bare `committed: false` fires it with no refusal).
 
-**PR 5 — typed vocabulary (S/M, droppable).** `engine/types.ts`, `engine/define-machine.ts`, `client/dispatch.ts`, `server/routing.ts`, `server/app-dispatch.ts`. Tests are type tests: a `tests/refusals.test-d.ts` beside `client-types.test-d.ts` (typo in `refuse`, typo in the island comparison, omitted carrier stays `string`, inference of `C`/`E`/`S` unchanged with the carrier present). The risk is `defineMachine`'s inference, which is already delicate (`define-machine.ts:60-66`, the `NoInfer` note); the carrier is a plain property like `events`, so it should not add inference candidates, and the type tests are there to prove it.
+**PR 5 — typed vocabulary (S/M).** `engine/types.ts`, `engine/define-machine.ts`, `engine/actor.ts` (`SendResult<Code>`), `engine/index.ts` and `client/index.ts` (`RefusalOf`), `client/dispatch.ts`, `server/routing.ts`, `server/api-route.ts`, `server/app-dispatch.ts`, and the bound `dispatchToApp` types in `server/create-app.ts`, `server/dev.ts`, `server/dev-native.ts`, `server/boot.ts`. Types only; the engine hash digest is unchanged. Tests are type tests, added to the existing `tests/refusals.test-d.ts`: the same machine with and without the carrier infers identical `C`/`E`/`S`/selectors/name/lifecycle; typos in `refuse` (state guard, candidate array, with a detail, machine-level `on`); a non-string carrier; typos in the result comparison for island `dispatch()`, API-route `dispatch` and `dispatchToApp`; an omitted carrier stays `string`. Existing error messages are the same errors at the same positions; the printed type names gain a trailing `string` argument (`MachineDef<…, "P", string>`).
 
-**PR 6 — starter and docs (M).** `examples/registration`: `machines/desk.ts` (reasons on `REGISTER`, `UPDATE`, `SET_SEATS`), `lib/rules.ts` (`registrationIssues`), `templates/reg-form.stator`, `templates/row-seats.stator`; close entry 1 in `.chisel/docs/registration-paper-cuts.md`. `tests/wire.test.ts` is where the status change is visible: `sendForPatches` asserts `res.status === 200` (`:82`) and the wrong-type loop at `:286-294` calls it for events the desk will now refuse with `'invalid'`, so that helper returns the status and the loop asserts 422 and the code; the duplicate, sold-out and taken-email cases (`:124-132`, `:151`, `:213`) read only the JSON and gain assertions on the status and `refusal.code`. Docs: `guides/forms-and-inputs.md` ("the machine's guards run server-side" paragraph, and a section on server-found errors), `guides/dispatching-events.md` (`DispatchResult`, the status a refusal answers with), `concepts/events-and-dispatch.md`, `reference/machine.md`, `reference/client.md`, `reference/server.md`, `guides/api-routes.md`, `recipes/receiving-webhooks.md` (`committed` as the duplicate signal becomes the code), the production guide (leave `/__events` error bodies alone at the proxy), `tutorial/05-handling-events.md` (its failure paragraph names only `stator:dispatch-error`). ROADMAP: move the Primitives entry to the record line.
+**PR 6 — starter and docs (M).** `examples/registration`: `machines/desk.ts` declares `refusals: {} as 'invalid' | 'duplicate' | 'full'` and gives reasons on `REGISTER`, `UPDATE` and `SET_SEATS`; `UPDATE` and `SET_SEATS` also check that `id` is a string (`'invalid'` with an `['id']` issue), and a row that is no longer on the roster stays a bare `false` (a stale click, 200). `lib/rules.ts` gains `registrationIssues` (and its test in `tests/rules.test.ts`). `templates/reg-form.stator` is the "after" above; `templates/row-seats.stator` snaps back as before and shows the reason with the input's `setCustomValidity`/`reportValidity`, cleared on the next input. Entry 1 in `.chisel/docs/registration-paper-cuts.md` is closed. `tests/wire.test.ts`: `sendForPatches` no longer asserts a 200 and returns the status (the one committed caller asserts 200 itself); the wrong-type loop asserts 422, `'invalid'` and the field's path; the duplicate, shape-invalid, sold-out and taken-email cases assert the status and the refusal; added: growing a party past capacity is a `'full'` 422, and a stale `SET_SEATS` is a 200 with no refusal. New `tests/island-refusal.test.ts` runs the shipped client `dispatch()` against the real dev server (browser globals reduced to what `dispatch()` touches) and checks the result and `stator:dispatch-refused` for a duplicate and a shape-invalid registration. The starter keeps `reads:` (the rename to `peers`/`machines` is a separate sweep after publish). Docs: `guides/forms-and-inputs.md`, `guides/dispatching-events.md` (the `DispatchResult` bullets only), `concepts/events-and-dispatch.md`, `guides/api-routes.md`, `recipes/receiving-webhooks.md`, `guides/production.md` (a deploy-checklist bullet), `tutorial/05-handling-events.md`; the three reference pages were done in PR 5. ROADMAP's Primitives entry is not moved in this PR; the maintainer moves it.
 
 Nothing here is deferred to 4.0. No cutover is recorded for this feature.
 

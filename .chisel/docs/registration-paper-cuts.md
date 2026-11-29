@@ -6,7 +6,9 @@ Format: what happened → what it cost → what would have helped. Dated; append
 
 ---
 
-## 1. A refused dispatch carries no reason (2026-08-09, build)
+## 1. A refused dispatch carries no reason (2026-08-09, build) — CLOSED BY 3.1
+
+**Resolution (2026-11-28)**: refusal reasons shipped ([[refused-dispatch-reasons]]). The desk's guards call `refuse('invalid' | 'duplicate' | 'full', …)` from a typed `refusals:` vocabulary; the island's `dispatch()` gets `result.refusal`, the Checks machine maps its `issues` into the existing per-field `read()` slots, so a duplicate email shows under the email field and a sold-out party gets its own sentence in the alert line. No new template syntax, no context on `DeskMachine`; the response is a 422 and the inputs keep the visitor's typing. The inline seats editor shows the reason through the platform's validity bubble.
 
 The desk refuses REGISTER for three distinguishable reasons — shape-invalid, duplicate email, sold out — but the wire only says `committed: false`. The island already knows the shape answers (it ran the same rules), so the real loss is duplicate-vs-full: the form can only say "the desk refused this — the event may be sold out, or this email is already on the roster."
 

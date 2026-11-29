@@ -46,8 +46,9 @@ A machine an island imports only to dispatch to collapses to an identity stub (`
 
 `dispatch` resolves — it never throws — with a `DispatchResult` reporting three separate facts:
 
-- **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status, or a body that is not a JSON envelope.
+- **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status other than a refusal's 422, or a body that is not a JSON envelope. A refusal is an answer, so it is `ok: true`.
 - **`committed`** — the event committed a transition. `ok && !committed` means a guard dropped it, and the UI should not pretend something happened.
+- **`refusal`** — present only with `ok: true` and `committed: false`, when the machine's guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason): `{ code, message?, issues? }`. The server answers such a refusal with a **422** carrying the usual envelope plus `refusal`; a guard that returns plain `false`, or an event the current state does not handle, is still a 200 with no `refusal`. `code` is typed by the machine's `refusals:` vocabulary.
 - **`patchCount`** — patches applied to *this* page. A committed event may patch zero slots here if the machines it touched aren't bound on the current route.
 - **`error`** — present only when `ok` is false: `{ phase: 'network' | 'timeout' | 'http', status?, message? }`. `message` is the server's own sentence for a turned-away request (a 400, 403, 404 or 413 answers `{ "error": "…" }`), and is absent when the body was not JSON.
 
@@ -75,6 +76,6 @@ An event body is capped at 64 KiB (`events.maxBytes`); a larger one is refused w
 
 Every event POST carries an `eventId`. Network and timeout failures retry with backoff under the same id, and the server's replay cache makes a duplicate that did arrive safe to re-send — so a flaky connection can't apply an event twice. Non-2xx responses are terminal immediately: the server saw the event and answered. Their body is read, so the server's `error` string reaches `result.error.message` and the window event's `message`.
 
-When a failure is final, a `stator:dispatch-error` CustomEvent fires on `window`, so one listener can own the "something didn't go through" UI for the whole page. Template `on:` handlers post through the same transport, so this contract holds for them too.
+When a failure is final, a `stator:dispatch-error` CustomEvent fires, so one `window` listener can own the "something didn't go through" UI for the whole page. An island's `dispatch()` fires it on `window`; a template `on:` handler posts through the same transport and fires it from the element that sent the event, from where it bubbles to `window`.
 
 What to show when an event is refused or fails, in an island and on a page with no island, is in [When an event doesn't go through](/guides/event-failures/).

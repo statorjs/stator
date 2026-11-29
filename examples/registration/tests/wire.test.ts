@@ -8,7 +8,15 @@ import { after, before, describe, it } from 'node:test'
  * The whole desk arc over the wire, one linear story: register → duplicate
  * refused → resize → fill to capacity → sold out → remove frees seats.
  * A refusal is a `committed: false` dispatch — the form keeps your typing.
+ * When the desk's guard says why, the answer is a 422 carrying `refusal`
+ * (`invalid` with per-field issues, `duplicate`, `full`).
  */
+
+type Answer = {
+  status: number
+  committed: boolean
+  refusal?: { code: string; message?: string; issues?: { path: (string | number)[]; message: string }[] }
+}
 
 const here = dirname(fileURLToPath(import.meta.url))
 let app: import('@statorjs/stator/dev').DevApp
@@ -34,7 +42,7 @@ function sidOf(res: Response): string | null {
 async function register(
   sid: string,
   fields: { name: string; email: string; seats: number; ticket?: string; updates?: boolean },
-): Promise<{ committed: boolean }> {
+): Promise<Answer> {
   const res = await app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
@@ -49,10 +57,10 @@ async function register(
       }),
     }),
   )
-  return (await res.json()) as { committed: boolean }
+  return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'>) }
 }
 
-async function send(sid: string, event: object): Promise<{ committed: boolean }> {
+async function send(sid: string, event: object): Promise<Answer> {
   const res = await app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
@@ -64,10 +72,10 @@ async function send(sid: string, event: object): Promise<{ committed: boolean }>
       body: JSON.stringify({ machine: 'DeskMachine', event }),
     }),
   )
-  return (await res.json()) as { committed: boolean }
+  return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'>) }
 }
 
-async function sendForPatches(sid: string, event: object): Promise<{ committed: boolean; patches: unknown[] }> {
+async function sendForPatches(sid: string, event: object): Promise<Answer & { patches: unknown[] }> {
   const res = await app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
@@ -79,8 +87,7 @@ async function sendForPatches(sid: string, event: object): Promise<{ committed: 
       body: JSON.stringify({ machine: 'DeskMachine', event }),
     }),
   )
-  assert.equal(res.status, 200)
-  return (await res.json()) as { committed: boolean; patches: unknown[] }
+  return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'> & { patches: unknown[] }) }
 }
 
 async function page(sid: string): Promise<string> {
@@ -124,12 +131,24 @@ describe('the desk over the wire', () => {
   it('refuses a duplicate email — committed: false, roster unchanged', async () => {
     const r = await register(sid, { name: 'Also Ada', email: 'ADA@lovelace.dev', seats: 1 })
     assert.equal(r.committed, false)
+    assert.equal(r.status, 422)
+    assert.deepStrictEqual(r.refusal, {
+      code: 'duplicate',
+      issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
+    })
     assert.match(await page(sid), /Ada/)
+    assert.doesNotMatch(await page(sid), /Also Ada/)
   })
 
   it('refuses a shape-invalid registration the browser rules would also catch', async () => {
     const r = await register(sid, { name: 'X', email: 'not-an-email', seats: 0 })
     assert.equal(r.committed, false)
+    assert.equal(r.status, 422)
+    assert.equal(r.refusal?.code, 'invalid')
+    assert.deepStrictEqual(
+      r.refusal?.issues?.map((i) => i.path),
+      [['name'], ['email'], ['seats']],
+    )
   })
 
   it('resizes a party within capacity', async () => {
@@ -148,8 +167,19 @@ describe('the desk over the wire', () => {
       assert.equal(r.committed, true)
     }
     assert.equal((await register(sid, { name: 'Last Two', email: 'last@x.dev', seats: 2 })).committed, true)
-    assert.equal((await register(sid, { name: 'Too Late', email: 'late@x.dev', seats: 1 })).committed, false)
+    const late = await register(sid, { name: 'Too Late', email: 'late@x.dev', seats: 1 })
+    assert.equal(late.committed, false)
+    assert.equal(late.status, 422)
+    assert.deepStrictEqual(late.refusal, {
+      code: 'full',
+      message: 'Not enough seats are left for a party that size.',
+    })
     assert.ok((await page(sid)).includes('sold out'))
+    // Growing a party past capacity is refused the same way.
+    const rid = (await page(sid)).match(/rid="([a-z0-9]+)"/)?.[1]!
+    const grow = await send(sid, { type: 'SET_SEATS', id: rid, seats: 6 })
+    assert.equal(grow.status, 422)
+    assert.equal(grow.refusal?.code, 'full')
   })
 
   it('removing a party frees its seats', async () => {
@@ -211,6 +241,9 @@ describe('the desk over the wire', () => {
       ticket: 'vip',
     })
     assert.equal(bad.committed, false)
+    assert.equal(bad.status, 422)
+    assert.equal(bad.refusal?.code, 'duplicate')
+    assert.deepStrictEqual(bad.refusal?.issues?.[0]?.path, ['email'])
   })
 
   it('the edit route renders the form pre-filled by a full server render', async () => {
@@ -274,6 +307,7 @@ describe('the desk over the wire', () => {
       seats: 2,
       ticket: 'vip',
     })
+    assert.equal(r.status, 200)
     assert.equal(r.committed, true)
     const wire = JSON.stringify(r.patches)
     assert.ok(wire.includes('Live Row'), wire)
@@ -283,15 +317,28 @@ describe('the desk over the wire', () => {
     assert.match(wire, /"seats"[^}]*"2"|"2"[^}]*"seats"/, wire)
   })
 
-  it('refuses fields of the wrong type without an error', async () => {
-    for (const event of [
-      { type: 'REGISTER', name: 1, email: 'typed@x.dev', seats: 1, ticket: 'general' },
-      { type: 'REGISTER', name: 'Typed', email: {}, seats: 1, ticket: 'general' },
-      { type: 'REGISTER', name: 'Typed', email: 'typed@x.dev', seats: '1', ticket: 'general' },
-      { type: 'SET_SEATS', id: {}, seats: 2 },
-    ]) {
-      assert.equal((await sendForPatches(sid, event)).committed, false, JSON.stringify(event))
+  it('refuses fields of the wrong type without an error: a 422 naming the field', async () => {
+    for (const [event, field] of [
+      [{ type: 'REGISTER', name: 1, email: 'typed@x.dev', seats: 1, ticket: 'general' }, 'name'],
+      [{ type: 'REGISTER', name: 'Typed', email: {}, seats: 1, ticket: 'general' }, 'email'],
+      [{ type: 'REGISTER', name: 'Typed', email: 'typed@x.dev', seats: '1', ticket: 'general' }, 'seats'],
+      [{ type: 'SET_SEATS', id: {}, seats: 2 }, 'id'],
+    ] as const) {
+      const r = await sendForPatches(sid, event)
+      const label = JSON.stringify(event)
+      assert.equal(r.committed, false, label)
+      assert.equal(r.status, 422, label)
+      assert.equal(r.refusal?.code, 'invalid', label)
+      assert.deepStrictEqual(r.refusal?.issues?.map((i) => i.path), [[field]], label)
+      assert.deepStrictEqual(r.patches, [], label)
     }
+  })
+
+  it('a stale edit of a removed row is a bare refusal: 200, no reason', async () => {
+    const r = await send(sid, { type: 'SET_SEATS', id: 'gone1234', seats: 2 })
+    assert.equal(r.status, 200)
+    assert.equal(r.committed, false)
+    assert.equal(r.refusal, undefined)
   })
 
   it('the roster row shows the id — the visible mapping to the edit URL', async () => {

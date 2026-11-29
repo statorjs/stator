@@ -66,6 +66,7 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
 </reg-form>
 
 <script>
+  import type { Refusal } from '@statorjs/stator/client'
   import { emailError, nameError, seatsError } from '../lib/rules.ts'
   import DeskMachine from '../machines/desk.ts'
 
@@ -73,7 +74,9 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
   // per-field for instant feedback. The input elements own the draft — this
   // machine only ever holds the answers. The confirmation lives here too:
   // an acknowledgement of YOUR recent action is view state, and dying with
-  // the page is its correct lifetime.
+  // the page is its correct lifetime. So is the desk's refusal: it answers
+  // one dispatch, and its per-field issues land in the same error slots the
+  // browser-side rules fill.
   const Checks = machine(
     {
       nameError: null as string | null,
@@ -88,7 +91,7 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
         | { type: 'CHECK_EMAIL'; value: string }
         | { type: 'CHECK_SEATS'; value: number }
         | { type: 'CONFIRMED'; name: string }
-        | { type: 'REFUSED' }
+        | { type: 'REFUSED'; refusal?: Refusal }
         | { type: 'UNSENT' }
         | { type: 'RESET' },
       on: {
@@ -107,9 +110,13 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
         CONFIRMED: (s, e) => {
           s.confirmed = `You're on the list, ${e.name}.`
         },
-        REFUSED: (s) => {
-          s.refusal =
-            'The desk refused this registration — the event may be sold out, or this email is already on the roster.'
+        REFUSED: (s, e) => {
+          const at = (field: string) =>
+            e.refusal?.issues?.find((i) => i.path[0] === field)?.message ?? null
+          s.nameError = at('name')
+          s.emailError = at('email')
+          s.seatsError = at('seats')
+          s.refusal = e.refusal?.message ?? (e.refusal?.issues ? null : 'The desk refused this registration.')
         },
         UNSENT: (s) => {
           s.refusal = "The desk couldn't be reached, so nothing was saved. Try again."
@@ -181,7 +188,9 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
         this.checks.send({ type: 'CONFIRMED', name: name.trim() })
         if (done) location.assign(done)
       } else {
-        this.checks.send('REFUSED')
+        // Refused: a duplicate email lands under the email field, a sold-out
+        // party in the form's alert line. The inputs are never written.
+        this.checks.send({ type: 'REFUSED', refusal: result.refusal })
       }
     }
 

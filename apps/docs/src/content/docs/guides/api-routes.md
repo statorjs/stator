@@ -70,6 +70,13 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 `dispatch(Machine, event)` is typed against the machine's event union. The target must be in the route's loaded `reads` graph, and it must be a **session**-lifecycle machine — dispatching to an app machine throws at request time. To change app state from a handler, go through a session gateway machine's emit (see [app machines](/guides/app-machines/)); for server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
 
+`dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call: a field in its JSON, a 422, a query string on the redirect back to the form. The framework does not turn it into a status. Its `code` is typed by the machine's `refusals:` vocabulary:
+
+```ts
+const { committed, refusal } = await dispatch(DeskMachine, { type: 'REGISTER', ...fields })
+if (refusal?.code === 'duplicate') return Response.json({ error: 'already registered' }, { status: 422 })
+```
+
 ## Commands don't read, queries don't dispatch
 
 A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read machine state; a data GET handler can **read** but not dispatch. The split is structural, not policy: a handler that cannot dispatch has nothing to interleave with effect completions or other sessions' commits, which is exactly what makes its reads safe. Command handlers that need state-dependent *responses* (redirect-to-created-id) remain a deferred design; the safe shape is settled (a read atomic with the dispatch), but a general "read anywhere in an async handler" can deadlock against effect completions and race shared state, so it will not exist in any version. Today's idioms: dispatch + navigate (the machine's guards decide; the page renders whichever state is true), put the data on a page and let `read()` do its job, or serve it from a data GET route.
