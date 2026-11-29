@@ -17,6 +17,17 @@ export const POST = defineApiRoute({
       }
       return new Response('read')
     }
+    if (read === 'bug' || read === 'wrap') {
+      try {
+        await request.text()
+      } catch (err) {
+        // 'wrap' rethrows the failed read inside its own error; 'bug' throws
+        // something unrelated to it.
+        if (read === 'wrap') throw new Error('upload failed', { cause: err })
+        throw new TypeError('handler bug after the read')
+      }
+      return new Response('read')
+    }
     if (read === 'stream') {
       // Reads through `request.raw` and returns its own Response even if the
       // read failed part way.

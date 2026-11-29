@@ -23,7 +23,8 @@ import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
 
-const apiLog = scopedLogger('api')
+/** Exported for tests, which watch its `warn`. */
+export const apiLog = scopedLogger('api')
 
 /**
  * Run an API route handler under a fresh SessionRuntime, marshal the
@@ -110,7 +111,15 @@ export async function runApiRoute(
       } catch (err) {
         // A read past `maxBodyBytes`: the body-limit middleware has logged the
         // refusal and replaces this response with the 413.
-        if (err instanceof BodyTooLargeError || bodyOverLimit(c)) {
+        if (isBodyTooLarge(err)) return c.text('Payload Too Large', 413)
+        if (bodyOverLimit(c)) {
+          // Still a 413, but this error is not the failed read: the handler
+          // threw something of its own after it. Say so, or a bug on this
+          // path would never be logged.
+          apiLog.warn(
+            { err: String(err), path: c.req.path },
+            'api route handler threw after its body passed the limit',
+          )
           return c.text('Payload Too Large', 413)
         }
         apiLog.error({ err: String(err), path: c.req.path }, 'api route handler threw')
@@ -253,4 +262,12 @@ export function applyRenderedEffects(c: Context, effects: RenderedResponseEffect
   if (effects.status !== 200) {
     c.status(effects.status as never)
   }
+}
+
+/** The failed read itself, or an error the handler wrapped it in (`cause`). */
+function isBodyTooLarge(err: unknown): boolean {
+  for (let e = err, depth = 0; e instanceof Error && depth < 8; e = e.cause, depth++) {
+    if (e instanceof BodyTooLargeError) return true
+  }
+  return false
 }
