@@ -1,5 +1,43 @@
 # @statorjs/stator
 
+## 3.1.0
+
+### Minor Changes
+
+- Upgrading to 3.1 resets persisted sessions once: the engine changed, so every session machine and every `persist: true` app machine starts fresh on the first deploy. ([#314](https://github.com/statorjs/stator/pull/314))
+- `stator:dispatch-refused` and `stator:dispatch-error` fire from the element that sent the event and bubble, so an ancestor can handle failures inside it. `window` listeners still receive both; `event.target` is now that element. ([#300](https://github.com/statorjs/stator/pull/300))
+- A patch that throws no longer drops the rest of its batch: it is skipped, logged, and reported by a new `stator:patch-error` window event. Island `dispatch()` never rejects, and island sends appear in the inspector. ([#290](https://github.com/statorjs/stator/pull/290))
+- An island's `use()` instance types `send` as the `SendResult` it already returned, selectors get `helpers.peers` beside `reads`, and the inspector labels a machine's peers "peers". ([#298](https://github.com/statorjs/stator/pull/298))
+- The client reads the body of a non-2xx `/__events` response, so the server's error message reaches `dispatch()` as `error.message`. `DispatchResult` is now a union on `ok`, and a malformed 200 resolves `ok: false` instead of rejecting. ([#289](https://github.com/statorjs/stator/pull/289))
+- Island `dispatch()` returns the machine's `refusal` beside `committed: false`, and a new `stator:dispatch-refused` window event fires for every answered event that did not commit, template sends included. ([#299](https://github.com/statorjs/stator/pull/299))
+- `defineDataRoute` defines a read-only GET data route with no `method` field. `defineApiRoute({ method: 'GET' })` still works and builds the same route; it is deprecated and removed in 4.0. ([#297](https://github.com/statorjs/stator/pull/297))
+- `stator dev` warns the first time an image is requested at a width not in `images.widths`, naming the page that asked. ([#281](https://github.com/statorjs/stator/pull/281))
+- An image width not in `images.widths` redirects to the next listed width up, and past the largest to the original. It was a 400, which a browser shows as a broken image. ([#279](https://github.com/statorjs/stator/pull/279))
+- Machine hashes are measured for a `node24` target, matching the Node floor. A machine using syntax esbuild rewrote for Node 20, such as an import attribute, gets a new hash. ([#287](https://github.com/statorjs/stator/pull/287))
+- Routes declare `machines:` and `.stator` routes use `Stator.machines([...])`; `reads:` and `Stator.reads` are deprecated aliases until 4.0. `stator check` now warns, located, at every use of deprecated Stator API. ([#302](https://github.com/statorjs/stator/pull/302))
+- Machines declare `peers:` and read `helpers.peers`; `reads:` and `helpers.reads` are deprecated aliases until 4.0. A hand-built helpers stub typed `ActionHelpers` now needs `peers` as well. ([#286](https://github.com/statorjs/stator/pull/286))
+- A guard can refuse with a reason: `helpers.refuse(code, { message?, issues? })` records it and returns `false`. `actor.send()` returns `{ committed, refusal? }` instead of `void`. ([#285](https://github.com/statorjs/stator/pull/285))
+- A guard's refusal reaches the caller: `/__events` answers 422 with `refusal` in the envelope, and API-route `dispatch` and `dispatchToApp` return `{ committed, refusal? }`. A bare `committed: false` is unchanged. ([#304](https://github.com/statorjs/stator/pull/304))
+- Request bodies can be capped: `requests.maxBodyBytes` in config and `maxBodyBytes` per API route, with a 413 over the limit. No default in 3.x, where a body over 1 MiB logs a warning; 4.0 defaults to 1 MiB. ([#283](https://github.com/statorjs/stator/pull/283))
+- `refusals: {} as 'invalid' | 'full'` on `defineMachine` types a machine's refusal codes, checked in `refuse()` and in `refusal.code` on island, API-route and `dispatchToApp` results. Omitted, codes stay `string`. ([#306](https://github.com/statorjs/stator/pull/306))
+
+### Patch Changes
+
+- An API route handler that throws its own error after its body passed the limit still answers 413, and that error is now logged as a warning. It was dropped. ([#310](https://github.com/statorjs/stator/pull/310))
+- A failed app-store write while an app machine's entry effect settles is logged at error level instead of ending the process. ([#294](https://github.com/statorjs/stator/pull/294))
+- A derived `Cache-Control` no longer replaces one set by middleware or a handler, and is never added to a redirect or to a request carrying `Authorization`. ([#303](https://github.com/statorjs/stator/pull/303))
+- An event named after an `Object.prototype` member (`constructor`, `toString`, `__proto__`) is handled only when the machine declares it. It was committed and persisted as if handled. ([#288](https://github.com/statorjs/stator/pull/288))
+- An unlisted-width image redirect encodes its `Location`, so a name with non-ASCII characters or a `%` no longer answers 500. A missing image is a 404 at any width, not a cacheable redirect. ([#308](https://github.com/statorjs/stator/pull/308))
+- An island component kept under `routes/` no longer crashes `stator start`. Route discovery imported the build's browser entry for it in Node; it now skips `*.stator.client.ts`, so the built app serves the page as dev does. ([#301](https://github.com/statorjs/stator/pull/301))
+- An `after` delay longer than about 24.8 days fires at its deadline. Node clamped it to 1 ms, so a 30-day timer fired at once. ([#293](https://github.com/statorjs/stator/pull/293))
+- `match()` looks up only the arms its cases declare. A value such as `constructor` or `toString` threw during render; it now renders an empty slot. ([#292](https://github.com/statorjs/stator/pull/292))
+- A definition spread back into its definer with its machine list overridden (`{ ...Base, peers: [Other] }`, or `reads:`) takes the override. The deprecated `reads` alias on a definition is not enumerable. ([#312](https://github.com/statorjs/stator/pull/312))
+- Static attribute values with quotes, `${` or a backtick render as written, and entities in a component's string props are decoded as they are on elements. `${…}` inside a quoted attribute is now literal text: write `title={`…`}` to interpolate. ([#296](https://github.com/statorjs/stator/pull/296))
+- `stator build` keeps a `#` alias to a package's `.stator` export as written, so it works at `stator start`, and accepts a `#` import resolved through a nested `package.json`. ([#311](https://github.com/statorjs/stator/pull/311))
+- `stator build` resolves `#` subpath imports as `stator dev` does. A route importing a component through one lost its scoped CSS and island script in the build. ([#295](https://github.com/statorjs/stator/pull/295))
+- A `// @env happy-dom` test gets happy-dom's `localStorage` and `sessionStorage` on Node 25 and later, where Node's own `localStorage` global is undefined by default. ([#298](https://github.com/statorjs/stator/pull/298))
+- A value parsed from JSON can no longer pass for trusted template output (`html`, `raw()`, an `each`/`when`/`match` region, a `read()` result). The markers are now symbols, which JSON cannot carry. ([#291](https://github.com/statorjs/stator/pull/291))
+
 ## 3.0.4
 
 ### Patch Changes
