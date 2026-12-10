@@ -1,13 +1,13 @@
 <round-trip>
   <p class="caption">
-    <strong>One round trip, in three panes. Press something.</strong> This is also what the dev toolbar shows you.
+    <strong>Press something. Watch the event go up and the patch come back.</strong> This is also what the dev toolbar shows you.
   </p>
 
   <div class="panes">
     <section class="pane pane--browser" aria-label="Browser">
       <header>
         <span class="chip chip--pink">BROWSER</span>
-        <span class="cart">Cart ({read(cart, (c) => c.count, 0)})</span>
+        <span class="cart" ref:count>Cart ({read(cart, (c) => c.count, 0)})</span>
       </header>
 
       <div class="view" hidden={read(cart, (c) => c.state !== 'idle', false)}>
@@ -34,7 +34,7 @@
 
       <div class="view" hidden={read(cart, (c) => c.state === 'idle', true)}>
         <div class="row row--stack">
-          <h3 class="h3">Checking out {read(cart, (c) => c.count, 0)} items</h3>
+          <h3 class="h3">Checking out {read(cart, (c) => (c.count === 1 ? '1 item' : `${c.count} items`), '0 items')}</h3>
           <p class="muted">The product list is gone from the page. One patch swapped this branch in.</p>
           <button class="btn btn--tertiary press" type="button" on:click={back}>Back to cart</button>
         </div>
@@ -44,7 +44,9 @@
     <section class="pane pane--wire" aria-label="Wire">
       <header><span class="chip chip--card">WIRE</span></header>
       <p class="quiet" ref:quiet>Quiet. Try Checkout with an empty cart first.</p>
-      <div class="log" ref:log aria-live="polite"></div>
+      <div class="log-frame">
+        <div class="log" ref:log aria-live="polite"></div>
+      </div>
     </section>
 
     <section class="pane pane--server" aria-label="Server">
@@ -54,17 +56,47 @@
       </header>
       <div class="field-group">
         <span class="label">state</span>
-        <span class="badge">{read(cart, (c) => c.state, 'idle')}</span>
+        <span class="badge" ref:state>{read(cart, (c) => c.state, 'idle')}</span>
       </div>
       <div class="field-group">
         <span class="label">context.items</span>
-        <pre class="mono">{read(cart, (c) => c.itemsText, '[]')}</pre>
+        <pre class="mono" ref:items>{read(cart, (c) => c.itemsText, '[]')}</pre>
       </div>
       <div class="field-group">
         <span class="label">last transition</span>
-        <span class="mono">{read(trip, (t) => t.last, 'none yet')}</span>
+        <span class="mono" ref:last>{read(trip, (t) => t.last, 'none yet')}</span>
       </div>
     </section>
+
+    <aside class="dock" aria-label="Wire" aria-live="polite">
+      <header>
+        <span class="chip chip--card">WIRE</span>
+        <span class="dock-machine">
+          CartMachine <span class="badge badge--sm">{read(cart, (c) => c.state, 'idle')}</span>
+        </span>
+      </header>
+      <p class="quiet" hidden={read(trip, (t) => t.sent > 0, false)}>Quiet. Try Checkout with an empty cart first.</p>
+      <ol class="dock-lines" ref:lines hidden={read(trip, (t) => t.sent === 0, true)}>
+        <li>
+          <span class="dock-tag">↑ event</span>
+          <span class="dock-body">{read(trip, (t) => t.up, '')}</span>
+        </li>
+        <li>
+          <span class="dock-tag">● server</span>
+          <span class="dock-body">{read(trip, (t) => t.last, 'none yet')}</span>
+        </li>
+        <li>
+          <span class="dock-tag dock-tag--patch" hidden={read(trip, (t) => t.blocked, false)}>↓ patch</span>
+          <span class="dock-tag dock-tag--blocked" hidden={read(trip, (t) => !t.blocked, true)}>↓ nothing</span>
+          <span class="dock-body">{read(trip, (t) => t.down, '')}</span>
+          <ol class="dock-patches" ref:patches></ol>
+        </li>
+      </ol>
+      <div class="dock-earlier" ref:history hidden>
+        <span class="dock-label">Earlier</span>
+        <ol ref:earlier></ol>
+      </div>
+    </aside>
   </div>
 
   <div class="counters">
@@ -82,16 +114,20 @@
   import Cart from '../lib/demo-cart.ts'
 
   const PRODUCTS: ProductId[] = ['p1', 'p2', 'p3']
-  const MAX_SLIPS = 3
+  const MAX_SLIPS = 10
+  const STEP_MS = 160
 
   // What the wire and server panes report about the last event.
   const Trip = machine(
-    { last: 'none yet', sent: 0, bytes: 0 },
+    { last: 'none yet', sent: 0, bytes: 0, up: '', down: '', blocked: false },
     {
-      events: {} as { type: 'RECORD'; last: string; bytes: number },
+      events: {} as { type: 'RECORD'; last: string; bytes: number; up: string; down: string },
       on: {
         RECORD: (s, e) => {
           s.last = e.last
+          s.up = e.up
+          s.down = e.down
+          s.blocked = e.bytes === 0
           s.sent += 1
           s.bytes += e.bytes
         },
@@ -106,6 +142,8 @@
     // The machine an app would register on the server, run in the browser.
     cart = use(Cart)
     trip = use(Trip)
+    // The round trip the dock is showing now; it joins the earlier list when the next one arrives.
+    shown = ''
 
 
     add(e: Event) {
@@ -131,12 +169,25 @@
       if (patches.length === 0) last = `${event.type}: blocked by its guard`
       else if (before.state !== after.state) last = `${event.type}: ${before.state} to ${after.state}`
 
+      const bytes = patches.length ? JSON.stringify({ patches }).length : 0
+      const count = patches.length === 1 ? '1 patch' : `${patches.length} patches`
+      const down = patches.length ? `${count}, ${bytes} bytes` : 'the guard said no, so there is nothing to patch'
+      const name = event.type === 'ADD' ? `ADD ${event.productId}` : event.type
       this.trip.send({
         type: 'RECORD',
         last,
-        bytes: patches.length ? JSON.stringify({ patches }).length : 0,
+        bytes,
+        up: JSON.stringify(event).replaceAll(',', ', '),
+        down,
       })
-      this.addSlip(event, patches)
+      this.showPatches(patches)
+      const { state, items, last: lastField } = this.refs
+      this.play({
+        slip: this.addSlip(event, patches),
+        server: [before.state !== after.state && state, before.count !== after.count && items, lastField],
+        browser: this.patched(before, after),
+      })
+      this.addEarlier(`${name} → ${patches.length ? down : 'blocked, nothing to patch'}`)
       window.dispatchEvent(new CustomEvent('stator-demo:event'))
     }
 
@@ -148,9 +199,46 @@
       }
     }
 
+    // The nodes in the browser pane that this round trip's patches rewrote.
+    patched(before: View, after: View) {
+      if (before.state !== after.state) return [...this.querySelectorAll('.view')]
+      const nodes: (Element | null | undefined)[] = []
+      if (before.count !== after.count) nodes.push(this.refs.count)
+      for (const id of PRODUCTS) {
+        if (before.labels[id] !== after.labels[id]) nodes.push(this.querySelector(`[data-id="${id}"]`))
+      }
+      return nodes.filter((node) => node != null)
+    }
+
+    showPatches(patches: Patch[]) {
+      this.refs.patches?.replaceChildren(
+        ...patches.map((patch) => el('li', '', `${patch.op} ${patch.target.id} → ${JSON.stringify(patch.value)}`)),
+      )
+    }
+
+    // One round trip plays in wire order: the event, then the server, then the patches and the nodes they rewrote.
+    play({ slip, server, browser }: { slip?: Element; server: unknown[]; browser: Element[] }) {
+      if (still()) return
+      const [up, ...down] = slip ? [...slip.children] : []
+      if (up) arrive(up, 0)
+      for (const node of down) arrive(node, 2 * STEP_MS)
+      ;[...(this.refs.lines?.children ?? [])].forEach((node, i) => arrive(node, i * STEP_MS))
+      for (const node of server) if (node instanceof Element) flash(node, 'var(--yellow)', STEP_MS)
+      for (const node of browser) flash(node, 'var(--violet)', 2 * STEP_MS)
+    }
+
+    addEarlier(summary: string) {
+      const { earlier, history } = this.refs
+      if (earlier && history && this.shown) {
+        prependSliding(earlier, el('li', '', this.shown))
+        history.hidden = false
+      }
+      this.shown = summary
+    }
+
     addSlip(event: CartEvents, patches: Patch[]) {
       const { log, quiet } = this.refs
-      if (!log) return
+      if (!log) return undefined
       if (quiet) quiet.hidden = true
 
       const slip = el('div', 'slip')
@@ -161,8 +249,9 @@
       if (patches.length === 0) {
         slip.append(line('← nothing', 'the guard said no, so there is nothing to patch', 'slip-line slip-line--blocked'))
       }
-      log.prepend(slip)
+      prependSliding(log, slip)
       while (log.children.length > MAX_SLIPS) log.lastElementChild?.remove()
+      return slip
     }
   }
 
@@ -193,6 +282,45 @@
       ([key, v], i) => `${JSON.stringify(key)}: ${inline(v)}${i < entries.length - 1 ? ',' : ''}`,
     )
     return ['{', ...rows, '}']
+  }
+
+  function still() {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  function arrive(node: Element, delay: number) {
+    node.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], {
+      duration: 220,
+      delay,
+      easing: 'ease-out',
+      fill: 'backwards',
+    })
+  }
+
+  function flash(node: Element, color: string, delay: number) {
+    const outline = { outline: `4px solid ${color}`, outlineOffset: '3px' }
+    node.animate([outline, { ...outline, offset: 0.6 }, { ...outline, outlineColor: 'transparent' }], {
+      duration: 900,
+      delay,
+    })
+  }
+
+  // Prepends a node and slides the older entries down to make room, so nothing jumps.
+  function prependSliding(list: Element, node: Element) {
+    const older = [...list.children]
+    const first = older[0]
+    const before = first?.getBoundingClientRect().top
+    list.prepend(node)
+    if (!first || before === undefined || still()) return
+    const shift = before - first.getBoundingClientRect().top
+    if (!shift) return
+    for (const entry of older) {
+      entry.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], {
+        duration: 220,
+        easing: 'ease-out',
+      })
+    }
+    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 })
   }
 
   function el(tag: string, className: string, text?: string) {
@@ -243,10 +371,113 @@
   }
   @media (min-width: 720px) {
     .pane {
-      min-height: 480px;
+      min-height: 528px;
     }
   }
+  /* Narrow screens: the wire and server panes become one strip under the browser pane. */
+  .dock {
+    display: none;
+  }
+  @media (max-width: 719px) {
+    .pane--wire,
+    .pane--server {
+      display: none;
+    }
+    .dock {
+      flex: 1 1 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-sizing: border-box;
+      padding: 14px 16px;
+      background: var(--server-bg);
+      color: var(--server-fg);
+      border: 4px solid var(--server-line);
+      border-radius: 12px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+  }
+  .dock .chip {
+    color: var(--text);
+  }
+  .dock-machine {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .badge.badge--sm {
+    padding: 1px 8px;
+    border-width: 2px;
+    font-size: 13px;
+  }
+  .dock-lines,
+  .dock-earlier ol {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .dock-lines > li {
+    display: grid;
+    grid-template-columns: 86px 1fr;
+    align-items: start;
+    gap: 8px;
+  }
+  .dock-tag {
+    justify-self: start;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dock-tag--patch,
+  .dock-tag--blocked {
+    padding: 0 6px;
+    border-radius: 4px;
+  }
+  .dock-tag--patch {
+    background: var(--violet);
+    color: var(--paper);
+  }
+  .dock-tag--blocked {
+    background: var(--vermilion);
+    color: var(--ink);
+  }
+  .dock-patches {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    opacity: 0.8;
+    overflow-wrap: anywhere;
+  }
+  .dock-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .dock-earlier {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 2px solid color-mix(in srgb, var(--server-fg) 25%, transparent);
+  }
+  .dock-label {
+    font-weight: 700;
+    opacity: 0.8;
+  }
+  /* Room for about ten earlier round trips before the list scrolls. */
+  .dock-earlier ol {
+    max-height: 20em;
+    overflow-y: auto;
+    opacity: 0.8;
+  }
   .pane--wire {
+    overflow: hidden;
     flex: 1.2 1 340px;
     background: var(--surface);
   }
@@ -316,7 +547,19 @@
     font-family: var(--mono);
     font-size: 14px;
   }
+  /* The log takes no height of its own, so the pane stays as tall as its neighbours and the log scrolls. */
+  .log-frame {
+    position: relative;
+    flex: 1;
+    margin-bottom: -24px;
+  }
   .log {
+    position: absolute;
+    /* The scroll box runs through the pane's right padding, so the scrollbar sits beside the slips. */
+    inset: 0 -24px 0 0;
+    padding: 0 24px 24px 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 14px;
