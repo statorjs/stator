@@ -5,7 +5,7 @@ import { read } from '../../../src/template/read.ts'
 import List from '../machines/list.ts'
 
 export const GET = defineRoute({
-  reads: [List],
+  machines: [List],
   live: true,
   render: ({ ListMachine: list }: any) => html`
     <html>

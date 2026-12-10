@@ -94,7 +94,7 @@ describe('RCDATA placement gate', () => {
     assert.throws(
       () =>
         compile(
-          `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.reads([M])\n---\n<textarea>{read(m, (x) => x.draft)}</textarea>`,
+          `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.machines([M])\n---\n<textarea>{read(m, (x) => x.draft)}</textarea>`,
           { id: 'routes/t.stator', kind: 'route' },
         ),
       /cannot appear inside <textarea>/,
@@ -105,14 +105,14 @@ describe('RCDATA placement gate', () => {
     assert.throws(
       () =>
         compile(
-          `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.reads([M])\n---\n<title>{each(read(m, (x) => x.items), (i) => i)}</title>`,
+          `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.machines([M])\n---\n<title>{each(read(m, (x) => x.items), (i) => i)}</title>`,
           { id: 'routes/t.stator', kind: 'route' },
         ),
       /cannot appear inside <title>/,
     )
     assert.doesNotThrow(() =>
       compile(
-        `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.reads([M])\n---\n<textarea placeholder={read(m, (x) => x.hint)}></textarea>`,
+        `---\nimport M from '../machines/m.ts'\nconst [m] = Stator.machines([M])\n---\n<textarea placeholder={read(m, (x) => x.hint)}></textarea>`,
         { id: 'routes/t.stator', kind: 'route' },
       ),
     )

@@ -6,7 +6,7 @@ import { html } from '../../../../src/template/html.ts'
  *  stands in for stored user content (a review, a comment); here it comes from
  *  the query string so the test can vary it. */
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: (_ctx, request) => html`
     <html>
       <head><title>Reviews</title></head>

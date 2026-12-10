@@ -16,7 +16,7 @@ A `.stator` file has up to four regions. For a page you need two: the **frontmat
 import ProductsMachine from '../machines/products.ts'
 import CartMachine from '../machines/cart.ts'
 
-const [products, cart] = Stator.reads([ProductsMachine, CartMachine])
+const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 ---
 <main class="catalog">
   <h1>Goods for the desk and home</h1>
@@ -24,11 +24,11 @@ const [products, cart] = Stator.reads([ProductsMachine, CartMachine])
 </main>
 ```
 
-### Stator.reads([...]) and props
+### Stator.machines([...]) and props
 
-`Stator.reads([ProductsMachine, CartMachine])` is how a **route** gets live machine instances — it returns them in the order you asked. (Reusable components in `templates/` receive machines as props via `Stator.props<...>()` instead; we'll see that below.)
+`Stator.machines([ProductsMachine, CartMachine])` is how a **route** gets live machine instances — it returns them in the order you asked. (Reusable components in `templates/` receive machines as props via `Stator.props<...>()` instead; we'll see that below.)
 
-You've now met two of the constructs that share the word *read* — the route's `Stator.reads` and the template's `read()` below (chapter 2's machine option `reads:` was a third). They're distinct mechanisms with a family resemblance; the [reads family table](/concepts/reactivity-and-reads/#one-word-four-altitudes-the-reads-family) puts them side by side.
+You've now met the constructs that read machine state: the route's `Stator.machines`, the template's `read()` below, and chapter 2's machine option `peers:`. They're distinct mechanisms with a family resemblance; the [read family table](/concepts/reactivity-and-reads/#four-altitudes-the-read-family) puts them side by side.
 
 ## read(machine, selector)
 
@@ -74,7 +74,7 @@ import ProductsMachine from '../machines/products.ts'
 import CartMachine from '../machines/cart.ts'
 import ProductList from '../templates/product-list.stator'
 
-const [products, cart] = Stator.reads([ProductsMachine, CartMachine])
+const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 ---
 <main class="catalog">
   <h1>Goods for the desk and home</h1>
@@ -92,7 +92,7 @@ Now the cart. Create `routes/cart.stator` — here's the **whole file**; we'll u
 ---
 import CartMachine from '../machines/cart.ts'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <main class="cart">
   <h1>Your cart</h1>

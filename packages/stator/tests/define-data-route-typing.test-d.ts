@@ -11,7 +11,7 @@ import CounterMachine from './fixtures/machines/counter.ts'
 
 // `machines` is typed off `reads`: selectors resolve to their return types.
 const def: QueryRouteDefinition = defineDataRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   handler: (_req, { machines }) => {
     const n: number = machines.CounterMachine.count
     const s: string = machines.CounterMachine.label
@@ -36,7 +36,7 @@ defineDataRoute({
 
 // Read-only: there is no `dispatch` (or any command helper) on a data route.
 defineDataRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   // @ts-expect-error Property 'dispatch' does not exist on type 'QueryRouteHelpers'
   handler: (_req, { dispatch }) => dispatch,
 })
@@ -62,14 +62,14 @@ defineDataRoute({
 
 // The config type is exported and is what defineDataRoute takes.
 const config: DefineDataRouteConfig<readonly [typeof CounterMachine]> = {
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   handler: (_req, { machines }) => ({ n: machines.CounterMachine.count }),
 }
 defineDataRoute(config)
 
 // Command routes are unchanged: no `method` field, `dispatch` is there.
 defineApiRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   handler: async (_req, { dispatch }) => {
     await dispatch(CounterMachine, { type: 'INCREMENT' })
     return { directives: [] }

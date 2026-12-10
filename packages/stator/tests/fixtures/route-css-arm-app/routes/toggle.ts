@@ -4,7 +4,7 @@ import Toggle from '../machines/toggle.ts'
 import host from '../templates/host.stator'
 
 export const GET = defineRoute({
-  reads: [Toggle],
+  machines: [Toggle],
   render: ({ ToggleMachine: toggle }: any) =>
     html`<html><head><title>toggle</title></head><body>${host({ toggle })}</body></html>`,
 })

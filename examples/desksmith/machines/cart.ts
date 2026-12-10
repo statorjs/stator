@@ -33,7 +33,7 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: {} as CartEvents,
-  reads: [ProductsMachine],
+  peers: [ProductsMachine],
   // Four domain-fact emits — each names a thing that happened in the cart,
   // not a generic "something changed." Transitions select between them via
   // guards so an ADD_ITEM that bumps an existing item's quantity correctly
@@ -56,8 +56,8 @@ export default defineMachine({
           // First-time add → ITEM_ADDED; repeat add of same product → quantity bump.
           {
             when: (ctx, ev) => !ctx.items.some((i) => i.productId === ev.productId),
-            do: (ctx, ev, { reads }) => {
-              const product = reads.ProductsMachine.byId(ev.productId)
+            do: (ctx, ev, { peers }) => {
+              const product = peers.ProductsMachine.byId(ev.productId)
               if (product)
                 ctx.items.push({
                   productId: ev.productId,
@@ -121,9 +121,9 @@ export default defineMachine({
   selectors: {
     items: (ctx) => ctx.items,
     /** One row per line, with the catalog fields the cart page shows. */
-    lines: (ctx, { reads }) =>
+    lines: (ctx, { peers }) =>
       ctx.items.map((i) => {
-        const product = reads.ProductsMachine.byId(i.productId)
+        const product = peers.ProductsMachine.byId(i.productId)
         return {
           productId: i.productId,
           name: product?.name ?? i.productId,

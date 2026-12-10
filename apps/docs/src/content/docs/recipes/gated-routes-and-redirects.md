@@ -15,7 +15,7 @@ The default shape — used by with-auth's `/profile` — is a frontmatter guard 
 ---
 import AuthMachine from '../machines/auth.ts'
 
-const [auth] = Stator.reads([AuthMachine])
+const [auth] = Stator.machines([AuthMachine])
 if (!auth.isAuthenticated) Stator.response.status = 401
 ---
 {when(read(auth, (a) => !a.isAuthenticated), () => (
@@ -38,7 +38,7 @@ When a page is meaningless without identity (a settings form, a dashboard), send
 
 ```astro
 ---
-const [auth] = Stator.reads([AuthMachine])
+const [auth] = Stator.machines([AuthMachine])
 if (!auth.isAuthenticated) {
   Stator.response.status = 302
   Stator.response.headers.set('Location', '/login')
@@ -54,7 +54,7 @@ Form-shaped flows (login, logout, create-and-view) redirect from the [API route]
 
 ```ts
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (request, { dispatch, rotateSession }) => {
     const form = await request.formData()
     const { committed } = await dispatch(AuthMachine, {

@@ -6,7 +6,7 @@ import Layout from '../templates/layout.stator'
 import RegForm from '../templates/reg-form.stator'
 import RowSeats from '../templates/row-seats.stator'
 
-const [desk, roster] = Stator.reads([DeskMachine, RosterMachine])
+const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
 ---
 <Layout>
   <header>

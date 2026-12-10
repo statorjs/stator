@@ -5,7 +5,7 @@ import PrefsMachine from '../machines/prefs.ts'
 import Field from '../templates/field.stator'
 import Layout from '../templates/auth-layout.stator'
 
-const [auth, board, prefs] = Stator.reads([AuthMachine, BoardMachine, PrefsMachine])
+const [auth, board, prefs] = Stator.machines([AuthMachine, BoardMachine, PrefsMachine])
 const uid = auth.userId
 // Middleware already redirects anonymous visitors away from /profile (coarse
 // admission on the claims projection). This in-route guard is defense in depth

@@ -8,7 +8,7 @@ import Pinger from '../machines/pinger.ts'
 // a module counter: it must fire once on the cold GET and never on the /__events
 // re-diff (which renders the baseline under the lock with resolveDeferred=false).
 export const GET = defineRoute({
-  reads: [Pinger],
+  machines: [Pinger],
   render: () => html`
     <main>
       ${defer(

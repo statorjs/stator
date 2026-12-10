@@ -3,6 +3,6 @@ import CarryCounterMachine from '../machines/counter.ts'
 import page from '../templates/page.stator'
 
 export const GET = defineRoute({
-  reads: [CarryCounterMachine],
+  machines: [CarryCounterMachine],
   render: ({ CarryCounterMachine: counter }: any) => page({ counter }),
 })

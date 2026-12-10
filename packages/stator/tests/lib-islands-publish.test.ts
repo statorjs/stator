@@ -210,7 +210,7 @@ describe('build:lib for a library island', () => {
       'src/local.ts': LOCAL.replace(
         'export default',
         "import Counter from '../machines/counter.ts'\n\nexport default",
-      ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  reads: [Counter],"),
+      ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  peers: [Counter],"),
     })
     await assert.rejects(
       compileLibrary({ root, dir }),

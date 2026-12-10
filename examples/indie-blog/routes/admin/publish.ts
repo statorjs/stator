@@ -17,7 +17,7 @@ export const POST = defineApiRoute({
   // A 10 MiB photo (MAX_PHOTO_BYTES) plus the form around it. Larger bodies
   // are refused with a 413 before the handler sees them.
   maxBodyBytes: 12 * 1024 * 1024,
-  reads: [OwnerMachine],
+  machines: [OwnerMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     const titleRaw = String(form.get('title') ?? '').trim()

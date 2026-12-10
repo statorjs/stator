@@ -46,12 +46,12 @@ const { params, query } = Stator.request
 
 ## Declare machine reads
 
-`Stator.reads([...])` hands the page live machine instances:
+`Stator.machines([...])` hands the page live machine instances:
 
 ```astro
 ---
 import CartMachine from '../machines/cart.ts'
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 ```
 

@@ -3,7 +3,7 @@ import Board from '../../machines/board.ts'
 
 // A data GET built with defineDataRoute, beside a command POST in one file.
 export const GET = defineDataRoute({
-  reads: [Board],
+  machines: [Board],
   handler: (_request, { machines }) => ({ total: machines.BoardMachine.total }),
 })
 

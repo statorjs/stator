@@ -6,7 +6,7 @@ import { defineMachine } from '@statorjs/stator/machine'
  * syncs live across every open tab over SSE: toggle units in one tab and the
  * others reformat instantly, with no client-side state.
  *
- * `PanelsMachine` lists this machine in its `reads`, so every formatted
+ * `PanelsMachine` lists this machine in its `peers`, so every formatted
  * temperature and time re-renders when a preference changes.
  */
 

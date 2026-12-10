@@ -54,7 +54,7 @@ Create `routes/index.stator`:
 ---
 import CounterMachine from '../machines/counter.ts'
 
-const [counter] = Stator.reads([CounterMachine])
+const [counter] = Stator.machines([CounterMachine])
 ---
 <main>
   <h1>Count: {read(counter, c => c.count)}</h1>
@@ -63,7 +63,7 @@ const [counter] = Stator.reads([CounterMachine])
 </main>
 ```
 
-`Stator.reads([CounterMachine])` hands the route a live instance of the machine. `read(counter, c => c.count)` binds the `<h1>`'s text to the `count` selector — that's the slot that will update.
+`Stator.machines([CounterMachine])` hands the route a live instance of the machine. `read(counter, c => c.count)` binds the `<h1>`'s text to the `count` selector — that's the slot that will update.
 
 ## Change state with an event
 

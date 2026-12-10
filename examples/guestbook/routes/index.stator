@@ -6,7 +6,7 @@ import Layout from '../templates/layout.stator'
 import SignForm from '../templates/sign-form.stator'
 import Entry from '../templates/entry.stator'
 
-const [book, visitor] = Stator.reads([BookMachine, VisitorMachine])
+const [book, visitor] = Stator.machines([BookMachine, VisitorMachine])
 const { query } = Stator.request
 
 // The POST half (index.ts) bounces bad submissions back with ?error=…

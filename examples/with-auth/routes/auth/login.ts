@@ -14,7 +14,7 @@ import AuthMachine from '../../machines/auth.ts'
  * to wherever the visitor was headed (the `returnTo` the middleware stashed).
  */
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (request, { dispatch, rotateSession, setClaims, cookies }) => {
     const form = await request.formData()
     const email = String(form.get('email') ?? '')

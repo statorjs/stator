@@ -7,7 +7,7 @@ import VoterMachine from '../machines/voter.ts'
  *  the browser's own validation would have stopped goes back to the page,
  *  which says what was missing. */
 export const POST = defineApiRoute({
-  reads: [VoterMachine],
+  machines: [VoterMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     const question = String(form.get('question') ?? '').trim()

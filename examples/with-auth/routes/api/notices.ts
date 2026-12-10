@@ -11,7 +11,7 @@ import BoardMachine from '../../machines/board.ts'
  *  URL must treat it as private. */
 export const GET = defineApiRoute({
   method: 'GET',
-  reads: [AuthMachine, BoardMachine],
+  machines: [AuthMachine, BoardMachine],
   handler: (_request, { machines }) => {
     const member = machines.AuthMachine.isAuthenticated
     return {

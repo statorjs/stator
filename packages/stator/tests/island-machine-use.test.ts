@@ -144,7 +144,7 @@ export const makeToggle = (name: string) =>
       'lib/prices.ts': machine('Prices', 'prices-body'),
       'lib/cart.ts': `${machine('Cart', 'cart-body', "import Prices from './prices.ts'\n").replace(
         "lifecycle: 'session',",
-        "lifecycle: 'session',\n  reads: [Prices],",
+        "lifecycle: 'session',\n  peers: [Prices],",
       )}\nexport const LIMIT = 4242\n`,
       'templates/x-panel.stator': island(
         "  import Cart, { LIMIT } from '../lib/cart.ts'",
@@ -290,7 +290,7 @@ describe('an island the build refuses', () => {
           'CartMachine',
           'cart-body',
           "import Prices from './prices.ts'\n",
-        ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  reads: [Prices],"),
+        ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  peers: [Prices],"),
         'templates/x-panel.stator': island(
           "  import Cart from '../machines/cart.ts'",
           `    cart = use(Cart)\n${GO_NOOP}`,
@@ -307,7 +307,7 @@ describe('an island the build refuses', () => {
         'CartMachine',
         'cart-body',
         "import Prices from './prices.ts'\n",
-      ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  reads: [Prices],"),
+      ).replace("lifecycle: 'session',", "lifecycle: 'session',\n  peers: [Prices],"),
       'templates/x-panel.stator': island(
         "  import Cart from '../machines/cart.ts'",
         "    go() { void dispatch(Cart, { type: 'TOGGLE' }) }",

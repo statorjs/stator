@@ -4,7 +4,7 @@ import { read } from '../../../src/template/read.ts'
 import Submitter from '../machines/submitter.ts'
 
 export const GET = defineRoute({
-  reads: [Submitter],
+  machines: [Submitter],
   render: ({ SubmitterMachine: submitter }: any) => html`
     <html>
       <body>

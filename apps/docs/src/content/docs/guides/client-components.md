@@ -89,7 +89,7 @@ A type the fence declares or imports with `import type` can be used in the `<scr
 
 Three guardrails, all compile errors:
 
-- **Route-only markers stay route-only.** `Stator.reads`, `Stator.request`, and `Stator.response` are rejected in an island's fence, as in any component.
+- **Route-only markers stay route-only.** `Stator.machines`, `Stator.request`, and `Stator.response` are rejected in an island's fence, as in any component.
 - **No fence values in the `<script>`.** The fence runs on the server and the script in the browser. Import the module in the script too, or hand the value over as an attribute.
 - **No name collisions with `use()` fields.** A fence `const theme = …` alongside a `theme = use(Theme)` field is ambiguous by construction — the template couldn't tell the server value from the client machine — so the compiler makes you rename one.
 

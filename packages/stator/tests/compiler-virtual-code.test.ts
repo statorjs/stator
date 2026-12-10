@@ -21,7 +21,7 @@ describe('scanRegions', () => {
   it('reports exact offsets for frontmatter, template, and style', () => {
     const src = `---
 import Cart from '../machines/cart.ts'
-const [cart] = Stator.reads([Cart])
+const [cart] = Stator.machines([Cart])
 ---
 <main>{read(cart, c => c.total)}</main>
 
@@ -35,7 +35,7 @@ const [cart] = Stator.reads([Cart])
       ),
       r.frontmatter!.content,
     )
-    assert.ok(r.frontmatter!.content.includes('Stator.reads'))
+    assert.ok(r.frontmatter!.content.includes('Stator.machines'))
     assert.equal(
       src.slice(r.template.contentOffset, r.template.contentOffset + r.template.content.length),
       r.template.content,
@@ -64,7 +64,7 @@ const [cart] = Stator.reads([Cart])
 describe('toVirtualCode — server component', () => {
   const src = `---
 import CartMachine from '../machines/cart.ts'
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <main class="cart">
   <p>Total: {read(cart, c => c.total)}</p>
@@ -75,7 +75,7 @@ const [cart] = Stator.reads([CartMachine])
   it('emits a TSX shell with frontmatter + template, faithfully mapped', () => {
     const { tsx, styles } = toVirtualCode(src)
     // Frontmatter and template both present in the shell.
-    assert.ok(tsx.code.includes('Stator.reads([CartMachine])'))
+    assert.ok(tsx.code.includes('Stator.machines([CartMachine])'))
     assert.ok(tsx.code.includes('read(cart, c => c.total)'))
     // Template globals imported so `read` resolves.
     assert.ok(tsx.code.includes("from '@statorjs/stator/template'"))

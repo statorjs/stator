@@ -4,7 +4,7 @@ import OwnerMachine from '../../machines/owner.ts'
 /** Login, the with-auth shape: credentials as a form, verification in the
  *  LOGIN guard, session rotation on success (fixation defense). */
 export const POST = defineApiRoute({
-  reads: [OwnerMachine],
+  machines: [OwnerMachine],
   handler: async (request, { dispatch, rotateSession }) => {
     const form = await request.formData()
     const { committed } = await dispatch(OwnerMachine, {

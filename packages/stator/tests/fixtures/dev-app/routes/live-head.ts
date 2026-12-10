@@ -6,7 +6,7 @@ import Tally from '../machines/tally.ts'
  *  live/build metas, the dev client) has nothing to attach to there. This is
  *  the fixture for anything that asserts on injected head content. */
 export const GET = defineRoute({
-  reads: [Tally],
+  machines: [Tally],
   live: true,
   render: ({ TallyMachine: tally }: any) => html`
     <html>

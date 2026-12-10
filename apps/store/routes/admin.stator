@@ -9,7 +9,7 @@ import OrdersMachine from '../machines/orders.ts'
 import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 
-const [admin, orders, inventory, cart] = Stator.reads([
+const [admin, orders, inventory, cart] = Stator.machines([
   AdminMachine,
   OrdersMachine,
   InventoryMachine,

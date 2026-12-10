@@ -5,7 +5,7 @@ import CounterMachine from '../machines/counter.ts'
 // imported def (not a string), and the event is type-checked against
 // CounterMachine's event union.
 export const POST = defineApiRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   handler: async (_request, { dispatch }) => {
     await dispatch(CounterMachine, { type: 'INCREMENT' })
     return { directives: [] }

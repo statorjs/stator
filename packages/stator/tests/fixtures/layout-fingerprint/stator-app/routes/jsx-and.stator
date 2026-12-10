@@ -2,7 +2,7 @@
 // @stator live
 import BoardMachine from '../../machines/board.ts'
 
-const [board] = Stator.reads([BoardMachine])
+const [board] = Stator.machines([BoardMachine])
 const claims = Stator.request.claims<{ userId: string }>()
 ---
 <!doctype html>

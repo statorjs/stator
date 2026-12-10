@@ -5,7 +5,7 @@ import Board from '../machines/board.ts'
 
 // Claims feed only a text and an attribute value: same layout either way.
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   live: true,
   render: ({ BoardMachine: board }: any, request) => {
     const claims = request.claims<{ userId: string }>()

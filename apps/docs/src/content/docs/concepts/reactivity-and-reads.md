@@ -61,15 +61,15 @@ A plain conditional — `{found ? <Poll /> : <Missing />}`, `{isOwner && <Tools 
 
 Inside a [client island](/guides/client-components/), the same spelling runs without a server. `{read(theme, (t) => t.label)}` subscribes to the island's local [actor](/concepts/state-machines/#definition-actor-instance) and writes the DOM when the selector's value changes — a local subscribe-and-write with no recompute pass and no wire. The compiler lowers `read()` by the machine's location, so the primitive is ONE: *declare on a node what state it shows.* A server machine's node updates by patch; a client machine's by subscription. The mental model is identical on both sides of the [boundary](/concepts/server-client-boundary/).
 
-## One word, four altitudes: the reads family
+## Four altitudes: the read family
 
-Four different constructs share the word *read*. That's by design — each one means "reading machine state," at a different altitude — but they are distinct mechanisms, and it helps to see them side by side:
+Four different constructs read machine state, each at a different altitude. Through 3.0 three of them shared the word *reads*; since 3.1 a route lists its `machines` and a machine lists its `peers`, and the old spellings are deprecated aliases until 4.0. They are distinct mechanisms, and it helps to see them side by side:
 
 | You write | Where | What it does |
 | --- | --- | --- |
 | `read(instance, selector)` | a template node | Renders the current value **and** registers a live binding at that DOM position — this page's subject. |
-| `Stator.reads([Defs])` | route frontmatter | Binds the route to machine definitions and hands back live instances. Also the route's declared dependency set: [SSE fan-out](/guides/realtime-sse/) watches exactly these machines. |
-| `reads: [Defs]` | `defineMachine` | Declares that this machine may synchronously read those machines' state — and [server-pins](/concepts/server-client-boundary/) it, since cross-machine reads can't resolve in a browser. |
-| `helpers.reads` | actions, guards, selectors | The resolved, typed access a `reads:` declaration grants at runtime — how the cart prices an item against the catalog. |
+| `Stator.machines([Defs])` | route frontmatter | Binds the route to machine definitions and hands back live instances. Also the route's declared dependency set: [SSE fan-out](/guides/realtime-sse/) watches exactly these machines. |
+| `peers: [Defs]` | `defineMachine` | Declares that this machine may synchronously read those machines' state — and [server-pins](/concepts/server-client-boundary/) it, since cross-machine reads can't resolve in a browser. |
+| `helpers.peers` | actions, guards, selectors | The resolved, typed access a `peers:` declaration grants at runtime — how the cart prices an item against the catalog. |
 
 When the docs say "a read" unqualified, they mean the first row — the template primitive.

@@ -137,7 +137,7 @@ import { defineDataRoute } from '@statorjs/stator/server'
 import Cart from '../machines/cart.ts'
 
 export const GET = defineDataRoute({
-  reads: [Cart],
+  machines: [Cart],
   handler: (_request, { machines }) => ({ items: machines.CartMachine.items }),
 })
 ```

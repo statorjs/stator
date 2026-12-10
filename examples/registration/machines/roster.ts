@@ -44,7 +44,7 @@ export default defineMachine({
   events: {} as RosterEvents,
 
   // The desk→roster subscriptions live in desk.ts: declaring them here would
-  // import desk.ts while desk.ts imports this file for `reads:`, a module
+  // import desk.ts while desk.ts imports this file for `peers:`, a module
   // cycle. The importing end owns both halves of the relationship (the app
   // machines guide, "Mutual machine relationships").
 

@@ -9,7 +9,7 @@ import Layout from '../../templates/layout.stator'
 import MentionList from '../../templates/mention-list.stator'
 import { Picture } from '@statorjs/stator/components'
 
-const [mentions] = Stator.reads([MentionsMachine])
+const [mentions] = Stator.machines([MentionsMachine])
 const { params } = Stator.request
 
 const post = postBySlug(String(params.slug)) ?? null

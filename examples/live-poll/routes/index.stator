@@ -4,7 +4,7 @@ import PollsMachine from '../machines/polls.ts'
 import HomePage from '../templates/home-page.stator'
 import Layout from '../templates/layout.stator'
 
-const [polls] = Stator.reads([PollsMachine])
+const [polls] = Stator.machines([PollsMachine])
 ---
 <Layout>
   <HomePage polls={polls} />

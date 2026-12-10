@@ -77,7 +77,7 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: {} as CartEvents,
-  reads: [ProductsMachine],
+  peers: [ProductsMachine],
 
   context: { items: [] } as CartContext,
   initial: 'idle',
@@ -87,8 +87,8 @@ export default defineMachine({
         ADD_ITEM: [
           {
             when: (ctx, ev) => !ctx.items.some((i) => i.productId === ev.productId),
-            do: (ctx, ev, { reads }) => {
-              const product = reads.ProductsMachine.byId(ev.productId)
+            do: (ctx, ev, { peers }) => {
+              const product = peers.ProductsMachine.byId(ev.productId)
               if (product) {
                 ctx.items.push({ productId: ev.productId, quantity: 1, unitPrice: product.price })
               }
@@ -145,7 +145,7 @@ A few things are doing real work here:
 
 ## Discovery
 
-Both files live in `machines/`, so they're registered automatically when the server boots. You never add them to a central registry — the only place you import a machine is where you actually use it (a route's frontmatter, or another machine's `reads`).
+Both files live in `machines/`, so they're registered automatically when the server boots. You never add them to a central registry — the only place you import a machine is where you actually use it (a route's frontmatter, or another machine's `peers`).
 
 ## What you built · next
 

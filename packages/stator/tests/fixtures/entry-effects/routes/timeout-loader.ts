@@ -4,7 +4,7 @@ import { read } from '../../../../src/template/read.ts'
 import TimeoutLoader from '../machines/timeout-loader.ts'
 
 export const GET = defineRoute({
-  reads: [TimeoutLoader],
+  machines: [TimeoutLoader],
   render: ({ TimeoutLoaderMachine: loader }: any) => html`
     <html>
       <body>

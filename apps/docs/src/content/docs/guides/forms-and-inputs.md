@@ -72,10 +72,10 @@ Some rules only the server can answer: is this email already registered, are the
 refusals: {} as 'invalid' | 'duplicate' | 'full',
 // …
 REGISTER: {
-  when: (_ctx, ev, { reads, refuse }) => {
+  when: (_ctx, ev, { peers, refuse }) => {
     const clean = cleanRegistration(ev)
     if (!clean) return refuse('invalid', { issues: registrationIssues(ev) })
-    const roster = reads.RosterMachine
+    const roster = peers.RosterMachine
     if (roster.attendees.some((a) => a.email === clean.email))
       return refuse('duplicate', {
         issues: [{ path: ['email'], message: 'That email is already on the roster.' }],

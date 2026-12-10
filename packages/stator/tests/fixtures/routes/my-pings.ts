@@ -6,7 +6,7 @@ import Ping from '../machines/ping.ts'
 /** Live route over a SESSION machine — the surface the Plimsoll checkout
  *  exposed: fan-out must rehydrate the connection's session actors. */
 export const GET = defineRoute({
-  reads: [Ping],
+  machines: [Ping],
   live: true,
   render: ({ PingMachine: ping }: any) => html`
     <html>

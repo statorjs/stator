@@ -3,7 +3,7 @@ import TodosMachine, { type Todo } from '../machines/todos.ts'
 import TodoEdit from '../templates/todo-edit.stator'
 import TodoInput from '../templates/todo-input.stator'
 
-const [todos] = Stator.reads([TodosMachine])
+const [todos] = Stator.machines([TodosMachine])
 const { query } = Stator.request
 
 // Filters are LINKS: which slice you're looking at is URL state — shareable,

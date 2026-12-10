@@ -67,7 +67,7 @@ export default defineMachine({
 ---
 import Counter from '../machines/counter.ts'
 
-const [counter] = Stator.reads([Counter])
+const [counter] = Stator.machines([Counter])
 ---
 <html>
   <body>

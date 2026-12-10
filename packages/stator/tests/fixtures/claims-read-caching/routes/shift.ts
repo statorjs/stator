@@ -6,7 +6,7 @@ import Board from '../machines/board.ts'
 // Claims choose the markup with a plain conditional; the member markup holds
 // machine bindings ahead of the shared ones.
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   live: true,
   render: ({ BoardMachine: board }: any, request) => {
     const claims = request.claims<{ userId: string }>()

@@ -38,7 +38,7 @@ const ROUTE_HEAD = `import { defineRoute } from '@statorjs/stator/server'
 import { html } from '@statorjs/stator/template'
 `
 const route = (imports: string, body: string) =>
-  `${imports}\n${ROUTE_HEAD}\nexport const GET = defineRoute({\n  reads: [],\n  render: () => html\`<html><head><title>edges</title></head><body>${body}</body></html>\`,\n})\n`
+  `${imports}\n${ROUTE_HEAD}\nexport const GET = defineRoute({\n  machines: [],\n  render: () => html\`<html><head><title>edges</title></head><body>${body}</body></html>\`,\n})\n`
 
 let n = 0
 async function scaffold(app: Record<string, string>): Promise<string> {

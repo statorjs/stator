@@ -4,7 +4,7 @@ import { read } from '../../../src/template/read.ts'
 import Ping from '../machines/ping.ts'
 
 export const GET = defineRoute({
-  reads: [Ping],
+  machines: [Ping],
   render: ({ PingMachine: ping }: any) => html`
     <html>
       <body>

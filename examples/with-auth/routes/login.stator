@@ -3,7 +3,7 @@ import AuthMachine from '../machines/auth.ts'
 import Field from '../templates/field.stator'
 import Layout from '../templates/auth-layout.stator'
 
-const [auth] = Stator.reads([AuthMachine])
+const [auth] = Stator.machines([AuthMachine])
 const { query } = Stator.request
 const error = query.error
 ---

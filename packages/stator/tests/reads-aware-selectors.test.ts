@@ -10,7 +10,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 
 /**
- * Reads-aware selectors: a machine's selectors receive the same `{ reads }`
+ * Reads-aware selectors: a machine's selectors receive the same `{ peers }`
  * helpers its guards get, so a cross-machine VERDICT ("can this cart take
  * one more, given shared stock?") can be projected as display state — and
  * bindings re-diff when the READ machine changes, via touched-set expansion
@@ -41,7 +41,7 @@ const Basket = defineMachine({
   name: 'BasketMachine',
   lifecycle: 'session',
   events: {} as { type: 'ADD'; sku: string },
-  reads: [Stock],
+  peers: [Stock],
   context: { lines: {} as Record<string, number> },
   initial: 'open',
   states: {
@@ -59,9 +59,9 @@ const Basket = defineMachine({
     qty: (ctx) => (sku: string) => ctx.lines[sku] ?? 0,
     // The cross-machine verdict — the whole point of this feature.
     atCeiling:
-      (ctx, { reads }) =>
+      (ctx, { peers }) =>
       (sku: string) =>
-        (ctx.lines[sku] ?? 0) >= (reads.StockMachine.stock[sku] ?? 0),
+        (ctx.lines[sku] ?? 0) >= (peers.StockMachine.stock[sku] ?? 0),
   },
 })
 

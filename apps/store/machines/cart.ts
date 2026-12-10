@@ -127,7 +127,7 @@ const CartMachineDef = defineMachine({
   // without a charge — is rejected with 403 at the wire boundary. Clients still
   // drive checkout via BEGIN_CHECKOUT/SET_*/SUBMIT; only the completions are sealed.
   serverOnly: ['CHARGE_APPROVED', 'CHARGE_DECLINED'],
-  reads: [InventoryMachine],
+  peers: [InventoryMachine],
   emits: {
     orderPlaced: {
       payload: (
@@ -187,8 +187,8 @@ const CartMachineDef = defineMachine({
       on: {
         SUBMIT: [
           {
-            when: (ctx, _ev, { reads }) =>
-              shortages(ctx, reads.InventoryMachine.stock).length === 0,
+            when: (ctx, _ev, { peers }) =>
+              shortages(ctx, peers.InventoryMachine.stock).length === 0,
             to: 'submitting',
             do: (ctx) => {
               ctx.error = ''
@@ -221,8 +221,8 @@ const CartMachineDef = defineMachine({
           {
             // Stock moved under the manifest since it was assembled — say so
             // and stay in review.
-            do: (ctx, _ev, { reads }) => {
-              ctx.error = `Short on stock: ${shortages(ctx, reads.InventoryMachine.stock).join(', ')}. Adjust quantities and try again.`
+            do: (ctx, _ev, { peers }) => {
+              ctx.error = `Short on stock: ${shortages(ctx, peers.InventoryMachine.stock).join(', ')}. Adjust quantities and try again.`
             },
           },
         ],
@@ -264,8 +264,8 @@ const CartMachineDef = defineMachine({
         // A shopper who keeps shopping starts the next manifest — nobody
         // returns to the receipt to press reset first.
         ADD: {
-          when: (ctx, ev, { reads }) =>
-            validSku(ctx, ev) && canTakeOneMore(ctx, ev.sku, reads.InventoryMachine.stock),
+          when: (ctx, ev, { peers }) =>
+            validSku(ctx, ev) && canTakeOneMore(ctx, ev.sku, peers.InventoryMachine.stock),
           to: 'open',
           do: (ctx, ev) => {
             ctx.error = ''
@@ -291,12 +291,12 @@ const CartMachineDef = defineMachine({
    */
   on: {
     ADD: {
-      when: (ctx, ev, { reads }) =>
-        validSku(ctx, ev) && canTakeOneMore(ctx, ev.sku, reads.InventoryMachine.stock),
+      when: (ctx, ev, { peers }) =>
+        validSku(ctx, ev) && canTakeOneMore(ctx, ev.sku, peers.InventoryMachine.stock),
       do: (ctx, ev) => addLine(ctx, ev),
     },
     INCREMENT: {
-      when: (ctx, ev, { reads }) => canTakeOneMore(ctx, ev.sku, reads.InventoryMachine.stock),
+      when: (ctx, ev, { peers }) => canTakeOneMore(ctx, ev.sku, peers.InventoryMachine.stock),
       do: (ctx, ev) => incLine(ctx, ev),
     },
     DECREMENT: { do: (ctx, ev) => decLine(ctx, ev) },
@@ -309,10 +309,10 @@ const CartMachineDef = defineMachine({
      *  maxed out against current shared stock? Reads-aware — re-diffs when
      *  inventory moves, not just when the cart does. */
     atCeiling:
-      (ctx, { reads }) =>
+      (ctx, { peers }) =>
       (sku: string) => {
         const line = ctx.lines.find((l) => l.sku === sku)
-        return line !== undefined && line.qty >= (reads.InventoryMachine.stock[sku] ?? 0)
+        return line !== undefined && line.qty >= (peers.InventoryMachine.stock[sku] ?? 0)
       },
     subtotal: (ctx) => subtotalOf(ctx.lines),
     contact: (ctx) => ({ name: ctx.name, email: ctx.email }),
@@ -346,7 +346,7 @@ const CartMachineDef = defineMachine({
 /**
  * The other half of the cart↔inventory relationship. Inventory subscribes to
  * the cart's `orderPlaced`, but declaring that in inventory.ts would import
- * cart.ts while cart.ts imports inventory.ts for `reads:` — a module cycle
+ * cart.ts while cart.ts imports inventory.ts for `peers:` — a module cycle
  * the loader silently resolves to `undefined`. The importing end owns the
  * wiring instead; the store still validates the emit name at construction.
  */

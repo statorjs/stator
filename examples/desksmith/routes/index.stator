@@ -5,7 +5,7 @@ import ProductsMachine from '../machines/products.ts'
 import CustomerLayout from '../templates/customer-layout.stator'
 import ProductList from '../templates/product-list.stator'
 
-const [cart, products] = Stator.reads([CartMachine, ProductsMachine])
+const [cart, products] = Stator.machines([CartMachine, ProductsMachine])
 ---
 <CustomerLayout cart={cart}>
   <JsonLd json={{ "@type": "Store", name: "Desksmith", description: "Goods for the desk and home." }} />

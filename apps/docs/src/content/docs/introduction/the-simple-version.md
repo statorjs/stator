@@ -53,7 +53,7 @@ The page reads from it. `read()` marks the parts that stay live:
 ---
 import Notes from '../machines/notes.ts'
 
-const [notes] = Stator.reads([Notes])
+const [notes] = Stator.machines([Notes])
 ---
 
 <ul>

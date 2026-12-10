@@ -125,7 +125,7 @@ import CartMachine from '../machines/cart.ts'
 import CheckoutMachine from '../machines/checkout.ts'
 import CustomerLayout from '../templates/customer-layout.stator'
 
-const [cart, checkout] = Stator.reads([CartMachine, CheckoutMachine])
+const [cart, checkout] = Stator.machines([CartMachine, CheckoutMachine])
 ---
 <CustomerLayout cart={cart}>
   <section>

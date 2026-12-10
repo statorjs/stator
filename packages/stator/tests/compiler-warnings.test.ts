@@ -101,7 +101,7 @@ describe('compiler warnings: a plain conditional on a value that can change afte
     const src = `---
 import Polls from '../machines/polls.ts'
 import PollPage from '../templates/poll-page.stator'
-const [polls] = Stator.reads([Polls])
+const [polls] = Stator.machines([Polls])
 const id = Stator.request.params.id ?? ''
 const found = polls.byId(id) !== undefined
 ---
@@ -131,7 +131,7 @@ const found = polls.byId(id) !== undefined
   it('warns for a test on claims, and names when() and a session machine', () => {
     const src = `---
 import Board from '../machines/board.ts'
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const claims = Stator.request.claims()
 ---
 <nav>{claims ? <b>{read(board, (b) => b.members)}</b> : <a href="/login">Sign in</a>}</nav>
@@ -150,7 +150,7 @@ const claims = Stator.request.claims()
 
   it('follows claims through a derived binding, into an && with an on: handler', () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const claims = Stator.request.claims<{ role: string }>()
 const isOwner = claims?.role === 'owner'
 ---
@@ -171,7 +171,7 @@ const { role } = Stator.request.claims<{ role: string }>() ?? {}
     assert.ok(messages(claims)[0]!.includes("when(role === 'admin', …)"))
 
     const machine = `---
-const [polls] = Stator.reads([Polls])
+const [polls] = Stator.machines([Polls])
 const { open } = polls
 ---
 <p>{open && <span>{read(polls, (p) => p.count)}</span>}</p>`
@@ -182,7 +182,7 @@ const { open } = polls
 
   it('warns for a choice between components', () => {
     const src = `---
-const [auth] = Stator.reads([Auth])
+const [auth] = Stator.machines([Auth])
 const signedIn = auth.isAuthenticated
 ---
 <header>{signedIn ? <Account auth={auth} /> : <SignIn />}</header>`
@@ -192,7 +192,7 @@ const signedIn = auth.isAuthenticated
 
   it('warns for a handle read written straight into the test', () => {
     const src = `---
-const [auth] = Stator.reads([Auth])
+const [auth] = Stator.machines([Auth])
 ---
 <header>{auth.isAuthenticated && <b>{read(auth, (a) => a.name)}</b>}</header>`
     assert.equal(messages(src).length, 1)
@@ -218,7 +218,7 @@ const closed = polls.isClosed(id)
 
   it('reports a chained conditional once, at the outer one', () => {
     const src = `---
-const [auth] = Stator.reads([Auth])
+const [auth] = Stator.machines([Auth])
 const role = auth.role
 ---
 <p>{role === 'admin' ? <Admin /> : role === 'member' ? <Member /> : <Guest />}</p>`
@@ -230,7 +230,7 @@ const role = auth.role
 
   it("doesn't follow a test computed by a helper function", () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const claims = Stator.request.claims()
 const isOwner = canEdit(claims)
 const hasRows = count(board) > 0
@@ -245,7 +245,7 @@ const hasRows = count(board) > 0
 
   it("doesn't warn when the arms are static markup, with or without a binding after", () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const claims = Stator.request.claims()
 const empty = board.isEmpty
 ---
@@ -260,7 +260,7 @@ const empty = board.isEmpty
 
   it("doesn't warn inside a read()-driven arm unless a binding follows it there", () => {
     const last = `---
-const [auth, board] = Stator.reads([Auth, Board])
+const [auth, board] = Stator.machines([Auth, Board])
 const isAdmin = auth.isAdmin
 ---
 <main>
@@ -284,7 +284,7 @@ const isAdmin = auth.isAdmin
     )
 
     const matched = `---
-const [auth, board] = Stator.reads([Auth, Board])
+const [auth, board] = Stator.machines([Auth, Board])
 const isAdmin = auth.isAdmin
 ---
 {match(read(board, (b) => b.phase), {
@@ -296,7 +296,7 @@ const isAdmin = auth.isAdmin
 
   it('warns inside an arm that is not driven by a read()', () => {
     const src = `---
-const [auth, board] = Stator.reads([Auth, Board])
+const [auth, board] = Stator.machines([Auth, Board])
 const isAdmin = auth.isAdmin
 const wide = Stator.request.query.wide === '1'
 ---
@@ -309,7 +309,7 @@ const wide = Stator.request.query.wide === '1'
 
   it("doesn't warn where a parameter or local hides the frontmatter name", () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const row = board.first
 ---
 <ul>
@@ -324,7 +324,7 @@ const row = board.first
 
   it("doesn't warn for a test on a request value, a prop, or an each item", () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const tab = Stator.request.query.tab
 const { compact } = Stator.props<{ compact?: boolean }>()
 ---
@@ -338,7 +338,7 @@ const { compact } = Stator.props<{ compact?: boolean }>()
 
   it("doesn't warn in an island, whose reads are client reads", () => {
     const src = `---
-const [board] = Stator.reads([Board])
+const [board] = Stator.machines([Board])
 const empty = board.isEmpty
 ---
 <my-list>{empty ? <p>{read(rows, (r) => r.label)}</p> : <button on:click={add}>Add</button>}</my-list>
@@ -353,7 +353,7 @@ export class MyList extends StatorElement {
 
   it('keeps positions exact past a doctype, a comment and an inline script', () => {
     const src = `---
-const [auth] = Stator.reads([Auth])
+const [auth] = Stator.machines([Auth])
 const uid = auth.userId
 ---
 <!doctype html>

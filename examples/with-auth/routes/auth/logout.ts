@@ -8,7 +8,7 @@ import AuthMachine from '../../machines/auth.ts'
  * state is about to be deleted) but keeps the machine's chart honest.
  */
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (_request, { dispatch, rotateSession }) => {
     await dispatch(AuthMachine, { type: 'LOGOUT' })
     rotateSession({ clear: true })

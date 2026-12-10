@@ -5,7 +5,7 @@ import InventoryTable from '../templates/inventory-table.stator'
 import Layout from '../templates/layout.stator'
 import StockToolbar from '../templates/stock-toolbar.stator'
 
-const [inventory] = Stator.reads([Inventory])
+const [inventory] = Stator.machines([Inventory])
 ---
 <Layout>
   <section>

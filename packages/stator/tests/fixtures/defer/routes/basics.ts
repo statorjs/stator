@@ -5,7 +5,7 @@ import { html } from '../../../../src/template/html.ts'
 // Sync, async, and rejecting defers on one page — all resolve in parallel and
 // render complete HTML inline (v1 blocking, no placeholder reaches the browser).
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: () => html`
     <main>
       ${defer(() => 'SYNC-VALUE', { ready: (v) => html`<p id="sync">${v}</p>` })}

@@ -13,7 +13,7 @@ import PivotCtl from '../templates/pivot-ctl.stator'
 import RefreshClock from '../templates/refresh-clock.stator'
 import SearchBar from '../templates/search-bar.stator'
 
-const [weather, settings, search, panels] = Stator.reads([WeatherMachine, SettingsMachine, SearchMachine, PanelsMachine])
+const [weather, settings, search, panels] = Stator.machines([WeatherMachine, SettingsMachine, SearchMachine, PanelsMachine])
 ---
 <Layout>
   <section class="wx">

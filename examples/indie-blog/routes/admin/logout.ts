@@ -2,7 +2,7 @@ import { defineApiRoute } from '@statorjs/stator/server'
 import OwnerMachine from '../../machines/owner.ts'
 
 export const POST = defineApiRoute({
-  reads: [OwnerMachine],
+  machines: [OwnerMachine],
   handler: async (_request, { dispatch, rotateSession }) => {
     await dispatch(OwnerMachine, { type: 'LOGOUT' })
     rotateSession()

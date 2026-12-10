@@ -29,7 +29,7 @@ describe('build: syncTypes', () => {
     )
     await writeFile(
       join(root, 'routes/index.stator'),
-      `---\nconst [m] = Stator.reads([M])\n---\n<p>x</p>`,
+      `---\nconst [m] = Stator.machines([M])\n---\n<p>x</p>`,
     )
 
     const result = await syncTypes(root)

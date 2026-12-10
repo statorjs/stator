@@ -14,7 +14,7 @@ import { defineApiRoute } from '@statorjs/stator/server'
 import CartMachine from '../machines/cart.ts'
 
 export const POST = defineApiRoute({
-  reads: [CartMachine],
+  machines: [CartMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     await dispatch(CartMachine, { type: 'ADD_ITEM', productId: String(form.get('id')) })
@@ -30,7 +30,7 @@ A `DELETE` is the same shape under another export name:
 ```ts title="routes/cart/items/[id].ts"
 // DELETE /cart/items/:id
 export const DELETE = defineApiRoute({
-  reads: [CartMachine],
+  machines: [CartMachine],
   handler: async (request, { dispatch }) => {
     await dispatch(CartMachine, { type: 'REMOVE_ITEM', productId: request.params.id })
     return { directives: [{ type: 'navigate', to: '/cart' }] }
@@ -68,7 +68,7 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 ## Mutate with dispatch
 
-`dispatch(Machine, event)` is typed against the machine's event union. The target must be in the route's loaded `reads` graph, and it must be a **session**-lifecycle machine — dispatching to an app machine throws at request time. To change app state from a handler, go through a session gateway machine's emit (see [app machines](/guides/app-machines/)); for server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
+`dispatch(Machine, event)` is typed against the machine's event union. The target must be in the route's loaded `machines` graph, and it must be a **session**-lifecycle machine — dispatching to an app machine throws at request time. To change app state from a handler, go through a session gateway machine's emit (see [app machines](/guides/app-machines/)); for server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
 
 `dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call: a field in its JSON, a 422, a query string on the redirect back to the form. The framework does not turn it into a status. Its `code` is typed by the machine's `refusals:` vocabulary:
 
@@ -90,7 +90,7 @@ A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read 
 import { defineDataRoute } from '@statorjs/stator/server'
 
 export const GET = defineDataRoute({
-  reads: [Collections],
+  machines: [Collections],
   handler: (request, { machines }) =>
     machines.CollectionsMachine.forConsumers(request.params.name),
 })

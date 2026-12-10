@@ -20,13 +20,13 @@ import WeatherMachine, { type SavedPlace } from './weather.ts'
  * The DISPLAY machine: every tile view-model, computed by READING three other
  * machines — the session's WeatherMachine (places, active), its
  * SettingsMachine (units, clock) and the shared ForecastCache (the data). It
- * holds no state of its own; its selectors receive `{ reads }` and join the
+ * holds no state of its own; its selectors receive `{ peers }` and join the
  * sources per place id.
  *
  * The split is what keeps the machine module graph acyclic (weather emits to
  * the cache; the cache never has to know about display), and it's the reason
  * a cache update pushes to every open tab of every interested session: fan-out
- * expands touched machines through the reverse-reads graph, so bindings on
+ * expands touched machines through the reverse-peers graph, so bindings on
  * this machine re-diff whenever any source moves.
  */
 
@@ -204,32 +204,32 @@ export default defineMachine({
   name: 'PanelsMachine',
   lifecycle: 'session',
   // Display-only: no events, no transitions — this machine exists for its
-  // reads-joining selectors.
-  reads: [WeatherMachine, SettingsMachine, ForecastCache],
+  // peers-joining selectors.
+  peers: [WeatherMachine, SettingsMachine, ForecastCache],
   context: {},
   initial: 'ready',
   states: { ready: {} },
   selectors: {
     /** Everything a single city panel renders — joined per place id from the
      *  session's WeatherMachine and the shared ForecastCache. */
-    panelForId: (_ctx, { reads }) => (id: string): PanelVM =>
-      panelVM(reads.SettingsMachine.units, reads.SettingsMachine.clock, reads.ForecastCache.byId(id)),
+    panelForId: (_ctx, { peers }) => (id: string): PanelVM =>
+      panelVM(peers.SettingsMachine.units, peers.SettingsMachine.clock, peers.ForecastCache.byId(id)),
     /** Forecast rows, kept off the scalar VM so a scalar tile read doesn't
      *  rebuild them. Bound with a NON-keyed `each` so a units toggle reformats
      *  the whole strip (the rows are static text — no islands to churn). */
-    hourlyForId: (_ctx, { reads }) => (id: string): HourRow[] =>
-      hourlyVM(reads.SettingsMachine.units, reads.SettingsMachine.clock, reads.ForecastCache.byId(id)),
-    dailyForId: (_ctx, { reads }) => (id: string): DayRow[] =>
-      dailyVM(reads.SettingsMachine.units, reads.ForecastCache.byId(id)),
+    hourlyForId: (_ctx, { peers }) => (id: string): HourRow[] =>
+      hourlyVM(peers.SettingsMachine.units, peers.SettingsMachine.clock, peers.ForecastCache.byId(id)),
+    dailyForId: (_ctx, { peers }) => (id: string): DayRow[] =>
+      dailyVM(peers.SettingsMachine.units, peers.ForecastCache.byId(id)),
     /** True while the cache is fetching any of THIS session's places — drives
      *  the app bar spinner in every tab (cache changes fan out everywhere). */
-    refreshing: (_ctx, { reads }) => {
-      const mine = new Set(reads.WeatherMachine.places.map((p: SavedPlace) => p.id))
-      return reads.ForecastCache.fetchingIds.some((id: string) => mine.has(id))
+    refreshing: (_ctx, { peers }) => {
+      const mine = new Set(peers.WeatherMachine.places.map((p: SavedPlace) => p.id))
+      return peers.ForecastCache.fetchingIds.some((id: string) => mine.has(id))
     },
     /** Raw epoch of the active place's last load — the app bar's island
      *  formats it VIEWER-local (chrome time; the server can't know the zone). */
-    updatedAtMs: (_ctx, { reads }) =>
-      reads.ForecastCache.byId(reads.WeatherMachine.activeId)?.updatedAt ?? 0,
+    updatedAtMs: (_ctx, { peers }) =>
+      peers.ForecastCache.byId(peers.WeatherMachine.activeId)?.updatedAt ?? 0,
   },
 })

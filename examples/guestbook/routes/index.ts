@@ -7,7 +7,7 @@ import VisitorMachine from '../machines/visitor.ts'
  *  error, and dispatch SIGN. The machines re-apply the rules on their side —
  *  this handler is the doorman, not the law. */
 export const POST = defineApiRoute({
-  reads: [VisitorMachine],
+  machines: [VisitorMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     const name = String(form.get('name') ?? '')

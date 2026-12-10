@@ -108,7 +108,7 @@ The cart page from step 3 only *displays* line items. Now wire up the rest of th
 import CartMachine from '../machines/cart.ts'
 import CustomerLayout from '../templates/customer-layout.stator'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <CustomerLayout cart={cart}>
   <h1>Your cart</h1>

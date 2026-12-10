@@ -5,7 +5,7 @@ import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 import Plate from '../templates/plate.stator'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <Layout cart={cart}>
   <section>
