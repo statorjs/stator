@@ -4,30 +4,15 @@ How items earn a place here: Stator 1.0 shipped only after a full application ([
 
 This file lists what is open. What shipped is in the [changelog](packages/stator/CHANGELOG.md) and the specs under [`.chisel/specs/`](.chisel/specs/); each category ends with a one-line record of what left the list.
 
-*Last revised 2026-11-27, at 3.0.4.*
+*Last revised 2026-12-09, at 3.1.0.*
 
-## Committed for 3.1
+## Committed for 3.2
 
 The full plan, with what runs in parallel, is in [`implementation-plan-3-1-through-3-3`](.chisel/specs/implementation-plan-3-1-through-3-3.md).
 
-- **Refused-dispatch reasons, over 4xx**: a guard calls `helpers.refuse(code, …)`; a response carrying a refusal is a 422; the client reads 4xx bodies instead of discarding them, and failure events bubble from the element that sent the event. Specs: [`refused-dispatch-reasons`](.chisel/specs/refused-dispatch-reasons.md), [`client-side-event-error-handling`](.chisel/specs/client-side-event-error-handling.md).
-- **`defineDataRoute`**: a read-only GET data route with no `method` field, building the same definition as `defineApiRoute({ method: 'GET' })`, which is deprecated. Replaces "`defineApiRoute` takes any HTTP method" (#282, closed). Spec: [`definedataroute-defines-a-data-route`](.chisel/specs/definedataroute-defines-a-data-route.md).
-- **The `reads` rename, as aliases**: `Stator.machines([...])` and `machines:` on routes, `peers:` and `helpers.peers` on machines; old names deprecated, removed at 4.0. Spec: [`the-reads-family-rename`](.chisel/specs/the-reads-family-rename-ships-as-aliases-machines-on-routes-peers-on-machines.md).
+- **Event payload schemas**: events are declared with `events({ TYPE: schema | null })` and validated where an event enters from outside, with a failure answered as a 422 refusal. Bring your own Standard Schema validator. `events.schemas` is `warn` in 3.2 and `require` at 4.0. The full entry is under [Primitives](#primitives). Spec: [`event-payload-schemas`](.chisel/specs/event-payload-schemas.md).
 
-- **Body size limits for uploads and API routes**: `requests.maxBodyBytes` in config and `maxBodyBytes` per route, 413 over the limit. No default in 3.1 (a warning over 1 MiB); 1 MiB at 4.0. Spec: [`request-body-size-limits`](.chisel/specs/request-body-size-limits-for-uploads-and-api-routes.md).
-- **An unlisted image width is answered, not refused** *(merged, waiting for the release)*: `?w=` off `images.widths` redirects to the next listed width up, and past the largest to the original; it was a 400, which a browser shows as a broken image. Found on tonysull.co, where a package helper asked for a width the site does not list. It belongs with the refusal work: the server gives a request it cannot take as given a useful answer. `stator dev` logs the first request for each unlisted width, with the page that asked, so the template gets found. Spec: [`an-unlisted-image-width`](.chisel/specs/an-unlisted-image-width-is-answered-by-the-next-one-up.md).
-- **Machine-hash esbuild target → `'node24'`** *(merged, waiting for the release)*: `server/machine-hash.ts` bundled for `node20`; it now bundles for `node24`. The hash is taken over the bundle's minified output, so only a machine using syntax esbuild rewrote for Node 20 (an import attribute, for example) gets a new hash; measured across seven apps, the two targets produce identical bytes. Still a minor with a changeset that says so. The literal stays a literal: the hash has to come out the same on any Node.
-
-**Fixes from the November review.** A review written on 2026-11-21 was rechecked against 3.0.4 on 2026-11-27. These are the findings rated high that have a contained fix; each ships in 3.1 with a short spec and the test that was missing. Order and reasons are in the [plan](.chisel/specs/implementation-plan-3-1-through-3-3.md#31-fixes-from-the-november-review).
-
-- **The derived `Cache-Control` respects middleware**: a `Cache-Control` already on the response is never overwritten, a request carrying `Authorization` never gets a derived header, and a data route's 3xx is not marked `public`. Middleware that gates on a raw cookie sets `no-store` itself.
-- **A trust marker cannot be forged by parsed JSON**: the template layer recognised its own values by plain properties, which a value from a store or a remote API could carry.
-- **A static attribute value reaches the browser as written**: a `"`, a `${` or a backtick in a quoted attribute was corrupted or interpolated by the compiler.
-- **An `after` delay longer than about 24.8 days fires on time**: it fired after 1 ms.
-- **A failed app-store write while an app entry effect settles is logged**: it was an unhandled rejection, which ends the process.
-- **`#` subpath imports work in the build**: they worked in dev, and the built route lost its CSS and islands.
-- **An island component under `routes/` does not crash `stator start`**.
-- **Handler lookup uses own keys**: an event named `constructor` or `toString` was treated as handled. An engine edit, so it goes out with 3.1's one session reset.
+Shipped in 3.1: refused-dispatch reasons over 4xx with a typed `refusals:` vocabulary, client error-handling hardening with bubbling dispatch events, `defineDataRoute`, the `reads` rename as aliases (`machines` on routes, `peers` on machines), request body size limits, unlisted image widths answered by a redirect, the `node24` machine-hash target, and the contained fixes from the November review (the derived `Cache-Control` respecting middleware, trust markers that parsed JSON cannot forge, static attribute values emitted as written, long `after` delays, a logged app-store write failure in an entry effect, `#` subpath imports in the build, island components under `routes/`, own-key handler lookup).
 
 ## Example starters
 
@@ -160,7 +145,7 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 The plan, with what runs in parallel and what was parked, is in [`implementation-plan-3-1-through-3-3`](.chisel/specs/implementation-plan-3-1-through-3-3.md).
 
 1. **Patches**: shipped in 3.0.4.
-2. **3.1, forms and the wire**: refusal reasons over 4xx, client hardening, body limits, `defineDataRoute`, the `reads` rename as aliases, the `node24` hash target, unlisted image widths answered by redirect (its PR merges early and waits; nothing releases as 3.1 before the rest lands), and the fixes from the November review.
+2. **3.1, forms and the wire**: shipped in 3.1.0.
 3. **3.2**: event payload schemas.
 4. Alongside, as they merge: `stator inspect` / `stator viz`, the SEO recipe with `indie-blog`, the "Running scripts" recipe.
 5. **4.0**: schemas required for every `defineMachine` event, carrying the [4.0 ledger](#40-ledger).
