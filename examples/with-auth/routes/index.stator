@@ -6,7 +6,7 @@ import Field from '../templates/field.stator'
 import PrefsMachine from '../machines/prefs.ts'
 import NoticeCard from '../templates/notice.stator'
 
-const [auth, board, prefs] = Stator.reads([AuthMachine, BoardMachine, PrefsMachine])
+const [auth, board, prefs] = Stator.machines([AuthMachine, BoardMachine, PrefsMachine])
 
 // Frontmatter reads identity ONCE per render; live bindings below close
 // over it. (A login/logout navigates, so the closure can't go stale.)

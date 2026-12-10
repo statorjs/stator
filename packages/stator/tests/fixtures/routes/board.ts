@@ -4,7 +4,7 @@ import { read } from '../../../src/template/read.ts'
 import Board from '../machines/board.ts'
 
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   live: true,
   render: ({ BoardMachine: board }: any) => html`
     <html>

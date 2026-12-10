@@ -137,7 +137,7 @@ The pattern: **the importing end owns both halves.** The machine that already im
 
 ```ts title="machines/cart.ts"
 // already imports inventory for reads:
-const CartMachine = defineMachine({ reads: [InventoryMachine], /* … */ })
+const CartMachine = defineMachine({ peers: [InventoryMachine], /* … */ })
 
 InventoryMachine.subscribes.push({
   from: CartMachine,

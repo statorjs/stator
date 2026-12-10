@@ -3,7 +3,7 @@ import { html, read } from '@statorjs/stator/template'
 import Tally from '../machines/tally.ts'
 
 export const GET = defineRoute({
-  reads: [Tally],
+  machines: [Tally],
   live: true,
   render: ({ ProbeTally: tally }: any) => html`
     <html>

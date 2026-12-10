@@ -3,7 +3,7 @@ import { html } from '../../../../src/template/html.ts'
 import CounterMachine from '../machines/counter.ts'
 
 export const GET = defineRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   live: true,
   render: (ctx) => {
     const counter = ctx.CounterMachine as { count: number }

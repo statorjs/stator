@@ -65,7 +65,7 @@ The longer version, including the tradeoffs you accept, is in [Why Stator?](/int
 ---
 import Cart from '../machines/cart.ts'
 
-const [cart] = Stator.reads([Cart])
+const [cart] = Stator.machines([Cart])
 ---
 
 <p>Items: {read(cart, (c) => c.itemCount)}</p>

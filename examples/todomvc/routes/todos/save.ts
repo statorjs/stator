@@ -5,7 +5,7 @@ import TodosMachine from '../../machines/todos.ts'
  *  the machine decides what saving means (empty title = delete). The form
  *  carries the filter the page was showing, so saving returns to it. */
 export const POST = defineApiRoute({
-  reads: [TodosMachine],
+  machines: [TodosMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     await dispatch(TodosMachine, {

@@ -37,7 +37,7 @@ const DeskMachine = defineMachine({
   lifecycle: 'session',
   events: {} as DeskEvents,
   refusals: {} as DeskRefusal,
-  reads: [RosterMachine],
+  peers: [RosterMachine],
 
   emits: {
     REGISTERED: {
@@ -70,10 +70,10 @@ const DeskMachine = defineMachine({
     open: {
       on: {
         REGISTER: {
-          when: (_ctx, ev, { reads, refuse }) => {
+          when: (_ctx, ev, { peers, refuse }) => {
             const clean = cleanRegistration(ev)
             if (!clean) return refuse('invalid', { issues: registrationIssues(ev) })
-            const roster = reads.RosterMachine
+            const roster = peers.RosterMachine
             if (roster.attendees.some((a) => a.email === clean.email))
               return refuse('duplicate', { issues: [{ path: ['email'], message: DUPLICATE_EMAIL }] })
             if (roster.seatsTaken + clean.seats > roster.capacity)
@@ -83,11 +83,11 @@ const DeskMachine = defineMachine({
           emit: 'REGISTERED',
         },
         UPDATE: {
-          when: (_ctx, ev, { reads, refuse }) => {
+          when: (_ctx, ev, { peers, refuse }) => {
             const clean = cleanRegistration(ev)
             const issues = [...idIssues(ev.id), ...(clean ? [] : registrationIssues(ev))]
             if (!clean || issues.length > 0) return refuse('invalid', { issues })
-            const roster = reads.RosterMachine
+            const roster = peers.RosterMachine
             // A row removed since the page rendered: a stale click with
             // nothing to show, so a bare refusal.
             const current = roster.attendees.find((a) => a.id === ev.id)
@@ -101,11 +101,11 @@ const DeskMachine = defineMachine({
           emit: 'UPDATED',
         },
         SET_SEATS: {
-          when: (_ctx, ev, { reads, refuse }) => {
+          when: (_ctx, ev, { peers, refuse }) => {
             const seats = seatsError(ev.seats)
             const issues = [...idIssues(ev.id), ...(seats ? [{ path: ['seats'], message: seats }] : [])]
             if (issues.length > 0) return refuse('invalid', { issues })
-            const roster = reads.RosterMachine
+            const roster = peers.RosterMachine
             const current = roster.attendees.find((a) => a.id === ev.id)
             if (!current) return false
             if (roster.seatsTaken - current.seats + ev.seats > roster.capacity)
@@ -116,7 +116,7 @@ const DeskMachine = defineMachine({
         },
         REMOVE: {
           when: (_ctx, ev, helpers) =>
-            helpers.reads.RosterMachine.attendees.some((a) => a.id === ev.id),
+            helpers.peers.RosterMachine.attendees.some((a) => a.id === ev.id),
           emit: 'REMOVED',
         },
       },
@@ -133,7 +133,7 @@ function idIssues(id: unknown): { path: string[]; message: string }[] {
 }
 
 /** The roster's side of the relationship, wired from here — this file
- *  already imports roster.ts for `reads:`, and the reverse import would be a
+ *  already imports roster.ts for `peers:`, and the reverse import would be a
  *  module cycle (see the note in roster.ts). */
 RosterMachine.subscribes.push(
   { from: DeskMachine, event: 'REGISTERED', dispatch: 'RECORD' },

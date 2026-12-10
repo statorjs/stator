@@ -76,7 +76,7 @@ export default defineMachine({
     },
   },
   // NOTE: the orderPlaced subscription is attached in cart.ts. Declaring it
-  // here would need `from: CartMachine` while cart.ts needs `reads:
+  // here would need `from: CartMachine` while cart.ts needs `peers:
   // [InventoryMachine]` — a module cycle the loader resolves to undefined
   // (and the store now diagnoses). Mutual machine relationships wire the
   // second half post-definition at the importing end. AdminMachine imports

@@ -6,7 +6,7 @@ import CounterMachine from '../machines/counter.ts'
 // auto-injects it. Pairs with index.ts (which still carries the manual tag) to
 // cover both auto-injection and idempotency.
 export const GET = defineRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   render: () => html`
     <!doctype html>
     <html>

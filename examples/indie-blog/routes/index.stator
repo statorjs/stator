@@ -6,7 +6,7 @@ import MentionsMachine from '../machines/mentions.ts'
 import Layout from '../templates/layout.stator'
 import PostCard from '../templates/post-card.stator'
 
-const [mentions] = Stator.reads([MentionsMachine])
+const [mentions] = Stator.machines([MentionsMachine])
 const posts = listPosts()
 ---
 <Layout>

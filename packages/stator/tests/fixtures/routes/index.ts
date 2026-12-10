@@ -5,7 +5,7 @@ import { read } from '../../../src/template/read.ts'
 import CounterMachine from '../machines/counter.ts'
 
 export const GET = defineRoute({
-  reads: [CounterMachine],
+  machines: [CounterMachine],
   render: ({ CounterMachine: counter }: any) => html`
     <!doctype html>
     <html>

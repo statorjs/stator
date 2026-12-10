@@ -8,7 +8,7 @@ import Prefs from '../../machines/prefs.ts'
 /** A members-only live page. It carries no guard of its own: the app gates
  *  `/admin` in middleware.ts, the way guides/middleware.md shows. */
 export const GET = defineRoute({
-  reads: [Orders, Prefs],
+  machines: [Orders, Prefs],
   live: true,
   render: ({ OrdersMachine: orders, PrefsMachine: prefs }: any) => html`
     <html>

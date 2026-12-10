@@ -5,7 +5,7 @@ import { read } from '../../../../src/template/read.ts'
 import Prefs from '../machines/prefs.ts'
 
 export const GET = defineRoute({
-  reads: [Prefs],
+  machines: [Prefs],
   render: ({ PrefsMachine: prefs }: any) => html`
     <html>
       <body>

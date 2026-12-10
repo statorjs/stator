@@ -5,7 +5,7 @@ import { read } from '../../../../src/template/read.ts'
 import Desk from '../machines/desk.ts'
 
 export const GET = defineRoute({
-  reads: [Desk],
+  machines: [Desk],
   render: ({ DeskMachine: desk }: any) =>
     html`<p>Count: ${read(desk, (d: any) => d.count)}</p>
 <button ${on('click', () => desk.send({ type: 'REGISTER', email: 'a@x' }))}>register</button>

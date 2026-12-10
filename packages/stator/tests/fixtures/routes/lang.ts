@@ -3,7 +3,7 @@ import { html } from '../../../src/template/html.ts'
 
 /** Reads a request header — the response varies per visitor. */
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: (_ctx, request) => html`
     <html>
       <body>

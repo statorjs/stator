@@ -165,7 +165,7 @@ import CartMachine from '../machines/cart.ts'
 import CustomerLayout from '../templates/customer-layout.stator'
 import ProductList from '../templates/product-list.stator'
 
-const [products, cart] = Stator.reads([ProductsMachine, CartMachine])
+const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 ---
 <CustomerLayout cart={cart}>
   <h1>Goods for the desk and home</h1>

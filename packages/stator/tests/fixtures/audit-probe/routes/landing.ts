@@ -3,7 +3,7 @@ import { html } from '../../../../src/template/html.ts'
 
 /** An anonymous page: no reads, no session use. */
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: () => html`
     <html>
       <body>

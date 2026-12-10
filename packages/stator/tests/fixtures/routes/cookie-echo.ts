@@ -4,7 +4,7 @@ import { defineApiRoute } from '../../../src/server/routing.ts'
  *  NO directive — so an HTML client takes the 204 path (proves cookies survive
  *  it). */
 export const POST = defineApiRoute({
-  reads: [],
+  machines: [],
   handler: async (_request, { cookies }) => {
     const pref = cookies.get('pref')
     cookies.set('seen', 'yes', { path: '/', httpOnly: true })

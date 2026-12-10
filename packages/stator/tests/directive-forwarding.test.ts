@@ -31,7 +31,7 @@ const onClick = Stator.forwarded('on:click')
   it('Stator.forwarded() is an error in a route (no parent to forward from)', () => {
     const src = `---
 const onClick = Stator.forwarded('on:click')
-const [x] = Stator.reads([])
+const [x] = Stator.machines([])
 ---
 <button on:click={onClick}>go</button>`
     assert.throws(() => compile(src, { kind: 'route' }), /only available in a component/)

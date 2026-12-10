@@ -16,10 +16,10 @@ Machines relate to each other in exactly two ways — one synchronous, one react
 `reads:` is a synchronous pull. A machine declares the machines it depends on, and inside its transitions it can read their current state:
 
 ```ts
-reads: [ProductsMachine],
+peers: [ProductsMachine],
 // inside a transition:
-do: (ctx, ev, { reads }) => {
-  const product = reads.ProductsMachine.byId(ev.productId)
+do: (ctx, ev, { peers }) => {
+  const product = peers.ProductsMachine.byId(ev.productId)
   if (product) ctx.items.push({ productId: ev.productId, unitPrice: product.price, quantity: 1 })
 },
 ```
@@ -40,7 +40,7 @@ subscribes: [
 ],
 ```
 
-Where `reads` is "I need your state right now," `subscribes`/`emits` is "tell me when this happened." The payload selector runs after the emitting transition commits, so subscribers see post-transition state.
+Where `peers` is "I need your state right now," `subscribes`/`emits` is "tell me when this happened." The payload selector runs after the emitting transition commits, so subscribers see post-transition state.
 
 ## app vs session machines
 
@@ -86,4 +86,4 @@ Note this is `<children>` + `child="..."`, **not** the Web Components `<slot>` e
 
 ## .stator route pages
 
-A route page is the same composition model with a frontmatter that uses `Stator.reads([...])` instead of `Stator.props`. It pulls the machines it needs and composes layout and page components in its body — see [Routing](/guides/routing/). The page *is* a component; "route" just means "discovered under `routes/` and given request access."
+A route page is the same composition model with a frontmatter that uses `Stator.machines([...])` instead of `Stator.props`. It pulls the machines it needs and composes layout and page components in its body — see [Routing](/guides/routing/). The page *is* a component; "route" just means "discovered under `routes/` and given request access."

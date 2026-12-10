@@ -54,7 +54,7 @@ import CartMachine from '../machines/cart.ts'
 import Badge from '../templates/badge.stator'
 import Summary from '../templates/summary.stator'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <main><Badge /><Summary cart={cart} /><p>{read(cart, (c) => c.itemCount)}</p></main>
 `

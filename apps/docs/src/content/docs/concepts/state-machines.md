@@ -15,9 +15,9 @@ Most frameworks treat "state machines" as a library you reach into from inside a
 
 Three words recur throughout these docs, one per level of a machine's life:
 
-- **Definition** — what `defineMachine` returns and what you import: the inert blueprint (`MachineDef`). Definitions are how machines are *addressed* — `dispatch(CartMachine, …)`, `Stator.reads([CartMachine])` — and how their types travel (`EventOf`, `InstanceOf`).
+- **Definition** — what `defineMachine` returns and what you import: the inert blueprint (`MachineDef`). Definitions are how machines are *addressed* — `dispatch(CartMachine, …)`, `Stator.machines([CartMachine])` — and how their types travel (`EventOf`, `InstanceOf`).
 - **Actor** — a *running* machine: the engine object that holds a live snapshot and applies transitions. On the server, actors are per-request and transient — created, run, persisted, disposed (see [Sessions and state](/concepts/sessions-and-state/)). In a client island, one actor lives as long as its element. The only place you handle an actor directly is a [unit test](/guides/testing/), via `createActor`.
-- **Instance** — the typed handle your code actually holds: every selector as a live property, plus `send()`. `Stator.reads` hands a route instances; `use()` hands an island a client instance; `InstanceOf<typeof CartMachine>` is its type. An instance wraps an actor; you never reach the actor through it.
+- **Instance** — the typed handle your code actually holds: every selector as a live property, plus `send()`. `Stator.machines` hands a route instances; `use()` hands an island a client instance; `InstanceOf<typeof CartMachine>` is its type. An instance wraps an actor; you never reach the actor through it.
 
 When these docs say *instance*, they mean the thing your code holds. *Actor* appears only when the engine's runtime is the subject.
 
@@ -107,8 +107,8 @@ Selectors receive the same helpers actions and guards get, so a machine that dec
 
 ```ts
 selectors: {
-  atCeiling: (ctx, { reads }) => (sku: string) =>
-    (ctx.lines.find((l) => l.sku === sku)?.qty ?? 0) >= (reads.InventoryMachine.stock[sku] ?? 0),
+  atCeiling: (ctx, { peers }) => (sku: string) =>
+    (ctx.lines.find((l) => l.sku === sku)?.qty ?? 0) >= (peers.InventoryMachine.stock[sku] ?? 0),
 }
 ```
 

@@ -5,6 +5,6 @@ import Counter from '../machines/counter.ts'
 import Panel from '../templates/panel.stator'
 
 export const GET = defineRoute({
-  reads: [Counter],
+  machines: [Counter],
   render: () => html`<div>${Panel({})}${rootData()}</div>`,
 })

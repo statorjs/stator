@@ -11,7 +11,7 @@ import Layout from '../../templates/layout.stator'
 import Plate from '../../templates/plate.stator'
 import VariantPicker from '../../templates/variant-picker.stator'
 
-const [catalog, cart, inventory] = Stator.reads([CatalogMachine, CartMachine, InventoryMachine])
+const [catalog, cart, inventory] = Stator.machines([CatalogMachine, CartMachine, InventoryMachine])
 const { params } = Stator.request
 
 const found = catalog.bySlug(String(params.slug))

@@ -6,7 +6,7 @@ import Board from '../machines/board.ts'
 
 // Claims branch through when(): the arm is slot-scoped.
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   live: true,
   render: ({ BoardMachine: board }: any, request) => {
     const claims = request.claims<{ userId: string }>()

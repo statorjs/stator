@@ -12,7 +12,7 @@ const byId = (id: string) => ProductsMachine.selectors.byId(products.getSnapshot
 
 const newCart = () =>
   createActor(CartMachine, {
-    resolveHelpers: () => ({ reads: { ProductsMachine: { byId } } }),
+    resolveHelpers: () => ({ peers: { ProductsMachine: { byId } } }),
   }).start()
 
 const sel = CartMachine.selectors

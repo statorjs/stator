@@ -4,7 +4,7 @@ import Board from '../machines/board.ts'
 // Data GET route: extensionless URL, plain-value return → JSON.
 export const GET = defineApiRoute({
   method: 'GET',
-  reads: [Board],
+  machines: [Board],
   handler: (_request, { machines }: any) => ({
     total: machines.BoardMachine.total,
   }),

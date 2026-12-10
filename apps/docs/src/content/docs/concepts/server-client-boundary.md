@@ -17,7 +17,7 @@ Where a machine runs is decided by **where you import it**:
 ```astro
 ---
 import CartMachine from '../machines/cart.ts'   // ← server
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <!-- … -->
 <script>
@@ -88,7 +88,7 @@ Three things are refused, each with a message that says what to change:
 
 You see them in three places. `stator dev` shows the error in the browser overlay when you save, and keeps serving the last good build. `stator check` reports all of them without bundling, so CI catches them. `stator build` runs the check first and applies the same analysis again when it bundles.
 
-There's a runtime backstop too: a machine running client-side that somehow dereferences a `reads` helper hits throwing helpers rather than silently returning wrong data. The compile error is the front line; the runtime guard is the seatbelt.
+There's a runtime backstop too: a machine running client-side that somehow dereferences a `peers` helper hits throwing helpers rather than silently returning wrong data. The compile error is the front line; the runtime guard is the seatbelt.
 
 ## One reactivity model across the line
 

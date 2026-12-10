@@ -3,6 +3,6 @@ import { html } from '../../../../src/template/html.ts'
 
 /** A page for `/__events` to name. */
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: () => html`<html><body><p>page</p></body></html>`,
 })

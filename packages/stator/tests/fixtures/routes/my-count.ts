@@ -5,7 +5,7 @@ import Ping from '../machines/ping.ts'
 // state — two sessions see two different answers at one URL.
 export const GET = defineApiRoute({
   method: 'GET',
-  reads: [Ping],
+  machines: [Ping],
   handler: (_request, { machines }: any) => ({
     sent: machines.PingMachine.sent,
   }),

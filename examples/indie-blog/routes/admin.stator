@@ -6,7 +6,7 @@ import OutboxMachine from '../machines/outbox.ts'
 import OwnerMachine from '../machines/owner.ts'
 import Layout from '../templates/layout.stator'
 
-const [owner, mentions, outbox] = Stator.reads([OwnerMachine, MentionsMachine, OutboxMachine])
+const [owner, mentions, outbox] = Stator.machines([OwnerMachine, MentionsMachine, OutboxMachine])
 const { query } = Stator.request
 
 const error =

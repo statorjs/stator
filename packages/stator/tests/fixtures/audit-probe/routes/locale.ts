@@ -4,7 +4,7 @@ import { html } from '../../../../src/template/html.ts'
 /** Varies by a request header read through `request.raw` and by the request's
  *  host (`request.url`), neither of which the caching proof tracks. */
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: (_ctx, request) => html`
     <html>
       <body>

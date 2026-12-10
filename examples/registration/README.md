@@ -17,7 +17,7 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 **Two validation tiers, one set of rules.**
 
 - *Shape rules* (`lib/rules.ts`) are pure functions with no framework imports. The `reg-form` island runs them on blur for instant feedback, the desk machine's guard runs them again on the server, and the roster runs them a third time on arrival. The server never trusts the browser's copy.
-- *Truth rules* only the server can answer — duplicate emails, the seat budget — live in the desk's guard, read live from the roster (`reads: [RosterMachine]`), and resolve races at the roster itself: two desks can both pass their guards in the same instant; arrival re-checks decide who got the last seat.
+- *Truth rules* only the server can answer — duplicate emails, the seat budget — live in the desk's guard, read live from the roster (`peers: [RosterMachine]`), and resolve races at the roster itself: two desks can both pass their guards in the same instant; arrival re-checks decide who got the last seat.
 
 **Safe writeback moments.** The form resets only after its own successful commit (`form.reset()` — back to server-rendered defaults). The inline seats editor snaps back only after a refusal, on `change`, never mid-typing.
 

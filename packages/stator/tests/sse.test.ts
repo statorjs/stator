@@ -263,7 +263,7 @@ describe('SSE: fan-out unit behavior', () => {
       renderState,
       () => html`<p>${read(proxy, (m) => (m as unknown as { n: number }).n)}</p>`,
     )
-    const route = defineRoute({ reads: [Machine], live: true, render: () => html`<p></p>` })
+    const route = defineRoute({ machines: [Machine], live: true, render: () => html`<p></p>` })
     const conn = registerConnection({
       sessionId: 'sse-unit',
       routeKey: 'GET /synthetic',
@@ -432,7 +432,7 @@ describe('SSE: fan-out unit behavior', () => {
         renderState,
         () => html`<p>${read(proxy, (m) => (m as unknown as { n: number }).n)}</p>`,
       )
-      const route = defineRoute({ reads: [Machine], live: true, render: () => html`<p></p>` })
+      const route = defineRoute({ machines: [Machine], live: true, render: () => html`<p></p>` })
       return registerConnection({
         sessionId: 'sse-queue',
         clientId,

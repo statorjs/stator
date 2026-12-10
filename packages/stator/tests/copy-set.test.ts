@@ -187,7 +187,7 @@ describe('copy set: dependencies', () => {
         `import { four } from '@scope/pkg/sub'\n` +
         `import type { x } from 'typesonly'\n` +
         `const t: typeof x = 1\n` +
-        `export const GET = defineRoute({ reads: [], render: () => html\`<p>${'${one() + four() + t}'}</p>\` })\n`,
+        `export const GET = defineRoute({ machines: [], render: () => html\`<p>${'${one() + four() + t}'}</p>\` })\n`,
     )
 
     const result = await resolveCopySet({ root: app })
@@ -232,7 +232,7 @@ describe('copy set: dependencies', () => {
       `import { defineRoute } from '${server}'\n` +
         `import { html } from '${template}'\n` +
         `import { value } from 'mypkg'\n` +
-        `export const GET = defineRoute({ reads: [], render: () => html\`<p>${'${value}'}</p>\` })\n`,
+        `export const GET = defineRoute({ machines: [], render: () => html\`<p>${'${value}'}</p>\` })\n`,
     )
 
     const result = await resolveCopySet({ root: app })
@@ -289,7 +289,7 @@ describe('copy set: island scripts', () => {
       `import { defineRoute } from '${resolve(here, '../src/server/index.ts')}'\n` +
         `import { html } from '${resolve(here, '../src/template/index.ts')}'\n` +
         `import XPanel from '../templates/x-panel.stator'\n` +
-        `export const GET = defineRoute({ reads: [], render: () => html\`\${XPanel({})}\` })\n`,
+        `export const GET = defineRoute({ machines: [], render: () => html\`\${XPanel({})}\` })\n`,
     )
 
     const result = await resolveCopySet({ root: app })
@@ -354,7 +354,7 @@ describe('copy set: untraceable dynamic imports', () => {
       `import { defineRoute } from '${server}'\n` +
         `import { html } from '${template}'\n` +
         `export const load = (name: string) => import(name)\n` +
-        `export const GET = defineRoute({ reads: [], render: () => html\`<p>hi</p>\` })\n`,
+        `export const GET = defineRoute({ machines: [], render: () => html\`<p>hi</p>\` })\n`,
     )
     tmp = app
   })

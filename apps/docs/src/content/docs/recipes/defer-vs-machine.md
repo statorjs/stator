@@ -85,7 +85,7 @@ Cart, live catalog or inventory, presence, notifications, chat — anything coll
 
 ```jsx
 ---
-const [catalog] = Stator.reads([Catalog])
+const [catalog] = Stator.machines([Catalog])
 export const live = true            // SSE — required for live updates
 ---
 {match(read(catalog, s => s.status), {

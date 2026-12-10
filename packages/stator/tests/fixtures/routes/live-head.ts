@@ -6,7 +6,7 @@ import Board from '../machines/board.ts'
 // A live route with a real <head> — so the framework's meta injection
 // (stator-live / stator-build) has a `</head>` boundary to land at.
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   live: true,
   render: ({ BoardMachine: board }: any) => html`
     <!doctype html>

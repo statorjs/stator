@@ -653,7 +653,7 @@ describe('cascading routes', () => {
     '/posts/:slug',
     ['slug'],
     defineRoute({
-      reads: [Counter],
+      machines: [Counter],
       live: true,
       render: ({ CounterMachine: c, response }: any, request) => {
         if (request.params.slug !== 'known') response.status = 404
@@ -662,7 +662,7 @@ describe('cascading routes', () => {
     }),
   )
   const catchAllRoute = defineRoute({
-    reads: [Counter],
+    machines: [Counter],
     live: true,
     render: ({ CounterMachine: c }: any) =>
       doc(html`<p>${read(c, (m: any) => m.b)}</p><p>${read(c, (m: any) => m.a)}</p>`),

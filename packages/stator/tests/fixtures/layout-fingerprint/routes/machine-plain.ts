@@ -6,7 +6,7 @@ import Board from '../machines/board.ts'
 
 // A session machine's value read once, then branched on with a plain conditional.
 export const GET = defineRoute({
-  reads: [Auth, Board],
+  machines: [Auth, Board],
   live: true,
   render: ({ AuthMachine: auth, BoardMachine: board }: any) => {
     const signedIn = auth.signedIn

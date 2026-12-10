@@ -116,7 +116,7 @@ Registration is the one place plaintext exists — and it exists in a single han
 ```ts
 // routes/auth/register.ts
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (request, { dispatch, rotateSession }) => {
     const form = await request.formData()
     const email = String(form.get('email')).toLowerCase()

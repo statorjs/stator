@@ -31,7 +31,7 @@ A **`.stator` single-file component** is TS frontmatter + a JSX-flavored templat
 ---
 import Cart from '../machines/cart.ts'
 
-const [cart] = Stator.reads([Cart])
+const [cart] = Stator.machines([Cart])
 ---
 
 <p>Items: {read(cart, (c) => c.itemCount)}</p>

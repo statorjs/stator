@@ -2,7 +2,7 @@
 import Counter from '../machines/counter.ts'
 import Layout from '../templates/layout.stator'
 
-const [counter] = Stator.reads([Counter])
+const [counter] = Stator.machines([Counter])
 ---
 <Layout>
   <section>

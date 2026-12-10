@@ -15,7 +15,7 @@ import AuthMachine from '../../machines/auth.ts'
  * while anonymous is now worthless.
  */
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (request, { dispatch, rotateSession, setClaims }) => {
     const form = await request.formData()
     const email = String(form.get('email') ?? '').trim().toLowerCase()

@@ -11,7 +11,7 @@ import CartMachine from '../machines/cart.ts'
  */
 
 const withStock = (stock: Record<string, number>) => ({
-  resolveHelpers: () => ({ reads: { InventoryMachine: { stock } } }),
+  resolveHelpers: () => ({ peers: { InventoryMachine: { stock } } }),
 })
 
 const KELP42 = 'the-longshore--kelp--42'

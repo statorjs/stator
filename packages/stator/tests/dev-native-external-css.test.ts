@@ -35,7 +35,7 @@ before(
         "import { html } from '@statorjs/stator/template'\n" +
         "import { Image } from '@statorjs/stator/components'\n\n" +
         'export const GET = defineRoute({\n' +
-        '  reads: [],\n' +
+        '  machines: [],\n' +
         '  render: () =>\n' +
         "    html`<html><head><title>ext-css</title></head><body>${Image({ src: '/x.jpg', width: 10, height: 10, alt: 'x' })}</body></html>`,\n" +
         '})\n',

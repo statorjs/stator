@@ -2,7 +2,7 @@ import { defineApiRoute } from '@statorjs/stator/server'
 import CartMachine from '../../machines/cart.ts'
 
 export const POST = defineApiRoute({
-  reads: [CartMachine],
+  machines: [CartMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     const result = await dispatch(CartMachine, {

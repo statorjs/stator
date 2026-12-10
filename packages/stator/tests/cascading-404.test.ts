@@ -147,7 +147,7 @@ describe('cascading 404s', () => {
       '/pages/:slug',
       ['slug'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: (ctx: any, request: any) => {
           if (request.params.slug !== 'known') {
             ctx.response.status = 404
@@ -167,7 +167,7 @@ describe('cascading 404s', () => {
       '/pages/*rest',
       ['rest'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: () => html`<!doctype html>
           <html>
             <body>catch-all page</body>
@@ -186,7 +186,7 @@ describe('cascading 404s', () => {
       '/pages/:slug',
       ['slug'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: (ctx: any, request: any) => {
           if (request.params.slug !== 'known') {
             ctx.response.status = 404
@@ -206,7 +206,7 @@ describe('cascading 404s', () => {
       '/pages/*rest',
       ['rest'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: () => html`<!doctype html>
           <html>
             <body>catch-all page</body>
@@ -278,7 +278,7 @@ describe('the 404 convention (a 404.stator/404.ts file) composes with cascading'
     const notFound = pageRoute(
       '/*__stator_notfound__',
       ['__stator_notfound__'],
-      defineRoute({ reads: [], render: () => html`<h1>Not here.</h1>` }),
+      defineRoute({ machines: [], render: () => html`<h1>Not here.</h1>` }),
       true,
     )
     const store = new MachineStore([], new InMemoryStore())
@@ -298,7 +298,7 @@ describe('the 404 convention (a 404.stator/404.ts file) composes with cascading'
       '/*__stator_notfound__',
       ['__stator_notfound__'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: (ctx) => {
           ctx.response.status = 410
           return html`<h1>Gone.</h1>`
@@ -333,7 +333,7 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
       '/p/:id',
       ['id'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: () => html`<!doctype html>
           <html>
             <body>the poll page (always 200, never checks existence here)</body>
@@ -354,7 +354,7 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
       '/p/:id',
       ['id'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: (ctx: any) => {
           ctx.response.status = 404
           return html`<!doctype html>
@@ -388,7 +388,7 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
       '/p/*rest',
       ['rest'],
       defineRoute({
-        reads: [],
+        machines: [],
         render: () => html`<!doctype html>
           <html>
             <body>generic catch-all page</body>

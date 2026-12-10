@@ -2,7 +2,7 @@ import { defineApiRoute } from '@statorjs/stator/server'
 import CartMachine from '../../machines/cart.ts'
 
 export const POST = defineApiRoute({
-  reads: [CartMachine],
+  machines: [CartMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     // The token names a fake card; the AMOUNT is never client-supplied — the

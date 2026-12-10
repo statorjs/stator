@@ -5,7 +5,7 @@ import CatalogMachine from '../machines/catalog.ts'
 import Layout from '../templates/layout.stator'
 import ProductCard from '../templates/product-card.stator'
 
-const [catalog, cart] = Stator.reads([CatalogMachine, CartMachine])
+const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
 ---
 <Layout cart={cart}>
   <section class="hero">

@@ -107,3 +107,23 @@ Before an `/__events` or `/__sse` request touches a page, Stator runs your `midd
 - **`routes/404.stator` answers 404** without setting the status. A not-found page that relied on starting at 200 can still set `Stator.response.status`.
 - **Dev serves per-route CSS.** Each route links its own stylesheet at the URL `stator build` uses. `/static/components.css` is no longer served, so a test that fetched it should follow the page's `<link rel="stylesheet">`.
 - **Component libraries** don't need `.css` entries in their `exports`. A library that published CSS only that way should republish with `stator build:lib`, which writes per-component stylesheets beside the compiled modules. See [Component libraries](/guides/component-libraries/).
+
+## Deprecated in 3.1
+
+3.1 renames the `reads` family and gives data routes their own definer. The old spellings keep working through 3.x with the same meaning and are removed in 4.0, so nothing has to change on the day you upgrade. `stator check` lists every use in your own files as a warning, with its file, line and replacement, and the editor strikes them through.
+
+| Before 3.1 | Since 3.1 | Where |
+| --- | --- | --- |
+| `Stator.reads([...])` | `Stator.machines([...])` | a `.stator` route's frontmatter |
+| `reads: [...]` | `machines: [...]` | `defineRoute`, `defineApiRoute`, `defineDataRoute` |
+| `reads: [...]` | `peers: [...]` | `defineMachine` |
+| `helpers.reads`, `{ reads }` | `helpers.peers`, `{ peers }` | actions, guards and selectors |
+| `ReadsMap` | `PeersMap` | types |
+| `defineApiRoute({ method: 'GET', … })` | `defineDataRoute({ … })` | a read-only data route |
+
+Two things to know when you rename:
+
+- **Renaming inside a machine resets that machine's persisted state once.** A machine's hash is taken over its source, so `reads:` → `peers:` and `{ reads }` → `{ peers }` change it, for that machine and for any machine that imports it. `stator build` prints the list. Upgrading to 3.1 already resets every persisted machine once, so an app that upgrades and renames in the same deploy pays once. Renaming on routes resets nothing.
+- **A helpers object built by hand needs both keys.** A test that calls a selector or guard directly with a stub typed `ActionHelpers` passes `{ peers: stub, reads: stub }` until 4.0. A stub returned from `createActor`'s `resolveHelpers` may use either key.
+
+A package that ships routes or machines can move to the new names once its Stator peer range starts at 3.1.

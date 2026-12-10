@@ -5,7 +5,7 @@ import Board from '../machines/board.ts'
 
 // shift.ts without `live`.
 export const GET = defineRoute({
-  reads: [Board],
+  machines: [Board],
   render: ({ BoardMachine: board }: any, request) => {
     const claims = request.claims<{ userId: string }>()
     return html`<!doctype html>

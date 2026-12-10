@@ -5,7 +5,7 @@ import { html } from '../../../../src/template/html.ts'
 
 /** A stand-in for desksmith's checkout page: the events its form sends. */
 export const GET = defineRoute({
-  reads: [Checkout],
+  machines: [Checkout],
   render: ({ CheckoutMachine: checkout }: any) => html`
     <button ${on('click', () => checkout.send({ type: 'SET_FIELD', field: 'shippingName', value: 'A' }))}>name</button>
     <button ${on('click', () => checkout.send({ type: 'SUBMIT_SHIPPING' }))}>ship</button>

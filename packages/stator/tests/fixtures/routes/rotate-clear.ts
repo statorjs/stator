@@ -3,7 +3,7 @@ import Submitter from '../machines/submitter.ts'
 
 /** Logout-shaped rotation: the old session's state is deleted. */
 export const POST = defineApiRoute({
-  reads: [Submitter],
+  machines: [Submitter],
   handler: async (_request, { rotateSession }) => {
     rotateSession({ clear: true })
     return { directives: [] }

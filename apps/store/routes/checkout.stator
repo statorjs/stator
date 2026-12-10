@@ -6,7 +6,7 @@ import CartMachine from '../machines/cart.ts'
 import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 // A refused dispatch carries no reason — the command routes name the step
 // that bounced in the query, and the matching arm says so at render.
 const { query } = Stator.request

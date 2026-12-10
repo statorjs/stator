@@ -12,7 +12,7 @@ import ReceiverMachine from '../machines/receiver.ts'
  * classification, and moderation all happen behind it.
  */
 export const POST = defineApiRoute({
-  reads: [ReceiverMachine],
+  machines: [ReceiverMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData().catch(() => null)
     const source = form?.get('source')

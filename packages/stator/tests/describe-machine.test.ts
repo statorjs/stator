@@ -27,7 +27,7 @@ const Machine = defineMachine({
   events: {} as Events,
   serverOnly: ['DONE'],
   emits: { started: { payload: (ctx) => ({ at: ctx.startedAt }) }, stopped: null },
-  reads: [Source],
+  peers: [Source],
   subscribes: [
     { from: Source, event: 'pinged', dispatch: 'POKED' },
     { from: Source, event: 'pinged', dispatch: { type: 'POKED', nudge: true } },

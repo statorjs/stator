@@ -3,7 +3,7 @@ import CartMachine from '../machines/cart.ts'
 import CustomerLayout from '../templates/customer-layout.stator'
 import CartPage from '../templates/cart-page.stator'
 
-const [cart] = Stator.reads([CartMachine])
+const [cart] = Stator.machines([CartMachine])
 ---
 <CustomerLayout cart={cart}>
   <CartPage cart={cart} />

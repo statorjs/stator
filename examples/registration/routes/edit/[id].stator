@@ -6,7 +6,7 @@ import RegForm from '../../templates/reg-form.stator'
 // A plain navigable page: the form arrives pre-filled through a full server
 // render. Pre-fill is an attribute at render, so the page is deliberately not
 // live.
-const [roster] = Stator.reads([RosterMachine])
+const [roster] = Stator.machines([RosterMachine])
 const { params } = Stator.request
 
 const id = String(params.id)

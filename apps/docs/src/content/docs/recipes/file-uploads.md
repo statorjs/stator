@@ -28,7 +28,7 @@ export const POST = defineApiRoute({
   // The 2 MB file check below plus room for the multipart form around it.
   // A bigger body is refused with a 413 before it is buffered.
   maxBodyBytes: 2_100_000,
-  reads: [ProfileMachine],
+  machines: [ProfileMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     const file = form.get('avatar')

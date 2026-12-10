@@ -37,7 +37,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 }
 ```
 
-Defines a machine: flat states, typed events, and inline transitions. `events` is a phantom carrier — the engine reads only its type, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `reads` gets a typed `helpers.reads` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — reads-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `reads` server-pins the machine, since cross-machine reads can't resolve in the browser.
+Defines a machine: flat states, typed events, and inline transitions. `events` is a phantom carrier — the engine reads only its type, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
 **`peers` is the new name for `reads`** (3.1). `peers: [...]` on `defineMachine` and `helpers.peers` in actions, guards and selectors are the same list and the same map as `reads: [...]` and `helpers.reads`, which keep working through 3.x, are marked `@deprecated`, and are removed in 4.0. Every helpers object carries the map under both keys, so a machine can move one use at a time. Declaring both `peers` and `reads` on one machine throws at definition. A test stub passed to `createActor`'s `resolveHelpers` may use either key; a helpers object built by hand and typed as `ActionHelpers` needs both. `MachineDef` and `describeMachine()` carry `peers` beside `reads`. `persist: true` on a session machine is an error; sessions always persist through the session `Store`.
 
@@ -142,7 +142,7 @@ interface SendResult<Code extends string = string> {
 }
 ```
 
-Instantiates a running machine. The two injection points are what keep the engine isomorphic: the server wires `resolveHelpers` to the active dispatch context and `onEffect` to its post-commit queue; the client omits both, so effects run locally on a microtask and a `reads` dereference throws with a clear error. You call this directly in unit tests; the framework calls it everywhere else. `send` returns whether a transition fired and, when none did and a guard called `refuse`, the reason.
+Instantiates a running machine. The two injection points are what keep the engine isomorphic: the server wires `resolveHelpers` to the active dispatch context and `onEffect` to its post-commit queue; the client omits both, so effects run locally on a microtask and a `peers` dereference throws with a clear error. You call this directly in unit tests; the framework calls it everywhere else. `send` returns whether a transition fired and, when none did and a guard called `refuse`, the reason.
 
 ## Effects
 
@@ -232,7 +232,7 @@ Each `after` entry dispatches `send` after `delay` ms in the state — armed on 
 function describeMachine(def: AnyMachineDef): MachineDescription
 ```
 
-Serializes a machine def to plain JSON-able data — the def *is* the statechart, and this walks it: states, per-event transition candidates (`to`, guard/action/effect presence, emit names), entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one), machine-level fallback handlers, the handled-event list, `serverOnly`, emit and selector names, `reads`/`subscribes` (as machine names), and the initial context. Closures stay opaque — a guard or effect reports presence, never its body. Pure and side-effect free; it never invokes app code.
+Serializes a machine def to plain JSON-able data — the def *is* the statechart, and this walks it: states, per-event transition candidates (`to`, guard/action/effect presence, emit names), entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one), machine-level fallback handlers, the handled-event list, `serverOnly`, emit and selector names, `peers`/`subscribes` (as machine names), and the initial context. Closures stay opaque — a guard or effect reports presence, never its body. Pure and side-effect free; it never invokes app code.
 
 This is the introspection substrate: the dev inspector's [Machines tab](/reference/dev-and-build/#createdevapp) is built on it, and it's the walk to reach for when building your own tooling over a machine's shape. `MachineDescription`, `StateDescription`, and `TransitionDescription` are exported alongside it.
 

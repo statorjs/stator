@@ -5,7 +5,7 @@ import AuthMachine from '../../machines/auth.ts'
  *  AuthMachine's emit payload from its own context. This handler never
  *  sees or forwards a user id. */
 export const POST = defineApiRoute({
-  reads: [AuthMachine],
+  machines: [AuthMachine],
   handler: async (request, { dispatch }) => {
     const form = await request.formData()
     await dispatch(AuthMachine, {

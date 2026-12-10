@@ -2,7 +2,7 @@
 import PanelsMachine from '../machines/panels.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-// A panel tile. Components can't own reads (`Stator.reads` is route-only), so the
+// A panel tile. Components can't own reads (`Stator.machines` is route-only), so the
 // route passes the machine handle down as a prop; the tile reads its own fields
 // by `placeId` so each value stays an independent live binding (a units toggle
 // patches them in place). Passing the id — not the whole panel VM — is what keeps

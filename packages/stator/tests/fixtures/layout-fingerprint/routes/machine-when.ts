@@ -7,7 +7,7 @@ import Board from '../machines/board.ts'
 
 // The documented shape: identity read from a session machine through when(read()).
 export const GET = defineRoute({
-  reads: [Auth, Board],
+  machines: [Auth, Board],
   live: true,
   render: ({ AuthMachine: auth, BoardMachine: board }: any) => html`<!doctype html>
 <html><head><title>t</title></head><body>

@@ -5,7 +5,7 @@ import VoterMachine from '../../machines/voter.ts'
 import Layout from '../../templates/layout.stator'
 import PollPage from '../../templates/poll-page.stator'
 
-const [polls, voter] = Stator.reads([PollsMachine, VoterMachine])
+const [polls, voter] = Stator.machines([PollsMachine, VoterMachine])
 const pollId = Stator.request.params.id ?? ''
 if (polls.byId(pollId) === undefined) Stator.response.status = 404
 ---

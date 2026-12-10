@@ -8,7 +8,7 @@ import Polls from '../../machines/polls.ts'
  *  server-side: sessions are not public. */
 export const GET = defineApiRoute({
   method: 'GET',
-  reads: [Polls],
+  machines: [Polls],
   handler: (request, { machines }) => {
     const poll = machines.PollsMachine.byId(request.params.id ?? '')
     if (!poll) {

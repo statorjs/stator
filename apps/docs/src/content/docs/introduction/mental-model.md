@@ -89,11 +89,11 @@ When an event arrives, the server runs a short, stateless cycle:
 
 Machines compose two ways:
 
-- **`reads:`** — synchronous access to another machine's state (the cart reads the product catalog to price an item).
+- **`peers:`** — synchronous access to another machine's state (the cart reads the product catalog to price an item).
 - **`subscribes:` / `emits`** — one machine reacts to a fact another machine emitted (an admin view denormalizes from the cart's `ITEM_ADDED`).
 
 ```ts
-reads: [ProductsMachine],
+peers: [ProductsMachine],
 subscribes: [{ from: CheckoutMachine, event: 'ORDER_PLACED', dispatch: 'CLEAR' }],
 ```
 

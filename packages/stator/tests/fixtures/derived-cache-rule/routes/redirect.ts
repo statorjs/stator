@@ -2,7 +2,7 @@ import { defineRoute } from '../../../../src/server/routing.ts'
 import { html } from '../../../../src/template/html.ts'
 
 export const GET = defineRoute({
-  reads: [],
+  machines: [],
   render: ({ response }) => {
     response.status = 302
     response.headers.set('Location', '/plain')

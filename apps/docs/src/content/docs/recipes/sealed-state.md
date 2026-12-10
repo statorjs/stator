@@ -32,7 +32,7 @@ import { randomBytes } from 'node:crypto'
 import { defineApiRoute } from '@statorjs/stator/server'
 
 export const POST = defineApiRoute({
-  reads: [],
+  machines: [],
   handler: async (_request, { cookies }) => {
     const state = randomBytes(16).toString('hex')
     await cookies.setSigned('oauth_state', state, { httpOnly: true, path: '/', maxAge: 600 })
@@ -47,7 +47,7 @@ export const POST = defineApiRoute({
 import { defineApiRoute } from '@statorjs/stator/server'
 
 export const GET = defineApiRoute({
-  reads: [],
+  machines: [],
   handler: async (request, { cookies }) => {
     const expected = await cookies.getSigned('oauth_state') // undefined if absent OR tampered
     cookies.delete('oauth_state', { path: '/' }) // single-use — clear it either way

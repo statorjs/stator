@@ -8,7 +8,7 @@ import Pinger from '../machines/pinger.ts'
 // (registerBinding under deferDepth>0) throws when the arm renders, so the GET
 // fails rather than silently freezing the value.
 export const GET = defineRoute({
-  reads: [Pinger],
+  machines: [Pinger],
   render: ({ Pinger: p }: any) => html`
     <main>
       ${defer(() => 'x', { ready: () => html`<span>${read(p, (s) => s.pings)}</span>` })}

@@ -261,15 +261,15 @@ describe('engine: refusal reasons', () => {
         a: {
           on: {
             GO: {
-              when: (_c, _e, { reads, refuse }) =>
-                (reads as { Stock: { left: number } }).Stock.left > 0 || refuse('sold-out'),
+              when: (_c, _e, { peers, refuse }) =>
+                (peers as { Stock: { left: number } }).Stock.left > 0 || refuse('sold-out'),
               to: 'a',
             },
           },
         },
       },
     })
-    const a = createActor(M, { resolveHelpers: () => ({ reads: { Stock: { left: 0 } } }) }).start()
+    const a = createActor(M, { resolveHelpers: () => ({ peers: { Stock: { left: 0 } } }) }).start()
     assert.deepStrictEqual(a.send({ type: 'GO' }), {
       committed: false,
       refusal: { code: 'sold-out' },

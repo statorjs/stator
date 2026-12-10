@@ -252,7 +252,7 @@ describe('engine: defineMachine + createActor', () => {
     assert.deepStrictEqual(b.getSnapshot().value, ['go'])
   })
 
-  it('types helpers.reads from the inferred reads tuple (selectors preserved), and resolves through the injected resolver', () => {
+  it('types helpers.peers from the inferred peers tuple (selectors preserved), and resolves through the injected resolver', () => {
     type Product = { id: string; price: number }
 
     const Products = defineMachine({
@@ -274,20 +274,20 @@ describe('engine: defineMachine + createActor', () => {
     const Cart = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      reads: [Products],
+      peers: [Products],
       events: {} as Events,
       context: { lines: [] as Array<{ id: string; price: number }> },
       initial: 'idle',
       states: {
         idle: {
           on: {
-            ADD: (ctx, ev, { reads }) => {
-              // reads.ProductsMachine is typed; byId(id) returns Product|undefined.
-              const p = reads.ProductsMachine.byId(ev.productId)
+            ADD: (ctx, ev, { peers }) => {
+              // peers.ProductsMachine is typed; byId(id) returns Product|undefined.
+              const p = peers.ProductsMachine.byId(ev.productId)
               if (p) ctx.lines.push({ id: p.id, price: p.price })
 
               // @ts-expect-error — unknown read machine is a compile error
-              reads.NopeMachine
+              peers.NopeMachine
             },
           },
         },
@@ -298,7 +298,7 @@ describe('engine: defineMachine + createActor', () => {
     const productsActor = createActor(Products).start()
     const cart = createActor(Cart, {
       resolveHelpers: () => ({
-        reads: {
+        peers: {
           ProductsMachine: {
             byId: (id: string) =>
               productsActor.getSnapshot().context.items.find((p: Product) => p.id === id),
@@ -322,7 +322,7 @@ describe('engine: defineMachine + createActor', () => {
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      reads: [Products],
+      peers: [Products],
       context: { lines: [] as string[] },
       initial: 'idle',
       states: { idle: {} },

@@ -8,7 +8,7 @@ import Book from '../machines/book.ts'
 // framework stamps an ETag and answers If-None-Match with 304).
 export const GET = defineApiRoute({
   method: 'GET',
-  reads: [Book],
+  machines: [Book],
   handler: (request, { machines }: any) =>
     renderFeed(machines.BookMachine.entries, new URL(request.url).origin),
 })
