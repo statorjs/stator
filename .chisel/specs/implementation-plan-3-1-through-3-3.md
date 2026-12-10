@@ -2,7 +2,7 @@
 title: 'Implementation plan: 3.1, 3.2 and the road to 4.0'
 status: ready
 created: 2026-11-22
-updated: 2026-11-27
+updated: 2026-12-09
 area: planning
 ---
 
@@ -15,7 +15,7 @@ The plan for the next two minors and the major they lead to, with every decision
 | Release | Theme | What ships |
 | --- | --- | --- |
 | 3.0.x | patches | `stator dev` ignores `config.events`; a claims read always withdraws derived caching; the build-mismatch reload guard; the layout fingerprint; a fall-through page names its route |
-| 3.1 | forms and the wire | refused-dispatch reasons over 4xx, client error-handling hardening, request body limits, `defineDataRoute`, the `reads` rename as aliases, the `node24` hash target |
+| 3.1 | forms and the wire | refused-dispatch reasons over 4xx, client error-handling hardening, request body limits, `defineDataRoute`, the `reads` rename as aliases, the `node24` hash target, unlisted image widths answered by redirect; plus the fixes from the November review (see [3.1: fixes from the November review](#31-fixes-from-the-november-review)) |
 | 3.2 | schemas | event payload schemas: bring your own Standard Schema validator, `warn` by default |
 | any | rides the next release when merged | `stator inspect` / `stator viz`, the SEO recipe with `indie-blog`, the "Running scripts" recipe |
 | 4.0 | schemas required | every `defineMachine` event has a schema; old `reads` names removed; `method` removed from `defineApiRoute`; 1 MiB default body limit; `zod` removed; root `media/` dir |
@@ -49,7 +49,7 @@ Three facts about the tree decide the order.
 
 **1. Engine edits reset every session.** The engine hash covers every file under `src/engine/` except `engine/describe.ts`, plus a set of host files (`server/machine-hash.ts`, `ENGINE_CUT` and `ENGINE_HOST`). Any change to them discards every persisted snapshot in every app once on upgrade. So engine-touching work is batched per release:
 
-- 3.1: refusal reasons (engine PR), the rename's engine half, the `node24` target. One reset.
+- 3.1: refusal reasons (engine PR), the rename's engine half, the `node24` target, own-key handler lookup. One reset.
 - 3.2: event schemas. One reset.
 - New formatters and helpers stay out of `engine/` unless they have to be there (the chart formatters go under `cli/`).
 
@@ -58,8 +58,9 @@ Three facts about the tree decide the order.
 | File | Order of edits |
 | --- | --- |
 | `server/routing.ts` (`DefineApiRouteConfig`, the route object literal) | any method → body limits → reasons (hosts) → rename (route half) → schemas (doors) |
-| `server/http.ts` | cache-bug fixes (`deriveCacheControl`, the `/__sse` build check) → body limits (one early middleware) → reasons (`/__events` statuses, log level) → schemas (`/__events` validation, the hand-written envelope check) |
-| `engine/types.ts`, `engine/define-machine.ts`, `engine/actor.ts` | reasons (engine) → rename (engine half) → schemas |
+| `server/http.ts` | cache-bug fixes (`deriveCacheControl`, the `/__sse` build check) → body limits (one early middleware) → the middleware cache rule (the derived header, `query-route.ts` with it) → reasons (`/__events` statuses, log level) → schemas (`/__events` validation, the hand-written envelope check) |
+| `server/route-discovery.ts` | `defineDataRoute` (the discovery messages) → islands under `routes/` |
+| `engine/types.ts`, `engine/define-machine.ts`, `engine/actor.ts` | reasons (engine) → rename (engine half) → own-key handler lookup → schemas |
 | `client/transport.ts`, `client/dispatch.ts`, `client/runtime.ts` | reload-loop guard → client reads 4xx bodies → hardening → reasons (client) with bubbling events |
 
 Config plumbing (`src/config.ts`, `server/create-app.ts`, `server/dev.ts`, `server/dev-native.ts`, `cli/commands/start.ts`, `cli/commands/dev.ts`) is touched by body limits (`requests`) and schemas (`events.schemas`); the second to land rebases adjacent lines. `server/index.ts`, `tests/server-barrels.test.ts`, `reference/server.md` and `ROADMAP.md` are edited by every track; expect trivial conflicts.
@@ -138,9 +139,44 @@ What each piece is, as decided:
 - **Bubbling failure events**: `stator:dispatch-refused` (new) and `stator:dispatch-error` fire from the element that sent the event and bubble, so any ancestor can act as a boundary and `window` listeners keep working. Chosen now because moving a public event's target later is breaking.
 - **Body limits**: `requests: { maxBodyBytes }` in config and `maxBodyBytes` on a command route; a `Content-Length` pre-check plus a counting stream; 413. No default in 3.1 (one warning per route over 1 MiB); 1 MiB at 4.0.
 - **`defineDataRoute`**: a data route's own definer with no `method` field, building the same definition as `defineApiRoute({ method: 'GET' })`, which is `@deprecated` on that overload only; `method` is removed from `defineApiRoute` at 4.0. Replaces "any method" (`method?: CommandMethod` on command routes), closed 2026-11-27.
-- **Rename**: `Stator.machines([...])` and `machines:` on routes, `peers:` and `helpers.peers` on machines; both halves in 3.1; old names `@deprecated`, reported by `stator check` and once by the dev server, removed at 4.0. Internal field names stay until 4.0. One type-level break is accepted: a test that hand-builds `{ reads: stub }` helpers. No shipped codemod.
+- **Rename**: `Stator.machines([...])` and `machines:` on routes, `peers:` and `helpers.peers` on machines; both halves in 3.1; old names `@deprecated` and reported by `stator check`, removed at 4.0. No runtime warning: the dev server's once-per-process line was cut on 2026-11-27, because it needed every definition to record which spelling declared it. Internal field names stay until 4.0. One type-level break is accepted: a test that hand-builds `{ reads: stub }` helpers. No shipped codemod.
 - **`node24` target**: one literal in `machine-hash.ts`. Measured on seven apps, outputs are byte-identical at both targets; only machines using syntax esbuild rewrote for Node 20 get a new hash.
 - **`stator inspect` / `stator viz`**: import the app's machine modules (documented: this runs their top-level code), with no config load and no server. `stator check` stays static.
+
+### 3.1: fixes from the November review
+
+Added 2026-11-27. A nine-part review of the framework was written on 2026-11-21 against a tree from before 3.0.0, and rechecked against `main` at 3.0.4 on 2026-11-27: of 137 findings and sub-findings, 25 were fixed (most by the 3.0.0 hardening work), 17 partly, and 94 still stood, 13 of them rated high. None was on the roadmap. `main` already carries minor changesets, so the next release is 3.1.0 and there is no 3.0.x to put them in: the ones below ship in 3.1 as patch-level changesets. Each has a short spec of its own, written with the fix, and each brings the test whose absence let it through.
+
+| Fix | Files | Runs |
+| --- | --- | --- |
+| A trust marker cannot be forged by a parsed JSON value | `template/` | beside wave 1 |
+| A static attribute value reaches the browser as written (`"`, `${`, a backtick) | `compiler/lower.ts` | beside wave 1 |
+| An `after` delay longer than the platform timer maximum fires on time | `server/timers.ts` | beside wave 1 |
+| A failed app-store write while settling an app entry effect is logged, not fatal | `server/effects.ts` | beside wave 1 |
+| `#` subpath imports resolve in the build as they do in dev | `build/` | beside wave 1 |
+| Handler lookup uses own keys only | `engine/actor.ts` | on the engine stack, after the `node24` target |
+| The derived `Cache-Control` and middleware (below) | `server/http.ts`, `server/query-route.ts` | after body limits, before reasons (hosts) |
+| An island component under `routes/` is not loaded as a route | `server/route-discovery.ts` | after `defineDataRoute` |
+
+**The middleware cache rule**, decided 2026-11-27. Three changes to the derived header, on pages and data routes alike:
+
+- A `Cache-Control` already on the response, from middleware or the handler, is never overwritten. The config reference has always said a hand-set header wins.
+- A request that carries `Authorization` never gets a derived header.
+- A data route's 3xx is not marked `public`; the page path already stops at 2xx. The two copies of the rule become one.
+
+Tracking every header and cookie read made in middleware was considered and rejected: it would withdraw caching from any site whose middleware reads a cookie for analytics. Middleware that gates on a raw cookie sets `no-store` itself, and with the first change that is honoured. A `claims()` gate has been safe since 3.0.4.
+
+**What the engine fix costs.** Own-key lookup is one line in `engine/actor.ts`, and an engine edit resets sessions, so it is stacked on the engine lane and goes out with 3.1's one reset. The timer, effect, template, compiler and build fixes are outside the engine hash.
+
+**Left out of 3.1**, each recorded in the roadmap under Runtime correctness with what it waits for:
+
+- A re-entrant send (an emit listener sending back into the same actor) leaves state, timers and entry effects out of step. It needs a design (queue a send made during a send), and it is an engine edit, so it rides 3.2's reset.
+- A live page bound only to a derived machine gets no patch when the session machine it reads changes. Design first.
+- Moving a keyed row re-runs an island's `setup()`. Design first.
+- Template syntax errors are never checked by the compiler. Large; needs its own spec.
+- The `registration` and `indie-blog` starters. Not tied to a release, since scaffolds fetch examples from `main`; any fix must still run on the published version.
+
+Droppable if 3.1 runs long: the island-under-`routes/` fix, after the typed vocabulary.
 
 ### 3.2: event schemas
 
@@ -170,7 +206,7 @@ The PR breakdown is in the spec, which is being revised to this record.
 | `zod` removed from `package.json` | 3.2 |
 | Root `media/` convention dir | 2.11 |
 
-The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../ROADMAP.md#40-ledger). One candidate was added on 2026-11-22: a route's 404 becomes final, with an explicit hand-off to a catch-all.
+The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../ROADMAP.md#40-ledger). One candidate was added on 2026-11-22: a route's 404 becomes final, with an explicit hand-off to a catch-all. A second was added on 2026-11-28: every file under `routes/` exports a route and a `_` prefix opts a file or directory out; its 3.x form is a warning from dev boot and `stator check`, which can reuse the warning path the rename's route half adds, and is not built yet.
 
 ### Sequencing summary
 
@@ -178,12 +214,17 @@ The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../
 | --- | --- |
 | Lane A (routes) ∥ Lane B (engine) ∥ Lane C (client) ∥ Lane D (CLI, docs) | cache-bug fixes → the 3.1 lanes that share their files |
 | reasons (client → vocabulary → docs) ∥ rename (route half) | any method → body limits → reasons (hosts) → rename (route half) |
-| schemas PR 1 ∥ the tail of 3.1 | reasons (engine) → rename (engine half) → `node24` target |
+| schemas PR 1 ∥ the tail of 3.1 | reasons (engine) → rename (engine half) → `node24` target → own-key handler lookup |
+| the review fixes outside the shared files (trust markers, attribute emit, timers, effects, `#` imports) ∥ everything | body limits → the middleware cache rule → reasons (hosts) |
 | | client reads 4xx → hardening → reasons (client) |
 | | 3.1 published → rename sweep → example work for 3.2 |
 | | reasons merged → schemas at the doors |
 
-At most four worktrees are busy at once in 3.1 (routes, engine, client, CLI/docs) and one in 3.2.
+At most four worktrees are busy at once on the planned 3.1 features (routes, engine, client, CLI/docs) and one in 3.2. The review fixes that share no files with them each take a worktree of their own.
+
+**Where 3.1 stands, 2026-12-09.** 3.1 is released: `@statorjs/stator` 3.1.0 and `@statorjs/language-server` 0.2.5 are published, with the Version PR (#280) merged. Merged since the note below: wave 2 (#298 to #304: the middleware cache rule, reasons in the hosts and on the wire, the island-under-`routes/` fix, the rename's route half, client refusals, bubbling dispatch events), wave 3 (#305 to #307: the "when an event does not go through" docs, the typed `refusals:` vocabulary, the registration starter), the pre-release review fixes (#308 to #313) and the shortened changesets with the linking changelog generator (#314). After the release, the root changelog story (#316) and the example sweep to the 3.1 names (#315) merged. Still to confirm for 3.1: the `stator-vscode` 1.4.3 publish and the landing redeploy. The SEO recipe that was to land before the sweep is not built and rides a later release. The four design-first highs (island re-setup on move, engine re-entrancy, live updates through a peer machine, template syntax errors) are still open.
+
+**Where 3.1 stands, 2026-11-28.** Merged, waiting for the release: all of wave 1 (#283 to #297). That is body limits and their docs, `defineDataRoute` (it replaced any method, #282, closed); reasons in the engine, the rename's engine half, the `node24` target, own-key lookup; client reads 4xx bodies (with `DispatchResult` as a union on `ok`), hardening; and the review fixes for `match()`, long `after` delays, app-effect store failures, trust markers, `#` imports and static attributes. Being built, three worktrees: the middleware cache rule then reasons (hosts and wire); the island-under-`routes/` fix and the rename's route half with `stator check` reporting deprecated uses; the client follow-ups (`peers` in `client/use.ts`, its `send` type, inspector labels), client refusals, and bubbling events. Not started: the typed vocabulary, `registration` and docs for reasons, and one PR that shortens the 3.1 changesets and moves the changelog to PR links. Open, undecided: a GET route that may dispatch (OAuth callbacks, confirmation links), which `recipes/sealed-state.md` shows with a sample that cannot work; a 4.0 candidate is to let a command route be exported as `GET`.
 
 ## Parked
 
