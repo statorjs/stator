@@ -2,17 +2,17 @@
 title: Event payload schemas
 status: draft
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-10
 area: engine
 ---
 
 ## What and Why
 
-A machine's events are a type and nothing else: `events: {} as DeskEvents` is a phantom the engine never reads (`engine/define-machine.ts:34-36`). `/__events` checks the envelope (`machine` is a string, `event.type` is a string; `eventSchema`, `server/http.ts:118`) and passes the rest through, so a field typed `number` reaches a guard as whatever JSON the browser sent. The docs say so in a section titled "What arrives is JSON, not your event type" (`guides/dispatching-events.md`), and the registration starter's rules all take `unknown` for that reason (`examples/registration/lib/rules.ts`: "on the server, its input is JSON from a browser").
+A machine's events are a type and nothing else: `events: {} as DeskEvents` is a phantom the engine never reads (`engine/define-machine.ts:34-36`). `/__events` checks the envelope (`machine` is a string, `event.type` is a string; `eventSchema`, `server/http.ts:133`) and passes the rest through, so a field typed `number` reaches a guard as whatever JSON the browser sent. The docs say so in a section titled "What arrives is JSON, not your event type" (`guides/dispatching-events.md`), and the registration starter's rules all take `unknown` for that reason (`examples/registration/lib/rules.ts`: "on the server, its input is JSON from a browser").
 
 The 3.0 audit closed the demonstrated holes with the per-route event gate and the 64 KiB cap, and deferred this (ROADMAP, Primitives). It is also the stated prerequisite of agent tools (ROADMAP, Developer tooling).
 
-Decided by Tony (the record is at the bottom of this file):
+Decided by Tony (the records are at the bottom of this file; the validator decision was reconfirmed on 2026-12-10):
 
 - An event defines a schema, its TypeScript type is inferred from it, and the schema validates where the event enters from outside.
 - The schema is any Standard Schema validator the app brings. Stator ships none and re-exports none. Valibot is the one the docs and scaffolds use.
@@ -28,7 +28,7 @@ This spec depends on [[refused-dispatch-reasons]] (3.1). A payload that fails it
 - A Valibot, Zod or ArkType schema works in the same map. Stator's own `package.json` gains no validator.
 - An app whose events carry no payload (`events({ INC: null })`) installs nothing beyond `@statorjs/stator`.
 - A machine that keeps `events: {} as E` validates nothing and answers exactly as in 3.1. It is listed in the 3.2 report.
-- `stator build` and dev boot list every event that has no schema. `stator check` does not, and stays static.
+- Dev boot lists every event that has no schema. `stator build` and `stator check` do not in 3.x, and `check` stays static.
 - An island that only dispatches to a machine ships no schema and no validator. An island that runs a machine with `use()` ships neither, unless its own code references a schema as a value. Bundle-content tests prove both, with Valibot.
 - At 4.0 an event with no schema fails the build and the boot, and `{} as E` is gone.
 
@@ -90,7 +90,7 @@ events: events({
 }),
 ```
 
-One word for one idea, in both places it appears: a `serverOnly` event is refused at `/__events` with the 403 the list already produces (`http.ts:742`), and nothing else about who may raise it changes. Server code is the only sender, which covers the engine (an effect or entry-effect completion, an `after` send, an emit delivered through `subscribes`) and the app's own handlers (API-route `dispatch`, `dispatchToApp`).
+One word for one idea, in both places it appears: a `serverOnly` event is refused at `/__events` with the 403 the list already produces (`http.ts:832`), and nothing else about who may raise it changes. Server code is the only sender, which covers the engine (an effect or entry-effect completion, an `after` send, an emit delivered through `subscribes`) and the app's own handlers (API-route `dispatch`, `dispatchToApp`).
 
 - `serverOnly<T>()` is typed and carries no schema. The payload is whatever server code passes, checked by TypeScript at the call and by nothing at runtime, which is what a `serverOnly` event with a type-only union is today. It needs no validator, so an app whose only payload events are engine-raised installs none.
 - `serverOnly(schema)` takes a schema for a server-only event whose payload comes from outside the process: a webhook body, a form a handler parsed. API-route `dispatch` and `dispatchToApp` validate it like any other schema'd event; the wire still refuses it.
@@ -112,7 +112,10 @@ The cost: converting a machine with twenty events is one edit, not twenty. Accep
 
 ```ts
 // engine/events.ts
-type Entry = StandardSchemaV1<unknown, Record<string, unknown>> | null
+type Entry = StandardSchemaV1<unknown, Record<string, unknown>> | ServerOnly<unknown> | null
+
+export function serverOnly<T extends Record<string, unknown> = {}>(): ServerOnly<T>
+export function serverOnly<S extends StandardSchemaV1<unknown, Record<string, unknown>>>(schema: S): ServerOnly<OutputOf<S>, InputOf<S>>
 
 export function events<const M extends Record<string, Entry>>(map: M): EventsOf<M>
 
@@ -123,7 +126,7 @@ type EventsOf<M> = {
 }[keyof M & string]
 ```
 
-`OutputOf` and `InputOf` read `~standard.types.output` and `.input`; for `null` both are `{}`.
+`OutputOf` and `InputOf` read `~standard.types.output` and `.input`; for `null` both are `{}`. For `serverOnly<T>()` both are `T`, and for `serverOnly(schema)` they are the schema's. `defineMachine` adds every type marked `serverOnly` in the map to the def's `serverOnly` set.
 
 ```ts
 // engine/types.ts
@@ -190,7 +193,7 @@ export async function validateEvent(
 
 The function does not read `events.schemas`. The config key governs the report and the 4.0 boot check, never what a door does with a request.
 
-In `/__events` it runs after the offered-event gate (`http.ts:762-772`) and before `withSessionLock` (`http.ts:774`). On a refusal the handler answers **422** with `{ patches: [], directives: [], committed: false, refusal }` and loads nothing. That is the "Schema validation failed" row of the status table in [[refused-dispatch-reasons]]; this spec adds no status and no body shape. What follows from that spec without further work here:
+In `/__events` it runs after the offered-event gate (`http.ts:850`) and before `withSessionLock` (`http.ts:865`). On a refusal the handler answers **422** with `{ patches: [], directives: [], committed: false, refusal }` and loads nothing. That is the "Schema validation failed" row of the status table in [[refused-dispatch-reasons]]; this spec adds no status and no body shape. What follows from that spec without further work here:
 
 - the client reads it as `{ ok: true, committed: false, refusal }` (`DispatchResult`), fires `stator:dispatch-refused`, and does not fire `stator:dispatch-error`;
 - the request logger writes a 422 from `/__events` at `debug`;
@@ -202,7 +205,7 @@ Issue messages go to the client verbatim. They are the validator library's messa
 
 At `/__events` validation runs outside the session lock. In an API route it does not: `dispatch` is called inside the handler, which holds the session lock (`server/api-route.ts:53`), so a slow async schema there holds the lock. Truth rules (duplicates, capacity) stay in guards either way, where they are atomic with the commit.
 
-**The envelope check stops using Zod.** `eventSchema` (`http.ts:118-127`) is Stator's only import of `zod`. It becomes a hand-written check of the same four facts: the body is an object, `machine` is a string, `event` is an object with a string `type` (other keys kept), and `eventId`, when present, is a string of 1 to 128 characters. A failure is the same 400 with `{ error: 'invalid event payload', detail }`; `detail` becomes one sentence naming the bad field where it was a Zod error dump. The `zod` entry stays in `package.json` until 4.0.
+**The envelope check stops using Zod.** `eventSchema` (`http.ts:133`) is Stator's only import of `zod`. It becomes a hand-written check of the same four facts: the body is an object, `machine` is a string, `event` is an object with a string `type` (other keys kept), and `eventId`, when present, is a string of 1 to 128 characters. A failure is the same 400 with `{ error: 'invalid event payload', detail }`; `detail` becomes one sentence naming the bad field where it was a Zod error dump. The `zod` entry stays in `package.json` until 4.0.
 
 WIRE.md: the "Extra fields on `event` are passed through" sentence gains "unless the machine declares its events with a schema map", the "Per-machine event schemas" bullet under "What's not in the wire protocol" is removed, and the 422 row for a schema failure is confirmed in the status table that [[refused-dispatch-reasons]] adds.
 
@@ -229,6 +232,15 @@ Why bring-your-own:
 
 A built-in is reconsidered only on evidence before 4.0.
 
+**Reconsidered 2026-12-10, before any of this was built, and kept.** The question was whether a barebones built-in would serve better. What the second look added:
+
+- **The choice is not symmetric.** The doors read only `~standard`, so a built-in can be added in any later minor without touching an app. A built-in that has shipped is public API until a major. Waiting costs nothing.
+- **Barebones does not survive this spec's own examples.** The registration sample above uses `pipe`, `minLength`, `maxLength`, `email`, `integer`, `minValue`, `maxValue`, `picklist` and `optional`. A server-template form submits `FormData`, which is all strings, so a number field needs a transform on the first day, and with it the input and output split.
+- **The pull toward a built-in is real but small.** Across the examples' event types, payload fields are nearly all `string`, then `number`, `boolean` and `string[]`, so a small validator would cover the shapes, though not the rules. And from 4.0 any app with a payload event must install a validator to use a core feature. One dependency that the scaffold already lists is an acceptable price.
+- **Images are not a precedent.** `ImageTransformer` ships with `sharp` as its default, but `sharp` is a vendor library. The matching move here is re-exporting a vendor, rejected above.
+
+**The evidence that reopens it:** if the 3.2 starters and the first real consumer (IndiePub) turn out to use only `object`, `string`, `number`, `boolean` and `optional`, with no rules beyond those, a built-in covering exactly that set is worth a spec before 4.0.
+
 **Valibot is the default, at app level.** Docs and examples use it. `create-stator` copies its templates from `examples/` (`packages/create-stator/index.js`, `FIRST_PARTY`), so "the scaffold lists Valibot" means each example with a payload event has `valibot` in its own `dependencies`. It is never a dependency of `@statorjs/stator`. Stator's tests use a hand-written Standard Schema fake for the engine and door behavior, and `valibot` as a `devDependency` of `packages/stator` for the bundle-content tests, where a real library's tree-shaking is the thing under test.
 
 Facts checked:
@@ -236,7 +248,7 @@ Facts checked:
 - `StandardSchemaV1` is `{ '~standard': { version: 1, vendor, validate, types? } }`; `validate` may return a promise; issues are `{ message, path? }`. Implemented by Zod 3.24+, Valibot 1.0+, ArkType 2.0+.
 - The Valibot names used in this spec exist in `valibot@1.5.0`'s type declarations: `object`, `string`, `number`, `boolean`, `pipe`, `minLength`, `maxLength`, `email`, `integer`, `minValue`, `maxValue`, `picklist`, `optional`, `literal`, `array`, `date`, `instance`, `any`, `custom`, `transform`, `isoTimestamp`. `v.object` drops undeclared keys (`strictObject` and `looseObject` are the other two behaviors).
 - `valibot@1.5.0` is marked `"sideEffects": false` and its build carries `@__NO_SIDE_EFFECTS__` annotations, which is what the island strip below relies on.
-- `zod@^3.23.0` is a dependency of `@statorjs/stator` used in one place, `http.ts:118`. 3.23 predates Zod's Standard Schema support, and an app cannot rely on a transitive dependency anyway.
+- `zod@^3.23.0` is a dependency of `@statorjs/stator` used in one place, `http.ts:133`. 3.23 predates Zod's Standard Schema support, and an app cannot rely on a transitive dependency anyway.
 
 ### The Standard Schema types
 
@@ -325,7 +337,7 @@ For a machine that uses `events()`, step 3 is nearly always empty: `on` keys, `a
 - *Whether a schema checks anything.* `v.any()` and `v.custom(() => true)` are schemas. The report counts entries; it does not grade them. A schema whose output is not an object is found the first time it validates, not at boot.
 - *Anything at `stator check`.* By decision.
 
-**What the build has to do that it does not do today.** `stator build` hashes machine files with esbuild and never runs them; it imports a machine module only to stub one for an island (`machineName`) or when a package island dispatches (`build/build.ts:380-386`). The report makes the build import every machine module under `dist/machines`, which runs their top-level code. `createApp` and dev do that on every boot already. If a build environment cannot import a machine (a module that opens a database at import), the report says which file failed and the build goes on under `warn`, and fails under `require`.
+**What the build would have to do.** `stator build` hashes machine files with esbuild and never runs them; it imports a machine module only to stub one for an island (`machineName`) or when a package island dispatches. Reporting at build would mean importing every machine module under `dist/machines`, which runs their top-level code, and a module that opens a database at import would fail there. That is why the 3.x report is at dev boot only, and why the choice between importing machines and reading the `events()` call statically is left to the 4.0 cutover.
 
 **The 4.0 cutover, to record in ROADMAP's major-cutover ledger when 3.2 ships:**
 
@@ -342,13 +354,13 @@ For a machine that uses `events()`, step 3 is nearly always empty: `on` keys, `a
 | Piece | File |
 |---|---|
 | Standard Schema types | `packages/stator/src/engine/standard-schema.ts` (new, types only) |
-| `events`, `EventsOf`, the brand | `packages/stator/src/engine/events.ts` (new), `engine/index.ts` |
+| `events`, `serverOnly`, `EventsOf`, the brand | `packages/stator/src/engine/events.ts` (new), `engine/index.ts` |
 | `def.schemas`, `EventInputOf`, `BrowserEventOf` | `engine/types.ts`, `engine/define-machine.ts` |
 | `declared` on the description | `engine/describe.ts` |
 | `validateEvent` | `packages/stator/src/server/validate-event.ts` (new) |
 | the three doors | `server/http.ts`, `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts`, `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts`, `server/effects.ts`, `server/timers.ts` |
 | hand-written envelope check | `server/http.ts` |
-| the report | `packages/stator/src/server/event-schema-report.ts` (new), `build/build.ts`, `server/dev-native.ts`, `server/create-app.ts` |
+| the report | `packages/stator/src/server/event-schema-report.ts` (new), `server/dev-native.ts`, `server/create-app.ts` |
 | config | `config.ts` (`start.ts` already passes the whole `events` object through, `cli/commands/start.ts:113`) |
 | island strip | `build/islands-esbuild.ts`, `build/machines.ts` |
 | wire doc | `WIRE.md` |
@@ -358,7 +370,7 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 
 ## Alternatives Considered
 
-- **A built-in validator at `@statorjs/stator/schema`** (this spec's first recommendation). Rejected in the decision record, for the reasons under "The validator: bring your own". Reconsidered only on evidence before 4.0.
+- **A built-in validator at `@statorjs/stator/schema`** (this spec's first recommendation). Rejected in the decision record, for the reasons under "The validator: bring your own". Reconsidered and kept on 2026-12-10; that section names the evidence that would reopen it.
 - **Re-exporting a vendor** (Zod or Valibot as `@statorjs/stator/schema`). Rejected: it couples Stator's public API and semver to that vendor's majors, as Astro's Zod re-export did, and pins every app to Stator's choice of major.
 - **A wire-only requirement line** (4.0 requires a schema only for events a page offers; this spec's first draft, with a coverage calculation over `build/offered-events.ts`). Superseded by the decision record. The line needed an analysis that over-counted (the offered list is by event type, not by machine), left effect completions on a second, untyped-at-runtime tier with `unchecked<T>()`, and kept `{} as E` alive forever. "Every event has a schema" needs no analysis and has one tier.
 - **`unchecked<T>()` as a 3.x bridge.** Rejected under "Declaring events".
@@ -381,8 +393,8 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 - **Does the brand hold up?** The input type as an optional symbol-keyed property on each member needs a type-test spike before anything else is built: `Extract` in `OnMap`, effect return annotations, emit payload selectors, the template `send` typing in `template/types.ts`, and hover output. Fallback: input must equal output in 3.2.
 - **What do `warn` and `off` mean at 4.0?** The record keeps them as switches and also removes `{} as E`. As specified, the switch governs the build and boot check only, and the type removal is unconditional, so a 4.0 app set to `off` can still boot a machine that no longer typechecks. If the switches are meant to let an app upgrade to 4.0 first and migrate after, the type has to keep accepting `{} as E` under a deprecation; if not, `off` at 4.0 does almost nothing. Needs a decision before the 4.0 PR, not before 3.2.
 - **Does the `serverOnly` list go at 4.0?** Once every machine declares its events in the map, the `serverOnly` marker says everything the list does, next to the event it is about. Removing the list is one more cutover for the 4.0 ledger; keeping it costs two spellings of one thing. Recommended: deprecate the list in 3.2 for machines that use `events()`, remove it at 4.0. Needs a decision before the 4.0 PR.
-- **Does a schema change reset sessions?** A schema lives in the machine module, so editing it moves that machine's hash and resets its sessions on deploy. The validator's `name@version` is a hash input for every machine whose graph reaches it (`server/machine-hash.ts:25-31`), so a Valibot bump resets the sessions of every machine with a payload schema. Probably right for a tightened schema, noisy for a message edit or a patch release.
-- **The build importing every machine module** (under "The requirement"). If that proves unwelcome in CI, the report can run at dev boot only in `warn` and at `createApp` in `require`.
+- **Does a schema change reset sessions? To decide in 3.2, before PR 1 merges.** A schema lives in the machine module, so editing it moves that machine's hash and resets its sessions on deploy. The validator's `name@version` is also a hash input for every machine whose graph reaches it (`server/machine-hash.ts:25-32`), so a Valibot patch release resets the sessions of every machine with a payload schema. The version is in the hash on purpose: a package can carry code that runs as part of a machine, and a missed reset is the failure the policy forbids. So a validator cannot simply be dropped from the list. Recommended, not decided: measure the machine with its `events()` argument removed, using the rewrite the island strip already needs. A schema and the validator it imports then leave the hash unless other machine code uses them (a guard that calls the schema keeps both in). The reasoning is that a schema checks what comes in at a door and is never part of a persisted snapshot, and a change to a transform's output type forces a change in the action that stores it, which moves the hash anyway. The cost is that tightening a schema no longer resets sessions holding values the old schema admitted. If this is taken, the strip moves from PR 4 into PR 1 or a PR beside it, because the hash and the island bundler would share it.
+- **How `stator build` and `stator check` enforce the requirement at 4.0**: by importing every machine module, or by a static read of the `events()` call (under "The requirement"). Needs a decision before the 4.0 PR, not before 3.2.
 - **Client-side reuse.** An island that runs a schema before submit gets the vendor's issue shape, not the 3.1 `RefusalIssue` shape. A small vendor-neutral helper over `~standard.validate` (`issuesOf(schema, value)`) may be wanted in `@statorjs/stator/client`; wait for the starter to show it.
 - **Descriptions for agent tools** on a map (JSDoc on keys, read by a small AST pass, or the vendor's own metadata). Belongs to the agent-tools spec.
 - **Server-template forms** (`on:submit` collecting `FormData` into a schema'd event). FormData is all strings; a vendor schema can coerce (`v.pipe(v.string(), v.transform(Number), …)`), which is the input/output split doing its job. Showing issues without an island is the open part. See the same question in [[refused-dispatch-reasons]].
@@ -390,13 +402,13 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 
 ## Implementation Notes
 
-Depends on [[refused-dispatch-reasons]] PRs 1–3 (the client reading 4xx bodies, the `Refusal` type, the envelope field and its 422). PR 1 and PR 4 here touch no file the 3.1 host work touches and can be written before 3.1 merges.
+Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Refusal` type, the envelope field and its 422), which shipped in 3.1.0, so nothing here is blocked. Line references into `server/http.ts` and `server/machine-hash.ts` were rechecked at 3.1.0 on 2026-12-10; the others are as read on 2026-11-22 and need a second look as each PR starts.
 
-**PR 1 — types and the carrier (M).** `engine/standard-schema.ts`, `engine/events.ts`, `engine/types.ts` (`schemas`, `EventInputOf`, `BrowserEventOf`), `engine/define-machine.ts` (read the carrier), `engine/describe.ts` (`declared`), `engine/index.ts`. Starts with the brand spike. Tests: `tests/event-schemas.test-d.ts` (inference from a map; `null`; input vs output with a transforming fake schema; `OnMap` narrowing; effect completion typing; `{} as E` unchanged; a client `machine()` unchanged), `tests/engine.test.ts` (`def.schemas` populated, `undefined` without a map; the engine never calls `validate`), `tests/describe-machine.test.ts`, `tests/engine-hash.test.ts` (the pinned input list gains `engine/events.ts`). Changeset: minor; engine hash moves, sessions reset once.
+**PR 1 — types and the carrier (M).** `engine/standard-schema.ts`, `engine/events.ts` (`events`, `serverOnly`), `engine/types.ts` (`schemas`, `EventInputOf`, `BrowserEventOf`), `engine/define-machine.ts` (read the carrier; fold the map's `serverOnly` types into the def's set), `engine/describe.ts` (`declared`), `engine/index.ts`. Starts with the brand spike. Tests: `tests/event-schemas.test-d.ts` (inference from a map; `null`; `serverOnly<T>()` and `serverOnly(schema)`; input vs output with a transforming fake schema; `OnMap` narrowing; effect completion typing; `{} as E` unchanged; a client `machine()` unchanged), `tests/engine.test.ts` (`def.schemas` populated, `undefined` without a map; a `serverOnly` entry is in `def.serverOnly`; the engine never calls `validate`), `tests/describe-machine.test.ts`, `tests/engine-hash.test.ts` (the pinned input list gains `engine/events.ts`). Changeset: minor; engine hash moves, sessions reset once.
 
-**PR 2 — the three doors (M).** `server/validate-event.ts`, `server/http.ts` (the call site; the hand-written envelope check replacing `eventSchema` and the `zod` import, dependency left in `package.json`), `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts` (an internal unvalidated entry for `effects.ts` and `timers.ts`), `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts` (the bound `dispatchToApp` types), `server/effects.ts`, `server/timers.ts`, `WIRE.md`. Tests: `tests/event-schemas-wire.test.ts` (invalid → 422 with the envelope, `refusal.code === 'invalid'`, issues, and the actor's commit count unchanged; valid → output reaches the guard with extra keys gone; `null` drops every key but `type`; an unoffered or `serverOnly` event gets its 403 with no issues; a fake with an async `validate`; the issue cap; a type missing from a present map throws), `tests/http.test.ts` and `tests/http-hardening.test.ts` (each malformed-envelope case keeps its 400 under the hand-written check; a machine with no map answers byte-identically to 3.1), `tests/runtime-dispatch.test.ts` (API route), `tests/app-machine-events.test.ts` (`dispatchToApp` validates; an effect completion and an `after` send with a transforming schema are not re-parsed), `tests/events-idempotency.test.ts` (a schema refusal is not recorded and a retry answers the same 422).
+**PR 2 — the three doors (M).** `server/validate-event.ts`, `server/http.ts` (the call site; the hand-written envelope check replacing `eventSchema` and the `zod` import, dependency left in `package.json`), `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts` (an internal unvalidated entry for `effects.ts` and `timers.ts`), `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts` (the bound `dispatchToApp` types), `server/effects.ts`, `server/timers.ts`, `WIRE.md`. Tests: `tests/event-schemas-wire.test.ts` (invalid → 422 with the envelope, `refusal.code === 'invalid'`, issues, and the actor's commit count unchanged; valid → output reaches the guard with extra keys gone; `null` drops every key but `type`; an unoffered or `serverOnly` event gets its 403 with no issues, whether it is named in the list or marked in the map; a fake with an async `validate`; the issue cap; a type missing from a present map throws), `tests/http.test.ts` and `tests/http-hardening.test.ts` (each malformed-envelope case keeps its 400 under the hand-written check; a machine with no map answers byte-identically to 3.1), `tests/runtime-dispatch.test.ts` (API route), `tests/app-machine-events.test.ts` (`dispatchToApp` validates, a `serverOnly(schema)` event included, and passes a `serverOnly<T>()` event through; an effect completion and an `after` send with a transforming schema are not re-parsed), `tests/events-idempotency.test.ts` (a schema refusal is not recorded and a retry answers the same 422).
 
-**PR 3 — report and config (S).** `server/event-schema-report.ts`, `config.ts`, `build/build.ts` (load the machines, print or fail), `server/dev-native.ts` (at boot and on a changed list), `server/create-app.ts` (`require` throws). Tests: `tests/event-schema-report.test.ts` (a `{} as E` machine lists its handled, `after`, `subscribes` and `serverOnly` types; a mapped machine lists nothing; a mapped machine with a cast-in handler lists that type; a machine with no events is left out; app and session machines alike), `tests/build.test.ts` (`warn` prints and succeeds, `require` fails, `off` is silent; a machine that throws on import is named), `tests/dev-native.test.ts`, `tests/check.test.ts` (`check` prints nothing about schemas and imports no machine).
+**PR 3 — report and config (S).** `server/event-schema-report.ts`, `config.ts`, `server/dev-native.ts` (at boot and on a changed list), `server/create-app.ts` (`require` throws). `build/build.ts` is not touched. Tests: `tests/event-schema-report.test.ts` (a `{} as E` machine lists its handled, `after`, `subscribes` and `serverOnly` types; a mapped machine lists nothing; a mapped machine with a cast-in handler lists that type; a machine with no events is left out; app and session machines alike), `tests/build.test.ts` (the build prints nothing about schemas in any mode and imports no machine for it), `tests/dev-native.test.ts`, `tests/check.test.ts` (`check` prints nothing about schemas and imports no machine).
 
 **PR 4 — island strip (M).** `build/islands-esbuild.ts` (the `onLoad` rewrite for machine modules in the `file` namespace), `build/machines.ts` (locating `events(…)` calls by import; the `.schemas` read error in `machineImportUse`). `packages/stator/package.json` gains `valibot` under `devDependencies`. Tests beside `tests/island-machine-leaks.test.ts` and `tests/island-machine-use.test.ts`: a dispatch-only island contains no schema source and no Valibot; a `use()`d machine with an inline map contains neither and still runs its transitions (`tests/dev-island-machine-use.test.ts` for the dev bundle); a `use()`d machine with a hoisted `const` schema contains neither; an island importing a schema from `lib/` contains it and Valibot; an island importing a named schema export from the machine module contains it and Valibot, and the map argument is still gone; `Machine.schemas` in an island script is an error at its line, in the bundler and in `stator check`; `tests/lib-islands-publish.test.ts` and `tests/library-islands-consume.test.ts` for a package machine. Depends on PR 1 only.
 
@@ -418,3 +430,9 @@ Depends on [[refused-dispatch-reasons]] PRs 1–3 (the client reading 4xx bodies
 - **The report is at dev boot only in 3.x.** `stator build` does not import machine modules today, and making it do so is part of deciding how `build` and `check` enforce the requirement at 4.0. PR 3 therefore does not touch `build/build.ts`.
 - **No `unchecked<T>()`.** A machine moves to `events()` whole.
 - **`serverOnly<T>()` for events the browser may not send**, named for the existing concept and not `internal`. `serverOnly<T>()` is typed with no validator (effect completions, timers, emit deliveries, and anything server code raises from data it already trusts); `serverOnly(schema)` adds validation at API-route `dispatch` and `dispatchToApp` for a server-only event built from outside data. Both are refused at `/__events` with the existing 403. Body revised to match; PR 1 adds `serverOnly` to `engine/events.ts` and folds marked types into the def's `serverOnly` set; PR 2 needs no new refusal path.
+
+## Decision record (2026-12-10, Tony)
+
+- **The validator stays bring-your-own.** Asked again whether Stator should write a barebones validator of its own, before any of this was built. Kept as decided on 2026-11-22, for the reasons added under "The validator: bring your own": a built-in can be added in a later minor and cannot be removed before a major, a barebones one would need rules and transforms from its first release, and nothing has used `events()` yet. That section names the evidence that would reopen the question.
+- **The session reset from a schema edit or a validator bump is decided in 3.2**, not left open past it. The recommendation is under Open Questions.
+- The body now matches both records. Corrected in this revision: the report is at dev boot only in 3.x (a success criterion, the build paragraph, the file table and PR 3 still had it at `stator build`, which the 2026-11-22 record's later entry supersedes); `serverOnly` is in the `events()` signature and in PR 1's and PR 2's lists; the dependency on 3.1 is met.
