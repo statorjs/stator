@@ -222,6 +222,8 @@ The full ledger, with candidates and open decisions, is in [`ROADMAP.md`](../../
 
 At most four worktrees are busy at once on the planned 3.1 features (routes, engine, client, CLI/docs) and one in 3.2. The review fixes that share no files with them each take a worktree of their own.
 
+**2026-12-12.** The mount-files spec is abandoned and archived; packages that ship many routes generate their mount files instead, so nothing is added to 3.x for it.
+
 **Where 3.1 stands, 2026-12-10.** Closed: the `stator-vscode` publish and the landing redeploy are both done, and the mount-files spec (#319) is merged as a 3.x candidate with no release.
 
 **Where 3.1 stands, 2026-12-09.** 3.1 is released: `@statorjs/stator` 3.1.0 and `@statorjs/language-server` 0.2.5 are published, with the Version PR (#280) merged. Merged since the note below: wave 2 (#298 to #304: the middleware cache rule, reasons in the hosts and on the wire, the island-under-`routes/` fix, the rename's route half, client refusals, bubbling dispatch events), wave 3 (#305 to #307: the "when an event does not go through" docs, the typed `refusals:` vocabulary, the registration starter), the pre-release review fixes (#308 to #313) and the shortened changesets with the linking changelog generator (#314). After the release, the root changelog story (#316) and the example sweep to the 3.1 names (#315) merged. Still to confirm for 3.1: the `stator-vscode` 1.4.3 publish and the landing redeploy. The SEO recipe that was to land before the sweep is not built and rides a later release. The four design-first highs (island re-setup on move, engine re-entrancy, live updates through a peer machine, template syntax errors) are still open.

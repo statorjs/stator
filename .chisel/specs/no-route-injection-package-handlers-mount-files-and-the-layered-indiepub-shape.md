@@ -10,7 +10,7 @@ area: architecture
 
 Recorded 2026-08-29 from the tonysull.co M2 session. Astro integrations inject routes directly into an app — IndiePub uses that for its entire surface (59 injected routes: ~35 admin UI, ~24 protocol). Rebuilding IndiePub on Stator raises the question: does Stator want a route-injection surface? This spec records the answer (no) and the shape that replaces it.
 
-**Revised 2026-12-10.** [[mount-files-one-mount-ts-adds-a-package-s-route-table-under-a-directory]] proposes one mount file per subtree in place of one file per route. Ground 1 below stopped holding in 3.0, when packages gained compiled pages; ground 3 is restated there as "a file in the app's tree must be involved, and tooling shows what routes it adds". The refusals of an `injectRoute` API, config-declared mounts and a plugin registry stand.
+**2026-12-12.** A revision of ground 3 was proposed on 2026-12-10 ([[mount-files-one-mount-ts-adds-a-package-s-route-table-under-a-directory]], one mount file per subtree) and abandoned two days later. One file per route stands. The cost it has for a package with many routes is met outside the framework: the package ships a command that writes its mount files and keeps them current. Ground 1 below stopped holding in 3.0, when packages gained compiled pages; that does not change the decision.
 
 ## Decision: no route-injection surface
 
