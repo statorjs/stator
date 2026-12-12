@@ -2,7 +2,7 @@
 title: Event payload schemas
 status: draft
 created: 2026-11-22
-updated: 2026-12-10
+updated: 2026-12-12
 area: engine
 ---
 
@@ -17,6 +17,7 @@ Decided by Tony (the records are at the bottom of this file; the validator decis
 - An event defines a schema, its TypeScript type is inferred from it, and the schema validates where the event enters from outside.
 - The schema is any Standard Schema validator the app brings. Stator ships none and re-exports none. Valibot is the one the docs and scaffolds use.
 - From 4.0 every event on a `defineMachine` machine has a schema or `null`. 3.2 introduces the map and reports what is missing; 4.0 requires it.
+- Editing a schema resets that machine's sessions on deploy. A validator release short of a major does not (2026-12-12).
 
 This spec depends on [[refused-dispatch-reasons]] (3.1). A payload that fails its schema is a refusal: a 422 with `committed: false` and `refusal: { code: 'invalid', issues }`. There is no second error channel.
 
@@ -283,6 +284,23 @@ What the island bundler does today (`build/islands-esbuild.ts:128-187`, `build/m
 
 **What the strip does not do.** It does not remove a schema that other code in the machine module uses (a guard that calls `v.safeParse` on it), and it does not touch client `machine()` machines, which have no map.
 
+### Session resets
+
+A machine's hash has two inputs that a schema touches: the bundled code of the machine and every local module it reaches, and the `name@version` of every package its graph reaches (`server/machine-hash.ts:25-32`). Left alone, both would move for a schema: editing one changes the bundled code, and a Valibot patch release changes the package list of every machine with a payload schema.
+
+Decided 2026-12-12: the first stays and the second goes.
+
+- **A schema edit resets that machine's sessions.** The code is measured from the machine as written, map included. A schema is code that decides what gets into a session, so it falls under "sessions never outlive the code that made them" like a guard does. This holds for a schema kept in a shared local file, which is bundled and content-hashed like any relative import.
+- **A validator release does not.** The package list is taken from a second measurement of the same machine with the argument of every `events()` call in its graph removed, using the rewrite the island strip needs. A package the machine reaches only through its map is then absent from that list and contributes `name@major` instead of `name@version` (`name@0.minor` below 1.0). A package that other machine code also reaches, such as a validator a guard calls, is still in the list at its full version.
+- **A machine with no `events()` call hashes exactly as it does today**, since both measurements are the same. Adopting the map moves that machine's hash once, as any edit to it would.
+
+What this accepts:
+
+- A validator minor or patch that changes what an unchanged schema admits does not reset sessions. The assumption is that the validator follows semantic versioning, so a change in behaviour arrives in a major, and the major is in the hash.
+- A loosened schema, or an edit to one that changes nothing it admits, resets sessions it did not need to. The policy already permits over-reset and forbids a missed one (the sibling-machine rule in the same file).
+
+To settle in the PR, because none of this is prototyped: the two measurements should share the one esbuild invocation, and a schema hoisted to a module-level `const` must not keep the validator in the stripped measurement (the validator is external there, so its purity annotations are not visible to esbuild the way they are in an island bundle).
+
 ### JSON Schema for agent tools
 
 Brief, because the feature is deferred. A tool list reads one schema per key from `def.schemas`. Its JSON Schema comes from the vendor's Standard JSON Schema support, `schema['~standard'].jsonSchema`, when the vendor provides it. Stator guarantees nothing: a schema without it yields `{}` (the agent-tools spec's existing rule for an unschematizable member), and `null` is `{ type: 'object' }`. Zod 4.2+ and ArkType 2.1.28+ implement the interface on the schema; Valibot provides it through `toStandardJsonSchema()` in `@valibot/to-json-schema` (the export exists in 1.8.0). Whether a Valibot app wraps its schemas or the tools pass does is [[agent-tools-from-the-state-graph-the-webmcp-skin]]'s question. 3.2 builds nothing for this beyond `def.schemas`.
@@ -363,6 +381,7 @@ For a machine that uses `events()`, step 3 is nearly always empty: `on` keys, `a
 | the report | `packages/stator/src/server/event-schema-report.ts` (new), `server/dev-native.ts`, `server/create-app.ts` |
 | config | `config.ts` (`start.ts` already passes the whole `events` object through, `cli/commands/start.ts:113`) |
 | island strip | `build/islands-esbuild.ts`, `build/machines.ts` |
+| hash without the map's packages | `server/machine-hash.ts`, sharing the strip's rewrite |
 | wire doc | `WIRE.md` |
 | the default validator | each example's `package.json`; nothing in `packages/stator/package.json` `dependencies` |
 
@@ -393,7 +412,6 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 - **Does the brand hold up?** The input type as an optional symbol-keyed property on each member needs a type-test spike before anything else is built: `Extract` in `OnMap`, effect return annotations, emit payload selectors, the template `send` typing in `template/types.ts`, and hover output. Fallback: input must equal output in 3.2.
 - **What do `warn` and `off` mean at 4.0?** The record keeps them as switches and also removes `{} as E`. As specified, the switch governs the build and boot check only, and the type removal is unconditional, so a 4.0 app set to `off` can still boot a machine that no longer typechecks. If the switches are meant to let an app upgrade to 4.0 first and migrate after, the type has to keep accepting `{} as E` under a deprecation; if not, `off` at 4.0 does almost nothing. Needs a decision before the 4.0 PR, not before 3.2.
 - **Does the `serverOnly` list go at 4.0?** Once every machine declares its events in the map, the `serverOnly` marker says everything the list does, next to the event it is about. Removing the list is one more cutover for the 4.0 ledger; keeping it costs two spellings of one thing. Recommended: deprecate the list in 3.2 for machines that use `events()`, remove it at 4.0. Needs a decision before the 4.0 PR.
-- **Does a schema change reset sessions? To decide in 3.2, before PR 1 merges.** A schema lives in the machine module, so editing it moves that machine's hash and resets its sessions on deploy. The validator's `name@version` is also a hash input for every machine whose graph reaches it (`server/machine-hash.ts:25-32`), so a Valibot patch release resets the sessions of every machine with a payload schema. The version is in the hash on purpose: a package can carry code that runs as part of a machine, and a missed reset is the failure the policy forbids. So a validator cannot simply be dropped from the list. Recommended, not decided: measure the machine with its `events()` argument removed, using the rewrite the island strip already needs. A schema and the validator it imports then leave the hash unless other machine code uses them (a guard that calls the schema keeps both in). The reasoning is that a schema checks what comes in at a door and is never part of a persisted snapshot, and a change to a transform's output type forces a change in the action that stores it, which moves the hash anyway. The cost is that tightening a schema no longer resets sessions holding values the old schema admitted. If this is taken, the strip moves from PR 4 into PR 1 or a PR beside it, because the hash and the island bundler would share it.
 - **How `stator build` and `stator check` enforce the requirement at 4.0**: by importing every machine module, or by a static read of the `events()` call (under "The requirement"). Needs a decision before the 4.0 PR, not before 3.2.
 - **Client-side reuse.** An island that runs a schema before submit gets the vendor's issue shape, not the 3.1 `RefusalIssue` shape. A small vendor-neutral helper over `~standard.validate` (`issuesOf(schema, value)`) may be wanted in `@statorjs/stator/client`; wait for the starter to show it.
 - **Descriptions for agent tools** on a map (JSDoc on keys, read by a small AST pass, or the vendor's own metadata). Belongs to the agent-tools spec.
@@ -410,7 +428,7 @@ Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Ref
 
 **PR 3 — report and config (S).** `server/event-schema-report.ts`, `config.ts`, `server/dev-native.ts` (at boot and on a changed list), `server/create-app.ts` (`require` throws). `build/build.ts` is not touched. Tests: `tests/event-schema-report.test.ts` (a `{} as E` machine lists its handled, `after`, `subscribes` and `serverOnly` types; a mapped machine lists nothing; a mapped machine with a cast-in handler lists that type; a machine with no events is left out; app and session machines alike), `tests/build.test.ts` (the build prints nothing about schemas in any mode and imports no machine for it), `tests/dev-native.test.ts`, `tests/check.test.ts` (`check` prints nothing about schemas and imports no machine).
 
-**PR 4 — island strip (M).** `build/islands-esbuild.ts` (the `onLoad` rewrite for machine modules in the `file` namespace), `build/machines.ts` (locating `events(…)` calls by import; the `.schemas` read error in `machineImportUse`). `packages/stator/package.json` gains `valibot` under `devDependencies`. Tests beside `tests/island-machine-leaks.test.ts` and `tests/island-machine-use.test.ts`: a dispatch-only island contains no schema source and no Valibot; a `use()`d machine with an inline map contains neither and still runs its transitions (`tests/dev-island-machine-use.test.ts` for the dev bundle); a `use()`d machine with a hoisted `const` schema contains neither; an island importing a schema from `lib/` contains it and Valibot; an island importing a named schema export from the machine module contains it and Valibot, and the map argument is still gone; `Machine.schemas` in an island script is an error at its line, in the bundler and in `stator check`; `tests/lib-islands-publish.test.ts` and `tests/library-islands-consume.test.ts` for a package machine. Depends on PR 1 only.
+**PR 4 — the strip, for islands and for the hash (M).** `build/islands-esbuild.ts` (the `onLoad` rewrite for machine modules in the `file` namespace), `build/machines.ts` (locating `events(…)` calls by import; the `.schemas` read error in `machineImportUse`). `packages/stator/package.json` gains `valibot` under `devDependencies`. Tests beside `tests/island-machine-leaks.test.ts` and `tests/island-machine-use.test.ts`: a dispatch-only island contains no schema source and no Valibot; a `use()`d machine with an inline map contains neither and still runs its transitions (`tests/dev-island-machine-use.test.ts` for the dev bundle); a `use()`d machine with a hoisted `const` schema contains neither; an island importing a schema from `lib/` contains it and Valibot; an island importing a named schema export from the machine module contains it and Valibot, and the map argument is still gone; `Machine.schemas` in an island script is an error at its line, in the bundler and in `stator check`; `tests/lib-islands-publish.test.ts` and `tests/library-islands-consume.test.ts` for a package machine. For the hash (under "Session resets"): `server/machine-hash.ts` takes its package list from the stripped measurement; tests beside `tests/engine-hash.test.ts` and the machine-hash tests: a schema edit moves the hash, in the machine file and in a shared local file; a validator patch and minor do not, a major does; a validator that a guard also calls keeps its full version; a hoisted `const` schema does not keep it; a machine without `events()` has the hash it had before. Ships in 3.2 with PR 1, so no machine that adopts the map is ever hashed the old way. Depends on PR 1 only.
 
 **PR 5 — examples and docs (M).** `examples/registration` (`valibot` in `package.json`; `lib/rules.ts` exports the schema; `machines/desk.ts` moves to `events()` and drops the `unknown` checks the schema now covers; the island pre-checks with the same schema), `examples/desksmith`, and every other example moved to `events()` so the 3.2 scaffolds boot with an empty report (`null`-only examples add no dependency). Docs under `apps/docs/src/content/docs/`: `guides/dispatching-events.md` (replace "What arrives is JSON, not your event type"), `guides/forms-and-inputs.md`, `concepts/events-and-dispatch.md`, `reference/machine.md` (`events()`, the input/output rule), `reference/config.md` (`events.schemas`), `guides/client-components.md` (what an island bundle gets, referencing a schema as a value), `guides/api-routes.md`, `recipes/receiving-webhooks.md`, `recipes/server-only-events.md`, `guides/testing.md`. ROADMAP: the Primitives entry, the agent-tools note, the 4.0 ledger lines above, the per-(machine, type) gate as future work.
 
@@ -434,5 +452,11 @@ Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Ref
 ## Decision record (2026-12-10, Tony)
 
 - **The validator stays bring-your-own.** Asked again whether Stator should write a barebones validator of its own, before any of this was built. Kept as decided on 2026-11-22, for the reasons added under "The validator: bring your own": a built-in can be added in a later minor and cannot be removed before a major, a barebones one would need rules and transforms from its first release, and nothing has used `events()` yet. That section names the evidence that would reopen the question.
-- **The session reset from a schema edit or a validator bump is decided in 3.2**, not left open past it. The recommendation is under Open Questions.
+- **The session reset from a schema edit or a validator bump is decided in 3.2**, not left open past it. Decided on 2026-12-12, differently from the recommendation made here; see that record.
 - The body now matches both records. Corrected in this revision: the report is at dev boot only in 3.x (a success criterion, the build paragraph, the file table and PR 3 still had it at `stator build`, which the 2026-11-22 record's later entry supersedes); `serverOnly` is in the `events()` signature and in PR 1's and PR 2's lists; the dependency on 3.1 is met.
+
+## Decision record (2026-12-12, Tony)
+
+- **A schema edit resets sessions; a validator release short of a major does not.** The 2026-12-10 recommendation was to measure the whole hash with the `events()` argument removed. Turned down: giving up the reset when a schema is tightened leaves sessions holding what the old schema admitted, and that is an exception to the hash policy. Chosen instead: the code is measured with the map in, and only the package list is taken with it out. Specified under "Session resets".
+- **The assumption this rests on** is that Valibot follows semantic versioning and does not change what a schema admits outside a major release. The validator's major version stays in the hash so that such a release does reset sessions.
+- The work is in PR 4, which now covers the hash as well as islands. PR 1 no longer waits on this.

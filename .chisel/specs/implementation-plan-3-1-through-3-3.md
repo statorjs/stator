@@ -191,7 +191,7 @@ One track, in series, starting while the tail of 3.1 is open (its first PR is ne
 - Schemas are stripped from machines an island runs with `use()`, so a validator ships to the browser only when island code uses a schema as a value.
 - `registration` and `desksmith` move to schemas in the same release.
 
-The PR breakdown is in the spec, revised to this record on 2026-12-10. The validator choice was reconsidered then and kept. One decision is to make before PR 1 merges: whether a schema edit or a validator bump resets sessions (the spec recommends measuring the machine hash with the `events()` argument removed).
+The PR breakdown is in the spec, revised to this record on 2026-12-10. The validator choice was reconsidered then and kept. Decided 2026-12-12: a schema edit resets that machine's sessions and a validator release short of a major does not (the spec's "Session resets"); the work is in the strip PR, and PR 1 does not wait on it.
 
 ### 4.0: the ledger
 
