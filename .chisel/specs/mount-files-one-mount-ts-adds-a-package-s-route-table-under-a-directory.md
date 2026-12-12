@@ -1,12 +1,20 @@
 ---
 title: 'Mount files: one +mount.ts adds a package''s route table under a directory'
-status: draft
+status: archived
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-12
 area: routing
 ---
 
 ## What and Why
+
+**Abandoned 2026-12-12, before anything was built.** The owner dropped this in favour of solving the problem outside the framework: the package that ships the routes also ships a command that writes the one-line mount files into the app's tree and keeps them up to date on upgrade. Every route stays a file under `routes/`, as [[no-route-injection-package-handlers-mount-files-and-the-layered-indiepub-shape]] has it, and Stator gains no feature. The reasons:
+
+- The design is large for what it does: a static reader that follows imports, re-exports and spreads through package resolution, new manifest entries, two sources per route in every per-route lookup, a reserved `+` prefix and a new command. Its one consumer is IndiePub.
+- A review against that consumer on 2026-12-12 found four things it leaves open. Machines have the same one-file-per-export cost (9 files on tonysull.co) and are not covered. A table spread at the root consents to every public URL the package adds later, and a new static key can outrank the app's own param route with no report. A module the site mounts at URLs of its own choosing (old permalink redirects) cannot be in a table. And the directory a mount sits in can disagree with the prefix the package assumes for its own links and gates.
+- Generated files answer each of those, and a package upgrade that adds a URL shows up as a new file in a commit, which is the route snapshot this spec set aside.
+
+What would bring it back: a second package that ships an application's worth of routes, or sites finding the generated files a burden. The text below is the design as it stood on 2026-12-10, kept for that case.
 
 A package that ships routes is mounted today one file at a time. IndiePub exports each page and handler as its own module, and a site adds a one-line file per URL, such as `export { GET } from '@indiepub/stator/pages/admin/activity.stator'`. [[no-route-injection-package-handlers-mount-files-and-the-layered-indiepub-shape]] chose this in August 2026 so that every route is named by a file in the app's tree.
 
