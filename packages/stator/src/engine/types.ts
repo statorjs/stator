@@ -19,6 +19,9 @@
  * deprecated aliases until 4.0.
  */
 
+import type { CHECKED, SameAsOutput } from './events.ts'
+import type { StandardSchemaV1 } from './standard-schema.ts'
+
 /** Every event is a discriminated union member keyed on `type`. */
 export type EventObject = { type: string }
 
@@ -347,6 +350,11 @@ export interface MachineDef<
    *  effect completions, timers, cross-machine internals). Normalized to `[]`.
    *  Enforced with a 403 in production; the chart handles them normally. */
   serverOnly: readonly string[]
+  /** Event type → what the machine declared for it with `events()`. Undefined
+   *  when the events are a type only (`{} as Union`) or the machine is a
+   *  client `machine()`. The engine never reads it: a host validates with it
+   *  where an event comes in from outside. */
+  events?: Readonly<Record<string, EventDef>>
   /** SESSION machines only: where to start from the session's claims when
    *  there is no usable snapshot (see `Seed`). Never consulted when a snapshot
    *  hydrates. */
@@ -402,12 +410,46 @@ export type ReadsMap<TReads extends readonly AnyMachineDef[]> = PeersMap<TReads>
 export type EventOf<D extends AnyMachineDef> =
   D extends MachineDef<any, infer E, any, any, any> ? E : never
 
-/** The events the browser may send a machine: a session machine's event union.
- *  For an app machine no event is assignable, so the compile error at the
- *  `send` or `dispatch` call reads as the instruction. */
+/** What a def holds for one declared event. An object, so that what is known
+ *  about an event can grow without the def changing shape. */
+export interface EventDef {
+  /** The payload's schema, or `null` when there is none to run: the event
+   *  has no payload, or it was declared with `serverOnly<T>()`. */
+  schema: StandardSchemaV1 | null
+  /** Whether the event carries a payload. `false` for an event declared
+   *  `null`, which a host reduces to `{ type }`. */
+  payload: boolean
+  /** Who may send it. `'server'`: the browser may not, and only server code
+   *  raises it (marked `serverOnly` in the map, or named in the list). */
+  trust: 'client' | 'server'
+}
+
+/** The events a machine accepts as a sender outside it writes them. For a
+ *  machine declared with `events()` each member is `{ type }` and its schema's
+ *  input, which differs from `EventOf` wherever a schema transforms, coerces
+ *  or defaults. For any other machine it is `EventOf`. */
+export type EventInputOf<D extends AnyMachineDef> = InputEvent<EventOf<D>>
+
+/** `any` stays `any`; a member made by `events()` becomes its input; a
+ *  hand-written member is left alone. */
+type InputEvent<E> = 0 extends 1 & E
+  ? E
+  : E extends unknown
+    ? E extends { readonly [CHECKED]?: infer In }
+      ? typeof CHECKED extends keyof E
+        ? [In] extends [SameAsOutput]
+          ? { [K in keyof E as K extends typeof CHECKED ? never : K]: E[K] }
+          : In
+        : E
+      : E
+    : never
+
+/** The events the browser may send a machine: a session machine's events, as
+ *  a sender writes them. For an app machine no event is assignable, so the
+ *  compile error at the `send` or `dispatch` call reads as the instruction. */
 export type BrowserEventOf<D extends AnyMachineDef> = D extends { lifecycle: 'app' }
   ? AppMachineSendRefused
-  : EventOf<D>
+  : EventInputOf<D>
 
 export type AppMachineSendRefused =
   'An app machine takes no events from the browser: send to a session machine and forward with an emit the app machine subscribes to'

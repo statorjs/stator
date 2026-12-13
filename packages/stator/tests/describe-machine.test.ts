@@ -82,6 +82,8 @@ describe('describeMachine', () => {
     assert.equal(d.persist, false)
     assert.equal(d.initial, 'idle')
     assert.deepStrictEqual(d.serverOnly, ['DONE'])
+    // Its events are a type only, so it declares none.
+    assert.equal(d.declared, null)
     assert.deepStrictEqual(d.emits.sort(), ['started', 'stopped'])
     assert.deepStrictEqual(d.selectors, ['runs'])
     assert.deepStrictEqual(d.reads, ['SourceMachine'])
