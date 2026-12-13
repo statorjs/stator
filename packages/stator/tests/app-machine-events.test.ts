@@ -55,7 +55,7 @@ describe('dispatchToApp result', () => {
     })
     assert.deepStrictEqual(await app.dispatchToApp(Inbox, { type: 'DELIVER', id: 'd1' }), {
       committed: false,
-      refusal: { code: 'duplicate', message: 'Seen before.' },
+      refusal: { code: 'duplicate', source: 'guard', message: 'Seen before.' },
     })
   })
 

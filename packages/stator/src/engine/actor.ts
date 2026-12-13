@@ -310,6 +310,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
           if (refusal === undefined) {
             refusal = {
               code,
+              source: 'guard',
               ...(detail?.message !== undefined ? { message: detail.message } : {}),
               ...(detail?.issues !== undefined ? { issues: detail.issues } : {}),
             }

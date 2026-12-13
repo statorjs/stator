@@ -5,7 +5,6 @@ import { build } from 'esbuild'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { z } from 'zod'
 import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
@@ -49,6 +48,7 @@ import {
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { enqueue, fanOut, registerConnection, unregisterConnection } from './sse.ts'
+import { validateEvent } from './validate-event.ts'
 
 /** Every event type a machine's chart handles anywhere (any state's `on`, or
  *  machine-level `on`), computed once per definition. */
@@ -130,16 +130,42 @@ export interface HttpConfig {
  *  store; it exists to keep SessionRuntime's signature honest. */
 const ANONYMOUS_SID = '@anonymous'
 
-const eventSchema = z.object({
-  machine: z.string(),
-  event: z
-    .object({
-      type: z.string(),
-    })
-    .passthrough(),
+/** The body of a POST to `/__events`. */
+interface EventBody {
+  machine: string
+  event: { type: string; [key: string]: unknown }
   /** Client-generated idempotency key — see server/event-dedupe.ts. */
-  eventId: z.string().min(1).max(128).optional(),
-})
+  eventId?: string
+}
+
+/** Read the envelope of an event POST, or say in a sentence what is wrong
+ *  with it. Only the envelope: what the event's own fields must be is the
+ *  machine's schema, checked later by `validateEvent`. */
+function readEventBody(text: string): EventBody | { problem: string } {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return { problem: 'the body is not JSON' }
+  }
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+  if (!isObject(json)) return { problem: 'the body is not a JSON object' }
+  const { machine, event, eventId } = json
+  if (typeof machine !== 'string') return { problem: '"machine" must be a string' }
+  if (!isObject(event)) return { problem: '"event" must be an object' }
+  if (typeof event.type !== 'string') return { problem: '"event.type" must be a string' }
+  if (eventId !== undefined) {
+    if (typeof eventId !== 'string' || eventId.length < 1 || eventId.length > 128) {
+      return { problem: '"eventId" must be a string of 1 to 128 characters' }
+    }
+  }
+  return {
+    machine,
+    event: event as EventBody['event'],
+    ...(eventId !== undefined ? { eventId } : {}),
+  }
+}
 
 /** Compiled matcher: turns `/p/:id` into a regex that captures params. */
 interface RouteMatcher {
@@ -788,11 +814,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (text === undefined) {
       return c.json({ error: `event body exceeds ${maxBytes} bytes` }, 413)
     }
-    let body: z.infer<typeof eventSchema>
-    try {
-      body = eventSchema.parse(JSON.parse(text))
-    } catch (e) {
-      return c.json({ error: 'invalid event payload', detail: String(e) }, 400)
+    const body = readEventBody(text)
+    if ('problem' in body) {
+      return c.json({ error: 'invalid event payload', detail: body.problem }, 400)
     }
 
     // The `@` event-name prefix is RESERVED for the framework, so an internal
@@ -863,6 +887,22 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
     }
 
+    // The payload, against the schema the machine declared for this event.
+    // After every admission check, so field-level detail about an event goes
+    // only to a page that offers it; before the lock, so nothing is loaded
+    // and nothing is recorded for a payload the machine is never sent.
+    const checked = await validateEvent(originDef, body.event)
+    if (checked.refusal) {
+      const refused: WireEnvelope = {
+        patches: [],
+        directives: [],
+        committed: false,
+        refusal: checked.refusal,
+      }
+      return c.json(refused, 422)
+    }
+    const event = checked.event
+
     return withSessionLock(sessionId, async () => {
       // Idempotent replay: a duplicate POST (client retry after a lost
       // response) returns the original response body verbatim instead of
@@ -895,7 +935,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // the response reloads the page instead of patching it.
         const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
-        const { touched, refusal } = runtime.dispatchEvent(body.machine, body.event)
+        const { touched, refusal } = runtime.dispatchEvent(body.machine, event)
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —

@@ -100,7 +100,7 @@ describe('state-union inference', () => {
     const actor = createActor(def).start()
     assert.deepStrictEqual(actor.send({ type: 'PING' }), {
       committed: false,
-      refusal: { code: 'busy', message: 'Try again.' },
+      refusal: { code: 'busy', source: 'guard', message: 'Try again.' },
     })
     assert.deepStrictEqual(actor.send({ type: 'BUMP' }), { committed: false })
   })

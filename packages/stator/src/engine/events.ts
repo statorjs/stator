@@ -99,7 +99,15 @@ function isServerOnly(v: unknown): v is ServerOnly<object, unknown> {
  * the map for `defineMachine` to read.
  */
 export function events<const M extends EventMap>(map?: M): EventsOf<M> {
-  return { [EVENT_MAP]: map ?? {} } as unknown as EventsOf<M>
+  return { [EVENT_MAP]: map } as unknown as EventsOf<M>
+}
+
+const unlisted = new WeakSet<object>()
+
+/** Whether a def's record came from `events()` called with no map, so that it
+ *  lists nothing and cannot be checked against the chart. */
+export function isUnlisted(defs: object): boolean {
+  return unlisted.has(defs)
 }
 
 /**
@@ -120,8 +128,11 @@ export function readEvents(
     for (const [type, def] of Object.entries(carrier as Record<string, EventDef>)) {
       defs[type] = { ...def }
     }
-  } else if (held[EVENT_MAP] !== undefined) {
-    for (const [type, entry] of Object.entries(held[EVENT_MAP] as EventMap)) {
+  } else if (EVENT_MAP in held) {
+    // `events()` with no argument is what an island bundle is left with once
+    // the map has been taken out of it: declared, with nothing listed.
+    if (held[EVENT_MAP] === undefined) unlisted.add(defs)
+    for (const [type, entry] of Object.entries((held[EVENT_MAP] ?? {}) as EventMap)) {
       defs[type] = isServerOnly(entry)
         ? { schema: entry.schema, payload: true, trust: 'server' }
         : { schema: entry, payload: entry !== null, trust: 'client' }

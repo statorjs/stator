@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 import type { Hono } from 'hono'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
 import type { AppStore } from './app-store.ts'
 import { installGracefulShutdown, printStartupNotice } from './banner.ts'
@@ -190,7 +190,7 @@ export interface StatorApp {
    *  `dispatchToApp(store, …)`, bound to this app's store. */
   dispatchToApp<D extends AnyMachineDef>(
     machine: D,
-    event: EventOf<D>,
+    event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   /** Which sessions have a live page open right now, and on which route: the
    *  same read `boot.ts` gets. */

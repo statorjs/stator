@@ -53,7 +53,7 @@ Body:
 }
 ```
 
-Validation: `machine` must be a string referring to a discovered machine; `event.type` must be a string. Extra fields on `event` are passed through. `eventId` is an optional client-generated idempotency key (string, 1–128 chars) — additive per the "ignore unknown" rule; omitting it restores pre-key behavior.
+Validation: `machine` must be a string referring to a discovered machine; `event.type` must be a string. Extra fields on `event` are passed through, unless the machine declares its events with a schema map (`events({...})`): then the payload is checked against the event's schema and the machine receives the schema's output, so a field the schema does not declare does not reach it. `eventId` is an optional client-generated idempotency key (string, 1–128 chars) — additive per the "ignore unknown" rule; omitting it restores pre-key behavior.
 
 Success response: `200 OK` with the envelope `{ "patches": [...], "directives": [...], "committed": <boolean> }`, patches per the shape below. `committed` says whether the event transitioned the target machine. A `committed: false` with no reason (the current state does not handle the event, or a guard returned `false`) is still a `200`.
 
@@ -66,12 +66,15 @@ Success response: `200 OK` with the envelope `{ "patches": [...], "directives": 
   "committed": false,
   "refusal": {
     "code": "duplicate",
+    "source": "guard",
     "issues": [{ "path": ["email"], "message": "That email is already on the roster." }]
   }
 }
 ```
 
-`code` is a string from the machine's own vocabulary; `message` (a sentence) and `issues` (each `{ path: (string | number)[], message }`, an empty path meaning the whole event) are optional. `patches` is always empty on a 422, since nothing committed; the field stays so one parser reads both statuses. A 422 always has a `refusal` and a 200 never does. Only the origin machine's reason is reported: a subscriber that refuses an emit delivered to it is not the caller's business. A refusal is never sent on SSE frames, and a request gets one only after every admission check below has passed, so it is not a way to learn which machines or events exist. A client tells a refusal from any other 422 (an app middleware's own, a proxy's error page) by the body: a `refusal` object with a string `code`.
+`code` is a string from the machine's own vocabulary; `source` says what refused, `"guard"` here; `message` (a sentence) and `issues` (each `{ path: (string | number)[], message }`, an empty path meaning the whole event) are optional. `patches` is always empty on a 422, since nothing committed; the field stays so one parser reads both statuses. A 422 always has a `refusal` and a 200 never does. Only the origin machine's reason is reported: a subscriber that refuses an emit delivered to it is not the caller's business. A refusal is never sent on SSE frames, and a request gets one only after every admission check below has passed, so it is not a way to learn which machines or events exist. A client tells a refusal from any other 422 (an app middleware's own, a proxy's error page) by the body: a `refusal` object with a string `code`.
+
+**Schema refusal.** When the machine declares a schema for the event and the payload fails it, the response is the same `422` envelope with `refusal: { "code": "invalid", "source": "schema", "issues": [...] }`: one issue per problem the validator reported, at most 32. The machine is not sent the event. `source` is what tells this from a guard that chose the code `invalid` itself. The check runs after every admission check below and before the session is locked, so nothing is recorded for it under an `eventId`: a retry is checked again and gets the same answer.
 
 **Idempotent replay.** When an `eventId` is present, the server caches the serialized response body per `(session, eventId)` (last 32 per session, in-process — single-replica is a 1.0 constraint) and answers a duplicate POST with the cached body and its status verbatim (a refusal replays as a `422`, without asking the guard again): no re-apply, no fan-out, no effects. That's what makes a client retry safe after a *lost response* — the commit happened once, and the retry just recovers its patches. Positional keyed-list ops (`insert`/`remove`/`move`) are why replay-not-reprocess is load-bearing. Clients retry only network failures and timeouts, with backoff, reusing the same `eventId`; a non-2xx response is never retried — the server saw the event and answered.
 
@@ -82,8 +85,9 @@ Two body shapes exist and the status says which: an envelope (the machine was as
 | Committed | `200` | envelope, `committed: true` |
 | Not handled in the current state, or a guard returned `false` without `refuse()` | `200` | envelope, `committed: false`, no `refusal` |
 | The page's middleware would redirect this caller | `200` | envelope, `committed: false`, a `navigate` directive |
-| A guard called `refuse()` and no candidate passed | `422` | envelope, `committed: false`, `refusal` |
-| Missing `X-Stator-Route` header, malformed route key, body is not JSON or fails the envelope schema (with `detail`), an `@`-reserved event type, or an event type no part of the machine's chart handles | `400` | `{ error }` |
+| A guard called `refuse()` and no candidate passed | `422` | envelope, `committed: false`, `refusal` with `source: "guard"` |
+| The payload fails the schema the machine declares for the event | `422` | envelope, `committed: false`, `refusal` with `code: "invalid"`, `source: "schema"` |
+| Missing `X-Stator-Route` header, malformed route key, body is not JSON or is not a well-formed envelope (with `detail`, a sentence naming the field), an `@`-reserved event type, or an event type no part of the machine's chart handles | `400` | `{ error }` |
 | Unknown route key, a route key naming a data route, or unknown machine name | `404` | `{ error }` |
 | An app machine posted to directly, a `serverOnly` event, or an event the route does not offer (`events.gate: 'enforce'`) | `403` | `{ error }` |
 | The route's middleware refuses this caller | the middleware's status when it is 4xx or 5xx, else `403` | `{ error: 'not admitted to this route' }` |
@@ -203,7 +207,6 @@ A pattern that is not one of the path's GET candidates (the route was removed or
 
 - **Multi-event POSTs** — currently one event per POST. Batching is 1.x if needed.
 - **Versioning** — the shape is unversioned; additive changes (new ops, new target kinds) are forward-compatible per the "ignore unknown" client rule.
-- **Per-machine event schemas** — Zod validates `{ machine: string, event: { type: string, … } }` at the wire edge today. Per-machine event payload validation is 1.x work tied to typed-event plumbing.
 - **Durable / multi-replica idempotency** — the `eventId` replay cache is in-process and non-durable; a restart forgets it. Backplane-backed dedupe rides the 1.x Redis fan-out work.
 - **Missed-push replay** — there are no sequence numbers on SSE frames; a reconnect converges via the initial sync, never by replaying individual missed frames.
 

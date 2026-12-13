@@ -1,4 +1,4 @@
-import { readEvents } from './events.ts'
+import { isUnlisted, readEvents } from './events.ts'
 import type {
   AnyMachineDef,
   Capabilities,
@@ -167,6 +167,43 @@ function computeCapabilities(reads: readonly AnyMachineDef[]): Capabilities {
   return { serverPinned: reasons.length > 0, reasons }
 }
 
+/**
+ * A machine that declares its events with a map declares every event it
+ * names: each `on` key, each `after` send, each `subscribes` delivery and
+ * each `serverOnly` name. The types already say so for all but a cast and a
+ * `subscribes` string; this is the same rule at definition, so the mistake
+ * stops the server starting and is not found by the first request that
+ * sends the event.
+ */
+function requireDeclared(
+  config: {
+    name: string
+    states: Record<string, { on?: object; after?: Array<{ send: { type: string } }> }>
+    on?: object
+    subscribes?: SubscribeEntry[]
+    serverOnly?: readonly string[]
+  },
+  declared: Record<string, unknown>,
+): void {
+  const named = new Set<string>(Object.keys(config.on ?? {}))
+  for (const state of Object.values(config.states)) {
+    for (const type of Object.keys(state.on ?? {})) named.add(type)
+    for (const timer of state.after ?? []) named.add(timer.send.type)
+  }
+  for (const s of config.subscribes ?? []) {
+    named.add(typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type)
+  }
+  for (const type of config.serverOnly ?? []) named.add(type)
+  const missing = [...named].filter((type) => !Object.hasOwn(declared, type)).sort()
+  if (missing.length > 0) {
+    throw new Error(
+      `stator: machine "${config.name}" names ${missing.map((t) => `"${t}"`).join(', ')} ` +
+        `but its events() map does not declare ${missing.length === 1 ? 'it' : 'them'}. ` +
+        'Add each to the map (null for an event with no payload).',
+    )
+  }
+}
+
 export function defineMachine<
   C extends object,
   E extends EventObject = EventObject,
@@ -194,6 +231,7 @@ export function defineMachine<
     )
   }
   const events = readEvents(config.events, config.serverOnly ?? [])
+  if (events && !isUnlisted(events)) requireDeclared(config, events)
   const marked = Object.entries(events ?? {}).flatMap(([type, e]) =>
     e.trust === 'server' ? [type] : [],
   )

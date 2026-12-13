@@ -64,6 +64,7 @@ describe('engine: refusal reasons', () => {
       committed: false,
       refusal: {
         code: 'duplicate',
+        source: 'guard',
         issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
       },
     })
@@ -76,7 +77,7 @@ describe('engine: refusal reasons', () => {
     const r = a.send({ type: 'REGISTER', email: 'bo@example.com', seats: 9 })
     assert.deepStrictEqual(r, {
       committed: false,
-      refusal: { code: 'full', message: 'Not enough seats are left.' },
+      refusal: { code: 'full', source: 'guard', message: 'Not enough seats are left.' },
     })
     assert.deepStrictEqual(a.getPersistedSnapshot().context, { taken: 0 })
     assert.equal(JSON.stringify(a.getPersistedSnapshot()).includes('full'), false)
@@ -127,7 +128,10 @@ describe('engine: refusal reasons', () => {
       },
     })
     const r = createActor(M).start().send({ type: 'GO' })
-    assert.deepStrictEqual(r, { committed: false, refusal: { code: 'first', message: 'one' } })
+    assert.deepStrictEqual(r, {
+      committed: false,
+      refusal: { code: 'first', source: 'guard', message: 'one' },
+    })
   })
 
   it('a later candidate that passes drops the earlier refusal', () => {
@@ -215,11 +219,11 @@ describe('engine: refusal reasons', () => {
     assert.equal(a.send({ type: 'GO', n: 5 }).committed, true)
     assert.deepStrictEqual(a.send({ type: 'GO', n: -1 }), {
       committed: false,
-      refusal: { code: 'negative' },
+      refusal: { code: 'negative', source: 'guard' },
     })
     assert.deepStrictEqual(a.send({ type: 'GO', n: 11 }), {
       committed: false,
-      refusal: { code: 'too-big' },
+      refusal: { code: 'too-big', source: 'guard' },
     })
   })
 
@@ -272,7 +276,7 @@ describe('engine: refusal reasons', () => {
     const a = createActor(M, { resolveHelpers: () => ({ peers: { Stock: { left: 0 } } }) }).start()
     assert.deepStrictEqual(a.send({ type: 'GO' }), {
       committed: false,
-      refusal: { code: 'sold-out' },
+      refusal: { code: 'sold-out', source: 'guard' },
     })
   })
 
@@ -319,6 +323,7 @@ describe('engine: refusal reasons', () => {
       committed: false,
       refusal: {
         code: 'invalid',
+        source: 'guard',
         issues: [
           { message: 'Required', path: ['name'] },
           { message: 'Expected a number', path: ['guests', 2, 'age'] },
