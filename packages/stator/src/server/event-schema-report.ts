@@ -13,9 +13,11 @@ export interface MachineWithoutSchemas {
 }
 
 /**
- * The events that have no schema, per machine. From 4.0 every event of a
- * `defineMachine` machine is declared in its `events()` map; this is the list
- * of what is not there yet.
+ * The events a machine has not declared, per machine. From 4.0 every event
+ * of a `defineMachine` machine is declared in its `events()` map; this is the
+ * list of what is not there yet. Declared is the test, not "has a schema":
+ * an event declared with `serverOnly<T>()` is typed, has no schema, and is
+ * not listed.
  *
  * An event is known when the def names it as data: a key of a state's `on` or
  * of the machine-level `on`, an `after` send, a `subscribes` delivery, a
@@ -54,19 +56,18 @@ export function formatEventSchemaReport(
   const head =
     mode === 'require'
       ? `stator: ${count(events, 'event')} on ${count(report.length, 'machine')} ` +
-        `${events === 1 ? 'has' : 'have'} no schema, and events.schemas is "require".`
+        `${events === 1 ? 'is' : 'are'} not declared in an events() map, and events.schemas is "require".`
       : `stator: ${count(events, 'event')} on ${count(report.length, 'machine')} ` +
-        `${events === 1 ? 'has' : 'have'} no schema. 4.0 requires one for every event.`
+        `${events === 1 ? 'is' : 'are'} not declared in an events() map. 4.0 requires every event to be.`
   const lines = report.map(
-    (m) =>
-      `  ${m.machine}: ${m.events.join(', ')}` +
-      (m.map ? '' : '  (events are a type only: declare them with events())'),
+    (m) => `  ${m.machine}: ${m.events.join(', ')}${m.map ? '' : '  (events are a type only)'}`,
   )
-  const foot =
-    mode === 'require'
-      ? "  Declare each in the machine's events() map (null for an event with no payload)."
-      : "  Declare each in the machine's events() map (null for an event with no payload), " +
-        'or set events.schemas to "off" to silence this.'
+  // Declared is not the same as having a schema: an event only the server
+  // sends is declared with a type and needs no validator.
+  const how =
+    '  Declare each with a schema, null for no payload, or serverOnly<T>() for an event ' +
+    'only the server sends (typed, no schema needed).'
+  const foot = mode === 'require' ? how : `${how}\n  Set events.schemas to "off" to silence this.`
   return [head, ...lines, foot].join('\n')
 }
 
@@ -87,7 +88,7 @@ export function eventSchemaReporter(
     const cleared = text === undefined && last !== undefined
     last = text
     if (text !== undefined) write(text, mode === 'require' ? 'error' : 'warn')
-    else if (cleared) write('stator: every machine event has a schema.', 'warn')
+    else if (cleared) write('stator: every machine event is declared in an events() map.', 'warn')
   }
 }
 

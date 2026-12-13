@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import {
   regionResolverFor,
 } from '../../compiler/index.ts'
 import { decodeMappings, type SourceMapV3 } from '../../compiler/source-map.ts'
+import { loadConfig } from '../config.ts'
 import type { CliContext } from '../run.ts'
 
 export interface CheckOptions {
@@ -25,6 +26,10 @@ export interface CheckOptions {
   dir?: string
   /** Routes the contract check walks from, relative to the root. */
   routesDir?: string
+  /** The app's `events.schemas`. Under `'require'` a machine that declares
+   *  its events as a type only is an error here, so the app fails in CI and
+   *  not when it starts. */
+  eventSchemas?: 'off' | 'warn' | 'require'
 }
 
 /**
@@ -96,7 +101,15 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   )
   if (!parsed) throw new Error(`could not parse ${configPath}`)
 
-  const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options })
+  // Under `events.schemas: 'require'` the machines are read from the program's
+  // types, so each machine file is in it whether or not the tsconfig lists it.
+  const machineFiles = opts.eventSchemas === 'require' ? machineFilesIn(join(root, 'machines')) : []
+  const program = ts.createProgram({
+    rootNames: [...new Set([...parsed.fileNames, ...machineFiles])],
+    options: parsed.options,
+  })
+  const schemaErrors = typeOnlyMachines(program, root, machineFiles)
+  if (schemaErrors.length > 0) process.stderr.write(`${schemaErrors.join('\n\n')}\n\n`)
   const deprecations = deprecatedUses(program, root, origins)
   if (deprecations.length > 0) process.stderr.write(`${deprecations.join('\n\n')}\n\n`)
   warnings.push(...deprecations)
@@ -122,7 +135,12 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
       }),
     )
   }
-  const n = compileErrors.length + machineErrors.length + stampErrors.length + diagnostics.length
+  const n =
+    compileErrors.length +
+    machineErrors.length +
+    stampErrors.length +
+    schemaErrors.length +
+    diagnostics.length
   if (n > 0) {
     throw new Error(`typecheck failed with ${n} error${n === 1 ? '' : 's'}`)
   }
@@ -145,6 +163,64 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   process.stdout.write(
     `stator check: ok — ${written} .stator.d.ts, ${appFiles} app files (${frameworkFiles} framework files)${warned}\n`,
   )
+}
+
+/** The files discovery loads machines from: those directly under `machines/`. */
+function machineFilesIn(dir: string): string[] {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && /\.(ts|js|mts|mjs)$/.test(e.name) && !e.name.endsWith('.d.ts'))
+    .map((e) => slashed(join(dir, e.name)))
+    .sort()
+}
+
+/**
+ * The machines that declare their events as a type only (`events: {} as
+ * Events`), as located errors: what `events.schemas: 'require'` refuses.
+ *
+ * Read from the program's types and never by importing a machine: a union
+ * made by `events()` carries a brand on every member, and a hand-written one
+ * does not. A machine that passes no `events` at all has the bare event type
+ * and is not reported here, since a type cannot say whether its chart handles
+ * anything; `createApp` checks the loaded machine when the app starts.
+ */
+export function typeOnlyMachines(program: ts.Program, root: string, files: string[]): string[] {
+  const checker = program.getTypeChecker()
+  const out: string[] = []
+  for (const file of files) {
+    const sf = program.getSourceFile(file)
+    const module = sf && checker.getSymbolAtLocation(sf)
+    const exported = module && checker.tryGetMemberInModuleExports('default', module)
+    if (!sf || !exported) continue
+    const decl = exported.declarations?.[0]
+    if (!decl) continue
+    const type = checker.getTypeOfSymbolAtLocation(exported, decl)
+    const event = checker.getPropertyOfType(type, '__event')
+    if (!checker.getPropertyOfType(type, '__isStatorMachine') || !event) continue
+    const union = checker.getTypeOfSymbolAtLocation(event, decl)
+    if (union.flags & (ts.TypeFlags.Any | ts.TypeFlags.Never)) continue
+    const members = union.isUnion() ? union.types : [union]
+    const branded = members.some((m) =>
+      checker.getPropertiesOfType(m).some((p) => String(p.escapedName).startsWith('__@CHECKED@')),
+    )
+    if (branded) continue
+    // The bare event type, `{ type: string }`: no `events` was passed.
+    const literal = members.some((m) => {
+      const t = checker.getPropertyOfType(m, 'type')
+      return t !== undefined && checker.getTypeOfSymbolAtLocation(t, decl).isStringLiteral()
+    })
+    if (!literal) continue
+    const name = checker.getPropertyOfType(type, 'name')
+    const nameType = name && checker.getTypeOfSymbolAtLocation(name, decl)
+    const label = nameType?.isStringLiteral() ? `machine "${nameType.value}"` : 'this machine'
+    const loc = locAt(sf.text, decl.getStart(sf))
+    out.push(
+      `${relPath(root, file)}:${loc.line}:${loc.column} - error: ${label} declares its events ` +
+        'as a type only, and events.schemas is "require". Declare them with events({...}) ' +
+        `from '@statorjs/stator/machine'.\n\n${loc.frame}`,
+    )
+  }
+  return out
 }
 
 /** This package's own root, real path: what "declared by Stator" is measured
@@ -468,8 +544,10 @@ async function compileAll(
 }
 
 export async function run(ctx: CliContext): Promise<void> {
+  const config = await loadConfig(ctx.root)
   await checkStack(ctx.root, {
     ...(ctx.rest[0] ? { dir: ctx.rest[0] } : {}),
     ...(ctx.routesDir ? { routesDir: ctx.routesDir } : {}),
+    ...(config.events?.schemas ? { eventSchemas: config.events.schemas } : {}),
   })
 }

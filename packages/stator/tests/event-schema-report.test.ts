@@ -66,7 +66,7 @@ describe('eventsWithoutSchema', () => {
     ])
   })
 
-  it('lists nothing for a machine whose map declares its events, or one with no events', () => {
+  it('lists nothing for a machine whose map declares its events (a serverOnly<T>() one has no schema and is still declared), or one with no events', () => {
     assert.deepStrictEqual(eventsWithoutSchema([Mapped, Quiet, Source]), [])
   })
 
@@ -105,9 +105,10 @@ describe('formatEventSchemaReport', () => {
     assert.equal(
       formatEventSchemaReport(report, 'warn'),
       [
-        'stator: 5 events on 1 machine have no schema. 4.0 requires one for every event.',
-        '  Typed: DONE, GO, HEARD, STOP, TICK  (events are a type only: declare them with events())',
-        '  Declare each in the machine\'s events() map (null for an event with no payload), or set events.schemas to "off" to silence this.',
+        'stator: 5 events on 1 machine are not declared in an events() map. 4.0 requires every event to be.',
+        '  Typed: DONE, GO, HEARD, STOP, TICK  (events are a type only)',
+        '  Declare each with a schema, null for no payload, or serverOnly<T>() for an event only the server sends (typed, no schema needed).',
+        '  Set events.schemas to "off" to silence this.',
       ].join('\n'),
     )
   })
@@ -139,7 +140,7 @@ describe('the dev reporter', () => {
     assert.equal(said[0]![0], 'warn')
     report([Typed, Mapped].slice(1))
     assert.equal(said.length, 2)
-    assert.match(said[1]![1], /every machine event has a schema/)
+    assert.match(said[1]![1], /every machine event is declared/)
     report([Mapped])
     assert.equal(said.length, 2)
   })
@@ -172,7 +173,7 @@ describe('createApp and events.schemas', () => {
     })
 
   it('throws under require, with the report', async () => {
-    await assert.rejects(boot('require'), /PlainDesk: NOTE {2}\(events are a type only/)
+    await assert.rejects(boot('require'), /PlainDesk: NOTE {2}\(events are a type only\)/)
   })
 
   it('starts, and prints nothing, under warn, off and the default', async () => {

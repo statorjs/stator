@@ -7,8 +7,10 @@ import { checkStack } from './check.ts'
 /** Compile the app to `dist/` — but validate the whole stack FIRST, so a broken
  *  server file fails the build instead of shipping silently. */
 export async function run(ctx: CliContext): Promise<void> {
-  await checkStack(ctx.root)
   const config = await loadConfig(ctx.root)
+  await checkStack(ctx.root, {
+    ...(config.events?.schemas ? { eventSchemas: config.events.schemas } : {}),
+  })
   const result = await buildApp({
     root: ctx.root,
     outDir: resolve(ctx.root, 'dist'),

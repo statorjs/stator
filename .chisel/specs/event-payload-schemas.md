@@ -29,7 +29,7 @@ This spec depends on [[refused-dispatch-reasons]] (3.1). A payload that fails it
 - A Valibot, Zod or ArkType schema works in the same map. Stator's own `package.json` gains no validator.
 - An app whose events carry no payload (`events({ INC: null })`) installs nothing beyond `@statorjs/stator`.
 - A machine that keeps `events: {} as E` validates nothing and answers exactly as in 3.1. It is listed in the 3.2 report.
-- Dev boot lists every event that has no schema. `stator build` and `stator check` do not in 3.x, and `check` stays static.
+- Dev boot lists every event that no `events()` map declares. `stator build` and `stator check` say nothing about it unless `events.schemas` is `require`, where a type-only machine fails them; `check` stays static either way.
 - An island that only dispatches to a machine ships no schema and no validator. An island that runs a machine with `use()` ships neither, unless its own code references a schema as a value. Bundle-content tests prove both, with Valibot.
 - At 4.0 an event with no schema fails the build and the boot, and `{} as E` is gone.
 
@@ -357,13 +357,15 @@ events?: {
 
 | | `off` | `warn` (3.2 default) | `require` (4.0 default) |
 |---|---|---|---|
-| `stator build` | silent | silent in 3.x (see below) | enforcement to be designed with 4.0 |
+| `stator build` | silent | silent | fails, through the check it runs first |
 | `stator dev` boot | silent | the report, once at boot, and again after a machine edit only if the list changed | the report as errors; dev keeps serving, like its other diagnostics |
 | `createApp` (`stator start`, tests) | silent | silent | throws, with the report |
-| `stator check` | nothing | nothing | nothing |
+| `stator check` | nothing | nothing | a machine that declares its events as a type only is an error at its file |
 | the three doors | validate what has a schema | the same | the same |
 
-`stator check` stays static in every mode: it never imports a machine module, and the report needs loaded defs. `stator build` does not import machine modules today either (it hashes them with esbuild without running them), so in 3.x the report appears at dev boot only. How `build` and `check` enforce the requirement at 4.0, whether by importing machines or by a static read of the `events()` call, is decided with the 4.0 cutover.
+`stator check` stays static in every mode: it never imports a machine module. Under `warn` and `off` it says nothing, and the report, which needs loaded defs, appears at dev boot only.
+
+**Under `require`, `check` enforces it from types** (decided 2026-12-13; `build` runs `check` first, so it fails too). An app that asked for `require` would otherwise check and build cleanly and then refuse to start, which puts the failure at deploy. `check` already holds a TypeScript program, and the brand on every member of an `events()` union is exactly what tells it from a hand-written one, so `typeOnlyMachines` (`cli/commands/check.ts`) reads the default export's event type of each file directly under `machines/` and reports a union with no brand. Two limits: a machine that passes no `events` at all has the bare `{ type: string }` and is not reported (a type cannot say whether its chart handles anything; `createApp` still throws for it at start), and only discovered machine files are read. `check` loads `stator.config.ts` to learn the mode, which it did not do before; `build` already did.
 
 **The report.** Computed from the machines `discoverMachines` loads, by one pure function:
 
@@ -446,7 +448,7 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 
 - **What do `warn` and `off` mean at 4.0?** The record keeps them as switches and also removes `{} as E`. As specified, the switch governs the build and boot check only, and the type removal is unconditional, so a 4.0 app set to `off` can still boot a machine that no longer typechecks. If the switches are meant to let an app upgrade to 4.0 first and migrate after, the type has to keep accepting `{} as E` under a deprecation; if not, `off` at 4.0 does almost nothing. Needs a decision before the 4.0 PR, not before 3.2.
 - **Does the `serverOnly` list go at 4.0?** Once every machine declares its events in the map, the `serverOnly` marker says everything the list does, next to the event it is about. Removing the list is one more cutover for the 4.0 ledger; keeping it costs two spellings of one thing. Recommended: deprecate the list in 3.2 for machines that use `events()`, remove it at 4.0. Needs a decision before the 4.0 PR.
-- **How `stator build` and `stator check` enforce the requirement at 4.0**: by importing every machine module, or by a static read of the `events()` call (under "The requirement"). Needs a decision before the 4.0 PR, not before 3.2.
+- **How `stator build` and `stator check` enforce the requirement at 4.0.** 3.2 enforces `require` in `check` from types (under "The requirement"), which covers a type-only union. Left for 4.0: a machine that passes no `events` and handles events, which the types cannot see; either `defineMachine` throwing for it is enough, or `build` imports machines.
 - **Client-side reuse.** An island that runs a schema before submit gets the vendor's issue shape, not the 3.1 `RefusalIssue` shape. A small vendor-neutral helper over `~standard.validate` (`issuesOf(schema, value)`) may be wanted in `@statorjs/stator/client`; wait for the starter to show it.
 - **Descriptions for agent tools** on a map (JSDoc on keys, read by a small AST pass, or the vendor's own metadata). Belongs to the agent-tools spec.
 - **Server-template forms** (`on:submit` collecting `FormData` into a schema'd event). FormData is all strings. Decided 2026-12-13: the event's schema is the canonical contract (`seats` is a number), and turning form strings into it is the form door's job, so a coercing schema is never the one an event declares for the sake of a form. How the door decodes is open: a per-event decoder that runs before the schema (works with any validator), or a generic one driven by the schema's JSON Schema where the vendor exports it. Showing issues without an island is also open. See the same question in [[refused-dispatch-reasons]].
@@ -500,6 +502,7 @@ Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Ref
 Taken from a check of 3.2 against a later direction: a language-neutral resource protocol in which a service publishes its state, links and state-gated actions as typed representations, with event schemas as the input schemas of its actions. That protocol is not specified here. These are the points that touch 3.2.
 
 - **A def holds an object per event** (`def.events.X = { schema, payload, trust }`), not a schema or a sentinel. Labels, descriptions, a risk level, versions and `$id`s all need somewhere to live on an event, and an object can gain fields without the def changing shape. PR 1 was reworked before it merged. `payload` is an addition to the shape as decided: `schema: null` cannot by itself tell "no payload" from `serverOnly<T>()`.
+- **The report lists events that are not declared, and says so.** An event declared with `serverOnly<T>()` has no schema and is not listed; the wording is "not declared in an events() map", and the footer names the three ways to declare one, so nobody adds a validator to an event only the server sends in order to clear the list.
 - **What "every event has a schema" means at 4.0: every event an outside caller can send, if it has a payload, has a runtime schema.** In the table under "Declaring events" that is every `trust: 'client'` row with `payload: true`, and the map's entry forms already guarantee it: the only entry with a payload and no schema is `serverOnly<T>()`, which is `trust: 'server'`. Such an event is declared and typed, and needs no runtime schema, because the wire refuses it and the only senders are the app's own server code. The server-side doors (API-route `dispatch`, `dispatchToApp`) do accept it, unvalidated, as the origin table says; "outside caller" is the line, not "any door".
 - **A `trust: 'server'` event is never offered as an action** in a published representation. It cannot be sent from outside, so listing it would be wrong. A tool list or representation reads `def.events` and takes the `trust: 'client'` entries.
 - **A refusal says whether a schema or a guard made it** (`source`), in PR 2. The app's codes stay its own.

@@ -494,3 +494,83 @@ describe('stator check: uses of deprecated Stator API', () => {
     assert.ok(out.includes('stator check: ok') && !out.includes('warning'), out)
   })
 })
+
+describe('stator check: events.schemas "require"', () => {
+  const TYPED =
+    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "export default defineMachine({\n  name: 'Typed',\n  lifecycle: 'session',\n" +
+    "  events: {} as { type: 'ADD' } | { type: 'RESET' },\n  context: { n: 0 },\n  initial: 'idle',\n" +
+    '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n})\n'
+  const MAPPED =
+    "import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'\n" +
+    "export default defineMachine({\n  name: 'Mapped',\n  lifecycle: 'session',\n" +
+    '  events: events({ ADD: null, DONE: serverOnly<{ n: number }>() }),\n' +
+    "  context: { n: 0 },\n  initial: 'idle',\n" +
+    '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 }, DONE: (ctx, ev) => { ctx.n = ev.n } } } },\n})\n'
+  const BARE =
+    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "export default defineMachine({ name: 'Bare', lifecycle: 'app', context: {}, initial: 'a', states: { a: {} } })\n"
+
+  async function app(machines: Record<string, string>): Promise<void> {
+    await scaffold('<p>hi</p>\n')
+    // An app's tsconfig lists its machines, and Stator's source (which an
+    // app's program reads) imports with `.ts` extensions.
+    await writeFile(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          allowImportingTsExtensions: true,
+          skipLibCheck: true,
+        },
+        include: ['lib', 'machines'],
+      }),
+    )
+    await mkdir(join(root, 'machines/nested'), { recursive: true })
+    for (const [name, text] of Object.entries(machines)) {
+      await writeFile(join(root, 'machines', name), text)
+    }
+  }
+
+  it('fails a machine that declares its events as a type only, at its file', async () => {
+    await app({ 'typed.ts': TYPED, 'mapped.ts': MAPPED, 'bare.ts': BARE })
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    await assert.rejects(
+      checkStack(root, { eventSchemas: 'require' }),
+      /typecheck failed with 1 error/,
+    )
+    const printed = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(
+      printed,
+      /machines\/typed\.ts:2:\d+ - error: machine "Typed" declares its events as a type only, and events\.schemas is "require"/,
+    )
+    assert.doesNotMatch(printed, /Mapped|Bare/)
+  })
+
+  it('passes when every machine uses events(), or has no events', async () => {
+    await app({ 'mapped.ts': MAPPED, 'bare.ts': BARE })
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root, { eventSchemas: 'require' }), undefined)
+  })
+
+  it('reads only files directly under machines/, as discovery does', async () => {
+    await app({ 'mapped.ts': MAPPED, 'nested/typed.ts': TYPED })
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root, { eventSchemas: 'require' }), undefined)
+  })
+
+  it('says nothing about schemas under warn, off or no setting', async () => {
+    await app({ 'typed.ts': TYPED })
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
+    assert.equal(await checkStack(root, { eventSchemas: 'warn' }), undefined)
+    assert.equal(await checkStack(root, { eventSchemas: 'off' }), undefined)
+    assert.doesNotMatch(stderr.mock.calls.map((c) => String(c.arguments[0])).join(''), /schema/)
+  })
+})
