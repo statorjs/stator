@@ -37,7 +37,15 @@ const BUNDLED = [
   'server/timers.ts',
 ]
 
-const CUT = ['engine/describe.ts', 'server/logger.ts', 'server/render-context.ts', 'server/sse.ts']
+// `validate-event.ts` is admission, like the HTTP layer: it decides whether a
+// machine is sent an event, and is no part of how the machine then runs.
+const CUT = [
+  'engine/describe.ts',
+  'server/logger.ts',
+  'server/render-context.ts',
+  'server/sse.ts',
+  'server/validate-event.ts',
+]
 
 describe('engine hash', () => {
   it('is a deterministic sha256 computed once per process', async () => {

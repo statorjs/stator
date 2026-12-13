@@ -1,37 +1,71 @@
-import type { AnyMachineDef, EventOf, Refusal, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  EventObject,
+  Refusal,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
+import { validateEvent } from './validate-event.ts'
 
 /**
  * Server-originated dispatch to an APP-lifecycle machine — the entry point
- * for webhooks, cron jobs, and app-effect completions. No HTTP request, no
+ * for webhooks and cron jobs. No HTTP request, no
  * session, no lock (app actors are long-lived and in-process; sends are
  * atomic): send → persist opted-in touched app machines → fan out to every
  * live SSE connection whose route reads a touched machine.
  *
  * Typed like client dispatch: the machine is addressed by its imported def
- * and the event checks against its declared union. Answers `{ committed }`,
- * plus `refusal` when the machine's guard refused with a reason; its `code`
- * is typed by the machine's `refusals:` vocabulary.
+ * and the event checks against what its schema accepts. Answers
+ * `{ committed }`, plus `refusal` when the machine's guard refused with a
+ * reason; its `code` is typed by the machine's `refusals:` vocabulary.
+ *
+ * A webhook body is outside data, so an event the machine declared a schema
+ * for is validated here: a payload that fails answers
+ * `{ committed: false, refusal }` with `code: 'invalid'` and the machine is
+ * not sent it. The machine receives the schema's output.
  */
 export async function dispatchToApp<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
-  event: EventOf<D>,
+  event: EventInputOf<D>,
+): Promise<SendResult<RefusalOf<D>>> {
+  appHandle(store, machine.name)
+  const checked = await validateEvent(machine, event as { type: string })
+  if (checked.refusal) {
+    return { committed: false, refusal: checked.refusal } as SendResult<RefusalOf<D>>
+  }
+  return sendToApp(store, machine, checked.event)
+}
+
+function appHandle(store: MachineStore, name: string) {
+  const handle = store.appInstance(name)
+  if (handle) return handle
+  const known = store.hasMachine(name)
+  throw new Error(
+    known
+      ? `stator: dispatchToApp("${name}") — machine is not app-lifecycle. ` +
+          `Session machines are dispatched per-session via /__events or an API route.`
+      : `stator: dispatchToApp("${name}") — unknown machine. Is it in the machines directory?`,
+  )
+}
+
+/**
+ * `dispatchToApp` without the validation: for an event the engine raised (an
+ * app effect's completion, an `after` timer's send). Such an event is already
+ * a schema's output, and a schema that transforms would fail on it.
+ */
+export async function sendToApp<D extends AnyMachineDef>(
+  store: MachineStore,
+  machine: D,
+  event: EventObject,
 ): Promise<SendResult<RefusalOf<D>>> {
   const name = machine.name
-  const handle = store.appInstance(name)
-  if (!handle) {
-    const known = store.hasMachine(name)
-    throw new Error(
-      known
-        ? `stator: dispatchToApp("${name}") — machine is not app-lifecycle. ` +
-            `Session machines are dispatched per-session via /__events or an API route.`
-        : `stator: dispatchToApp("${name}") — unknown machine. Is it in the machines directory?`,
-    )
-  }
+  const handle = appHandle(store, name)
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:

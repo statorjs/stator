@@ -230,7 +230,7 @@ describe('reads rename: peers on machines', () => {
     }).start()
     assert.deepStrictEqual(a.send({ type: 'BUY' }), {
       committed: false,
-      refusal: { code: 'sold-out' },
+      refusal: { code: 'sold-out', source: 'guard' },
     })
   })
 

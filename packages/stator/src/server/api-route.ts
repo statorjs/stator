@@ -22,6 +22,7 @@ import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } f
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
+import { validateEvent } from './validate-event.ts'
 
 /** Exported for tests, which watch its `warn`. */
 export const apiLog = scopedLogger('api')
@@ -68,7 +69,15 @@ export async function runApiRoute(
           // here don't produce patches. (Patches from API-route dispatches
           // would need a target page; that's a future spec.)
           // The target machine is addressed by its def; read the name off it.
-          const dispatched = runtime.dispatchEvent(machine.name, event)
+          // The payload may be a request body the handler parsed, so it is
+          // checked against the machine's schema like any event from outside.
+          const checked = await validateEvent(machine, event as { type: string })
+          if (checked.refusal) {
+            return { committed: false, refusal: checked.refusal } as SendResult<
+              RefusalOf<typeof machine>
+            >
+          }
+          const dispatched = runtime.dispatchEvent(machine.name, checked.event)
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.

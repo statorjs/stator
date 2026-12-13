@@ -260,7 +260,7 @@ describe('client runtime (3b stage 0)', () => {
     assert.deepStrictEqual(seats.send({ type: 'TAKE', n: 1 }), { committed: true })
     assert.deepStrictEqual(seats.send({ type: 'TAKE', n: 5 }), {
       committed: false,
-      refusal: { code: 'full', message: 'Not enough seats.' },
+      refusal: { code: 'full', source: 'guard', message: 'Not enough seats.' },
     })
     // A bare string send and an event the state does not handle: no reason.
     assert.deepStrictEqual(seats.send('RESET'), { committed: false })

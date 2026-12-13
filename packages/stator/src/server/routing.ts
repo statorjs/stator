@@ -3,7 +3,7 @@ import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
-import type { AnyMachineDef, EventOf, PeersMap } from './define-machine.ts'
+import type { AnyMachineDef, EventInputOf, PeersMap } from './define-machine.ts'
 
 /** Machine context passed to a route's render function. Keyed by machine name. */
 export type RouteContext = Record<string, unknown>
@@ -200,7 +200,7 @@ export interface ApiRouteHelpers {
    *  refusal's `code` is typed by the machine's `refusals:` vocabulary. */
   dispatch: <D extends AnyMachineDef>(
     machine: D,
-    event: EventOf<D>,
+    event: EventInputOf<D>,
   ) => Promise<SendResult<RefusalOf<D>>>
   /** Rotate the session id — the fixation defense for privilege changes.
    *  Call on login (state moves to a fresh id; the old id becomes worthless

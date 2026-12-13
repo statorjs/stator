@@ -203,6 +203,7 @@ describe('/__events statuses with refusals', () => {
       committed: false,
       refusal: {
         code: 'duplicate',
+        source: 'guard',
         issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
       },
     })
@@ -386,6 +387,7 @@ describe('API-route dispatch result', () => {
         committed: false,
         refusal: {
           code: 'duplicate',
+          source: 'guard',
           issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
         },
       },

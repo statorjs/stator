@@ -134,6 +134,7 @@ describe('the desk over the wire', () => {
     assert.equal(r.status, 422)
     assert.deepStrictEqual(r.refusal, {
       code: 'duplicate',
+      source: 'guard',
       issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
     })
     assert.match(await page(sid), /Ada/)
@@ -172,6 +173,7 @@ describe('the desk over the wire', () => {
     assert.equal(late.status, 422)
     assert.deepStrictEqual(late.refusal, {
       code: 'full',
+      source: 'guard',
       message: 'Not enough seats are left for a party that size.',
     })
     assert.ok((await page(sid)).includes('sold out'))

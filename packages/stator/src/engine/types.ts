@@ -71,6 +71,14 @@ export interface Refusal<Code extends string = string> {
    *  branches on. `'invalid'` is the conventional code for "the payload is
    *  wrong, see `issues`". */
   code: Code
+  /** What refused. `'guard'`: a guard of the machine called `refuse`.
+   *  `'schema'`: the payload failed the event's schema before the machine was
+   *  asked, and `code` is `'invalid'`. A guard may also say `'invalid'`, so
+   *  this is what tells "the payload is malformed" from "the machine said no".
+   *  Every refusal Stator produces has it. Optional in the type until 4.0, so
+   *  that a refusal written by hand (a test's fixture, a mocked response)
+   *  still typechecks. */
+  source?: 'schema' | 'guard'
   /** A sentence for a person. Optional: a client may own the wording and key
    *  it by `code`. */
   message?: string
@@ -464,9 +472,20 @@ export type StateNameOf<D extends AnyMachineDef> =
 /** The refusal codes a machine declares with `refusals:`, or `string` when it
  *  declares none. Types `refuse`'s code in its guards and `refusal.code` on
  *  every dispatch result addressed to it. */
-export type RefusalOf<D extends AnyMachineDef> = CodesOrString<
-  D extends MachineDef<any, any, any, any, any, infer Rc> ? Rc : string
->
+export type RefusalOf<D extends AnyMachineDef> =
+  | CodesOrString<D extends MachineDef<any, any, any, any, any, infer Rc> ? Rc : string>
+  | SchemaCode<EventOf<D>>
+
+/** `'invalid'` for a machine that declares its events with `events()`: a
+ *  payload that fails its schema is refused with that code, whatever the
+ *  machine's own vocabulary. */
+type SchemaCode<E> = 0 extends 1 & E
+  ? never
+  : E extends unknown
+    ? typeof CHECKED extends keyof E
+      ? 'invalid'
+      : never
+    : never
 
 /** `string` for the `any` an `AnyMachineDef` carries, else the codes. */
 type CodesOrString<Rc> = 0 extends 1 & Rc ? string : Rc

@@ -116,6 +116,48 @@ describe('events(): what a def carries', () => {
     assert.deepEqual([...Copy.serverOnly].sort(), ['HOOK', 'LOADED', 'RESET'])
   })
 
+  it('refuses a chart that names an event the map does not declare', () => {
+    const define = (extra: object) =>
+      defineMachine({
+        name: 'Gappy',
+        lifecycle: 'session',
+        events: events({ GO: null }),
+        context: {},
+        initial: 'a',
+        states: { a: { on: { GO: () => {} } } },
+        ...extra,
+      })
+    assert.doesNotThrow(() => define({}))
+    // Each of these gets past the types only with a cast or as a plain string.
+    assert.throws(
+      () => define({ states: { a: { on: { GO: () => {}, STOP: () => {}, AGAIN: () => {} } } } }),
+      /machine "Gappy" names "AGAIN", "STOP" but its events\(\) map does not declare them/,
+    )
+    assert.throws(() => define({ on: { RESET: () => {} } }), /names "RESET" .* declare it/)
+    assert.throws(
+      () => define({ states: { a: { after: [{ delay: 1, send: { type: 'TICK' } }] } } }),
+      /names "TICK"/,
+    )
+    assert.throws(
+      () => define({ subscribes: [{ from: Counter, event: 'x', dispatch: 'HEARD' }] }),
+      /names "HEARD"/,
+    )
+    assert.throws(() => define({ serverOnly: ['DONE'] }), /names "DONE"/)
+  })
+
+  it('does not check a machine whose map was taken out, as an island bundle’s is', () => {
+    assert.doesNotThrow(() =>
+      defineMachine({
+        name: 'Stripped',
+        lifecycle: 'session',
+        events: events(),
+        context: {},
+        initial: 'a',
+        states: { a: { on: { GO: () => {} } as never } },
+      }),
+    )
+  })
+
   it('is never validated by the engine', () => {
     const actor = createActor(Counter)
     actor.send({ type: 'ADD', by: 2 })

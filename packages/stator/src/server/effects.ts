@@ -1,5 +1,5 @@
 import type { AnyMachineDef, EffectInvocation, EventObject } from '../engine/index.ts'
-import { dispatchToApp } from './app-dispatch.ts'
+import { sendToApp } from './app-dispatch.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import { CLAIMS_KEY } from './session.ts'
@@ -65,7 +65,7 @@ export function abortEntryEffects(scope: string, machineName: string, stateKey: 
  * Install the APP-plane effect scheduler on a MachineStore (injected
  * post-construction — see MachineStore.setAppEffectScheduler). App
  * completions are simpler than session ones: the actor is long-lived and
- * in-process, so the completion goes through `dispatchToApp` — atomic send,
+ * in-process, so the completion goes through `sendToApp` — atomic send,
  * persist opted-in machines, fan out. No lock involved.
  *
  * `createApp` and the dev server call this; a hand-rolled server that
@@ -125,7 +125,7 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
-      const result = await dispatchToApp(store, def as AnyMachineDef, completion as never)
+      const result = await sendToApp(store, def as AnyMachineDef, completion)
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {

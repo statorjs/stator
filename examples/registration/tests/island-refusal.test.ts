@@ -71,6 +71,7 @@ describe("the form's dispatch() against the real desk", () => {
       patchCount: 0,
       refusal: {
         code: 'duplicate',
+        source: 'guard',
         issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
       },
     })
