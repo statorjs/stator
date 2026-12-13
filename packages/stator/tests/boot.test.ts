@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { discoverBoot, runBoot } from '../src/server/boot.ts'
 import { createApp } from '../src/server/create-app.ts'
+import { presence } from '../src/server/presence.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const bootDir = resolve(here, 'fixtures/boot')
@@ -29,6 +30,7 @@ describe('runBoot', () => {
     const teardown = await runBoot(undefined, {
       dispatchToApp: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
+      presence,
     })
     assert.equal(teardown, undefined)
   })
@@ -42,6 +44,7 @@ describe('runBoot', () => {
         return { committed: true }
       },
       config: { trustedOrigins: [], sameSite: 'Lax' },
+      presence,
     })
     assert.deepStrictEqual(seen, ['BootCounter:BUMP', 'BootCounter:BUMP', 'BootCounter:BUMP'])
     assert.equal(typeof teardown, 'function')
@@ -53,6 +56,7 @@ describe('runBoot', () => {
     const teardown = await runBoot(def, {
       dispatchToApp: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
+      presence,
     })
     assert.equal(teardown, undefined)
   })
@@ -73,6 +77,7 @@ describe('boot end-to-end through a real app', () => {
     await runBoot(def, {
       dispatchToApp: app.dispatchToApp,
       config: { trustedOrigins: [], sameSite: 'Lax' },
+      presence,
     })
 
     const after = await (await app.fetch(new Request('http://localhost/count'))).text()

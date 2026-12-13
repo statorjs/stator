@@ -684,6 +684,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         sessionId,
         clientId: c.req.query('client'),
         routeKey,
+        pattern: matched.route.urlPath,
         route,
         request,
         runtime,

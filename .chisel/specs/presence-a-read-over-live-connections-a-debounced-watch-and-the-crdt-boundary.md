@@ -2,7 +2,7 @@
 title: 'Presence: a read over live connections, a debounced watch, and the CRDT boundary'
 status: draft
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-13
 area: runtime
 ---
 
@@ -401,7 +401,7 @@ A client island owns the document and its transport. Stator owns who may open it
 
 ## Implementation Notes
 
-(Not yet implemented.) Proposed breakdown. PRs 1 and 2 are framework; 3 and 4 are examples and can run in parallel once 2 is on a branch; 5 is docs.
+**Built so far: `presence.sessions()` alone** (see the 2026-12-13 decision record). `watch`, the grace period, `read`, both examples and the guide are not built. The breakdown below is the original proposal; of PR 1, only `sessions` and its wiring exist. PRs 1 and 2 are framework; 3 and 4 are examples and can run in parallel once 2 is on a branch; 5 is docs.
 
 - **PR 1, framework, M. The read.** `server/sse.ts`: `urlPath` on `Connection` and `ConnectionInit`, internal `liveConnections()`. `server/http.ts`: pass `matched.route.urlPath` in the `/__sse` handler's `registerConnection` call (one line). New `server/presence.ts`: types, `createPresence(store)`, `sessions`, `read`. `server/boot.ts`: `presence` on `BootContext`. `server/create-app.ts`: construct, pass to `runBoot`, expose `StatorApp.presence`. `server/dev.ts`: `DevApp` is its own interface with its own `dispatchToApp` that closes over the current store across rebuilds; `presence` is added the same way (and wherever `dev-native.ts` runs boot). `server/index.ts`: export the types. Tests: new `tests/presence.test.ts` (two tabs are one entry with `connections: 2`; route and params filters; a closed connection is gone on the next call; `read` returns current state after a dispatch from another runtime, `undefined` for a session with no snapshot, fires no entry effect and persists nothing); `tests/boot.test.ts` (context carries `presence`); `tests/server-barrels.test.ts` (new exports); existing `tests/sse.test.ts` fixtures gain `urlPath` (11 `registerConnection` call sites). Changeset: minor.
 - **PR 2, framework, M. The watch.** `server/sse.ts`: internal `onRegistryChange`, the rotate/clear flag from `closeSessionConnections`. `server/presence.ts`: `departed`, `derive`, `watch`, timers. Tests in `tests/presence.test.ts` with fake timers: initial call; arrival is immediate; second tab is silent; close then reopen inside grace is silent; departure fires once after grace with the entry gone; in-grace entries report `connections: 0`; rotate/clear skips grace; listener rejection is logged and the watch survives; overlapping changes collapse to one follow-up; stop function stops; shutdown (`closeLiveConnections`) leaves no timers.
@@ -415,3 +415,10 @@ Sequencing note: nothing is released until the two logs are adjudicated. PRs 1 t
 ## Decision record (2026-11-22, Tony)
 
 Parked, with `planning-poker`. The feature needs further evidence before any of it is built: its motivation was the July gap-analysis thought experiment and an example that does not exist, and no app has stepped outside the framework for it. If evidence arrives, the smallest piece is the registry read alone (`presence.sessions()`); the watch, the grace period and `presence.read` are conveniences on top of it. The CRDT boundary section stands as written.
+
+## Decision record (2026-12-13, Tony)
+
+- **The read is built by itself.** The evidence arrived: an app that refreshes its data sources on a loop and wants the fast rate only for the views someone has open. Its demand is keyed by route, so `presence.sessions()` covers it with a poll in `boot.ts`, and neither `read` (a session's machine state) nor `watch` is needed.
+- **Raw connect and disconnect callbacks were considered again and turned down**, for the reasons under "`watch` delivers state, not edges": the app would keep a count that drifts on a crash or a missed disconnect, and would have to debounce refreshes, hidden tabs and second tabs itself.
+- **`watch` was offered as the push form and declined for now**, in favour of the smaller surface. The cost accepted: a newly opened view is seen on the next poll tick, not at once.
+- **What shipped, against the design above:** `Presence` has `sessions(filter?)` only; `PresenceEntry.connections` is never 0, since there is no grace period; the pattern is stored on a connection as `pattern` (not `urlPath`); `presence` is one module-level object over the registry, on `BootContext` and `StatorApp`. `DevApp` does not carry it. Documented in `reference/server.md` and `recipes/startup-and-background-work.md`; there is no `guides/presence.md` yet.

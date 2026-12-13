@@ -16,6 +16,7 @@ import { type ImageTransformer, resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
 import { MachineStore } from './machine-store.ts'
 import { discoverMiddleware } from './middleware.ts'
+import { type Presence, presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { setSessionSameSite } from './session.ts'
@@ -191,6 +192,9 @@ export interface StatorApp {
     machine: D,
     event: EventOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
+  /** Which sessions have a live page open right now, and on which route: the
+   *  same read `boot.ts` gets. */
+  presence: Presence
   /** Break-glass: the raw Hono app. The unsupported paved-road exit — for
    *  sub-app mounts / protocol upgrades the framework surface doesn't cover.
    *  Mutate before `listen`. */
@@ -304,6 +308,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
             // `app.fetch` never trigger it.
             const teardown: BootTeardown | undefined = await runBoot(bootDef, {
               dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+              presence,
               config: {
                 origin: resolved.origin,
                 trustedOrigins: resolved.trustedOrigins ?? [],
@@ -343,6 +348,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     fetch: (request: Request) => app.fetch(request),
     store,
     dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+    presence,
     hono: app,
   }
 }

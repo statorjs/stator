@@ -57,6 +57,29 @@ expect(fleet.getSnapshot().value).toEqual(['idle'])  // guard-dropped while idle
 
 Env is ambient — read `process.env.MY_KEY` directly (`.env` is loaded before boot runs). Pass `config` when you need the framework's own settings (`config.origin` for outbound URLs).
 
+## Work only for what someone is watching
+
+A poll that refreshes everything at one rate does work nobody sees. `presence.sessions()` says which live pages are open right now, so the loop can refresh what is being watched often and the rest rarely:
+
+```ts
+// boot.ts
+export default defineBoot(({ dispatchToApp, presence }) => {
+  let tick = 0
+  const timer = setInterval(async () => {
+    const watched = new Set((await presence.sessions()).map((p) => p.route))
+    const all = ++tick % 60 === 0 // everything, once a minute
+    for (const source of SOURCES) {
+      if (all || watched.has(source.route)) {
+        await dispatchToApp(Feeds, { type: 'REFRESH', source: source.id })
+      }
+    }
+  }, 1000)
+  return () => clearInterval(timer)
+})
+```
+
+`route` is the route's pattern (`/r/:id`), and `params` holds the values for the page that is open, so a loop can also work per item. The set is read from the live connections on each tick: when the last viewer leaves, the route drops out by the next tick and there is no count to keep. Only `live: true` pages are present, and it covers this process's connections only.
+
 ## When *not* to reach for it
 
 `boot.ts` is for sources that run regardless of viewers. If your data is **viewer-driven**, there are better tools:

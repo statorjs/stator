@@ -39,6 +39,7 @@ import { logger, setLogLevel } from './logger.ts'
 import { codeHashOf, codeInputsOf } from './machine-hash.ts'
 import { MachineStore } from './machine-store.ts'
 import { discoverMiddleware } from './middleware.ts'
+import { presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { discoverRoutes } from './route-discovery.ts'
@@ -643,6 +644,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
               })
               const teardown: BootTeardown | undefined = await runBoot(bootDef, {
                 dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+                presence,
                 config: {
                   origin: resolved.origin,
                   trustedOrigins: resolved.trustedOrigins ?? [],
