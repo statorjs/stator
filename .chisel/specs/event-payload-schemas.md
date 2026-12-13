@@ -2,7 +2,7 @@
 title: Event payload schemas
 status: draft
 created: 2026-11-22
-updated: 2026-12-12
+updated: 2026-12-13
 area: engine
 ---
 
@@ -109,35 +109,62 @@ This is what separates the marker from the rejected `unchecked`: the hole `unche
 
 The cost: converting a machine with twenty events is one edit, not twenty. Accepted.
 
-**`events()` is a helper, not a new shape for the `events:` key.** It returns a value typed as the event union, so `defineMachine` infers `E` from `events?: E` exactly as it does from `{} as DeskEvents`. At runtime the value carries the map under a symbol; `defineMachine` reads it into `def.schemas`. In 3.x `{} as E` remains valid: `def.schemas` is `undefined` and nothing is validated.
+**`events()` is a helper, not a new shape for the `events:` key.** It returns a value typed as the event union, so `defineMachine` infers `E` from `events?: E` exactly as it does from `{} as DeskEvents`. At runtime the value carries the map under a symbol; `defineMachine` reads it into `def.events`. In 3.x `{} as E` remains valid: `def.events` is `undefined` and nothing is validated.
 
 ```ts
 // engine/events.ts
-type Entry = StandardSchemaV1<unknown, Record<string, unknown>> | ServerOnly<unknown> | null
+type PayloadSchema = StandardSchemaV1<unknown, object>
+type EventEntry = PayloadSchema | ServerOnly<object, unknown> | null
 
-export function serverOnly<T extends Record<string, unknown> = {}>(): ServerOnly<T>
-export function serverOnly<S extends StandardSchemaV1<unknown, Record<string, unknown>>>(schema: S): ServerOnly<OutputOf<S>, InputOf<S>>
+export function serverOnly<T extends object = {}>(): ServerOnly<T>
+export function serverOnly<S extends PayloadSchema>(schema: S): ServerOnly<OutputOf<S>, InputOf<S>>
 
-export function events<const M extends Record<string, Entry>>(map: M): EventsOf<M>
+export function events<const M extends Record<string, EventEntry>>(map?: M): EventsOf<M>
 
 type EventsOf<M> = {
   [K in keyof M & string]: Simplify<
-    { type: K } & OutputOf<M[K]> & { readonly [CHECKED]?: InputOf<M[K]> }
+    { type: K } & OutputOf<M[K]> & { readonly [CHECKED]?: Brand<K, InputOf<M[K]>, OutputOf<M[K]>> }
   >
 }[keyof M & string]
+
+// SameAsOutput when the two types are identical, else `{ type: K } & In`.
+type Brand<K, In, Out> = Same<In, Out> extends true ? SameAsOutput : Simplify<{ type: K } & In>
 ```
 
-`OutputOf` and `InputOf` read `~standard.types.output` and `.input`; for `null` both are `{}`. For `serverOnly<T>()` both are `T`, and for `serverOnly(schema)` they are the schema's. `defineMachine` adds every type marked `serverOnly` in the map to the def's `serverOnly` set.
+`OutputOf` and `InputOf` read `~standard.types.output` and `.input`; for `null` both are `{}`. For `serverOnly<T>()` both are `T`, and for `serverOnly(schema)` they are the schema's. `defineMachine` adds every type marked `serverOnly` in the map to the def's `serverOnly` set. The output is constrained to `object`, not `Record<string, unknown>`, which an interface does not satisfy.
 
 ```ts
 // engine/types.ts
+export interface EventDef {
+  /** The payload's schema, or null when there is none to run: the event has
+   *  no payload, or it was declared with `serverOnly<T>()`. */
+  schema: StandardSchemaV1 | null
+  /** false for an event declared `null`, which a door reduces to `{ type }`. */
+  payload: boolean
+  /** 'server': the browser may not send it (marked in the map, or in the list). */
+  trust: 'client' | 'server'
+}
+
 export interface MachineDef<…> {
   …
-  /** Event type → payload schema (null = no payload). Undefined when the machine
+  /** Event type → what the machine declared for it. Undefined when the machine
    *  declares its events as a type only (`{} as E`, 3.x) or is a client `machine()`. */
-  schemas?: Readonly<Record<string, StandardSchemaV1 | null>>
+  events?: Readonly<Record<string, EventDef>>
 }
 ```
+
+Each event is an object so that what is known about it can grow (a label, a description, a risk level, a schema version or `$id`) without the def changing shape again; 3.2 stores the three facts a door needs. The four ways to declare an event:
+
+| Map entry | `schema` | `payload` | `trust` |
+|---|---|---|---|
+| a schema | the schema | `true` | `client` |
+| `null` | `null` | `false` | `client` |
+| `serverOnly<T>()` | `null` | `true` | `server` |
+| `serverOnly(schema)` | the schema | `true` | `server` |
+
+`payload` is there because `schema: null` alone cannot tell an event with no payload from a `serverOnly<T>()` event, and a door strips the first and passes the second through. A type named in the `serverOnly` list is `trust: 'server'` whatever its entry. A def spread back into `defineMachine` (`{ ...Base, name }`) brings its record under the `events` key, and `defineMachine` copies it.
+
+**An effect's return annotation needs the union by name.** With a hand-written union the annotation is `Promise<DeskEvents | null>`. With a map the union is inferred, so the map is hoisted and named: `const DeskEvents = events({…})`, `type DeskEvent = typeof DeskEvents`, `events: DeskEvents`. A machine with no effect or entry effect can keep the map inline. `EventOf<typeof Desk>` cannot be used inside `Desk`'s own definition.
 
 `describeMachine` (`engine/describe.ts`) gains `declared: string[] | null`: the map's keys, or `null` when there is no map.
 
@@ -152,9 +179,11 @@ So there are two types per event, and they differ whenever a schema transforms, 
 - handlers, effects' completions, emit payloads and `EventOf<D>` use the **output**. That is `E`, unchanged in meaning;
 - everything that hands an event in from outside uses the **input**: `BrowserEventOf<D>` (island `dispatch`, template `send`; `engine/types.ts:339`, `template/types.ts:18`), API-route `dispatch` (`server/routing.ts:147`), `dispatchToApp` and its bound forms (`server/app-dispatch.ts:20`, `create-app.ts:183`, `boot.ts:28`, `dev.ts:93`, `dev-native.ts:76`). These read a new `EventInputOf<D>`.
 
-The input type rides on each union member as an optional property under a unique symbol (`CHECKED` above). It is invisible in handlers (optional, symbol-keyed), survives `Extract<E, { type: K }>` in `OnMap`, and needs no new type parameter on `MachineDef`. `EventInputOf<D>` maps each member to `{ type } & input` when the brand is present and leaves the member alone otherwise (a `{} as E` machine, a client machine). The brand is also what tells a union made by `events()` from a hand-written one at the type level, which the 4.0 cutover uses.
+The input type rides on each union member as an optional property under a unique symbol (`CHECKED` above). It does not appear in a handler's completions or in anything that reads string keys (optional, symbol-keyed), survives `Extract<E, { type: K }>` in `OnMap`, and needs no new type parameter on `MachineDef`. `EventInputOf<D>` maps each member to its input when the brand is present and leaves the member alone otherwise (a `{} as E` machine, a client machine). The brand is also what tells a union made by `events()` from a hand-written one at the type level, which the 4.0 cutover uses.
 
-With no built-in validator, every schema is a vendor schema and transforms are ordinary, so the brand is not optional polish. It is spiked first (Open Questions); the fallback is "input must equal output in 3.2".
+The brand is visible in one place, a hover: each member shows a `readonly [CHECKED]?:` line. Where a schema's input and output are the same type, which is most schemas, that line holds the name `SameAsOutput` and not a second copy of the payload. A member whose schema transforms or defaults shows its input there in full.
+
+With no built-in validator, every schema is a vendor schema and transforms are ordinary, so the brand is not optional polish. It was spiked first and held (`tests/event-schemas.test-d.ts`; also checked against Zod 3.25 schemas with a transform, a coercion, a default and a discriminated union, which is the one real validator in the workspace until Valibot arrives in PR 4).
 
 **Parse once, at the door.** An event from outside is parsed; an event the engine raises is already an output and is not parsed again (a string-to-`Date` transform would fail on its own output).
 
@@ -186,11 +215,14 @@ export async function validateEvent(
 ): Promise<{ event: EventObject } | { refusal: Refusal }>
 ```
 
-- `def.schemas` is `undefined` (3.x, `{} as E`): returns the event as given.
+- `def.events` is `undefined` (3.x, `{} as E`): returns the event as given.
 - The map has no entry for the type: throws, naming the machine and the event. The types make this unreachable (`on` keys are typed against the map's union), so reaching it is a cast or plain JavaScript, not a request to refuse.
-- `null`: returns `{ type }`.
+- `payload: false` (declared `null`): returns `{ type }`.
+- `payload: true` with no schema (a `serverOnly<T>()` event): returns the event as given.
 - A schema: `validate(rest)` on the event without `type`, awaited (Standard Schema allows a promise). Success returns `{ ...value, type }`, `type` last so a schema cannot rename the event. A success value that is not a plain object is a thrown error naming the machine and event (a schema bug, not a refusal).
 - Failure returns `{ code: 'invalid', issues }`: each Standard Schema issue becomes `{ path, message }` with path segments flattened (`{ key }` → `key`, symbols → `String`), capped at 32 issues.
+
+**A refusal says where it came from.** `Refusal` gains `source: 'schema' | 'guard'`. A guard can call `refuse('invalid')`, the same code a schema failure carries, and a client has to tell "the payload is malformed" from "the machine said no". The door sets `'schema'`; the engine sets `'guard'` on what `refuse` records. The app's `code` vocabulary is untouched. Added in PR 2 with the doors.
 
 The function does not read `events.schemas`. The config key governs the report and the 4.0 boot check, never what a door does with a request.
 
@@ -271,7 +303,7 @@ What the island bundler does today (`build/islands-esbuild.ts:128-187`, `build/m
 
 - *What is removed.* The argument of each call to `events` (the binding imported from `@statorjs/stator/machine`, under any alias or as a namespace member, found the way `bringsDefineMachine` finds `defineMachine`). `events({ REGISTER: v.object({…}), CLOSE: null })` becomes `events()`. Only the argument expression is deleted. No declaration and no import is touched by the rewrite.
 - *What goes with it.* The bundler's own tree-shaking then drops what nothing references: the `import * as v from 'valibot'` when no other code in the bundle uses it, and a module-level `const Register = v.object({…})` that only the map referenced. The first needs the validator's package to be marked side-effect free; the second needs its constructors to be marked pure. Valibot does both. For another vendor the inline map always goes, because Stator deletes it, and a hoisted `const` may stay. The docs write schemas inline in the map or in a shared module for this reason.
-- *What the browser def has.* `events()` with no argument returns an empty carrier, so `def.schemas` is `{}`. Nothing in the browser reads it: the engine never validates, and `use()` builds an actor from states and context.
+- *What the browser def has.* `events()` with no argument returns an empty carrier, so `def.events` is `{}`. Nothing in the browser reads it: the engine never validates, and `use()` builds an actor from states and context.
 - *How the client still gets the event types.* It never had them at runtime. `use(Cart).send(…)` is typed by `EventOf<typeof Cart>` from the unrewritten source, checked by `stator check` and the editor before any bundling. The rewrite runs on what esbuild loads, after types have done their work.
 - *Where it applies.* App islands in `stator dev` and `stator build` alike (one bundler). A machine in a package is rewritten the same way when the app's bundler resolves it, since the rule keys on the resolved file. `build:lib` leaves a `use()`d machine import for the consuming app to bundle (`build/lib-client.ts:19-27`), so it needs no change; a test confirms it.
 
@@ -280,7 +312,7 @@ What the island bundler does today (`build/islands-esbuild.ts:128-187`, `build/m
 - The schema lives in a shared module (`lib/rules.ts`, where the registration starter keeps its rule functions today) and both the machine and the island import it. The island's import is its own; the rewrite never sees it.
 - Or the machine module exports it (`export const Register = v.object({…})`, used in the map as `REGISTER: Register`) and the island imports `{ Register }` from the machine module. That is a named export read as a value, so the module is bundled as code; the rewrite removes the map's argument, and the `Register` declaration stays because the island references it.
 - In both cases the island runs the schema itself (`v.safeParse(Register, fields)`), and the validator is in the bundle because the author put it there. This is where a brought Zod costs its full weight and Valibot costs the functions used.
-- `Machine.schemas` is not a way to reach a schema from an island: in a bundle it is absent (a stub) or empty (stripped). `machineImportUse` reports a read of `.schemas` on a machine import in an island script as an error at its line, saying to import the schema by name. `stator check` already runs that analysis without bundling (`islandMachineErrors`), so the mistake is caught there, in the dev overlay and at build.
+- `Machine.events` is not a way to reach a schema from an island: in a bundle it is absent (a stub) or empty (stripped). `machineImportUse` reports a read of `.events` on a machine import in an island script as an error at its line, saying to import the schema by name. `stator check` already runs that analysis without bundling (`islandMachineErrors`), so the mistake is caught there, in the dev overlay and at build.
 
 **What the strip does not do.** It does not remove a schema that other code in the machine module uses (a guard that calls `v.safeParse` on it), and it does not touch client `machine()` machines, which have no map.
 
@@ -303,7 +335,7 @@ To settle in the PR, because none of this is prototyped: the two measurements sh
 
 ### JSON Schema for agent tools
 
-Brief, because the feature is deferred. A tool list reads one schema per key from `def.schemas`. Its JSON Schema comes from the vendor's Standard JSON Schema support, `schema['~standard'].jsonSchema`, when the vendor provides it. Stator guarantees nothing: a schema without it yields `{}` (the agent-tools spec's existing rule for an unschematizable member), and `null` is `{ type: 'object' }`. Zod 4.2+ and ArkType 2.1.28+ implement the interface on the schema; Valibot provides it through `toStandardJsonSchema()` in `@valibot/to-json-schema` (the export exists in 1.8.0). Whether a Valibot app wraps its schemas or the tools pass does is [[agent-tools-from-the-state-graph-the-webmcp-skin]]'s question. 3.2 builds nothing for this beyond `def.schemas`.
+Brief, because the feature is deferred. A tool list reads one schema per key from `def.events`. Its JSON Schema comes from the vendor's Standard JSON Schema support, `schema['~standard'].jsonSchema`, when the vendor provides it. Stator guarantees nothing: a schema without it yields `{}` (the agent-tools spec's existing rule for an unschematizable member), and `null` is `{ type: 'object' }`. Zod 4.2+ and ArkType 2.1.28+ implement the interface on the schema; Valibot provides it through `toStandardJsonSchema()` in `@valibot/to-json-schema` (the export exists in 1.8.0). Whether a Valibot app wraps its schemas or the tools pass does is [[agent-tools-from-the-state-graph-the-webmcp-skin]]'s question. 3.2 builds nothing for this beyond `def.events`.
 
 ### The requirement: 3.2 to 4.0
 
@@ -341,8 +373,8 @@ export function eventsWithoutSchema(defs: readonly AnyMachineDef[]): Array<{ mac
 For each def:
 
 1. `known` = the event types the def names as data: every key of every state's `on` and of the machine-level `on` (this is `describeMachine(def).events`, the same set `/__events` already uses for its "handles no event" 400, `http.ts:45-53`), plus each `after` entry's `send.type`, each `subscribes` entry's `dispatch` type, and each `serverOnly` name.
-2. If `def.schemas` is `undefined`, the machine declares its events as a type only: every type in `known` is listed, under one line that names the machine and says to move it to `events()`.
-3. Otherwise the list is `known` minus the keys of `def.schemas`.
+2. If `def.events` is `undefined`, the machine declares its events as a type only: every type in `known` is listed, under one line that names the machine and says to move it to `events()`.
+3. Otherwise the list is `known` minus the keys of `def.events`.
 4. A machine with nothing listed is left out. Output is one line per machine with its event types, sorted, and a count.
 
 For a machine that uses `events()`, step 3 is nearly always empty: `on` keys, `after` sends and `serverOnly` are typed against the map's union, so a missing entry is already a compile error. The one untyped source is a `subscribes` entry's `dispatch`, which is a plain string (`engine/types.ts:265`); a delivery name with no entry and no handler shows up here and nowhere else. In practice the 3.x list is "machines still on `{} as E`, with the events each will need to declare", and at 4.0 the same function is the runtime backstop for what a cast, a JavaScript machine or a `subscribes` typo slips past the types.
@@ -373,7 +405,7 @@ For a machine that uses `events()`, step 3 is nearly always empty: `on` keys, `a
 |---|---|
 | Standard Schema types | `packages/stator/src/engine/standard-schema.ts` (new, types only) |
 | `events`, `serverOnly`, `EventsOf`, the brand | `packages/stator/src/engine/events.ts` (new), `engine/index.ts` |
-| `def.schemas`, `EventInputOf`, `BrowserEventOf` | `engine/types.ts`, `engine/define-machine.ts` |
+| `def.events`, `EventDef`, `EventInputOf`, `BrowserEventOf` | `engine/types.ts`, `engine/define-machine.ts` |
 | `declared` on the description | `engine/describe.ts` |
 | `validateEvent` | `packages/stator/src/server/validate-event.ts` (new) |
 | the three doors | `server/http.ts`, `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts`, `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts`, `server/effects.ts`, `server/timers.ts` |
@@ -409,26 +441,25 @@ There is no `src/schema/`, no `exports["./schema"]`, no change to `BROWSER_SAFE`
 
 ## Open Questions
 
-- **Does the brand hold up?** The input type as an optional symbol-keyed property on each member needs a type-test spike before anything else is built: `Extract` in `OnMap`, effect return annotations, emit payload selectors, the template `send` typing in `template/types.ts`, and hover output. Fallback: input must equal output in 3.2.
 - **What do `warn` and `off` mean at 4.0?** The record keeps them as switches and also removes `{} as E`. As specified, the switch governs the build and boot check only, and the type removal is unconditional, so a 4.0 app set to `off` can still boot a machine that no longer typechecks. If the switches are meant to let an app upgrade to 4.0 first and migrate after, the type has to keep accepting `{} as E` under a deprecation; if not, `off` at 4.0 does almost nothing. Needs a decision before the 4.0 PR, not before 3.2.
 - **Does the `serverOnly` list go at 4.0?** Once every machine declares its events in the map, the `serverOnly` marker says everything the list does, next to the event it is about. Removing the list is one more cutover for the 4.0 ledger; keeping it costs two spellings of one thing. Recommended: deprecate the list in 3.2 for machines that use `events()`, remove it at 4.0. Needs a decision before the 4.0 PR.
 - **How `stator build` and `stator check` enforce the requirement at 4.0**: by importing every machine module, or by a static read of the `events()` call (under "The requirement"). Needs a decision before the 4.0 PR, not before 3.2.
 - **Client-side reuse.** An island that runs a schema before submit gets the vendor's issue shape, not the 3.1 `RefusalIssue` shape. A small vendor-neutral helper over `~standard.validate` (`issuesOf(schema, value)`) may be wanted in `@statorjs/stator/client`; wait for the starter to show it.
 - **Descriptions for agent tools** on a map (JSDoc on keys, read by a small AST pass, or the vendor's own metadata). Belongs to the agent-tools spec.
-- **Server-template forms** (`on:submit` collecting `FormData` into a schema'd event). FormData is all strings; a vendor schema can coerce (`v.pipe(v.string(), v.transform(Number), …)`), which is the input/output split doing its job. Showing issues without an island is the open part. See the same question in [[refused-dispatch-reasons]].
+- **Server-template forms** (`on:submit` collecting `FormData` into a schema'd event). FormData is all strings. Decided 2026-12-13: the event's schema is the canonical contract (`seats` is a number), and turning form strings into it is the form door's job, so a coercing schema is never the one an event declares for the sake of a form. How the door decodes is open: a per-event decoder that runs before the schema (works with any validator), or a generic one driven by the schema's JSON Schema where the vendor exports it. Showing issues without an island is also open. See the same question in [[refused-dispatch-reasons]].
 - **The event gate is by event type, not by (machine, type).** `build/offered-events.ts` lists the types a route's UI sends, and `/__events` accepts any session machine by name that handles an offered type. Tightening it is separate roadmap work, recorded in ROADMAP, and nothing here depends on it.
 
 ## Implementation Notes
 
 Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Refusal` type, the envelope field and its 422), which shipped in 3.1.0, so nothing here is blocked. Line references into `server/http.ts` and `server/machine-hash.ts` were rechecked at 3.1.0 on 2026-12-10; the others are as read on 2026-11-22 and need a second look as each PR starts.
 
-**PR 1 — types and the carrier (M).** `engine/standard-schema.ts`, `engine/events.ts` (`events`, `serverOnly`), `engine/types.ts` (`schemas`, `EventInputOf`, `BrowserEventOf`), `engine/define-machine.ts` (read the carrier; fold the map's `serverOnly` types into the def's set), `engine/describe.ts` (`declared`), `engine/index.ts`. Starts with the brand spike. Tests: `tests/event-schemas.test-d.ts` (inference from a map; `null`; `serverOnly<T>()` and `serverOnly(schema)`; input vs output with a transforming fake schema; `OnMap` narrowing; effect completion typing; `{} as E` unchanged; a client `machine()` unchanged), `tests/engine.test.ts` (`def.schemas` populated, `undefined` without a map; a `serverOnly` entry is in `def.serverOnly`; the engine never calls `validate`), `tests/describe-machine.test.ts`, `tests/engine-hash.test.ts` (the pinned input list gains `engine/events.ts`). Changeset: minor; engine hash moves, sessions reset once.
+**PR 1 — types and the carrier (M). Built.** `engine/standard-schema.ts`, `engine/events.ts` (`events`, `serverOnly`), `engine/types.ts` (`events`, `EventDef`, `EventInputOf`, `BrowserEventOf`), `engine/define-machine.ts` (read the carrier; fold the map's `serverOnly` types into the def's set), `engine/describe.ts` (`declared`), `engine/index.ts`. Starts with the brand spike. Tests: `tests/event-schemas.test-d.ts` (inference from a map; `null`; `serverOnly<T>()` and `serverOnly(schema)`; input vs output with a transforming fake schema; `OnMap` narrowing; effect completion typing; `{} as E` unchanged; a client `machine()` unchanged), `tests/event-schemas.test.ts` (`def.events` populated, `undefined` without a map; a `serverOnly` entry is in `def.serverOnly`; the engine never calls `validate`), `tests/describe-machine.test.ts`, `tests/engine-hash.test.ts` (the pinned input list gains `engine/events.ts`). Changeset: minor; engine hash moves, sessions reset once.
 
-**PR 2 — the three doors (M).** `server/validate-event.ts`, `server/http.ts` (the call site; the hand-written envelope check replacing `eventSchema` and the `zod` import, dependency left in `package.json`), `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts` (an internal unvalidated entry for `effects.ts` and `timers.ts`), `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts` (the bound `dispatchToApp` types), `server/effects.ts`, `server/timers.ts`, `WIRE.md`. Tests: `tests/event-schemas-wire.test.ts` (invalid → 422 with the envelope, `refusal.code === 'invalid'`, issues, and the actor's commit count unchanged; valid → output reaches the guard with extra keys gone; `null` drops every key but `type`; an unoffered or `serverOnly` event gets its 403 with no issues, whether it is named in the list or marked in the map; a fake with an async `validate`; the issue cap; a type missing from a present map throws), `tests/http.test.ts` and `tests/http-hardening.test.ts` (each malformed-envelope case keeps its 400 under the hand-written check; a machine with no map answers byte-identically to 3.1), `tests/runtime-dispatch.test.ts` (API route), `tests/app-machine-events.test.ts` (`dispatchToApp` validates, a `serverOnly(schema)` event included, and passes a `serverOnly<T>()` event through; an effect completion and an `after` send with a transforming schema are not re-parsed), `tests/events-idempotency.test.ts` (a schema refusal is not recorded and a retry answers the same 422).
+**PR 2 — the three doors (M).** A refusal says where it came from (`source`, under "At the wire"). `server/validate-event.ts`, `server/http.ts` (the call site; the hand-written envelope check replacing `eventSchema` and the `zod` import, dependency left in `package.json`), `server/api-route.ts`, `server/routing.ts`, `server/app-dispatch.ts` (an internal unvalidated entry for `effects.ts` and `timers.ts`), `server/create-app.ts`, `server/boot.ts`, `server/dev.ts`, `server/dev-native.ts` (the bound `dispatchToApp` types), `server/effects.ts`, `server/timers.ts`, `WIRE.md`. Tests: `tests/event-schemas-wire.test.ts` (invalid → 422 with the envelope, `refusal.code === 'invalid'`, issues, and the actor's commit count unchanged; valid → output reaches the guard with extra keys gone; `null` drops every key but `type`; an unoffered or `serverOnly` event gets its 403 with no issues, whether it is named in the list or marked in the map; a fake with an async `validate`; the issue cap; a type missing from a present map throws), `tests/http.test.ts` and `tests/http-hardening.test.ts` (each malformed-envelope case keeps its 400 under the hand-written check; a machine with no map answers byte-identically to 3.1), `tests/runtime-dispatch.test.ts` (API route), `tests/app-machine-events.test.ts` (`dispatchToApp` validates, a `serverOnly(schema)` event included, and passes a `serverOnly<T>()` event through; an effect completion and an `after` send with a transforming schema are not re-parsed), `tests/events-idempotency.test.ts` (a schema refusal is not recorded and a retry answers the same 422).
 
 **PR 3 — report and config (S).** `server/event-schema-report.ts`, `config.ts`, `server/dev-native.ts` (at boot and on a changed list), `server/create-app.ts` (`require` throws). `build/build.ts` is not touched. Tests: `tests/event-schema-report.test.ts` (a `{} as E` machine lists its handled, `after`, `subscribes` and `serverOnly` types; a mapped machine lists nothing; a mapped machine with a cast-in handler lists that type; a machine with no events is left out; app and session machines alike), `tests/build.test.ts` (the build prints nothing about schemas in any mode and imports no machine for it), `tests/dev-native.test.ts`, `tests/check.test.ts` (`check` prints nothing about schemas and imports no machine).
 
-**PR 4 — the strip, for islands and for the hash (M).** `build/islands-esbuild.ts` (the `onLoad` rewrite for machine modules in the `file` namespace), `build/machines.ts` (locating `events(…)` calls by import; the `.schemas` read error in `machineImportUse`). `packages/stator/package.json` gains `valibot` under `devDependencies`. Tests beside `tests/island-machine-leaks.test.ts` and `tests/island-machine-use.test.ts`: a dispatch-only island contains no schema source and no Valibot; a `use()`d machine with an inline map contains neither and still runs its transitions (`tests/dev-island-machine-use.test.ts` for the dev bundle); a `use()`d machine with a hoisted `const` schema contains neither; an island importing a schema from `lib/` contains it and Valibot; an island importing a named schema export from the machine module contains it and Valibot, and the map argument is still gone; `Machine.schemas` in an island script is an error at its line, in the bundler and in `stator check`; `tests/lib-islands-publish.test.ts` and `tests/library-islands-consume.test.ts` for a package machine. For the hash (under "Session resets"): `server/machine-hash.ts` takes its package list from the stripped measurement; tests beside `tests/engine-hash.test.ts` and the machine-hash tests: a schema edit moves the hash, in the machine file and in a shared local file; a validator patch and minor do not, a major does; a validator that a guard also calls keeps its full version; a hoisted `const` schema does not keep it; a machine without `events()` has the hash it had before. Ships in 3.2 with PR 1, so no machine that adopts the map is ever hashed the old way. Depends on PR 1 only.
+**PR 4 — the strip, for islands and for the hash (M).** `build/islands-esbuild.ts` (the `onLoad` rewrite for machine modules in the `file` namespace), `build/machines.ts` (locating `events(…)` calls by import; the `.events` read error in `machineImportUse`). `packages/stator/package.json` gains `valibot` under `devDependencies`. Tests beside `tests/island-machine-leaks.test.ts` and `tests/island-machine-use.test.ts`: a dispatch-only island contains no schema source and no Valibot; a `use()`d machine with an inline map contains neither and still runs its transitions (`tests/dev-island-machine-use.test.ts` for the dev bundle); a `use()`d machine with a hoisted `const` schema contains neither; an island importing a schema from `lib/` contains it and Valibot; an island importing a named schema export from the machine module contains it and Valibot, and the map argument is still gone; `Machine.events` in an island script is an error at its line, in the bundler and in `stator check`; `tests/lib-islands-publish.test.ts` and `tests/library-islands-consume.test.ts` for a package machine. For the hash (under "Session resets"): `server/machine-hash.ts` takes its package list from the stripped measurement; tests beside `tests/engine-hash.test.ts` and the machine-hash tests: a schema edit moves the hash, in the machine file and in a shared local file; a validator patch and minor do not, a major does; a validator that a guard also calls keeps its full version; a hoisted `const` schema does not keep it; a machine without `events()` has the hash it had before. Ships in 3.2 with PR 1, so no machine that adopts the map is ever hashed the old way. Depends on PR 1 only.
 
 **PR 5 — examples and docs (M).** `examples/registration` (`valibot` in `package.json`; `lib/rules.ts` exports the schema; `machines/desk.ts` moves to `events()` and drops the `unknown` checks the schema now covers; the island pre-checks with the same schema), `examples/desksmith`, and every other example moved to `events()` so the 3.2 scaffolds boot with an empty report (`null`-only examples add no dependency). Docs under `apps/docs/src/content/docs/`: `guides/dispatching-events.md` (replace "What arrives is JSON, not your event type"), `guides/forms-and-inputs.md`, `concepts/events-and-dispatch.md`, `reference/machine.md` (`events()`, the input/output rule), `reference/config.md` (`events.schemas`), `guides/client-components.md` (what an island bundle gets, referencing a schema as a value), `guides/api-routes.md`, `recipes/receiving-webhooks.md`, `recipes/server-only-events.md`, `guides/testing.md`. ROADMAP: the Primitives entry, the agent-tools note, the 4.0 ledger lines above, the per-(machine, type) gate as future work.
 
@@ -460,3 +491,17 @@ Depends on [[refused-dispatch-reasons]] (the client reading 4xx bodies, the `Ref
 - **A schema edit resets sessions; a validator release short of a major does not.** The 2026-12-10 recommendation was to measure the whole hash with the `events()` argument removed. Turned down: giving up the reset when a schema is tightened leaves sessions holding what the old schema admitted, and that is an exception to the hash policy. Chosen instead: the code is measured with the map in, and only the package list is taken with it out. Specified under "Session resets".
 - **The assumption this rests on** is that Valibot follows semantic versioning and does not change what a schema admits outside a major release. The validator's major version stays in the hash so that such a release does reset sessions.
 - The work is in PR 4, which now covers the hash as well as islands. PR 1 no longer waits on this.
+
+## Decision record (2026-12-13, Tony)
+
+Taken from a check of 3.2 against a later direction: a language-neutral resource protocol in which a service publishes its state, links and state-gated actions as typed representations, with event schemas as the input schemas of its actions. That protocol is not specified here. These are the points that touch 3.2.
+
+- **A def holds an object per event** (`def.events.X = { schema, payload, trust }`), not a schema or a sentinel. Labels, descriptions, a risk level, versions and `$id`s all need somewhere to live on an event, and an object can gain fields without the def changing shape. PR 1 was reworked before it merged. `payload` is an addition to the shape as decided: `schema: null` cannot by itself tell "no payload" from `serverOnly<T>()`.
+- **What "every event has a schema" means at 4.0: every event an outside caller can send, if it has a payload, has a runtime schema.** In the table under "Declaring events" that is every `trust: 'client'` row with `payload: true`, and the map's entry forms already guarantee it: the only entry with a payload and no schema is `serverOnly<T>()`, which is `trust: 'server'`. Such an event is declared and typed, and needs no runtime schema, because the wire refuses it and the only senders are the app's own server code. The server-side doors (API-route `dispatch`, `dispatchToApp`) do accept it, unvalidated, as the origin table says; "outside caller" is the line, not "any door".
+- **A `trust: 'server'` event is never offered as an action** in a published representation. It cannot be sent from outside, so listing it would be wrong. A tool list or representation reads `def.events` and takes the `trust: 'client'` entries.
+- **A refusal says whether a schema or a guard made it** (`source`), in PR 2. The app's codes stay its own.
+- **The declared schema is the canonical wire contract; form decoding is a door concern.** Recorded under Open Questions, where the mechanism is still open.
+- **The internal envelope stays as it is.** `/__events` keeps `{ machine, event: { type, ...payload }, eventId }`. A protocol action would be a separate door with its own body (the payload alone, the action named by its URL), calling the same `validateEvent`.
+- **The validator stays bring-your-own.** A protocol tier that publishes JSON Schema would require a schema that can export one, or an explicit JSON Schema beside it. If that becomes a core story, native export is an argument for Zod 4 as the documented default; not changed now.
+- **Not 3.2, recorded so they are not rediscovered:** the published profile of a machine should be the typed output of its selectors, which are already the only view templates and peers get, not a schema of its context. A guard that can run without a payload should say so explicitly, not be detected from its arity. A resource such as "alert 42" needs a machine keyed by an entity id, with an addressable URL, a persisted snapshot, one writer per instance and auth that is not a browser session; Stator has session and app machines only, and this is a feature for its own spec.
+- A `--strict-events` flag on `stator check` was considered as a progress gauge for 4.0 and not added.

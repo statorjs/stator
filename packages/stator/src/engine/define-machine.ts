@@ -1,3 +1,4 @@
+import { readEvents } from './events.ts'
 import type {
   AnyMachineDef,
   Capabilities,
@@ -34,8 +35,11 @@ export interface DefineMachineConfig<
    *  both is an error. */
   reads?: TReads
   subscribes?: SubscribeEntry[]
-  /** Typed event surface. Pass `{} as MyEvents` — a phantom carrier the engine
-   *  reads only for its type. Actions/guards then narrow per transition. */
+  /** The machine's events. Pass `events({ ... })`, a map of payload schemas
+   *  keyed by event type: the event union is inferred from it, and a host
+   *  validates with it where an event comes in from outside. `{} as MyEvents`
+   *  still types the machine and declares no schemas. Actions/guards narrow
+   *  per transition either way. */
   events?: E
   /** Event types NO client may dispatch to `/__events` — effect completions
    *  (`CHARGE_APPROVED`), timer/`after:` events, cross-machine internals: events
@@ -189,6 +193,11 @@ export function defineMachine<
         `seed starts a SESSION machine from its claims, which an app machine does not have.`,
     )
   }
+  const events = readEvents(config.events, config.serverOnly ?? [])
+  const marked = Object.entries(events ?? {}).flatMap(([type, e]) =>
+    e.trust === 'server' ? [type] : [],
+  )
+  const serverOnly = [...new Set([...(config.serverOnly ?? []), ...marked])]
   const def = {
     __isStatorMachine: true as const,
     name: config.name,
@@ -197,7 +206,8 @@ export function defineMachine<
     peers: reads,
     reads,
     subscribes: config.subscribes ?? [],
-    serverOnly: config.serverOnly ?? [],
+    serverOnly,
+    ...(events ? { events } : {}),
     ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
     emits: normalizeEmits<C, E>(config.emits),
     selectors: (config.selectors ?? {}) as Sel,

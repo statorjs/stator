@@ -21,6 +21,9 @@ export type {
   TransitionDescription,
 } from './describe.ts'
 export { describeMachine } from './describe.ts'
+export type { EventEntry, EventMap, EventsOf, PayloadSchema, ServerOnly } from './events.ts'
+export { events, serverOnly } from './events.ts'
+export type { StandardSchemaV1 } from './standard-schema.ts'
 export type {
   Action,
   ActionHelpers,
@@ -35,6 +38,8 @@ export type {
   EmitDeclaration,
   EmitsConfig,
   EntryEffect,
+  EventDef,
+  EventInputOf,
   EventObject,
   EventOf,
   Guard,
