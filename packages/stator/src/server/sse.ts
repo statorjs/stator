@@ -34,6 +34,10 @@ export interface Connection {
    *  the two channels cannot reorder a positional list op. */
   clientId?: string
   routeKey: string
+  /** The route's pattern, as discovery names it (`/r/:id`): what presence
+   *  reports. Absent in tests that register a bare connection, where the
+   *  route key's path stands in. */
+  pattern?: string
   route: RouteDefinition
   /** URL-derived state for this specific connection. Stored at connection
    *  open and reused by every fan-out recompute. Parameterized routes
@@ -145,6 +149,20 @@ export function unregisterConnection(id: string): void {
 
 export function activeConnectionCount(): number {
   return connections.size
+}
+
+/** Each live connection as presence reads it: who, on which route pattern,
+ *  with which path params. */
+export function liveConnections(): Array<{
+  sessionId: string
+  route: string
+  params: Readonly<Record<string, string>>
+}> {
+  return [...connections.values()].map((conn) => ({
+    sessionId: conn.sessionId,
+    route: conn.pattern ?? conn.routeKey.slice(conn.routeKey.indexOf(' ') + 1).split('?')[0]!,
+    params: conn.request?.params ?? {},
+  }))
 }
 
 /** How long one write to one connection may take before the connection is

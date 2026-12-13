@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import type { AnyMachineDef, EventOf, RefusalOf, SendResult } from '../engine/index.ts'
 import type { StatorConfigData } from './context.ts'
 import type { ModuleLoader } from './discovery.ts'
+import type { Presence } from './presence.ts'
 
 // A global-registry symbol so the brand survives two module instances of the
 // framework (an app's copy and a linked checkout's): `Symbol.for` resolves to the
@@ -30,6 +31,9 @@ export interface BootContext {
   /** Curated framework config (the same view middleware sees via `stator(c)`):
    *  `origin`, `trustedOrigins`, `sameSite`, `cors`. No adapters or secret. */
   readonly config: StatorConfigData
+  /** Which sessions have a live page open right now, and on which route. The
+   *  read a poll loop uses to work only for what someone is watching. */
+  readonly presence: Presence
 }
 
 /** Cleanup run on graceful shutdown — clear a poll interval, unsubscribe a

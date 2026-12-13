@@ -249,6 +249,29 @@ function activeConnectionCount(): number
 
 How many live pages currently hold an SSE channel to this process. A dashboard machine's natural read — the desksmith admin page shows it beside the cart totals.
 
+## presence
+
+```ts
+interface Presence {
+  sessions(filter?: { route?: string; params?: Record<string, string> }): Promise<PresenceEntry[]>
+}
+
+interface PresenceEntry {
+  sessionId: string
+  route: string // the route's pattern: '/r/:id'
+  params: Record<string, string>
+  connections: number
+}
+```
+
+Which sessions have a live page open right now. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.presence`. There is one entry per session, route and params: two tabs on the same page are one entry with `connections: 2`, and the query string is not part of the key. The list is read from the live connections on every call, so a closed connection is simply absent from the next read.
+
+- Only `live: true` pages hold a connection, so only they are present. A hidden tab releases its connection after 30 seconds, so "connected" means the page is in front of someone, or was within about 30 seconds.
+- `sessionId` is the session's credential. Use it in server code; never render it or use it as a list key.
+- It reads this process's connections only, like fan-out.
+
+See [Startup & background work](/recipes/startup-and-background-work/#work-only-for-what-someone-is-watching) for the poll that uses it.
+
 ## Runtime subpath
 
 `@statorjs/stator/server/runtime` carries the plumbing the framework itself runs on — exported because compiled `.stator` output, the dev server and the build import it across the package boundary, not because your app should need it. It is the **Toolchain** tier of the [stability policy](/reference/overview/#stability-policy): these may change in a minor, and the import path says so. Since 3.0 they are reachable only here; `/server` carries the Stable surface alone.

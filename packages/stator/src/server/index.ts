@@ -43,6 +43,7 @@ export { probeImage, servedWidth, sharpTransformer } from './images.ts'
 export { logger, scopedLogger, setLogLevel } from './logger.ts'
 export type { MiddlewareDefinition } from './middleware.ts'
 export { dangerouslyDefineMiddleware, defineMiddleware } from './middleware.ts'
+export type { Presence, PresenceEntry, PresenceFilter } from './presence.ts'
 export { RedisAppStore, RedisStore } from './redis-store.ts'
 export type {
   ApiRouteDefinition,
