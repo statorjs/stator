@@ -50,6 +50,7 @@ interface StatorConfig {
   events?: {
     gate?: 'enforce' | 'warn' | 'off' // /__events accepts only what the page offers. Default: enforce
     maxBytes?: number                 // largest /__events body, in bytes. Default: 65536
+    schemas?: 'off' | 'warn' | 'require' // events with no schema: listed at dev start, an error, or ignored. Default: warn
   }
 
   requests?: {

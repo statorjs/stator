@@ -75,6 +75,11 @@ export interface StatorConfig {
     gate?: 'enforce' | 'warn' | 'off'
     /** Largest `/__events` body accepted, in bytes. Default: 65536. */
     maxBytes?: number
+    /** What happens about a machine event with no schema (an event not
+     *  declared in its machine's `events()` map). `warn` (default) lists them
+     *  when the dev server starts; `require` makes that list an error and
+     *  stops `createApp`; `off` says nothing. 4.0 defaults to `require`. */
+    schemas?: 'off' | 'warn' | 'require'
   }
   /** Request policy for everything outside `/__events` (which has its own
    *  cap, `events.maxBytes`). */

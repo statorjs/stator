@@ -90,6 +90,13 @@ describe('native dev server: .stator end to end, no Vite', () => {
     assert.doesNotMatch(output.join(''), /DeprecationWarning|DEP0205/)
   })
 
+  it('lists the events that have no schema when it starts', () => {
+    // The fixture's machines declare their events as a type only.
+    const log = output.join('')
+    assert.match(log, /stator: \d+ events? on \d+ machines? ha(s|ve) no schema\. 4\.0 requires one/)
+    assert.match(log, /events are a type only: declare them with events\(\)/)
+  })
+
   it('renders a .stator route with scoped CSS (production head shape) and patches events', async () => {
     const res = await get('/')
     assert.equal(res.status, 200)
