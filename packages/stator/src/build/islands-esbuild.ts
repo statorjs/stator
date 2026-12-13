@@ -9,6 +9,7 @@ import {
   machineName,
   serverImportError,
   serverImports,
+  stripEventMaps,
 } from './machines.ts'
 
 /**
@@ -114,7 +115,11 @@ export const bundleIslandsEsbuild: IslandBundler = async (opts: BundleIslandsOpt
       })
       b.onLoad({ filter: /\.(ts|mts|js|mjs)$/ }, async (args) => {
         const source = await readFile(args.path, 'utf8')
-        const rewritten = rewriteUrlAssets(source)
+        // A machine an island runs ships no schema: the argument of each
+        // `events()` call goes, and the bundler then drops a validator that
+        // nothing else in the bundle uses. The browser never validates, and
+        // its event types were checked from the source before any bundling.
+        const rewritten = stripEventMaps(rewriteUrlAssets(source), args.path)
         if (rewritten === source) return undefined
         return {
           contents: rewritten,

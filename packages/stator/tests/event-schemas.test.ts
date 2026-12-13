@@ -146,16 +146,27 @@ describe('events(): what a def carries', () => {
   })
 
   it('does not check a machine whose map was taken out, as an island bundle’s is', () => {
-    assert.doesNotThrow(() =>
-      defineMachine({
-        name: 'Stripped',
-        lifecycle: 'session',
-        events: events(),
-        context: {},
-        initial: 'a',
-        states: { a: { on: { GO: () => {} } as never } },
-      }),
-    )
+    const Stripped = defineMachine({
+      name: 'Stripped',
+      lifecycle: 'session',
+      events: events(),
+      context: { n: 0 },
+      initial: 'a',
+      states: {
+        a: {
+          on: {
+            GO: (ctx: { n: number }, ev: { by: number }) => {
+              ctx.n += ev.by
+            },
+          } as never,
+        },
+      },
+    })
+    assert.deepEqual(Stripped.events, {})
+    // And it runs: the engine never needed the map.
+    const actor = createActor(Stripped)
+    actor.send({ type: 'GO', by: 2 } as never)
+    assert.equal(actor.getSnapshot().context.n, 2)
   })
 
   it('is never validated by the engine', () => {

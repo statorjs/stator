@@ -39,7 +39,9 @@ const BUNDLED = [
 
 // `validate-event.ts` is admission, like the HTTP layer: it decides whether a
 // machine is sent an event, and is no part of how the machine then runs.
+// `build/machines.ts` is the event-map rewrite the machine hash loads on demand.
 const CUT = [
+  'build/machines.ts',
   'engine/describe.ts',
   'server/logger.ts',
   'server/render-context.ts',

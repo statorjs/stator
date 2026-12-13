@@ -55,6 +55,23 @@ import type { AnyMachineDef } from '../engine/index.ts'
  * for identity (`subscribes: [{ from: Sibling }]`) still resets its importers
  * when it changes — which the principle permits; a missed reset it does not.
  *
+ * Event schemas. A schema is code that decides what gets into a session, so
+ * the bundle is measured with the `events()` map in and a schema edit moves
+ * the hash. A validator's patch release should not: every machine with a
+ * payload schema would reset on each one. So, in the same pass, each machine
+ * is bundled twice more for comparison: as written, and with the argument of
+ * every `events()` call in its graph taken out (`stripEventMaps`, the island
+ * bundler's rewrite). A package the first of those imports and the second
+ * does not is reached only through the map, and contributes `name@major`
+ * (`name@0.minor` below 1.0) in place of `name@version`: its major still
+ * resets sessions, on the assumption that a validator follows semantic
+ * versioning. The rewrite also frees a schema declared beside the map in
+ * the same file. It cannot free one that sits in another module the machine
+ * bundles for some other reason (a `lib/rules.ts` holding both a schema and
+ * a function a guard calls): that validator keeps its full version, which
+ * errs toward a reset. A machine with no `events()` call bundles the same
+ * both times and hashes as before.
+ *
  * One esbuild invocation hashes every machine, so build-time cost does not
  * scale with the number of calls; `stator build` fails on a machine whose
  * closure cannot be bundled (an import problem that belongs in CI, not at a
@@ -65,8 +82,9 @@ export interface MachineHash {
   hash: string
   /** Absolute paths of every source module bundled into this machine. */
   inputs: string[]
-  /** `name@version` of every package the machine's graph reaches (sorted,
-   *  framework and builtins excluded). Each is a hash input. */
+  /** Every package the machine's graph reaches (sorted, framework and
+   *  builtins excluded), each a hash input: `name@version`, or `name@major`
+   *  for a package the machine reaches only through its `events()` map. */
   packages: string[]
 }
 
@@ -220,6 +238,25 @@ function realpathSafe(p: string): string {
  *  them instead of re-entering itself. */
 const OWN_RESOLVE = { statorMachineHash: true }
 
+/** The two bundles compared to learn which packages a machine reaches only
+ *  through its event maps: the machine as written, and with the argument of
+ *  every `events()` call taken out. Both treat a package as free of side
+ *  effects, so that an import left with nothing using it is dropped; the
+ *  comparison is of like with like, and an import kept for its side effects
+ *  alone is absent from both. Neither is what the hash digests. */
+const PLAIN = 'stator-plain'
+const STRIPPED = 'stator-stripped'
+const COMPARED = new Set([PLAIN, STRIPPED])
+const CODE = /\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/
+
+/** `valibot@1.6.2` → `valibot@1`; `pkg@0.4.1` → `pkg@0.4`. Below 1.0 a minor
+ *  is where semantic versioning puts a breaking change. */
+function majorOf(id: string): string {
+  const at = id.lastIndexOf('@')
+  const [major = '0', minor = '0'] = id.slice(at + 1).split('.')
+  return `${id.slice(0, at)}@${major === '0' ? `0.${minor}` : major}`
+}
+
 /** Hash every machine file in one esbuild pass. Throws if any closure cannot
  *  be bundled — the error names the machine. */
 export async function hashMachines(
@@ -249,6 +286,10 @@ export async function hashMachines(
   // The framework's contribution, computed once per process; measured in
   // parallel with the machines.
   const enginePending = engineHash()
+  // Loaded here, not at the top: the rewrite parses with TypeScript, which a
+  // server that starts from a build's recorded hashes never needs.
+  const { stripEventMaps } = await import('../build/machines.ts')
+  const entries = [...wanted.keys()]
   const result = await build({
     // Strip whitespace and fold syntax, but do NOT rename identifiers: esbuild
     // allocates minified names across the whole module set, so a dead export
@@ -256,15 +297,35 @@ export async function hashMachines(
     // would move for code that never runs. Keeping source identifiers makes the
     // output a function of the reachable code only.
     ...MEASURE,
-    entryPoints: [...wanted.keys()],
+    // Each machine twice: as written, and with its event maps taken out.
+    entryPoints: entries.flatMap((file, i) => [
+      { in: file, out: `full/${i}` },
+      { in: `${PLAIN}:${file}`, out: `plain/${i}` },
+      { in: `${STRIPPED}:${file}`, out: `stripped/${i}` },
+    ]),
     absWorkingDir: cwd,
     plugins: [
       {
         name: 'stator-machine-hash-externals',
         setup(b) {
+          for (const namespace of COMPARED) {
+            b.onLoad({ filter: /.*/, namespace }, async (args) => ({
+              contents:
+                namespace === STRIPPED && CODE.test(args.path)
+                  ? stripEventMaps(readFileSync(args.path, 'utf8'), args.path)
+                  : readFileSync(args.path),
+              loader: 'default',
+              resolveDir: dirname(args.path),
+            }))
+          }
           b.onResolve({ filter: /.*/ }, async (args) => {
-            if (args.kind === 'entry-point') return null
+            if (args.kind === 'entry-point') {
+              const namespace = [...COMPARED].find((ns) => args.path.startsWith(`${ns}:`))
+              return namespace ? { path: args.path.slice(namespace.length + 1), namespace } : null
+            }
             if (args.pluginData === OWN_RESOLVE) return null
+            // A module of a comparison bundle keeps its imports in that bundle.
+            const compared = COMPARED.has(args.namespace) ? args.namespace : undefined
             if (!args.path.startsWith('.') && !isAbsolute(args.path)) {
               // Bare specifier. The framework and builtins are external
               // outright; everything else is resolved before it is judged.
@@ -284,13 +345,15 @@ export async function hashMachines(
               if (!/[\\/]node_modules[\\/]/.test(resolved)) {
                 // App code behind an alias, or a workspace link: part of the
                 // closure, hashed by content.
-                return { path: resolved }
+                return compared ? { path: resolved, namespace: compared } : { path: resolved }
               }
               packageIds.set(
                 externalKey(real(args.importer), args.path),
                 packageIdAbove(resolved, packageIdCache),
               )
-              return { path: args.path, external: true }
+              return compared
+                ? { path: args.path, external: true, sideEffects: false }
+                : { path: args.path, external: true }
             }
             const abs = real(resolve(args.resolveDir, args.path))
             // Externals keep their specifier in the bundle, so give a template a
@@ -302,7 +365,14 @@ export async function hashMachines(
                 external: true,
               }
             }
-            return null
+            if (!compared) return null
+            const r = await b.resolve(args.path, {
+              kind: args.kind,
+              resolveDir: args.resolveDir,
+              pluginData: OWN_RESOLVE,
+            })
+            if (r.errors.length > 0 || !r.path) return { errors: r.errors }
+            return { path: real(r.path), namespace: compared }
           })
         },
       },
@@ -313,13 +383,35 @@ export async function hashMachines(
   })
   const engine = await enginePending
 
-  // Map each output bundle back to its entry via the metafile.
+  // The packages each bundle still imports once tree-shaken, by entry index.
+  const outputs = new Map<
+    string,
+    { contents: Uint8Array; packages: Set<string>; entryPoint: string }
+  >()
   for (const file of result.outputFiles) {
     const key = relative(cwd, file.path).replace(/\\/g, '/')
     const meta = result.metafile.outputs[key]
     if (!meta?.entryPoint) continue
-    const entry = wanted.get(real(resolve(cwd, meta.entryPoint)))
-    if (entry === undefined) continue
+    const slot = /(full|plain|stripped)[\\/](\d+)\.js$/.exec(file.path)
+    if (!slot) continue
+    outputs.set(`${slot[1]}/${slot[2]}`, {
+      contents: file.contents,
+      entryPoint: meta.entryPoint,
+      packages: new Set(meta.imports.filter((i) => i.external).map((i) => packageNameOf(i.path))),
+    })
+  }
+
+  for (const [i, realEntry] of entries.entries()) {
+    const full = outputs.get(`full/${i}`)
+    const plain = outputs.get(`plain/${i}`)
+    const stripped = outputs.get(`stripped/${i}`)
+    const entry = wanted.get(realEntry)
+    if (!full || !plain || !stripped || entry === undefined) continue
+    const file = { contents: full.contents }
+    const meta = { entryPoint: full.entryPoint }
+    // In the bundle as written, gone with the maps out: reached through a
+    // schema and nothing else.
+    const mapOnly = new Set([...plain.packages].filter((name) => !stripped.packages.has(name)))
     // The closure comes from the resolved import GRAPH (`metafile.inputs`),
     // not from `outputs[*].inputs` — that lists only modules that contributed
     // bytes, and a module whose only used export is a constant the minifier
@@ -329,7 +421,8 @@ export async function hashMachines(
       ...new Set(
         graph.externals
           .map((e) => packageIds.get(externalKey(e.importer, e.path)))
-          .filter((id): id is string => typeof id === 'string'),
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => (mapOnly.has(id.slice(0, id.lastIndexOf('@'))) ? majorOf(id) : id)),
       ),
     ].sort()
     const digest = createHash('sha256')
