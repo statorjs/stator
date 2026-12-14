@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { commitStock, loadStock, removeStock, type StockRecord } from '../lib/inventory-source.ts'
 
 /**
@@ -43,16 +44,24 @@ type InventoryContext = {
   saves: Record<string, SaveState>
 }
 
-type InventoryEvents =
-  | { type: 'LOADED'; rows: StockRecord[] }
-  | { type: 'LOAD_FAILED'; message: string }
-  | { type: 'REFRESH' }
-  | { type: 'ADJUST'; id: string; delta: number }
-  | { type: 'REMOVE'; id: string }
-  | { type: 'SAVE'; id: string }
-  | { type: 'SAVE_OK'; id: string; quantity: number; version: number }
-  | { type: 'SAVE_CONFLICT'; id: string; quantity: number; version: number }
-  | { type: 'SAVE_FAILED'; id: string; message: string }
+const ById = v.object({ id: v.string() })
+
+const InventoryEvents = events({
+  // What a page sends: checked against its schema before a handler runs.
+  REFRESH: null,
+  ADJUST: v.object({ id: v.string(), delta: v.pipe(v.number(), v.integer()) }),
+  REMOVE: ById,
+  SAVE: ById,
+  // What the load and save effects report. A browser may not send these, so
+  // they are typed and need no validator.
+  LOADED: serverOnly<{ rows: StockRecord[] }>(),
+  LOAD_FAILED: serverOnly<{ message: string }>(),
+  SAVE_OK: serverOnly<{ id: string; quantity: number; version: number }>(),
+  SAVE_CONFLICT: serverOnly<{ id: string; quantity: number; version: number }>(),
+  SAVE_FAILED: serverOnly<{ id: string; message: string }>(),
+})
+// Named so an effect's return type can say it.
+type InventoryEvent = typeof InventoryEvents
 
 const cleanSaves = (rows: Row[]): Record<string, SaveState> =>
   Object.fromEntries(rows.map((r) => [r.id, { phase: 'clean' as const, message: '' }]))
@@ -60,16 +69,14 @@ const cleanSaves = (rows: Row[]): Record<string, SaveState> =>
 export default defineMachine({
   name: 'InventoryMachine',
   lifecycle: 'session',
-  // The load and save effects report these; a browser may not.
-  serverOnly: ['LOADED', 'LOAD_FAILED', 'SAVE_OK', 'SAVE_CONFLICT', 'SAVE_FAILED'],
-  events: {} as InventoryEvents,
+  events: InventoryEvents,
   context: { rows: [], loadedAt: '', loadError: '', saves: {} } as InventoryContext,
 
   initial: 'loading',
   states: {
     loading: {
       // Load role: entry effect fetches current stock, re-invoked on hydration.
-      entry: async (): Promise<InventoryEvents> => {
+      entry: async (): Promise<InventoryEvent> => {
         try {
           return { type: 'LOADED', rows: await loadStock() }
         } catch (err) {
@@ -130,7 +137,7 @@ export default defineMachine({
           do: (ctx, ev) => {
             ctx.saves[ev.id] = { phase: 'saving', message: '' }
           },
-          effect: async (ctx, ev): Promise<InventoryEvents> => {
+          effect: async (ctx, ev): Promise<InventoryEvent> => {
             const row = ctx.rows.find((r) => r.id === ev.id)
             if (!row) return { type: 'SAVE_FAILED', id: ev.id, message: 'No such row' }
             const res = await commitStock(ev.id, row.draft, row.version)

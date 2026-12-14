@@ -1,6 +1,6 @@
 ---
 import type { ReadResult } from '@statorjs/stator/template'
-import { MAX_SEATS_PER_PARTY } from '../lib/rules.ts'
+import { MAX_SEATS_PER_PARTY } from '../lib/schemas.ts'
 
 const { seats } = Stator.props<{ rid: string; seats: number | ReadResult<number> }>()
 ---

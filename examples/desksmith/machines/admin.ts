@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { activeConnectionCount } from '@statorjs/stator/server'
 import CartMachine, { type CartItem } from './cart.ts'
 
@@ -35,18 +35,18 @@ function sampleMetrics() {
   }
 }
 
-type AdminEvents = {
-  type: 'SESSION_CART_CHANGED'
-  items: CartItem[]
-  itemCount: number
-  total: number
-  sourceSessionId: string
-}
-
 export default defineMachine({
   name: 'AdminMachine',
   lifecycle: 'app',
-  events: {} as AdminEvents,
+  // Delivered by the subscriptions below, never sent by a browser.
+  events: events({
+    SESSION_CART_CHANGED: serverOnly<{
+      items: CartItem[]
+      itemCount: number
+      total: number
+      sourceSessionId: string
+    }>(),
+  }),
 
   subscribes: [
     // Every cart-mutating event delivers a fresh snapshot here, with

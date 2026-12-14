@@ -44,6 +44,15 @@ describe('checkout over the wire', () => {
     assert.equal(res.status, 200)
   })
 
+  it('refuses a payload its schema does not admit: a 422 naming the field', async () => {
+    const res = await post({ type: 'SET_FIELD', field: 'shippingName', value: { not: 'a string' } })
+    assert.equal(res.status, 422)
+    const body = (await res.json()) as { committed: boolean; refusal: { code: string; issues: { path: string[] }[] } }
+    assert.equal(body.committed, false)
+    assert.equal(body.refusal.code, 'invalid')
+    assert.deepStrictEqual(body.refusal.issues.map((i) => i.path), [['value']])
+  })
+
   it('refuses CHARGE_OK from a browser: only the charge effect reports it', async () => {
     const res = await post({ type: 'CHARGE_OK', receipt: 'FORGED' })
     assert.equal(res.status, 403)

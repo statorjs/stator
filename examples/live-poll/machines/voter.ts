@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 type VoterContext = {
   /** Polls this session has voted in, mapped to the chosen option's id. For
@@ -6,19 +7,19 @@ type VoterContext = {
   votedIn: Record<string, string>
 }
 
-type VoterEvents =
-  | { type: 'CREATE_POLL'; question: string; options: string[] }
-  | { type: 'VOTE'; pollId: string; optionId: string }
-
 /**
  * The session's side of the polls: the gateway a browser's events pass
  * through on their way to the shared PollsMachine. Each handler emits, and
- * PollsMachine subscribes.
+ * PollsMachine subscribes. The schemas in `events()` are checked before a
+ * guard runs, so a handler reads a payload of the declared shape.
  */
 export default defineMachine({
   name: 'VoterMachine',
   lifecycle: 'session',
-  events: {} as VoterEvents,
+  events: events({
+    CREATE_POLL: v.object({ question: v.string(), options: v.array(v.string()) }),
+    VOTE: v.object({ pollId: v.string(), optionId: v.string() }),
+  }),
   emits: {
     POLL_CREATED: {
       payload: (_ctx: VoterContext, ev: { question: string; options: string[] }) => ({
@@ -40,13 +41,8 @@ export default defineMachine({
       on: {
         CREATE_POLL: { emit: 'POLL_CREATED' },
         VOTE: {
-          // The event's type says strings, but what arrives is JSON from a
-          // browser: check before using a field as a key. A refused event
-          // emits nothing and reports `committed: false`.
-          when: (ctx, ev) =>
-            typeof ev.pollId === 'string' &&
-            typeof ev.optionId === 'string' &&
-            !Object.hasOwn(ctx.votedIn, ev.pollId),
+          // A refused event emits nothing and reports `committed: false`.
+          when: (ctx, ev) => !Object.hasOwn(ctx.votedIn, ev.pollId),
           do: (ctx, ev) => {
             ctx.votedIn[ev.pollId] = ev.optionId
           },

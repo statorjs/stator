@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import CheckoutMachine from './checkout.ts'
 import ProductsMachine from './products.ts'
 
@@ -12,12 +13,7 @@ type CartContext = {
   items: CartItem[]
 }
 
-type CartEvents =
-  | { type: 'ADD_ITEM'; productId: string }
-  | { type: 'REMOVE_ITEM'; productId: string }
-  | { type: 'INCREMENT'; productId: string }
-  | { type: 'DECREMENT'; productId: string }
-  | { type: 'CLEAR' }
+const ByProduct = v.object({ productId: v.string() })
 
 /** Shared payload selector: every cart emit carries the post-transition
  *  snapshot. Subscribers that denormalize (e.g. AdminMachine) re-set their
@@ -32,7 +28,13 @@ const cartSnapshot = (ctx: CartContext) => ({
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as CartEvents,
+  events: events({
+    ADD_ITEM: ByProduct,
+    REMOVE_ITEM: ByProduct,
+    INCREMENT: ByProduct,
+    DECREMENT: ByProduct,
+    CLEAR: null,
+  }),
   peers: [ProductsMachine],
   // Four domain-fact emits — each names a thing that happened in the cart,
   // not a generic "something changed." Transitions select between them via

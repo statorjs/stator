@@ -3,7 +3,7 @@
 // in the island's fence — not smuggled through a prop at every use site.
 // Per-visitor pre-fill (name, ticket, updates) stays props: that's per-use
 // data, and the boundary between the two is exactly fence vs props.
-import { MAX_SEATS_PER_PARTY, TICKETS, type Ticket } from '../lib/rules.ts'
+import { MAX_SEATS_PER_PARTY, TICKETS, type Ticket } from '../lib/schemas.ts'
 
 const { mode, name, email, seats, ticket, updates } = Stator.props<{
   mode?: 'update'
@@ -67,11 +67,20 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
 
 <script>
   import type { Refusal } from '@statorjs/stator/client'
-  import { emailError, nameError, seatsError } from '../lib/rules.ts'
+  import * as v from 'valibot'
+  import { Email, Name, Seats } from '../lib/schemas.ts'
   import DeskMachine from '../machines/desk.ts'
 
-  // Client-local check state: the SAME shape rules the desk enforces, run
-  // per-field for instant feedback. The input elements own the draft — this
+  /** What a field's schema says about a value: its first message, or null. */
+  const errorOf = (schema: v.GenericSchema, value: unknown): string | null => {
+    const result = v.safeParse(schema, value)
+    return result.success ? null : result.issues[0].message
+  }
+
+  // Client-local check state: the SAME schemas the desk declares its events
+  // with, run per-field for instant feedback. Importing them by name is what
+  // puts the validator in this island's bundle; the desk import below is
+  // only dispatched to, so it brings no schema with it. The input elements own the draft — this
   // machine only ever holds the answers. The confirmation lives here too:
   // an acknowledgement of YOUR recent action is view state, and dying with
   // the page is its correct lifetime. So is the desk's refusal: it answers
@@ -96,15 +105,15 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
         | { type: 'RESET' },
       on: {
         CHECK_NAME: (s, e) => {
-          s.nameError = nameError(e.value)
+          s.nameError = errorOf(Name, e.value)
           s.refusal = s.confirmed = null
         },
         CHECK_EMAIL: (s, e) => {
-          s.emailError = emailError(e.value)
+          s.emailError = errorOf(Email, e.value)
           s.refusal = s.confirmed = null
         },
         CHECK_SEATS: (s, e) => {
-          s.seatsError = seatsError(e.value)
+          s.seatsError = errorOf(Seats, e.value)
           s.refusal = s.confirmed = null
         },
         CONFIRMED: (s, e) => {
@@ -153,7 +162,7 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
     async submit(e: Event) {
       e.preventDefault()
       // The platform already gated this submit (required, type, min/max —
-      // an invalid form never fires the event). Re-run the shape rules
+      // an invalid form never fires the event). Re-run the field schemas
       // anyway: defense in depth is one send per field.
       const name = this.field('name').value
       const email = this.field('email').value
@@ -167,7 +176,7 @@ const { mode, name, email, seats, ticket, updates } = Stator.props<{
         name,
         email,
         seats,
-        ticket: this.field('ticket').value,
+        ticket: this.field('ticket').value as Ticket,
         updates: this.field('updates').checked,
       }
       const { mode, rid, done } = this.attrs

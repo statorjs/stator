@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { discoverEndpoint, sendMention } from '../lib/webmention.ts'
 import OwnerMachine from './owner.ts'
 
@@ -16,12 +16,17 @@ export interface OutboxEntry {
 
 type OutboxContext = { entries: Record<string, OutboxEntry> }
 
-type OutboxEvents =
-  | { type: 'QUEUE'; postSlug: string; sourceUrl: string; target: string }
-  | { type: 'SENT'; key: string }
-  | { type: 'NO_ENDPOINT'; key: string }
-  | { type: 'SEND_FAILED'; key: string }
-  | { type: 'RETRY'; key: string }
+// QUEUE and RETRY arrive through the subscriptions below; the rest are the
+// send effect's completions. None is sent by a browser.
+const OutboxEvents = events({
+  QUEUE: serverOnly<{ postSlug: string; sourceUrl: string; target: string }>(),
+  SENT: serverOnly<{ key: string }>(),
+  NO_ENDPOINT: serverOnly<{ key: string }>(),
+  SEND_FAILED: serverOnly<{ key: string }>(),
+  RETRY: serverOnly<{ key: string }>(),
+})
+// Named so an effect's return type can say it.
+type OutboxEvent = typeof OutboxEvents
 
 /**
  * Outgoing webmentions — one entry per (post, target), each its own little
@@ -37,7 +42,7 @@ const OutboxMachine = defineMachine({
   name: 'OutboxMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as OutboxEvents,
+  events: OutboxEvents,
 
   subscribes: [
     { from: OwnerMachine, event: 'TARGET_QUEUED', dispatch: 'QUEUE' },
@@ -62,7 +67,7 @@ const OutboxMachine = defineMachine({
               lastAt: Date.now(),
             }
           },
-          effect: async (_ctx, ev): Promise<OutboxEvents> => {
+          effect: async (_ctx, ev): Promise<OutboxEvent> => {
             const key = `${ev.postSlug} → ${ev.target}`
             try {
               const endpoint = await discoverEndpoint(ev.target)
@@ -83,7 +88,7 @@ const OutboxMachine = defineMachine({
             e.attempts += 1
             e.lastAt = Date.now()
           },
-          effect: async (ctx, ev): Promise<OutboxEvents | null> => {
+          effect: async (ctx, ev): Promise<OutboxEvent | null> => {
             const e = ctx.entries[ev.key]
             if (!e) return null
             try {

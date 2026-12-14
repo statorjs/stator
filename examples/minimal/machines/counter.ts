@@ -1,11 +1,10 @@
-import { defineMachine } from '@statorjs/stator/machine'
-
-type Events = { type: 'INCREMENT' } | { type: 'RESET' }
+import { defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  // Neither event carries a payload, so this app needs no validator.
+  events: events({ INCREMENT: null, RESET: null }),
   context: { count: 0 },
   initial: 'idle',
   states: {
