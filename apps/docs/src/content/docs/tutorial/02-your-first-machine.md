@@ -60,23 +60,25 @@ export default defineMachine({
 The cart is where things happen. Create `machines/cart.ts`:
 
 ```ts title="machines/cart.ts"
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import ProductsMachine from './products.ts'
 
 type CartItem = { productId: string; quantity: number; unitPrice: number }
 type CartContext = { items: CartItem[] }
 
-type CartEvents =
-  | { type: 'ADD_ITEM'; productId: string }
-  | { type: 'INCREMENT'; productId: string }
-  | { type: 'DECREMENT'; productId: string }
-  | { type: 'REMOVE_ITEM'; productId: string }
-  | { type: 'CLEAR' }
+const ByProduct = v.object({ productId: v.string() })
 
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as CartEvents,
+  events: events({
+    ADD_ITEM: ByProduct,
+    INCREMENT: ByProduct,
+    DECREMENT: ByProduct,
+    REMOVE_ITEM: ByProduct,
+    CLEAR: null,
+  }),
   peers: [ProductsMachine],
 
   context: { items: [] } as CartContext,
@@ -134,7 +136,7 @@ export default defineMachine({
 
 A few things are doing real work here:
 
-- **`events: {} as CartEvents`** declares the typed event union. Every `send` and every transition is checked against it.
+- **`events({ … })`** declares the cart's events, keyed by type. An entry is the schema of the event's payload, or `null` for an event with none. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s; Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
 - **`do(ctx, ev)`** mutates a draft of the context. You write plain mutations; the engine clones and commits.
 - **Guarded branches.** `ADD_ITEM` is an array of candidates; the first whose `when` passes wins. A first-time add pushes a new line; a repeat add bumps the quantity.
 - **`reads: [ProductsMachine]`** lets the cart pull the catalog. Inside `do`, `reads.ProductsMachine.byId(...)` resolves the product so the cart can capture its price.

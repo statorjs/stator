@@ -22,7 +22,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
   on?: OnMap                    // machine-level transitions: apply in ANY state, consulted only
                                 // when the current state doesn't declare the event (a state-
                                 // scoped handler always wins, even if its guard drops)
-  events?: E                    // typed event surface — pass `{} as MyEvents`
+  events?: E                    // the machine's events — pass `events({ … })`; 3.2+ (see below)
   refusals?: Rc                 // typed refusal codes — pass `{} as 'invalid' | 'full'`; 3.1+
   selectors?: Record<string, (ctx: C, helpers?) => unknown>  // helpers.peers for cross-machine views
   peers?: MachineDef[]          // machines this one consults (typed helpers.peers); 3.1+
@@ -37,7 +37,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 }
 ```
 
-Defines a machine: flat states, typed events, and inline transitions. `events` is a phantom carrier — the engine reads only its type, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
+Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
 **`peers` is the new name for `reads`** (3.1). `peers: [...]` on `defineMachine` and `helpers.peers` in actions, guards and selectors are the same list and the same map as `reads: [...]` and `helpers.reads`, which keep working through 3.x, are marked `@deprecated`, and are removed in 4.0. Every helpers object carries the map under both keys, so a machine can move one use at a time. Declaring both `peers` and `reads` on one machine throws at definition. A test stub passed to `createActor`'s `resolveHelpers` may use either key; a helpers object built by hand and typed as `ActionHelpers` needs both. `MachineDef` and `describeMachine()` carry `peers` beside `reads`. `persist: true` on a session machine is an error; sessions always persist through the session `Store`.
 
@@ -57,6 +57,55 @@ Each entry in an `on` map is a transition (or an ordered array of guarded candid
 
 A bare function is sugar for `{ do: fn }`.
 
+### Declaring events
+
+```ts
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+
+const CheckoutEvents = events({
+  SET_FIELD: v.object({ field: v.picklist(['name', 'address']), value: v.string() }),
+  SUBMIT: null,                                   // no payload
+  CHARGE_OK: serverOnly<{ receipt: string }>(),   // raised by an effect: typed, no validator
+  PAYMENT_WEBHOOK: serverOnly(v.object({ id: v.string() })),  // server code, from outside data
+})
+type CheckoutEvent = typeof CheckoutEvents
+
+defineMachine({ name: 'CheckoutMachine', lifecycle: 'session', events: CheckoutEvents, /* … */ })
+```
+
+`events()` (3.2) takes a map keyed by event type and returns a value typed as the event union, so every handler, guard and `send` is typed from it. The key is the `type`; an entry describes the payload without it. There are four kinds of entry:
+
+| Entry | The payload | Who may send it |
+|---|---|---|
+| a schema | checked against the schema wherever the event comes in from outside | a page, an island, server code |
+| `null` | none; any other key is dropped | a page, an island, server code |
+| `serverOnly<T>()` | typed as `T`, checked by nothing at runtime | server code only |
+| `serverOnly(schema)` | checked against the schema when server code dispatches it | server code only |
+
+A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none; the docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `null` or `serverOnly<T>()` needs no validator.
+
+**Where a payload is checked.** Once, where an event comes in from outside the machine: `POST /__events` (a template's `send`, an island's `dispatch`), `dispatch` in an API route, and `dispatchToApp`. A payload that fails is refused before any guard runs: the dispatch reports `committed: false` with `refusal: { code: 'invalid', source: 'schema', issues }`, and over the wire that is a 422. An event the engine raises itself (an effect's completion, an `after` send, a delivery through `subscribes`) is not checked again.
+
+**What a handler receives is the schema's output.** Keys the schema does not declare are gone, and a transform, a default or a coercion has been applied. So an event has two types when its schema changes the value, and they are used in different places:
+
+- handlers, guards, effects' completions and `EventOf<typeof Machine>` use the output;
+- everything that sends an event in from outside (`send` in a template, `dispatch` in an island or an API route, `dispatchToApp`) is typed by the input, `EventInputOf<typeof Machine>`.
+
+For most schemas the two are the same type.
+
+**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a subscription's delivery. It is the map's form of the [`serverOnly` list](/recipes/server-only-events/), and an entry marked this way does not need to be in the list as well.
+
+**Naming the union.** An effect's return annotation needs the union by name, and `EventOf<typeof Machine>` cannot be used inside the machine's own definition. Declare the map as a `const` above the machine and take its type, as above. A machine with no effect can pass `events({ … })` inline.
+
+**A chart that names an undeclared event fails at definition.** `defineMachine` throws when an `on` key, an `after` send, a `subscribes` delivery or a `serverOnly` name is not in the map, and lists the missing types.
+
+**In an island.** A schema never reaches the browser unless an island asks for one by name. An island that only dispatches to a machine gets a `{ name }` stub. A machine an island runs with `use()` is bundled with its map emptied, and the validator goes with it. `Machine.events` is not readable in an island script; to check a form before it is sent, import the schema itself. See [Client components](/guides/client-components/#checking-a-form-with-the-machines-schema).
+
+**Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not; a major does.
+
+**`events: {} as MyEvents`** is the form before 3.2 and keeps working through 3.x: the events are typed and nothing is checked at runtime. It is removed in 4.0. `stator dev` lists the events of machines still declared this way when it starts; [`events.schemas`](/reference/config/) sets whether that is a warning, an error or silent. A client `machine()` is not affected: its events never come from outside.
+
 ### Refusing with a reason
 
 ```ts
@@ -66,6 +115,7 @@ interface GuardHelpers extends ActionHelpers {
 
 interface Refusal {
   code: string                  // the machine's own vocabulary: 'duplicate', 'full'
+  source?: 'schema' | 'guard'   // who refused; set on every refusal Stator produces (3.2+)
   message?: string              // a sentence for a person
   issues?: RefusalIssue[]       // per-field problems
 }
@@ -95,14 +145,14 @@ REGISTER: {
 
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 
-**A typed vocabulary.** `refusals` declares the codes a machine refuses with. Like `events`, it is a phantom carrier: pass `{} as 'invalid' | 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back. Without `refusals`, a code is any `string`.
+**A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
 
 ```ts
 defineMachine({
   name: 'DeskMachine',
   lifecycle: 'session',
-  events: {} as DeskEvents,
-  refusals: {} as 'invalid' | 'duplicate' | 'full',
+  events: DeskEvents,
+  refusals: {} as 'duplicate' | 'full',
   // …
 })
 ```
@@ -112,7 +162,7 @@ defineMachine({
 - An event the current state does not handle, and a guard that returns `false` without calling `refuse`, are refused with no reason. The framework adds no codes of its own.
 - `refuse` is only on the helpers handed to guards. Actions get `ActionHelpers` as before. A guard written against `ActionHelpers` still type-checks.
 
-`'invalid'` is the conventional code for "the payload is wrong, see `issues`". A reason is read by whoever sent the event, so it is as public as the page: do not put another session's data in a message.
+`'invalid'` is the code for "the payload is wrong, see `issues`": a schema's refusal carries it, with `source: 'schema'`. A guard may refuse with the same code, and `source: 'guard'` tells the two apart. A reason is read by whoever sent the event, so it is as public as the page: do not put another session's data in a message.
 
 ## createActor
 
@@ -232,7 +282,7 @@ Each `after` entry dispatches `send` after `delay` ms in the state — armed on 
 function describeMachine(def: AnyMachineDef): MachineDescription
 ```
 
-Serializes a machine def to plain JSON-able data — the def *is* the statechart, and this walks it: states, per-event transition candidates (`to`, guard/action/effect presence, emit names), entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one), machine-level fallback handlers, the handled-event list, `serverOnly`, emit and selector names, `peers`/`subscribes` (as machine names), and the initial context. Closures stay opaque — a guard or effect reports presence, never its body. Pure and side-effect free; it never invokes app code.
+Serializes a machine def to plain JSON-able data — the def *is* the statechart, and this walks it: states, per-event transition candidates (`to`, guard/action/effect presence, emit names), entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one), machine-level fallback handlers, the handled-event list, `declared` (the event types in the machine's `events()` map, or `null` when it has none), `serverOnly`, emit and selector names, `peers`/`subscribes` (as machine names), and the initial context. Closures stay opaque — a guard or effect reports presence, never its body. Pure and side-effect free; it never invokes app code.
 
 This is the introspection substrate: the dev inspector's [Machines tab](/reference/dev-and-build/#createdevapp) is built on it, and it's the walk to reach for when building your own tooling over a machine's shape. `MachineDescription`, `StateDescription`, and `TransitionDescription` are exported alongside it.
 
@@ -241,13 +291,16 @@ This is the introspection substrate: the dev inspector's [Machines tab](/referen
 Type-level plumbing, exported for tooling and advanced typing:
 
 - `EventObject` — the base event shape (`{ type: string }`).
-- `EventOf<Def>` — a machine's event union; what `dispatch(Machine, event)` checks against.
+- `EventOf<Def>` — a machine's event union, as handlers receive it.
+- `EventInputOf<Def>` — the union as a sender writes it, before the schemas run; what `dispatch(Machine, event)` checks against. The same as `EventOf` unless a schema transforms.
+- `EventDef` — what a def records per declared event: `{ schema, payload, trust }`, under `def.events`.
+- `StandardSchemaV1` — the Standard Schema interface an `events()` entry implements.
 - `InstanceOf<Def>` — a machine's instance shape (each selector as a typed property).
 - `PeersMap<Peers>` — the typed `helpers.peers` map built from a `peers` tuple. `ReadsMap` is its deprecated old name.
 - `Snapshot<C>` — `{ value: string[]; context: C; enteredAt?: number; pendingEntry?: { effectId: string } }`; serializes to the Store and seeds a client island on upgrade. `enteredAt` lets a restoring host re-arm `after` timers with elapsed credit; `pendingEntry` marks an entry effect whose completion never settled, so the host re-invokes it.
 - `Action`, `Guard`, `ActionHelpers`, `GuardHelpers` — the function shapes transitions are built from; `GuardHelpers` adds `refuse`.
 - `Refusal`, `RefusalIssue`, `SendResult` — what `actor.send` returns, and the reason a guard gave (see [Refusing with a reason](#refusing-with-a-reason)).
-- `RefusalOf<Def>` — a machine's refusal codes from its `refusals` carrier, or `string` when it declares none; what `refusal.code` on a dispatch result is typed as.
+- `RefusalOf<Def>` — a machine's refusal codes from its `refusals` carrier (plus `'invalid'` when it uses `events()`), or `string` when it declares none; what `refusal.code` on a dispatch result is typed as.
 - `EntryEffect`, `AfterEntry` — the state-entry effect and timeout-entry shapes.
 - `Transition`, `TransitionConfig`, `StateNode` — the transition-graph node types.
 - `EmitDeclaration`, `EmitsConfig` — normalized emit declarations.

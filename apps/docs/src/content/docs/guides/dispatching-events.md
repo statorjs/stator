@@ -13,7 +13,7 @@ Dispatch is how state changes. You address a machine by its imported definition 
 dispatch(CartMachine, { type: 'ADD_ITEM', productId: id })
 ```
 
-The event is checked against the machine's declared union (`EventOf<typeof CartMachine>`). A wrong `type` or a missing field is a compile error.
+The event is checked against the events the machine declares (`EventInputOf<typeof CartMachine>`). A wrong `type` or a missing field is a compile error, and the same declaration is what the server checks the payload against when it arrives.
 
 ## Where dispatch happens
 
@@ -47,8 +47,8 @@ A machine an island imports only to dispatch to collapses to an identity stub (`
 `dispatch` resolves — it never throws — with a `DispatchResult` reporting three separate facts:
 
 - **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status other than a refusal's 422, or a body that is not a JSON envelope. A refusal is an answer, so it is `ok: true`.
-- **`committed`** — the event committed a transition. `ok && !committed` means a guard dropped it, and the UI should not pretend something happened.
-- **`refusal`** — present only with `ok: true` and `committed: false`, when the machine's guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason): `{ code, message?, issues? }`. The server answers such a refusal with a **422** carrying the usual envelope plus `refusal`; a guard that returns plain `false`, or an event the current state does not handle, is still a 200 with no `refusal`. `code` is typed by the machine's `refusals:` vocabulary.
+- **`committed`** — the event committed a transition. `ok && !committed` means the payload failed its schema or a guard dropped it, and the UI should not pretend something happened.
+- **`refusal`** — present only with `ok: true` and `committed: false`, when there is a reason: `{ code, source, message?, issues? }`. `source` is `'schema'` when the payload failed the event's [schema](#payloads-are-checked-against-the-machines-schemas) (the code is `'invalid'` and `issues` names each field), and `'guard'` when the machine's guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason). The server answers either with a **422** carrying the usual envelope plus `refusal`; a guard that returns plain `false`, or an event the current state does not handle, is still a 200 with no `refusal`. `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 - **`patchCount`** — patches applied to *this* page. A committed event may patch zero slots here if the machines it touched aren't bound on the current route.
 - **`error`** — present only when `ok` is false: `{ phase: 'network' | 'timeout' | 'http', status?, message? }`. `message` is the server's own sentence for a turned-away request (a 400, 403, 404 or 413 answers `{ "error": "…" }`), and is absent when the body was not JSON.
 
@@ -66,9 +66,26 @@ Three things to know:
 
 `events: { gate: 'warn' }` in `stator.config.ts` logs what would be refused and lets it through, for rolling the rule onto an existing app; `'off'` disables it.
 
-### What arrives is JSON, not your event type
+### Payloads are checked against the machine's schemas
 
-The event union types your code; it does not check the wire. The server confirms the event's `type` and nothing else, so a field typed `string` can arrive as an object, and a field typed `'name' | 'email'` can arrive as any string. A guard or action that uses a field to index, compute or store has to check it first. `ctx[ev.field] = ev.value` trusts the browser with the choice of field.
+A machine that declares its events with [`events()`](/reference/machine/#declaring-events) gives each one a schema, and the server runs it on every event that arrives, after the checks above and before any guard:
+
+```ts
+events: events({
+  SET_FIELD: v.object({ field: v.picklist(['name', 'email']), value: v.string() }),
+  CLEAR: null,
+})
+```
+
+- A payload the schema admits reaches the machine as the schema's output: undeclared keys are dropped, and a field typed `'name' | 'email'` holds one of those two strings. A guard does not check types again.
+- A payload it does not admit is refused with a **422**: `committed: false` and `refusal: { code: 'invalid', source: 'schema', issues }`, one issue per failing field with its `path` and `message`. No guard runs and nothing changes.
+- An event declared `null` arrives as `{ type }` alone.
+
+Issue messages go to the browser as written, whether they are the validator's own or yours (`v.email('That is not an email address.')`), so keep server data out of them.
+
+A schema says what a payload is made of. Whether it is true (the email is not taken, a seat is left) and whether this visitor may send it are still the guard's to decide.
+
+**A machine declared with `events: {} as MyEvents`** has no schemas, and for it the union types your code without checking the wire: the server confirms the event's `type` and nothing else, so a field typed `string` can arrive as an object. A guard or action in such a machine that uses a field to index, compute or store has to check it first. This form is removed in 4.0.
 
 An event body is capped at 64 KiB (`events.maxBytes`); a larger one is refused with a 413 before it is parsed.
 

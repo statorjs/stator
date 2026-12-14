@@ -70,7 +70,10 @@ Credentials travel as a **form** (values → forms; events → intents), and the
 export default defineMachine({
   name: 'AuthMachine',
   lifecycle: 'session',
-  events: {} as { type: 'LOGIN'; email: string; password: string } | { type: 'LOGOUT' },
+  events: events({
+    LOGIN: v.object({ email: v.string(), password: v.string() }),
+    LOGOUT: null,
+  }),
   context: { userId: '', name: '', role: '' },
   initial: 'anonymous',
   states: {

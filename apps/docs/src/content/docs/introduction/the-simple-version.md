@@ -31,7 +31,7 @@ The rules live in one file. Stator calls this a **machine** — it's your data p
 export default defineMachine({
   name: 'NotesMachine',
   lifecycle: 'session',
-  events: {} as { type: 'ADD'; text: string },
+  events: events({ ADD: v.object({ text: v.string() }) }),
   context: { notes: [] as string[] },
   initial: 'ready',
   states: {

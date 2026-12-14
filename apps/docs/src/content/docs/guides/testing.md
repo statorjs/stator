@@ -35,6 +35,8 @@ it('a full cart moves to submitting', () => {
 
 Notice the second test: the `snapshot` option **arranges any starting state directly** — no clicking through the app to reach step three of a flow. That, plus typed events (a misspelled event type is a compile error in the test too), is most of what makes this style pay off.
 
+An actor is the machine itself, past the doors: `actor.send` does not run the event's [schema](/reference/machine/#declaring-events), which is checked where an event arrives from outside. So test guards and transitions here with well-formed events, and test what a schema refuses over HTTP, below.
+
 Selectors are plain functions of context — test the interesting ones the same way you'd test any pure function, through the actor:
 
 ```ts
@@ -106,6 +108,17 @@ it('adding to the cart patches the header count', async () => {
   const { patches } = await res.json()
   assert.ok(patches.some((p: { op: string; value?: string }) => p.op === 'text' && p.value === 'count is 1'))
 })
+```
+
+A payload the event's schema does not admit is answered with a 422 and a refusal, and this is the layer to assert it at:
+
+```ts
+// the same POST, with `event: { type: 'ADD', productId: 42 }`
+const res = await app.fetch(badRequest)
+assert.equal(res.status, 422)
+const { refusal } = await res.json()
+assert.equal(refusal.code, 'invalid')
+assert.deepStrictEqual(refusal.issues.map((i: { path: string[] }) => i.path), [['productId']])
 ```
 
 The first GET establishes the session and its render bindings; the POST asserts the *wire contract* — that this event produces this patch. These are your integration tests, and there are far fewer of them than machine tests: they exist to prove the binding between machines and pages, not to re-test the logic.
