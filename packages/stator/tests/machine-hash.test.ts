@@ -303,3 +303,180 @@ export default defineMachine({ name: 'Attr', context: { data }, initial: 'idle',
     await rm(f)
   })
 })
+
+/**
+ * Event schemas. A schema edit resets the machine's sessions, as an edit to a
+ * guard does. A validator's release short of a major does not: a package the
+ * machine reaches only through its `events()` map counts by its major.
+ */
+describe('machine code hash: event schemas', () => {
+  const vali = async (version: string) => {
+    await write(
+      'node_modules/vali/package.json',
+      JSON.stringify({ name: 'vali', version, type: 'module', main: 'index.js' }),
+    )
+    await write(
+      'node_modules/vali/index.js',
+      'export const object = (s) => s\nexport const number = () => 1\nexport const string = () => 2\nexport const is = () => true\n',
+    )
+  }
+  const MACHINE = (events: string, opts: { head?: string; guard?: string } = {}) => `
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'vali'
+${opts.head ?? ''}
+export default defineMachine({
+  name: 'Schemas',
+  lifecycle: 'session',
+  events: ${events},
+  context: { n: 0 },
+  initial: 'idle',
+  states: { idle: { on: { ADD: { when: ${opts.guard ?? '() => true'}, do: (ctx) => { ctx.n++ } } } } },
+})
+`
+  const INLINE = (field = 'v.number()') => MACHINE(`events({ ADD: v.object({ by: ${field} }) })`)
+  const file = () => join(machinesDir(), 'schemas.ts')
+  const one = async () =>
+    (await hashMachines([file()], { machinesDir: machinesDir() })).get(file())!
+  const hashAt = async (version: string) => {
+    await vali(version)
+    return (await one()).hash
+  }
+
+  before(() => vali('1.0.0'))
+  after(async () => {
+    await rm(join(root, 'node_modules'), { recursive: true, force: true })
+    await rm(file(), { force: true })
+    await rm(join(root, 'lib/schemas.ts'), { force: true })
+  })
+
+  it('moves when a schema in the map is edited', async () => {
+    await write('machines/schemas.ts', INLINE())
+    const before = (await one()).hash
+    await write('machines/schemas.ts', INLINE('v.string()'))
+    assert.notEqual((await one()).hash, before)
+  })
+
+  it('moves when a schema kept in a shared local file is edited', async () => {
+    const SHARED = (field: string) =>
+      `import * as v from 'vali'\nexport const Add = v.object({ by: ${field} })\n`
+    await write('lib/schemas.ts', SHARED('v.number()'))
+    await write(
+      'machines/schemas.ts',
+      MACHINE('events({ ADD: Add })', { head: "import { Add } from '../lib/schemas.ts'" }),
+    )
+    const before = (await one()).hash
+    await write('lib/schemas.ts', SHARED('v.string()'))
+    assert.notEqual((await one()).hash, before)
+  })
+
+  it('counts a validator reached only through the map by its major: a patch or minor does not move the hash, a major does', async () => {
+    await write('machines/schemas.ts', INLINE())
+    await vali('1.0.0')
+    const at100 = await one()
+    assert.deepStrictEqual(at100.packages, ['vali@1'])
+    assert.equal(await hashAt('1.0.1'), at100.hash)
+    assert.equal(await hashAt('1.7.0'), at100.hash)
+    assert.notEqual(await hashAt('2.0.0'), at100.hash)
+    assert.deepStrictEqual((await one()).packages, ['vali@2'])
+  })
+
+  it('counts a 0.x validator by its minor, where a breaking change goes', async () => {
+    await write('machines/schemas.ts', INLINE())
+    const at041 = await hashAt('0.4.1')
+    assert.deepStrictEqual((await one()).packages, ['vali@0.4'])
+    assert.equal(await hashAt('0.4.9'), at041)
+    assert.notEqual(await hashAt('0.5.0'), at041)
+  })
+
+  it('finds events() under an alias, as a namespace member, and hoisted out of the definition', async () => {
+    await vali('1.0.0')
+    const variants = [
+      `
+import { defineMachine, events as declare } from '@statorjs/stator/machine'
+import * as v from 'vali'
+export default defineMachine({ name: 'A', lifecycle: 'session', events: declare({ ADD: v.object({ by: v.number() }) }), context: {}, initial: 'a', states: { a: {} } })
+`,
+      `
+import * as m from '@statorjs/stator/machine'
+import * as v from 'vali'
+export default m.defineMachine({ name: 'A', lifecycle: 'session', events: m.events({ ADD: v.object({ by: v.number() }) }), context: {}, initial: 'a', states: { a: {} } })
+`,
+      // A machine with an effect names its union, so the call is hoisted.
+      MACHINE('Events', { head: 'const Events = events({ ADD: v.object({ by: v.number() }) })' }),
+    ]
+    for (const source of variants) {
+      await write('machines/schemas.ts', source)
+      assert.deepStrictEqual((await one()).packages, ['vali@1'])
+    }
+  })
+
+  it('keeps the full version of a validator a guard also calls', async () => {
+    await write(
+      'machines/schemas.ts',
+      MACHINE('events({ ADD: v.object({ by: v.number() }) })', {
+        guard: '(_ctx, ev) => v.is(ev)',
+      }),
+    )
+    const at100 = await hashAt('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['vali@1.0.0'])
+    assert.notEqual(await hashAt('1.0.1'), at100)
+  })
+
+  it('counts by its major a validator used for a schema declared beside the map', async () => {
+    await write(
+      'machines/schemas.ts',
+      MACHINE('events({ ADD: Add })', { head: 'const Add = v.object({ by: v.number() })' }),
+    )
+    await vali('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['vali@1'])
+  })
+
+  it('keeps the full version when the schema comes from a shared module that is bundled anyway: that errs toward a reset', async () => {
+    // The validator is external to the measurement, so nothing says that a
+    // call to it in another module is free of side effects, and that module
+    // is still reached for `isBig`.
+    await write(
+      'lib/schemas.ts',
+      "import * as v from 'vali'\nexport const Add = v.object({ by: v.number() })\nexport const isBig = (n: number) => n > 9\n",
+    )
+    await write(
+      'machines/schemas.ts',
+      MACHINE('events({ ADD: Add })', {
+        head: "import { Add, isBig } from '../lib/schemas.ts'",
+        guard: '(ctx) => isBig(ctx.n)',
+      }),
+    )
+    await vali('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['vali@1.0.0'])
+  })
+
+  it('counts by its major a validator reached through a module that holds only schemas', async () => {
+    await write(
+      'lib/schemas.ts',
+      "import * as v from 'vali'\nexport const Add = v.object({ by: v.number() })\n",
+    )
+    await write(
+      'machines/schemas.ts',
+      MACHINE('events({ ADD: Add })', { head: "import { Add } from '../lib/schemas.ts'" }),
+    )
+    await vali('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['vali@1'])
+  })
+
+  it('keeps the full version of a package imported for its side effects alone', async () => {
+    await write(
+      'node_modules/setup/package.json',
+      JSON.stringify({ name: 'setup', version: '3.2.1', type: 'module', main: 'index.js' }),
+    )
+    await write('node_modules/setup/index.js', 'globalThis.ready = true\n')
+    await write('machines/schemas.ts', `import 'setup'\n${INLINE()}`)
+    await vali('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['setup@3.2.1', 'vali@1'])
+  })
+
+  it('counts a package by its full version when the machine has no events() call', async () => {
+    await write('machines/schemas.ts', MACHINE("{} as { type: 'ADD' }", { guard: '() => v.is(1)' }))
+    await vali('1.0.0')
+    assert.deepStrictEqual((await one()).packages, ['vali@1.0.0'])
+  })
+})

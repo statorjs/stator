@@ -83,6 +83,19 @@ describe('stator check: how island scripts use machine modules', () => {
     assert.match(out, /Pass it straight to use\(\) to run it in the browser, or to dispatch\(\)/)
   })
 
+  it('fails an island script that reads Machine.events, at its line', async () => {
+    await app({
+      'machines/cart.ts': MACHINE('CartMachine'),
+      'templates/cart-panel.stator': ISLAND(
+        "  import Cart from '../machines/cart.ts'",
+        "    go() { void dispatch(Cart, { type: 'ADD' })\n      console.log(Cart.events) }",
+      ),
+    })
+    const out = await errorsOf()
+    assert.match(out, /templates\/cart-panel\.stator:7 reads `\.events` of the machine/)
+    assert.match(out, /export the schema and import it by name/)
+  })
+
   it('fails a server-pinned machine passed to use(), naming what pins it', async () => {
     await app({
       'machines/prices.ts': MACHINE('Prices'),

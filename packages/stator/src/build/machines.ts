@@ -67,31 +67,155 @@ function read(file: string): ts.SourceFile | undefined {
   }
 }
 
-/** Whether the local module at `file` re-exports `defineMachine` from a definer. */
-function reExportsDefineMachine(file: string): boolean {
+/** Whether the local module at `file` re-exports `name` from a definer. */
+function reExportsFromDefiner(file: string, name: string): boolean {
   const sf = read(file)
   if (!sf) return false
   return importsIn(sf).some(
     (imp) =>
       imp.kind === 'export' &&
       !imp.typeOnly &&
-      (imp.exportStar || imp.named.some((n) => !n.typeOnly && n.local === 'defineMachine')) &&
+      (imp.exportStar || imp.named.some((n) => !n.typeOnly && n.local === name)) &&
       isDefiner(imp.spec, file),
   )
 }
 
-/** Whether `imp` brings `defineMachine` into the module at `file`. */
-function bringsDefineMachine(imp: ModuleImport, file: string, sf: ts.SourceFile): boolean {
+/** Whether `imp` brings the definer export `name` (`defineMachine`, `events`)
+ *  into the module at `file`. */
+function bringsFromDefiner(
+  imp: ModuleImport,
+  file: string,
+  sf: ts.SourceFile,
+  name: string,
+): boolean {
   if (imp.kind !== 'import' || imp.typeOnly) return false
-  const named = imp.named.some((n) => !n.typeOnly && n.imported === 'defineMachine')
+  const named = imp.named.some((n) => !n.typeOnly && n.imported === name)
   if (!named && !imp.namespace) return false
   const fromDefiner = (): boolean => {
     if (isDefiner(imp.spec, file)) return true
     const local = target(imp.spec, file)
-    return local !== undefined && reExportsDefineMachine(local)
+    return local !== undefined && reExportsFromDefiner(local, name)
   }
   if (named) return fromDefiner()
-  return usesMember(sf, imp.namespace!, 'defineMachine') && fromDefiner()
+  return usesMember(sf, imp.namespace!, name) && fromDefiner()
+}
+
+const bringsDefineMachine = (imp: ModuleImport, file: string, sf: ts.SourceFile): boolean =>
+  bringsFromDefiner(imp, file, sf, 'defineMachine')
+
+/**
+ * `text` with the argument of every `events(...)` call taken out, so that
+ * `events({ ADD: v.object({...}) })` reads `events()`.
+ *
+ * `events` is the binding Stator exports beside `defineMachine`, found the
+ * way `defineMachine` is: by its import, under any alias, as a namespace
+ * member, or through a local module that re-exports it. Only the argument
+ * goes. No import and no declaration is touched, so what then falls away (a
+ * validator nothing else uses) is the bundler's decision, made by the same
+ * tree-shaking as for any other unused code. One thing is added so that it
+ * can: a `/* @__PURE__ *\/` mark on the calls that build a schema declared
+ * beside the map (below).
+ *
+ * Two readers: the island bundler, so a machine an island runs ships no
+ * schema; and the machine hash, to learn which packages a machine reaches
+ * only through its schemas. Returns `text` itself when there is nothing to
+ * take out.
+ */
+export function stripEventMaps(text: string, file: string): string {
+  if (!text.includes('events')) return text
+  let sf: ts.SourceFile
+  try {
+    sf = parseModule(text, file)
+  } catch {
+    return text
+  }
+  const names = new Set<string>()
+  const namespaces = new Set<string>()
+  for (const imp of importsIn(sf)) {
+    if (!bringsFromDefiner(imp, file, sf, 'events')) continue
+    for (const n of imp.named) if (!n.typeOnly && n.imported === 'events') names.add(n.local)
+    if (imp.namespace) namespaces.add(imp.namespace)
+  }
+  if (names.size === 0 && namespaces.size === 0) return text
+
+  const cuts: Array<[number, number]> = []
+  const maps: ts.Node[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.arguments.length > 0) {
+      const callee = node.expression
+      const isEvents =
+        (ts.isIdentifier(callee) && names.has(callee.text)) ||
+        (ts.isPropertyAccessExpression(callee) &&
+          ts.isIdentifier(callee.expression) &&
+          namespaces.has(callee.expression.text) &&
+          callee.name.text === 'events')
+      // Everything between the parentheses: the argument, its comments, a
+      // trailing comma. A call inside the argument goes with it.
+      if (isEvents) {
+        cuts.push([node.arguments.pos, node.end - 1])
+        maps.push(...node.arguments)
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  if (cuts.length === 0) return text
+
+  // A schema declared beside the map (`const Add = v.object({...})`, used as
+  // `ADD: Add`) has to be free to go with it. The bundler drops an unused
+  // declaration only when it can see the call has no side effects, and it
+  // reads a library's own "no side effects" marks within one file, not
+  // across an import. So each call that builds a module-level declaration
+  // the map refers to is marked pure here, the declarations those refer to
+  // included. A mark removes nothing by itself: a schema a guard or an
+  // island still uses stays, and its validator with it.
+  const declared = new Map<string, ts.Expression>()
+  for (const statement of sf.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const decl of statement.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        declared.set(decl.name.text, decl.initializer)
+      }
+    }
+  }
+  const schemas = new Set<ts.Expression>()
+  const follow = (node: ts.Node): void => {
+    if (ts.isIdentifier(node)) {
+      const init = declared.get(node.text)
+      if (init && !schemas.has(init)) {
+        schemas.add(init)
+        follow(init)
+      }
+    }
+    ts.forEachChild(node, follow)
+  }
+  for (const map of maps) follow(map)
+  const inCut = (pos: number): boolean => cuts.some(([start, end]) => pos >= start && pos < end)
+  const marks: number[] = []
+  const mark = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      const at = node.getStart(sf)
+      if (!inCut(at)) marks.push(at)
+    }
+    ts.forEachChild(node, mark)
+  }
+  for (const init of schemas) mark(init)
+
+  const edits: Array<{ start: number; end: number; put: (cut: string) => string }> = [
+    // The line breaks stay, so every later line keeps its number.
+    ...cuts.map(([start, end]) => ({
+      start,
+      end,
+      put: (cut: string) => cut.replace(/[^\n]/g, ''),
+    })),
+    ...[...new Set(marks)].map((at) => ({ start: at, end: at, put: () => '/* @__PURE__ */ ' })),
+  ]
+  let out = text
+  for (const { start, end, put } of edits.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, start) + put(out.slice(start, end)) + out.slice(end)
+  }
+  return out
 }
 
 function usesMember(sf: ts.SourceFile, object: string, member: string): boolean {
@@ -375,6 +499,8 @@ function regionUse(
   const runs = new Set<string>()
   const placed = new Set<ts.Node>()
   let unplaced: ts.Identifier | undefined
+  /** A read of `.events` on the machine: empty in any island bundle. */
+  let eventsRead: ts.Node | undefined
   /** Names a scope being visited binds for itself, hiding the import. */
   const shadowed = new Map<string, number>()
   const tracked = (node: ts.Node): node is ts.Identifier =>
@@ -427,6 +553,9 @@ function regionUse(
     if (ts.isPropertyAccessExpression(node) && tracked(node.expression)) {
       placed.add(node.expression)
       if (node.name.text !== 'name') needsModule = true
+      const machine =
+        products.has(node.expression.text) || carries.get(node.expression.text) === 'default'
+      if (node.name.text === 'events' && machine && !eventsRead) eventsRead = node.name
     }
     if (ts.isVariableDeclaration(node) && node.initializer) {
       const init = unwrap(node.initializer)
@@ -445,6 +574,16 @@ function regionUse(
   }
   visit(sf)
 
+  if (eventsRead && !lenient) {
+    return {
+      kind: 'error',
+      message:
+        `${at(eventsRead.getStart(sf))} reads \`.events\` of the machine imported from "${spec}". ` +
+        "An island's bundle carries no event schemas: a machine it only addresses is a name, " +
+        'and one it runs has its events() map taken out, so this is empty in the browser. ' +
+        'To check a form with the same schema, export the schema and import it by name.',
+    }
+  }
   if (needsModule) return { kind: 'real', runs: [...runs] }
   if (unplaced && !lenient) {
     return {
