@@ -11,6 +11,7 @@ import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
+import { requireEventSchemas } from './event-schema-report.ts'
 import { buildHonoApp } from './http.ts'
 import { type ImageTransformer, resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -126,6 +127,11 @@ export interface CreateAppConfig {
     gate?: 'enforce' | 'warn' | 'off'
     /** Largest `/__events` body accepted, in bytes. Default: 65536. */
     maxBytes?: number
+    /** What happens about a machine event with no schema (an event not
+     *  declared in its machine's `events()` map). `warn` (default) lists them
+     *  when the dev server starts; `require` makes that list an error and
+     *  stops `createApp`; `off` says nothing. 4.0 defaults to `require`. */
+    schemas?: 'off' | 'warn' | 'require'
   }
   /** Request policy for everything outside `/__events` (which has its own
    *  cap, `events.maxBytes`). */
@@ -221,6 +227,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
   const { defs } = await discoverMachines(machinesDir, undefined, {
     ...(config.machineHashes ? { hashes: config.machineHashes } : {}),
   })
+  requireEventSchemas(defs, config.events?.schemas)
   const sessionStore = resolved.session ?? new InMemoryStore()
   const store = new MachineStore(defs, sessionStore, {
     sessionTtlSeconds: resolved.sessionTtlSeconds,

@@ -33,6 +33,7 @@ import { isPrunedDevPath } from './dev-watch.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
+import { eventSchemaReporter } from './event-schema-report.ts'
 import { buildHonoApp, contentTypeFor } from './http.ts'
 import { resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -424,6 +425,10 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const handle = (request: Request): Response | Promise<Response> =>
     serveDev(request) ?? app.fetch(request)
 
+  const reportEventSchemas = eventSchemaReporter(config.events?.schemas ?? 'warn', (text, level) =>
+    level === 'error' ? console.error(text) : console.warn(text),
+  )
+
   // Which machines' code hashes changed across a store rebuild — the sessions
   // of exactly those start fresh on their next request (hydration policy).
   const rebuildStore = async (): Promise<string[]> => {
@@ -448,6 +453,9 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
           `with a staleness guard — see the effects guide, "Who owns the clock".`,
       )
     }
+    // Events with no schema: said at boot, and again only when an edit
+    // changes the list.
+    reportEventSchemas(defs)
     return changed.map((d) => d.name)
   }
 

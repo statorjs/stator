@@ -90,6 +90,16 @@ describe('native dev server: .stator end to end, no Vite', () => {
     assert.doesNotMatch(output.join(''), /DeprecationWarning|DEP0205/)
   })
 
+  it('lists the events no map declares when it starts', () => {
+    // The fixture's machines declare their events as a type only.
+    const log = output.join('')
+    assert.match(
+      log,
+      /stator: \d+ events? on \d+ machines? (is|are) not declared in an events\(\) map\. 4\.0/,
+    )
+    assert.match(log, /events are a type only/)
+  })
+
   it('renders a .stator route with scoped CSS (production head shape) and patches events', async () => {
     const res = await get('/')
     assert.equal(res.status, 200)
