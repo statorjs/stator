@@ -253,7 +253,10 @@ if (wantInstall) {
   const si = p.spinner()
   si.start(`Installing with ${pm}`)
   installed = await new Promise((done) => {
-    const child = spawn(pm, ['install'], { cwd: dest, stdio: 'ignore', shell: true })
+    // A shell, so Windows finds `pnpm.cmd`. One command string and no args
+    // array: Node warns (DEP0190) when both are given, and `pm` is one of
+    // four fixed names, so there is nothing here to escape.
+    const child = spawn(`${pm} install`, { cwd: dest, stdio: 'ignore', shell: true })
     child.on('close', (code) => done(code === 0))
     child.on('error', () => done(false))
   })
