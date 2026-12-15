@@ -41,12 +41,16 @@ export interface DefineMachineConfig<
    *  still types the machine and declares no schemas. Actions/guards narrow
    *  per transition either way. */
   events?: E
-  /** Event types NO client may dispatch to `/__events` — effect completions
-   *  (`CHARGE_APPROVED`), timer/`after:` events, cross-machine internals: events
-   *  only the server/engine generates. A production `stator start` rejects a
-   *  client POST of one with 403 (dev does not enforce). Typed against the event
-   *  union, so a name that isn't a real event is a compile error. The chart still
-   *  handles them normally when the engine/effects raise them. */
+  /** Event types no client may dispatch to `/__events`: effect completions
+   *  (`CHARGE_APPROVED`), timer/`after:` events, cross-machine internals. A
+   *  client POST of one is refused with 403. Typed against the event union,
+   *  so a name that isn't a real event is a compile error.
+   *
+   *  @deprecated Mark the event in the `events()` map instead:
+   *  `CHARGE_APPROVED: serverOnly<{ receiptId: string }>()`, or
+   *  `serverOnly(schema)` when server code builds it from outside data. The
+   *  list keeps working through 3.x, for a machine that still declares its
+   *  events as a type, and is removed in a later major. */
   serverOnly?: readonly E['type'][]
   /** Typed refusal vocabulary. Pass `{} as 'invalid' | 'duplicate'` — a
    *  phantom carrier like `events`, read only for its type. `refuse`'s code in
