@@ -137,7 +137,7 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 
 **Open decisions.**
 
-- The `serverOnly: [...]` list on a machine, now that `serverOnly<T>()` and `serverOnly(schema)` declare the same thing per event: deprecate the list in 3.2 and remove it here, or keep both.
+- Which major removes the `serverOnly: [...]` list on a machine. It is deprecated in 3.2, now that `serverOnly<T>()` and `serverOnly(schema)` declare the same thing per event, and goes at 4.0 or 5.0, not before `{} as Events` does.
 - What `events.schemas: 'off'` and `'warn'` mean once `require` is the default: removed, or kept as an escape hatch.
 - How `stator build` and `stator check` enforce the schema requirement for a machine that passes no `events` and still handles events. Under `events.schemas: 'require'`, 3.2's `check` (and `build`, which runs it) reports a machine whose events are a type only, read from types without importing a machine; a machine with no `events` key is caught only when the app starts.
 

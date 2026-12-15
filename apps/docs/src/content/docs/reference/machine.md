@@ -94,7 +94,7 @@ A schema is any [Standard Schema](https://standardschema.dev) validator whose ou
 
 For most schemas the two are the same type.
 
-**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a subscription's delivery. It is the map's form of the [`serverOnly` list](/recipes/server-only-events/), and an entry marked this way does not need to be in the list as well.
+**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a subscription's delivery. It replaces the `serverOnly: [...]` list on `defineMachine`, which is deprecated as of 3.2, still works through 3.x and is removed in a later major; an entry marked in the map does not need to be in the list as well. See [Server-only events](/recipes/server-only-events/).
 
 **Naming the union.** An effect's return annotation needs the union by name, and `EventOf<typeof Machine>` cannot be used inside the machine's own definition. Declare the map as a `const` above the machine and take its type, as above. A machine with no effect can pass `events({ … })` inline.
 
