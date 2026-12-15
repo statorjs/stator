@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { chargeCard } from '../lib/payments.ts'
 
 type CheckoutContext = {
@@ -9,26 +10,30 @@ type CheckoutContext = {
   error: string
 }
 
-type Field = 'shippingName' | 'shippingAddress' | 'paymentLast4'
+const FIELDS = ['shippingName', 'shippingAddress', 'paymentLast4'] as const
+type Field = (typeof FIELDS)[number]
 
-const SHIPPING_FIELDS: readonly string[] = ['shippingName', 'shippingAddress']
-const PAYMENT_FIELDS: readonly string[] = ['paymentLast4']
+const SHIPPING_FIELDS: readonly Field[] = ['shippingName', 'shippingAddress']
+const PAYMENT_FIELDS: readonly Field[] = ['paymentLast4']
 
-type CheckoutEvents =
-  | { type: 'SET_FIELD'; field: Field; value: string }
-  | { type: 'SUBMIT_SHIPPING' }
-  | { type: 'SUBMIT_PAYMENT' }
-  | { type: 'CHARGE_OK'; receipt: string }
-  | { type: 'CHARGE_FAILED'; reason: string }
-  | { type: 'CHARGE_TIMEOUT' }
-  | { type: 'BACK' }
-  | { type: 'RESET' }
+const CheckoutEvents = events({
+  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
+  SUBMIT_SHIPPING: null,
+  SUBMIT_PAYMENT: null,
+  // The charge effect and the timeout report these; a browser may not send
+  // them. They are typed and need no validator.
+  CHARGE_OK: serverOnly<{ receipt: string }>(),
+  CHARGE_FAILED: serverOnly<{ reason: string }>(),
+  CHARGE_TIMEOUT: serverOnly(),
+  BACK: null,
+  RESET: null,
+})
+// Named so the charge effect's return type can say it.
+type CheckoutEvent = typeof CheckoutEvents
 
-// The event arrives as JSON from the browser, so each step accepts only its
-// own fields, and only string values.
-const setsOneOf =
-  (fields: readonly string[]) => (_ctx: CheckoutContext, ev: { field: unknown; value: unknown }) =>
-    typeof ev.field === 'string' && fields.includes(ev.field) && typeof ev.value === 'string'
+// The schema admits any of the three fields; each step accepts only its own.
+const setsOneOf = (fields: readonly Field[]) => (_ctx: CheckoutContext, ev: { field: Field }) =>
+  fields.includes(ev.field)
 
 const setField = (ctx: CheckoutContext, ev: { field: Field; value: string }) => {
   ctx[ev.field] = ev.value.slice(0, 200)
@@ -40,9 +45,7 @@ const shippingValid = (ctx: CheckoutContext) =>
 export default defineMachine({
   name: 'CheckoutMachine',
   lifecycle: 'session',
-  // The charge effect and the timeout report these; a browser may not.
-  serverOnly: ['CHARGE_OK', 'CHARGE_FAILED', 'CHARGE_TIMEOUT'],
-  events: {} as CheckoutEvents,
+  events: CheckoutEvents,
   emits: ['ORDER_PLACED'],
 
   context: {
@@ -74,7 +77,7 @@ export default defineMachine({
           do: (ctx) => {
             ctx.error = ''
           },
-          effect: async (ctx, _ev, meta): Promise<CheckoutEvents | null> => {
+          effect: async (ctx, _ev, meta): Promise<CheckoutEvent | null> => {
             try {
               const res = await chargeCard(ctx.paymentLast4, meta.effectId)
               return { type: 'CHARGE_OK', receipt: res.receipt }

@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { geocode, type Place } from '../lib/open-meteo.ts'
 
 /**
@@ -12,10 +13,14 @@ import { geocode, type Place } from '../lib/open-meteo.ts'
  * row, and the server supplies what the row means.
  */
 
-type Events =
-  | { type: 'SEARCH'; query: string }
-  | { type: 'RESULTS'; query: string; results: Place[] }
-  | { type: 'PICK'; index: number }
+const SearchEvents = events({
+  SEARCH: v.object({ query: v.string() }),
+  // The geocoding effect reports this; a browser may not send it.
+  RESULTS: serverOnly<{ query: string; results: Place[] }>(),
+  PICK: v.object({ index: v.pipe(v.number(), v.integer(), v.minValue(0)) }),
+})
+// Named so the geocoding effect's return type can say it.
+type SearchEvent = typeof SearchEvents
 
 interface Ctx {
   query: string
@@ -28,9 +33,7 @@ interface Ctx {
 export default defineMachine({
   name: 'SearchMachine',
   lifecycle: 'session',
-  // The geocoding effect reports this; a browser may not.
-  serverOnly: ['RESULTS'],
-  events: {} as Events,
+  events: SearchEvents,
   emits: {
     // An emit's payload is computed after the handler ran, from the context
     // it left behind.
@@ -47,7 +50,7 @@ export default defineMachine({
             ctx.searching = ev.query.trim().length > 0
           },
           // Transition effect: geocode off the request path, feed results back.
-          effect: async (_ctx, ev): Promise<Events | null> => {
+          effect: async (_ctx, ev): Promise<SearchEvent | null> => {
             const query = ev.query.trim()
             if (!query) return { type: 'RESULTS', query: ev.query, results: [] }
             try {
@@ -66,7 +69,9 @@ export default defineMachine({
           },
         },
         PICK: {
-          when: (ctx, ev) => Number.isInteger(ev.index) && ev.index >= 0 && ev.index < ctx.results.length,
+          // The schema says a whole number from zero up; which rows exist is this
+          // machine's to say.
+          when: (ctx, ev) => ev.index < ctx.results.length,
           do: (ctx, ev) => {
             ctx.picked = ctx.results[ev.index]!
             ctx.query = ''

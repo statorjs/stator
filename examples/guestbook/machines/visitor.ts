@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { cleanSignature } from '../lib/rules.ts'
 
 type VisitorContext = {
@@ -6,14 +7,14 @@ type VisitorContext = {
   signedCount: number
 }
 
-type VisitorEvents = { type: 'SIGN'; name: string; message: string }
-
 /** Per-visitor state. Client events land here first; the shared book picks
  *  up the SIGNED emit through its cross-machine subscription. */
 export default defineMachine({
   name: 'VisitorMachine',
   lifecycle: 'session',
-  events: {} as VisitorEvents,
+  // The schema says what a signature is made of; `cleanSignature` says
+  // whether it is worth keeping.
+  events: events({ SIGN: v.object({ name: v.string(), message: v.string() }) }),
 
   emits: {
     SIGNED: {

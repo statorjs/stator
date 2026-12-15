@@ -14,7 +14,8 @@
     "prebuild": "pnpm run sync:fonts"
   },
   "dependencies": {
-    "@statorjs/stator": "workspace:*"
+    "@statorjs/stator": "workspace:*",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
     "@fontsource-variable/literata": "^5.3.0",

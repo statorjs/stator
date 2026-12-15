@@ -17,13 +17,13 @@ describe('settings', () => {
   })
 
 
-  it('SET_UNITS changes to a valid value and rejects an invalid one', () => {
+  // A value that is not one of the two never reaches the machine: the
+  // event's schema refuses it at the wire (tests/pick-place.test.ts).
+  it('SET_UNITS changes the units', () => {
     const s = start()
     const other = DEFAULT_UNITS === 'metric' ? 'imperial' : 'metric'
     s.send({ type: 'SET_UNITS', units: other })
     assert.equal(ctx(s).units, other)
-    s.send({ type: 'SET_UNITS', units: 'nonsense' as never })
-    assert.equal(ctx(s).units, other) // rejected, unchanged
   })
 
 })

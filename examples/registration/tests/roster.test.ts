@@ -1,23 +1,27 @@
 import { createActor } from '@statorjs/stator/machine'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import type { Ticket } from '../lib/schemas.ts'
 import RosterMachine, { CAPACITY } from '../machines/roster.ts'
 
 /** The roster's arrival re-checks — the race-resolving half of the truth
- *  rules, tested without a server: events in, state out. */
+ *  rules, tested without a server: events in, state out. What arrives here
+ *  has already been through the desk's schemas, so these events are written
+ *  the way the desk emits them: normalized, with `updates` set. */
 
-const record = (name: string, email: string, seats = 1, ticket = 'general') => ({
+const record = (name: string, email: string, seats = 1, ticket: Ticket = 'general') => ({
   type: 'RECORD' as const,
   name,
   email,
   seats,
   ticket,
+  updates: false,
 })
 
 describe('the roster', () => {
-  it('records a clean registration, normalized, opt-in carried through', () => {
+  it('records a registration, opt-in carried through', () => {
     const actor = createActor(RosterMachine).start()
-    actor.send({ ...record(' Ada Lovelace ', ' Ada@Lovelace.DEV ', 2), updates: true })
+    actor.send({ ...record('Ada Lovelace', 'ada@lovelace.dev', 2), updates: true })
     const { attendees } = actor.getSnapshot().context
     assert.equal(attendees.length, 1)
     assert.equal(attendees[0]!.name, 'Ada Lovelace')
@@ -25,10 +29,10 @@ describe('the roster', () => {
     assert.equal(attendees[0]!.updates, true)
   })
 
-  it('refuses a duplicate email, case-insensitively', () => {
+  it('refuses a duplicate email', () => {
     const actor = createActor(RosterMachine).start()
     actor.send(record('Ada', 'ada@lovelace.dev'))
-    actor.send(record('Also Ada', 'ADA@lovelace.dev'))
+    actor.send(record('Also Ada', 'ada@lovelace.dev'))
     assert.equal((actor.getSnapshot().context.attendees).length, 1)
   })
 
@@ -58,7 +62,7 @@ describe('the roster', () => {
     actor.send(record('Ada', 'ada@x.dev', 2))
     actor.send(record('Grace', 'grace@x.dev', 2))
     const id = actor.getSnapshot().context.attendees[0]!.id
-    actor.send({ type: 'AMEND', id, name: 'Ada L.', email: 'ada@x.dev', seats: 3, ticket: 'vip' })
+    actor.send({ type: 'AMEND', id, name: 'Ada L.', email: 'ada@x.dev', seats: 3, ticket: 'vip', updates: false })
     const after = actor.getSnapshot().context.attendees[0]!
     assert.partialDeepStrictEqual(after, { id, name: 'Ada L.', seats: 3, ticket: 'vip' })
   })
@@ -68,7 +72,7 @@ describe('the roster', () => {
     actor.send(record('Ada', 'ada@x.dev', 2))
     actor.send(record('Grace', 'grace@x.dev', 2))
     const id = actor.getSnapshot().context.attendees[0]!.id
-    actor.send({ type: 'AMEND', id, name: 'Ada', email: 'GRACE@x.dev', seats: 2, ticket: 'general' })
+    actor.send({ type: 'AMEND', id, name: 'Ada', email: 'grace@x.dev', seats: 2, ticket: 'general', updates: false })
     assert.equal(actor.getSnapshot().context.attendees[0]!.email, 'ada@x.dev')
   })
 
@@ -78,10 +82,10 @@ describe('the roster', () => {
     for (let i = 0; i < 4; i++) actor.send(record(`Party ${i}`, `p${i}@x.dev`, 5))
     actor.send(record('Small', 'small@x.dev', 3))
     const small = actor.getSnapshot().context.attendees[4]!
-    actor.send({ type: 'AMEND', id: small.id, name: 'Small', email: 'small@x.dev', seats: 5, ticket: 'general' })
+    actor.send({ type: 'AMEND', id: small.id, name: 'Small', email: 'small@x.dev', seats: 5, ticket: 'general', updates: false })
     assert.equal(actor.getSnapshot().context.attendees[4]!.seats, 3)
     // Growing it to 4 (24 exactly) is fine.
-    actor.send({ type: 'AMEND', id: small.id, name: 'Small', email: 'small@x.dev', seats: 4, ticket: 'general' })
+    actor.send({ type: 'AMEND', id: small.id, name: 'Small', email: 'small@x.dev', seats: 4, ticket: 'general', updates: false })
     assert.equal(actor.getSnapshot().context.attendees[4]!.seats, 4)
   })
 

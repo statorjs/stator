@@ -1,5 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
-import { cleanRegistration, seatsError, type Ticket } from '../lib/rules.ts'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import type { Registration, Ticket } from '../lib/schemas.ts'
 
 export type Attendee = {
   id: string
@@ -12,12 +12,6 @@ export type Attendee = {
 }
 
 type RosterContext = { attendees: Attendee[]; capacity: number }
-
-type RosterEvents =
-  | { type: 'RECORD'; name: string; email: string; seats: number; ticket: string; updates?: boolean }
-  | { type: 'AMEND'; id: string; name: string; email: string; seats: number; ticket: string; updates?: boolean }
-  | { type: 'RESIZE'; id: string; seats: number }
-  | { type: 'DROP'; id: string }
 
 /** The whole event's seat budget. */
 export const CAPACITY = 24
@@ -33,15 +27,21 @@ function seatsTaken(attendees: Attendee[]): number {
 /**
  * The roster — one shared instance for every session, live on every open
  * desk. Sessions can't dispatch here directly: registrations arrive through
- * the desk's emits, and every rule runs AGAIN on arrival — two desks can
- * both pass their guards in the same instant, and the roster is where that
- * race resolves.
+ * the desk's emits, already checked against the desk's schemas, so every
+ * event here is `serverOnly` and typed without a validator. The truth rules
+ * run AGAIN on arrival — two desks can both pass their guards in the same
+ * instant, and the roster is where that race resolves.
  */
 export default defineMachine({
   name: 'RosterMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as RosterEvents,
+  events: events({
+    RECORD: serverOnly<Registration>(),
+    AMEND: serverOnly<Registration & { id: string }>(),
+    RESIZE: serverOnly<{ id: string; seats: number }>(),
+    DROP: serverOnly<{ id: string }>(),
+  }),
 
   // The desk→roster subscriptions live in desk.ts: declaring them here would
   // import desk.ts while desk.ts imports this file for `peers:`, a module
@@ -53,26 +53,23 @@ export default defineMachine({
   states: {
     open: {
       on: {
-        RECORD: (ctx, ev) => {
-          const clean = cleanRegistration(ev)
-          if (!clean) return
-          if (ctx.attendees.some((a) => a.email === clean.email)) return
-          if (seatsTaken(ctx.attendees) + clean.seats > ctx.capacity) return
-          ctx.attendees.push({ id: genId(), ...clean })
+        RECORD: (ctx, { name, email, seats, ticket, updates }) => {
+          if (ctx.attendees.some((a) => a.email === email)) return
+          if (seatsTaken(ctx.attendees) + seats > ctx.capacity) return
+          ctx.attendees.push({ id: genId(), name, email, seats, ticket, updates })
         },
-        AMEND: (ctx, ev) => {
-          const attendee = ctx.attendees.find((a) => a.id === ev.id)
-          const clean = cleanRegistration(ev)
-          if (!attendee || !clean) return
-          if (ctx.attendees.some((a) => a.id !== ev.id && a.email === clean.email)) return
-          if (seatsTaken(ctx.attendees) - attendee.seats + clean.seats > ctx.capacity) return
+        AMEND: (ctx, { id, name, email, seats, ticket, updates }) => {
+          const attendee = ctx.attendees.find((a) => a.id === id)
+          if (!attendee) return
+          if (ctx.attendees.some((a) => a.id !== id && a.email === email)) return
+          if (seatsTaken(ctx.attendees) - attendee.seats + seats > ctx.capacity) return
           // Replace fields in place — the row keeps its id and position, so
           // the keyed list patches the row instead of reordering it.
-          Object.assign(attendee, clean)
+          Object.assign(attendee, { name, email, seats, ticket, updates })
         },
         RESIZE: (ctx, ev) => {
           const attendee = ctx.attendees.find((a) => a.id === ev.id)
-          if (!attendee || seatsError(ev.seats)) return
+          if (!attendee) return
           if (seatsTaken(ctx.attendees) - attendee.seats + ev.seats > ctx.capacity) return
           attendee.seats = ev.seats
         },

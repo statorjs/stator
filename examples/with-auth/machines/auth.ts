@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { findUserByEmail, findUserById, updateUserName } from '../lib/db.ts'
 import { verifyPasswordConstantTime } from '../lib/passwords.ts'
 
@@ -20,20 +21,27 @@ import { verifyPasswordConstantTime } from '../lib/passwords.ts'
  * prove itself (LOGIN carries the password) or grant nothing.
  */
 
-type Events =
-  | { type: 'LOGIN'; email: string; password: string }
-  | { type: 'LOGOUT' }
-  | { type: 'SET_NAME'; name: string }
-  | { type: 'POST_NOTICE'; title: string; body: string; membersOnly: boolean }
-  | { type: 'WITHDRAW_NOTICE'; noticeId: string }
-  | { type: 'MODERATE'; noticeId: string; action: 'pin' | 'remove' }
-  | { type: 'WATCH'; noticeId: string }
-  | { type: 'UNWATCH'; noticeId: string }
+// A schema checks what a payload is made of, before any guard runs. It says
+// nothing about who is sending: that is the chart's job, below.
+const NoticeId = v.object({ noticeId: v.string() })
+
+const AuthEvents = events({
+  LOGIN: v.object({ email: v.string(), password: v.string() }),
+  LOGOUT: null,
+  SET_NAME: v.object({ name: v.string() }),
+  POST_NOTICE: v.object({ title: v.string(), body: v.string(), membersOnly: v.boolean() }),
+  WITHDRAW_NOTICE: NoticeId,
+  MODERATE: v.object({ noticeId: v.string(), action: v.picklist(['pin', 'remove']) }),
+  WATCH: NoticeId,
+  UNWATCH: NoticeId,
+})
+// Named so an effect's return type can say it.
+type AuthEvent = typeof AuthEvents
 
 export default defineMachine({
   name: 'AuthMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: AuthEvents,
   emits: {
     // TEACHING MOMENT #4: identity in emit payloads comes from THIS
     // machine's own context — never from the client's event. The payload
@@ -131,7 +139,7 @@ export default defineMachine({
           },
           // The database write belongs in an effect — the sanctioned home
           // for side effects (actions must stay pure state mutations).
-          effect: async (ctx, _ev, _meta): Promise<Events | null> => {
+          effect: async (ctx, _ev, _meta): Promise<AuthEvent | null> => {
             updateUserName(ctx.userId, ctx.name)
             return null
           },
@@ -151,10 +159,8 @@ export default defineMachine({
           when: (ctx) => ctx.role === 'harbormaster',
           emit: 'moderationRequested',
         },
-        // What arrives is JSON from a browser, not the declared event type:
-        // check the id before it is stored.
-        WATCH: { when: (_ctx, ev) => typeof ev.noticeId === 'string', emit: 'watchToggled' },
-        UNWATCH: { when: (_ctx, ev) => typeof ev.noticeId === 'string', emit: 'watchToggled' },
+        WATCH: { emit: 'watchToggled' },
+        UNWATCH: { emit: 'watchToggled' },
       },
     },
   },

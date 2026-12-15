@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { type AirQuality, fetchAirQuality, fetchForecast, type Forecast } from '../lib/open-meteo.ts'
 import WeatherMachine from './weather.ts'
 
@@ -43,9 +43,14 @@ interface Ctx {
 
 type LoadResult = { id: string; forecast: Forecast; aqi: AirQuality | null } | { id: string; failed: true }
 
-type Events =
-  | { type: 'REFRESH'; places: PlaceReq[]; sourceSessionId?: string }
-  | { type: 'LOADED'; results: LoadResult[] }
+// REFRESH arrives through the subscription below and LOADED is the fetch
+// effect's completion. Neither is sent by a browser.
+const CacheEvents = events({
+  REFRESH: serverOnly<{ places: PlaceReq[]; sourceSessionId?: string }>(),
+  LOADED: serverOnly<{ results: LoadResult[] }>(),
+})
+// Named so the fetch effect's return type can say it.
+type CacheEvent = typeof CacheEvents
 
 /** Server-side rate floor: a place fresher than this is never refetched, no
  *  matter how many clients ask. The clock is the client's; the policy is ours. */
@@ -61,7 +66,7 @@ const staleRequested = (ctx: Ctx, places: PlaceReq[]): PlaceReq[] =>
 export default defineMachine({
   name: 'ForecastCache',
   lifecycle: 'app',
-  events: {} as Events,
+  events: CacheEvents,
   // Sessions can't be dispatched around by clients directly, and clients
   // can't reach app machines at all — the refresh path is client → session
   // machine → emit → this subscription (sourceSessionId injected).
@@ -80,7 +85,7 @@ export default defineMachine({
           },
           // Command-role fetch: at-most-once is fine here — a fetch lost to a
           // crash is healed by the next client tick asking again.
-          effect: async (ctx, ev): Promise<Events | null> => {
+          effect: async (ctx, ev): Promise<CacheEvent | null> => {
             const wanted = ev.places.filter((p) => ctx.fetching.includes(p.id))
             const results = await Promise.all(
               wanted.map(async (p): Promise<LoadResult> => {

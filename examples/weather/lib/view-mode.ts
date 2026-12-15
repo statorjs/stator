@@ -1,16 +1,17 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
 
 /**
  * The app bar's view: three mutually exclusive modes with rules for moving
  * between them. It is chrome state that belongs to one tab, so it runs in the
  * browser: the `app-bar-ctl` island passes this module to `use()`. Nothing in
  * it is browser-specific, which is why `tests/view-mode.test.ts` can run the
- * same definition in Node.
+ * same definition in Node. Its events carry no payload, so the map is all
+ * `null`; an island's bundle keeps none of it either way.
  */
 export default defineMachine({
   name: 'ViewMode',
   lifecycle: 'session',
-  events: {} as { type: 'TOGGLE_SETTINGS' } | { type: 'TOGGLE_EDIT' } | { type: 'DISMISS' },
+  events: events({ TOGGLE_SETTINGS: null, TOGGLE_EDIT: null, DISMISS: null }),
   context: {},
   initial: 'idle',
   states: {

@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { verifySource } from '../lib/webmention.ts'
 import OwnerMachine from './owner.ts'
 import ReceiverMachine from './receiver.ts'
@@ -27,19 +27,25 @@ type MentionsContext = {
   verifying: Record<string, { source: string; target: string; postSlug: string }>
 }
 
-type MentionsEvents =
-  | { type: 'RECEIVE'; id: string; source: string; target: string; postSlug: string }
-  | {
-      type: 'VERIFIED'
-      id: string
-      kind: 'like' | 'repost' | 'reply' | 'mention'
-      authorName: string
-      authorUrl: string | null
-      excerpt: string | null
-    }
-  | { type: 'VERIFY_FAILED'; id: string }
-  | { type: 'APPROVE'; id: string }
-  | { type: 'REJECT'; id: string }
+// Nothing here is sent by a browser: three events arrive through the
+// subscriptions below, already checked by the session machine that emitted
+// them, and two are the verification effect's completions. Each is
+// `serverOnly`: typed, with no validator to run.
+const MentionsEvents = events({
+  RECEIVE: serverOnly<{ id: string; source: string; target: string; postSlug: string }>(),
+  VERIFIED: serverOnly<{
+    id: string
+    kind: 'like' | 'repost' | 'reply' | 'mention'
+    authorName: string
+    authorUrl: string | null
+    excerpt: string | null
+  }>(),
+  VERIFY_FAILED: serverOnly<{ id: string }>(),
+  APPROVE: serverOnly<{ id: string }>(),
+  REJECT: serverOnly<{ id: string }>(),
+})
+// Named so the verification effect's return type can say it.
+type MentionsEvent = typeof MentionsEvents
 
 /** Interactions are bounded, reactive state — they live in a persisted app
  *  machine (the guestbook precedent), which is what makes a mention appear
@@ -51,7 +57,7 @@ const MentionsMachine = defineMachine({
   name: 'MentionsMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as MentionsEvents,
+  events: MentionsEvents,
 
   subscribes: [
     { from: ReceiverMachine, event: 'MENTION_RECEIVED', dispatch: 'RECEIVE' },
@@ -79,7 +85,7 @@ const MentionsMachine = defineMachine({
               postSlug: ev.postSlug,
             }
           },
-          effect: async (_ctx, ev): Promise<MentionsEvents | null> => {
+          effect: async (_ctx, ev): Promise<MentionsEvent | null> => {
             const verified = await verifySource(ev.source, ev.target).catch(() => null)
             if (!verified) return { type: 'VERIFY_FAILED', id: ev.id }
             return { type: 'VERIFIED', id: ev.id, ...verified }

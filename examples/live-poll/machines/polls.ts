@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import VoterMachine from './voter.ts'
 
 export type PollOption = {
@@ -21,20 +21,24 @@ type PollsContext = { polls: Record<string, Poll> }
 // A browser cannot reach an app machine. Both events arrive through the
 // subscriptions below, from the session's VoterMachine, and the framework adds
 // `sourceSessionId`: the session that emitted. That id is how a vote is
-// attributed, and it is never something the browser supplied.
-type PollsEvents =
-  | { type: 'CREATE_POLL'; question: string; options: string[]; sourceSessionId: string }
-  | { type: 'RECORD_VOTE'; pollId: string; optionId: string; sourceSessionId: string }
+// attributed, and it is never something the browser supplied. The payloads
+// were checked against VoterMachine's schemas on the way in, so both events
+// are `serverOnly` here: typed, with no validator to run.
+const PollsEvents = events({
+  CREATE_POLL: serverOnly<{ question: string; options: string[]; sourceSessionId: string }>(),
+  RECORD_VOTE: serverOnly<{ pollId: string; optionId: string; sourceSessionId: string }>(),
+})
 
 const genId = (length: number): string =>
   Math.random()
     .toString(36)
     .slice(2, 2 + length)
 
-/** The payload began as JSON from a browser, so it is cleaned here, not trusted. */
-const cleanOptions = (raw: unknown): string[] =>
-  (Array.isArray(raw) ? raw : [])
-    .map((o) => String(o ?? '').trim().slice(0, 100))
+/** The schema vouches for the shape, strings in a list. What a poll accepts
+ *  as an option is this machine's rule. */
+const cleanOptions = (raw: string[]): string[] =>
+  raw
+    .map((o) => o.trim().slice(0, 100))
     .filter((text) => text.length > 0)
     .slice(0, 6)
 
@@ -46,7 +50,7 @@ export default defineMachine({
   // Polls outlive a restart when the app has a durable app store
   // (stator.config.ts); without one this is in memory, like everything else.
   persist: true,
-  events: {} as PollsEvents,
+  events: PollsEvents,
   subscribes: [
     { from: VoterMachine, event: 'POLL_CREATED', dispatch: 'CREATE_POLL' },
     { from: VoterMachine, event: 'VOTED', dispatch: 'RECORD_VOTE' },
@@ -58,13 +62,13 @@ export default defineMachine({
       on: {
         CREATE_POLL: {
           when: (_ctx, ev) =>
-            String(ev.question ?? '').trim().length > 0 && cleanOptions(ev.options).length >= 2,
+            ev.question.trim().length > 0 && cleanOptions(ev.options).length >= 2,
           do: (ctx, ev) => {
             let id = genId(8)
             while (ctx.polls[id]) id = genId(8)
             ctx.polls[id] = {
               id,
-              question: String(ev.question).trim().slice(0, 200),
+              question: ev.question.trim().slice(0, 200),
               options: cleanOptions(ev.options).map((text) => ({ id: genId(4), text, count: 0 })),
               createdAt: Date.now(),
               voterSessions: {},
@@ -75,7 +79,7 @@ export default defineMachine({
           // The rule this app exists to show: one vote per session per poll.
           // A refused event changes nothing, so nothing is pushed to anyone.
           when: (ctx, ev) => {
-            const poll = ctx.polls[String(ev.pollId)]
+            const poll = ctx.polls[ev.pollId]
             return (
               !!poll &&
               !!ev.sourceSessionId &&

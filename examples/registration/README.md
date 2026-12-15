@@ -12,11 +12,11 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 
 ## What it teaches
 
-**Forms without two-way binding.** The inputs own the draft — the platform's `required` / `type=email` / `min` / `max` / `maxlength` guard it natively, and nothing ever writes into a control the user is typing in. The commit boundary is one typed dispatch. A refused dispatch comes back `committed: false`, with the desk's reason (`invalid`, `duplicate` or `full`, from the machine's typed `refusals:`) in `result.refusal`: a duplicate email lands under the email field, a sold-out party in the form's alert line, and the form keeps your typing.
+**Forms without two-way binding.** The inputs own the draft — the platform's `required` / `type=email` / `min` / `max` / `maxlength` guard it natively, and nothing ever writes into a control the user is typing in. The commit boundary is one typed dispatch. A refused dispatch comes back `committed: false`, with the reason in `result.refusal`: `invalid` when the payload fails its schema, `duplicate` or `full` (the machine's typed `refusals:`) when a guard says no. Then a duplicate email lands under the email field, a sold-out party in the form's alert line, and the form keeps your typing.
 
-**Two validation tiers, one set of rules.**
+**Two validation tiers, one set of schemas.**
 
-- *Shape rules* (`lib/rules.ts`) are pure functions with no framework imports. The `reg-form` island runs them on blur for instant feedback, the desk machine's guard runs them again on the server, and the roster runs them a third time on arrival. The server never trusts the browser's copy.
+- *Shape rules* (`lib/schemas.ts`) are [Valibot](https://valibot.dev) schemas. The desk machine declares its events with them (`events({ REGISTER: Registration, … })`), so Stator checks every payload before a guard runs, and what the guard reads is already trimmed and lowercased. The `reg-form` island imports the same field schemas and runs them on blur for instant feedback. The server never trusts the browser's copy. The roster's events are `serverOnly<T>()`: they arrive from the desk, already checked, so they are typed and run no validator.
 - *Truth rules* only the server can answer — duplicate emails, the seat budget — live in the desk's guard, read live from the roster (`peers: [RosterMachine]`), and resolve races at the roster itself: two desks can both pass their guards in the same instant; arrival re-checks decide who got the last seat.
 
 **Safe writeback moments.** The form resets only after its own successful commit (`form.reset()` — back to server-rendered defaults). The inline seats editor snaps back only after a refusal, on `change`, never mid-typing.
@@ -33,12 +33,12 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 
 ```
 machines/roster.ts    the shared roster (app machine, live, race-resolving re-checks)
-machines/desk.ts      per-session desk (typed events, guards, reads the roster)
-lib/rules.ts          the shape rules — pure, shared by both tiers, tested
+machines/desk.ts      per-session desk (events declared with schemas, guards, reads the roster)
+lib/schemas.ts        the shape rules as schemas — shared by both tiers, tested
 templates/reg-form.stator      the form island (client checks, typed commit)
 templates/row-seats.stator     inline seats editor (uncontrolled, commit on change, live attr in)
 routes/index.stator   the live desk page, roster rows inline
 routes/edit/[id].stator  the standalone edit page (full server render, not live)
-tests/                rules, roster, and the full wire arc
+tests/                schemas, roster, and the full wire arc
 stator.config.ts      Redis persistence when REDIS_URL is set
 ```

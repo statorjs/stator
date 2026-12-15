@@ -52,7 +52,7 @@ after(async () => {
   await app.close()
 })
 
-const ada = { name: 'Ada Lovelace', email: 'ada@lovelace.dev', seats: 2, ticket: 'general' }
+const ada = { name: 'Ada Lovelace', email: 'ada@lovelace.dev', seats: 2, ticket: 'general' } as const
 
 describe("the form's dispatch() against the real desk", () => {
   it('a clean registration commits', async () => {

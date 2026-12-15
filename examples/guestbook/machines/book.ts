@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { cleanSignature } from '../lib/rules.ts'
 import VisitorMachine from './visitor.ts'
 
@@ -10,15 +10,6 @@ export type Entry = {
 }
 
 type BookContext = { entries: Entry[] }
-
-type BookEvents = {
-  type: 'RECORD_SIGNATURE'
-  name: string
-  message: string
-  /** Injected by the cross-lifecycle delivery path. Not stored — entries are
-   *  public, sessions are not. */
-  sourceSessionId: string
-}
 
 /** The book keeps its latest signatures; older ones fall off the end. */
 export const MAX_ENTRIES = 100
@@ -34,7 +25,17 @@ export default defineMachine({
   name: 'BookMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as BookEvents,
+  // Delivered by the subscription below and never sent by a browser, so it
+  // is `serverOnly`: typed, with no validator to run.
+  events: events({
+    RECORD_SIGNATURE: serverOnly<{
+      name: string
+      message: string
+      /** Injected by the cross-lifecycle delivery path. Not stored — entries
+       *  are public, sessions are not. */
+      sourceSessionId: string
+    }>(),
+  }),
 
   subscribes: [{ from: VisitorMachine, event: 'SIGNED', dispatch: 'RECORD_SIGNATURE' }],
 

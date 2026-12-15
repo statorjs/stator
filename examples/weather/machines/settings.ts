@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 /**
  * Server-canonical display preferences. Because this is a `session` machine, the
@@ -10,8 +11,10 @@ import { defineMachine } from '@statorjs/stator/machine'
  * temperature and time re-renders when a preference changes.
  */
 
-export type Units = 'metric' | 'imperial'
-export type Clock = '12h' | '24h'
+const UNITS = ['metric', 'imperial'] as const
+const CLOCKS = ['12h', '24h'] as const
+export type Units = (typeof UNITS)[number]
+export type Clock = (typeof CLOCKS)[number]
 
 /** The app's starting preferences. Change these two to ship different defaults
  *  (e.g. `'imperial'` / `'12h'`). */
@@ -23,24 +26,25 @@ interface Ctx {
   clock: Clock
 }
 
-type Events = { type: 'SET_UNITS'; units: Units } | { type: 'SET_CLOCK'; clock: Clock }
-
 export default defineMachine({
   name: 'SettingsMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  // Each schema admits only the listed values, so a handler never sees
+  // anything else.
+  events: events({
+    SET_UNITS: v.object({ units: v.picklist(UNITS) }),
+    SET_CLOCK: v.object({ clock: v.picklist(CLOCKS) }),
+  }),
   context: { units: DEFAULT_UNITS, clock: DEFAULT_CLOCK } as Ctx,
   initial: 'ready',
   states: {
     ready: {
       on: {
-        // The event's type says `Units`, but what arrives is JSON from a
-        // browser, so the handler checks the value it was given.
         SET_UNITS: (ctx, ev) => {
-          if (ev.units === 'metric' || ev.units === 'imperial') ctx.units = ev.units
+          ctx.units = ev.units
         },
         SET_CLOCK: (ctx, ev) => {
-          if (ev.clock === '12h' || ev.clock === '24h') ctx.clock = ev.clock
+          ctx.clock = ev.clock
         },
       },
     },

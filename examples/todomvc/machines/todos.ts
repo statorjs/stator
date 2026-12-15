@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 /**
  * The whole app's business logic, UI-blind and unit-testable. Session-scoped:
@@ -12,20 +13,23 @@ export interface Todo {
   done: boolean
 }
 
-type Events =
-  | { type: 'ADD'; title: string }
-  | { type: 'TOGGLE'; id: string }
-  | { type: 'TOGGLE_ALL' }
-  | { type: 'DESTROY'; id: string }
-  | { type: 'EDIT_START'; id: string }
-  | { type: 'EDIT_SAVE'; id: string; title: string }
-  | { type: 'EDIT_CANCEL' }
-  | { type: 'CLEAR_COMPLETED' }
+// Every event a page can send, with the schema its payload is checked
+// against before a handler runs. `null` is an event with no payload.
+const ById = v.object({ id: v.string() })
 
 export default defineMachine({
   name: 'TodosMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({
+    ADD: v.object({ title: v.string() }),
+    TOGGLE: ById,
+    TOGGLE_ALL: null,
+    DESTROY: ById,
+    EDIT_START: ById,
+    EDIT_SAVE: v.object({ id: v.string(), title: v.string() }),
+    EDIT_CANCEL: null,
+    CLEAR_COMPLETED: null,
+  }),
   context: {
     todos: [] as Todo[],
     /** The next todo's number. In the context, so it is saved and restored
@@ -40,9 +44,7 @@ export default defineMachine({
     ready: {
       on: {
         ADD: {
-          // The type says `title` is a string; what arrives is JSON from a
-          // browser, so the guard checks.
-          when: (_ctx, ev) => typeof ev.title === 'string' && ev.title.trim().length > 0,
+          when: (_ctx, ev) => ev.title.trim().length > 0,
           do: (ctx, ev) => {
             ctx.todos.push({ id: `t${ctx.nextId++}`, title: ev.title.trim().slice(0, 200), done: false })
           },
@@ -74,7 +76,7 @@ export default defineMachine({
         },
         EDIT_SAVE: {
           do: (ctx, ev) => {
-            const title = String(ev.title ?? '').trim().slice(0, 200)
+            const title = ev.title.trim().slice(0, 200)
             const i = ctx.todos.findIndex((t) => t.id === ev.id)
             if (i !== -1) {
               // Saving an emptied title deletes the todo (TodoMVC convention).

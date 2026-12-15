@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import AuthMachine from './auth.ts'
 
 /**
@@ -12,20 +12,20 @@ import AuthMachine from './auth.ts'
  * correct by construction, coarser than a user-lifecycle primitive would be.
  */
 
-type Events = { type: 'TOGGLE'; userId: string; noticeId: string; watching: boolean }
-
 export default defineMachine({
   name: 'PrefsMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as Events,
+  events: events({
+    TOGGLE: serverOnly<{ userId: string; noticeId: string; watching: boolean }>(),
+  }),
   context: { watches: {} as Record<string, string[]> },
   initial: 'ready',
   states: {
     ready: {
       on: {
         TOGGLE: {
-          when: (_ctx, ev) => ev.userId !== '' && typeof ev.noticeId === 'string',
+          when: (_ctx, ev) => ev.userId !== '',
           do: (ctx, ev) => {
             const list = ctx.watches[ev.userId] ?? []
             const has = list.includes(ev.noticeId)

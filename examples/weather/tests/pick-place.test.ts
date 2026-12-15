@@ -68,6 +68,21 @@ describe('picking a search result', () => {
     assert.ok(!html.includes('search-result'), 'and the search is cleared')
   })
 
+  it('refuses a payload its schema does not admit, naming the field', async () => {
+    for (const [machine, event, field] of [
+      ['SearchMachine', { type: 'PICK', index: -1 }, 'index'],
+      ['SearchMachine', { type: 'PICK', index: 0.5 }, 'index'],
+      ['SearchMachine', { type: 'PICK', index: '0' }, 'index'],
+      ['SettingsMachine', { type: 'SET_UNITS', units: 'nonsense' }, 'units'],
+    ] as const) {
+      const res = await send(machine, event)
+      assert.equal(res.status, 422, JSON.stringify(event))
+      const body = (await res.json()) as { refusal: { code: string; issues: { path: string[] }[] } }
+      assert.equal(body.refusal.code, 'invalid')
+      assert.deepStrictEqual(body.refusal.issues.map((i) => i.path), [[field]])
+    }
+  })
+
   it('refuses a place sent by the browser', async () => {
     const res = await send('WeatherMachine', {
       type: 'ADD_PLACE',

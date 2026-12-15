@@ -120,6 +120,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -136,6 +139,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -152,6 +158,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@fontsource-variable/literata':
         specifier: ^5.3.0
@@ -174,6 +183,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -206,6 +218,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -222,6 +237,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -238,6 +256,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -254,6 +275,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -270,6 +294,9 @@ importers:
       '@statorjs/stator':
         specifier: workspace:*
         version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

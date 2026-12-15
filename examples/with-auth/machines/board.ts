@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import AuthMachine from './auth.ts'
 
 /**
@@ -22,17 +22,19 @@ export interface Notice {
   postedAt: number
 }
 
-type Events =
-  | {
-      type: 'ADD'
-      authorId: string
-      authorName: string
-      title: string
-      body: string
-      visibility: 'public' | 'members'
-    }
-  | { type: 'WITHDRAW'; noticeId: string; requesterId: string }
-  | { type: 'MODERATE'; noticeId: string; action: 'pin' | 'remove' }
+// Every event is delivered by a subscription and none is sent by a browser,
+// so each is `serverOnly`: typed, with no validator to run.
+const BoardEvents = events({
+  ADD: serverOnly<{
+    authorId: string
+    authorName: string
+    title: string
+    body: string
+    visibility: 'public' | 'members'
+  }>(),
+  WITHDRAW: serverOnly<{ noticeId: string; requesterId: string }>(),
+  MODERATE: serverOnly<{ noticeId: string; action: 'pin' | 'remove' }>(),
+})
 
 let nextId = 0
 
@@ -40,7 +42,7 @@ export default defineMachine({
   name: 'BoardMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as Events,
+  events: BoardEvents,
   context: { notices: [] as Notice[] },
   initial: 'open',
   states: {

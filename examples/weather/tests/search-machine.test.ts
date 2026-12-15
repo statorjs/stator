@@ -61,7 +61,10 @@ describe('search', () => {
     const s = start()
     s.send({ type: 'SEARCH', query: 'lon' })
     s.send({ type: 'RESULTS', query: 'lon', results: [london] })
-    for (const index of [1, -1, 0.5, '0' as never]) s.send({ type: 'PICK', index })
+    // A row past the end is this machine's rule. A negative, fractional or
+    // non-numeric index never gets here: PICK's schema refuses it at the wire
+    // (tests/pick-place.test.ts).
+    s.send({ type: 'PICK', index: 1 })
     assert.equal(sel.hasResults(ctx(s)), true)
   })
 })

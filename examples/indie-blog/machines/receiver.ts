@@ -1,21 +1,24 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { postBySlug } from '../lib/db.ts'
 import { SITE_ORIGIN, slugOfTarget } from '../lib/site.ts'
 import { requestError } from '../lib/webmention.ts'
-
-type ReceiverEvents = { type: 'RECEIVE'; id: string; source: string; target: string }
 
 /**
  * The webmention endpoint's gateway — anonymous strangers POST here, so the
  * event lands in a throwaway session machine whose GUARD is the spec's
  * request validation: two http(s) URLs, target on this site, target names a
- * real post. Sessions can't dispatch into app machines; a guarded emit is
- * the door, and the wire can't forge its way past the guard.
+ * real post. The schema in `events()` runs first, when the endpoint
+ * dispatches, so the guard reads three strings. Sessions can't dispatch into
+ * app machines; a guarded emit is the door, and the wire can't forge its way
+ * past the guard.
  */
 const ReceiverMachine = defineMachine({
   name: 'ReceiverMachine',
   lifecycle: 'session',
-  events: {} as ReceiverEvents,
+  events: events({
+    RECEIVE: v.object({ id: v.string(), source: v.string(), target: v.string() }),
+  }),
 
   emits: {
     MENTION_RECEIVED: {

@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { type Place, placeId } from '../lib/open-meteo.ts'
 import SearchMachine from './search.ts'
 
@@ -41,18 +42,18 @@ interface Ctx {
   activeId: string
 }
 
-type Events =
-  | { type: 'ADD_PLACE'; place: Place }
-  | { type: 'REMOVE_PLACE'; id: string }
-  | { type: 'SET_ACTIVE'; id: string }
-  | { type: 'REVALIDATE' }
+const ById = v.object({ id: v.string() })
 
 export default defineMachine({
   name: 'WeatherMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  // Only the subscription below delivers this; a browser may not send it.
-  serverOnly: ['ADD_PLACE'],
+  events: events({
+    // Only the subscription below delivers this; a browser may not send it.
+    ADD_PLACE: serverOnly<{ place: Place }>(),
+    REMOVE_PLACE: ById,
+    SET_ACTIVE: ById,
+    REVALIDATE: null,
+  }),
   subscribes: [{ from: SearchMachine, event: 'PICKED', dispatch: 'ADD_PLACE' }],
   emits: {
     // Ask the shared cache for fresh data on this session's places. The cache

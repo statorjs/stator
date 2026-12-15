@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { verifyOwnerPassword } from '../lib/site.ts'
 
 /** A bounced compose submission, stashed so the re-rendered form pre-fills —
@@ -6,23 +7,12 @@ import { verifyOwnerPassword } from '../lib/site.ts'
  *  its draft while typing; this exists only across a validation redirect).
  *  The photo file itself can't round-trip — browsers forbid pre-filling file
  *  inputs — so the text survives and the file is re-picked. */
-export interface ComposeDraft {
-  title: string
-  content: string
-  photoAlt: string
-}
+const Draft = v.object({ title: v.string(), content: v.string(), photoAlt: v.string() })
+export type ComposeDraft = v.InferOutput<typeof Draft>
 
 type OwnerContext = { authed: boolean; draft: ComposeDraft | null }
 
-type OwnerEvents =
-  | { type: 'LOGIN'; password: string }
-  | { type: 'LOGOUT' }
-  | { type: 'APPROVE_MENTION'; id: string }
-  | { type: 'REJECT_MENTION'; id: string }
-  | { type: 'RETRY_TARGET'; key: string }
-  | { type: 'PUBLISH_TARGET'; postSlug: string; sourceUrl: string; target: string }
-  | { type: 'STASH_DRAFT'; draft: ComposeDraft }
-  | { type: 'CLEAR_DRAFT' }
+const ById = v.object({ id: v.string() })
 
 /**
  * The owner's session — authentication in a guard, authorization on every
@@ -31,11 +21,21 @@ type OwnerEvents =
  * the guard proves the sender is the owner, the emit carries the decision,
  * and the app machines subscribe. The wire can never forge an approval —
  * an unauthenticated session fails the guard and the event doesn't commit.
+ * A schema checks what a payload is made of, and nothing about who sent it.
  */
 const OwnerMachine = defineMachine({
   name: 'OwnerMachine',
   lifecycle: 'session',
-  events: {} as OwnerEvents,
+  events: events({
+    LOGIN: v.object({ password: v.string() }),
+    LOGOUT: null,
+    APPROVE_MENTION: ById,
+    REJECT_MENTION: ById,
+    RETRY_TARGET: v.object({ key: v.string() }),
+    PUBLISH_TARGET: v.object({ postSlug: v.string(), sourceUrl: v.string(), target: v.string() }),
+    STASH_DRAFT: v.object({ draft: Draft }),
+    CLEAR_DRAFT: null,
+  }),
 
   emits: {
     MENTION_APPROVED: {
