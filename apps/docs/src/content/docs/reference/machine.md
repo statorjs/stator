@@ -102,6 +102,8 @@ For most schemas the two are the same type.
 
 **In an island.** A schema never reaches the browser unless an island asks for one by name. An island that only dispatches to a machine gets a `{ name }` stub. A machine an island runs with `use()` is bundled with its map emptied, and the validator goes with it. `Machine.events` is not readable in an island script; to check a form before it is sent, import the schema itself. See [Client components](/guides/client-components/#checking-a-form-with-the-machines-schema).
 
+**In a published library.** A package that emits declarations for a machine it exports needs one extra import in the machine's file: `import { type CHECKED, defineMachine, events } from '@statorjs/stator/machine'`. The event union carries a symbol key that records what a sender writes, and a declaration can only name a symbol its file imports; without it `tsc` reports that `CHECKED` cannot be named. A linter that removes unused imports needs telling to keep it. An app never emits declarations, so it never needs this.
+
 **Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not; a major does.
 
 **`events: {} as MyEvents`** is the form before 3.2 and keeps working through 3.x: the events are typed and nothing is checked at runtime. It is removed in 4.0. `stator dev` lists the events of machines still declared this way when it starts; [`events.schemas`](/reference/config/) sets whether that is a warning, an error or silent. A client `machine()` is not affected: its events never come from outside.
