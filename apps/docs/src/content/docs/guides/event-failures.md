@@ -39,12 +39,15 @@ A refusal with no reason is usually a stale click: the button's state moved on b
 A server machine that refuses with reasons:
 
 ```ts title="machines/rsvp.ts"
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 export default defineMachine({
   name: 'RsvpMachine',
   lifecycle: 'session',
-  events: {} as { type: 'RSVP'; email: string },
+  events: events({
+    RSVP: v.object({ email: v.pipe(v.string(), v.email('Enter an email address.')) }),
+  }),
   context: { email: null as string | null, closed: false },
   initial: 'open',
   states: {
@@ -53,8 +56,6 @@ export default defineMachine({
         RSVP: {
           when: (ctx, ev, { refuse }) => {
             if (ctx.closed) return refuse('closed', { message: 'Replies closed on Friday.' })
-            if (typeof ev.email !== 'string' || !ev.email.includes('@'))
-              return refuse('invalid', { issues: [{ path: ['email'], message: 'Enter an email address.' }] })
             if (ctx.email !== null) return refuse('duplicate')
             return true
           },
@@ -68,7 +69,7 @@ export default defineMachine({
 })
 ```
 
-Each refusal shows one part of the shape: `closed` carries a `message`, `invalid` carries `issues`, and `duplicate` is a bare `code` the island words for itself.
+Each refusal shows one part of the shape: `closed` carries a `message`, `duplicate` is a bare `code` the island words for itself, and `invalid` carries `issues`. That last one is not in the guard: it is what the event's schema answers when the email is malformed, before the guard runs.
 
 The island that sends to it. Field errors go under the field, a message goes in the form's alert line, and a failure says nothing was saved:
 

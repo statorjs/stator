@@ -39,7 +39,7 @@ async submit(e: Event) {
 }
 ```
 
-The machine's guards run server-side and a refusal comes back `committed: false`, with the guard's reason in `result.refusal` when it gave one (see [Errors the server finds](#errors-the-server-finds)) — the form keeps the visitor's typing. Only your own successful commit clears the field, and `form.reset()` returns it to the server-rendered defaults. That is the safe writeback moment: the framework never writes into a control you are typing in.
+The event's schema and the machine's guards run server-side and a refusal comes back `committed: false`, with the reason in `result.refusal` when there is one (see [Errors the server finds](#errors-the-server-finds)) — the form keeps the visitor's typing. Only your own successful commit clears the field, and `form.reset()` returns it to the server-rendered defaults. That is the safe writeback moment: the framework never writes into a control you are typing in.
 
 ## Pre-fill is an attribute at render
 
@@ -61,26 +61,49 @@ Per-field feedback is a client machine fed by events and displayed with `read()`
 <p role="alert">{read(checks, (c) => c.emailError)}</p>
 ```
 
-Run the same pure rule functions in the browser for instant feedback and in the machine's guard for enforcement — the server never trusts the client's copy. Truth rules the browser can't answer (duplicates, capacity) live only in the guard. The [registration starter](https://github.com/statorjs/stator/tree/main/examples/registration) shows the full two-tier arrangement.
+Write each field's rule once, as a schema, and use it on both tiers. The machine declares its events with the schemas, so the server checks every payload before a guard runs; the island imports the same schemas and runs them for instant feedback. The server never trusts the client's copy.
 
-## Errors the server finds
+```ts
+// lib/schemas.ts
+import * as v from 'valibot'
 
-Some rules only the server can answer: is this email already registered, are there seats left. The guard that checks one says why it refuses with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and the reason comes back on the island's `dispatch()` result (the server answers 422). A field-level problem goes in `issues`, keyed by the field's name; a problem with the whole submission goes in `message`:
+export const Email = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email("That doesn't look like an email address."))
+export const Seats = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(6))
+export const Registration = v.object({ name: v.string(), email: Email, seats: Seats })
+```
 
 ```ts
 // machines/desk.ts
-refusals: {} as 'invalid' | 'duplicate' | 'full',
+events: events({ REGISTER: Registration, REMOVE: v.object({ id: v.string() }) }),
+
+// in the island's client machine
+CHECK_EMAIL: (s, e) => {
+  const result = v.safeParse(Email, e.value)
+  s.emailError = result.success ? null : result.issues[0].message
+},
+```
+
+Keep schemas in a module of their own, as here, or beside the machine's `events()` map. An island that imports a schema by name gets the validator in its bundle, which is what it asked for; one that only dispatches gets neither. Truth rules the browser can't answer (duplicates, capacity) live only in the guard. The [registration starter](https://github.com/statorjs/stator/tree/main/examples/registration) shows the full two-tier arrangement.
+
+The declared schema describes the event as it crosses the wire: `seats` is a number. A form posted natively arrives as strings, and turning those into the event is the job of the [API route](/guides/api-routes/) that receives the form, before it dispatches.
+
+## Errors the server finds
+
+A payload that fails its schema is refused before any guard runs, with the code `'invalid'` and one entry in `issues` per failing field. Some rules only the server can answer: is this email already registered, are there seats left. The guard that checks one says why it refuses with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason). Either reason comes back on the island's `dispatch()` result (the server answers 422), and `refusal.source` says which it was, `'schema'` or `'guard'`. A field-level problem goes in `issues`, keyed by the field's name; a problem with the whole submission goes in `message`:
+
+```ts
+// machines/desk.ts
+refusals: {} as 'duplicate' | 'full',
 // …
 REGISTER: {
+  // `ev` has passed the Registration schema: the email is trimmed and lowercased.
   when: (_ctx, ev, { peers, refuse }) => {
-    const clean = cleanRegistration(ev)
-    if (!clean) return refuse('invalid', { issues: registrationIssues(ev) })
     const roster = peers.RosterMachine
-    if (roster.attendees.some((a) => a.email === clean.email))
+    if (roster.attendees.some((a) => a.email === ev.email))
       return refuse('duplicate', {
         issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
       })
-    if (roster.seatsTaken + clean.seats > roster.capacity)
+    if (roster.seatsTaken + ev.seats > roster.capacity)
       return refuse('full', { message: 'Not enough seats are left for a party that size.' })
     return true
   },
@@ -88,7 +111,7 @@ REGISTER: {
 },
 ```
 
-The island hands the refusal to the same client machine that holds the browser-side checks, and the same `read()` slots display it, so a server-found duplicate shows under the email field exactly where a client-found typo does. No template changes, and the inputs are never written:
+The island hands the refusal to the same client machine that holds the browser-side checks, and the same `read()` slots display it, so a server-found duplicate, or a field the server's schema rejected, shows under the email field exactly where a client-found typo does. No template changes, and the inputs are never written:
 
 ```ts
 const result = await dispatch(DeskMachine, { type: 'REGISTER', ...fields })

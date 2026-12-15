@@ -101,7 +101,7 @@ Events are typed in three tiers:
 
 - **No `on` map** — a data-only machine accepts nothing: its context is set at construction and read for display, and `send` is a compile error.
 - **An `on` map** — the event NAMES derive from its keys, so `send('TOGLE')` is a compile error. Payloads stay open.
-- **A declared union** — `events: {} as E` mirrors `defineMachine` for full payload typing, with each handler narrowed to its own event:
+- **A declared union** — `events: {} as E` gives full payload typing, with each handler narrowed to its own event. A client machine's events never arrive from outside, so they are a type and need no schemas:
 
 ```ts
 const Checks = machine(
@@ -122,12 +122,12 @@ const Checks = machine(
 
 ```ts
 // lib/wizard.ts
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'Wizard',
   lifecycle: 'session',
-  events: {} as { type: 'NEXT' } | { type: 'BACK' },
+  events: events({ NEXT: null, BACK: null }),
   context: { answers: [] as string[] },
   initial: 'intro',
   states: {
@@ -149,7 +149,7 @@ export default defineMachine({
 </script>
 ```
 
-Passing the import to `use()` is what puts the machine's code in the island's bundle; see [running a machine, or addressing one](/concepts/server-client-boundary/#running-a-machine-or-addressing-one). It is an ordinary machine module, written like any other, and the same file tests in Node with `createActor`. Keep it [portable](/concepts/state-machines/#capabilities): a machine that reads another machine fails the build when an island runs it.
+Passing the import to `use()` is what puts the machine's code in the island's bundle; see [running a machine, or addressing one](/concepts/server-client-boundary/#running-a-machine-or-addressing-one). It is an ordinary machine module, written like any other, and the same file tests in Node with `createActor`. Its `events()` map is emptied in the bundle: the browser needs the event types, which are erased, and never the schemas, so a validator the map uses is not shipped. Keep it [portable](/concepts/state-machines/#capabilities): a machine that reads another machine fails the build when an island runs it.
 
 The handle carries the current state's name as `state`, typed to the machine's state names: `read(wizard, (w) => w.state === 'details')`. A `machine()` handle has it too (always `'active'`), unless the context or a selector is itself named `state`.
 
@@ -161,7 +161,7 @@ export const makeToggle = (name: string) =>
   defineMachine({
     name,
     lifecycle: 'session',
-    events: {} as { type: 'TOGGLE' },
+    events: events({ TOGGLE: null }),
     context: { on: false },
     initial: 'idle',
     states: { idle: { on: { TOGGLE: (ctx) => { ctx.on = !ctx.on } } } },
@@ -259,6 +259,22 @@ An island's markup is its own template — server-rendered content does not flow
    ```
 
    Note: `on:` directives and client-machine `read()`s don't reach inside these server sections — wiring happens in the class, which is the point of the pattern.
+
+## Checking a form with the machine's schema
+
+An island that wants to check input before sending it imports the schema by name and runs it:
+
+```ts
+import * as v from 'valibot'
+import { Email } from '../lib/schemas.ts'
+
+const result = v.safeParse(Email, input.value)
+if (!result.success) this.checks.send({ type: 'EMAIL_ERROR', message: result.issues[0].message })
+```
+
+The schema can live in a shared module, or be a named export of the machine module (`export const Register = v.object({ … })`, used in the map as `REGISTER: Register`). Either way the import is what puts the schema and the validator in this island's bundle. `Machine.events` is not a way to reach one: reading it in an island script is a build error that says to import the schema by name.
+
+A schema kept in a module that also holds functions a machine calls stays in any bundle that includes that module. Keep schemas in the `events()` map, beside it, or in a module of their own.
 
 ## Committing to the server
 

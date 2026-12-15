@@ -9,15 +9,16 @@ sidebar:
 
 ## The event is the API
 
-A machine declares its event union up front, and every sender — a template handler, a client island, an API route — sends into that union:
+A machine declares its events up front, each with the schema of its payload, and every sender — a template handler, a client island, an API route — sends one of them:
 
 ```ts
-events: {} as
-  | { type: 'ADD_ITEM'; productId: string }
-  | { type: 'CLEAR' }
+events: events({
+  ADD_ITEM: v.object({ productId: v.string() }),
+  CLEAR: null,
+})
 ```
 
-Dispatch is **machine-mediated**: you address a machine by its imported definition, and the event type-checks against that machine's declared union at the call site. There is no URL to construct, no string channel to keep in sync, no payload shape to remember — a wrong `type` or a missing field is a compile error, on both sides of the wire.
+Dispatch is **machine-mediated**: you address a machine by its imported definition, and the event type-checks against that machine's declared events at the call site. There is no URL to construct, no string channel to keep in sync, no payload shape to remember — a wrong `type` or a missing field is a compile error, on both sides of the wire. The same declaration is checked at runtime where an event arrives from outside, so what a handler receives is what the schema describes, whatever a browser actually sent.
 
 If you're coming from a SPA + API architecture, this replaces two layers at once: the client-side action/mutation layer *and* the endpoint it calls. There is one vocabulary — the machine's events — and it is owned by the machine, not by the transport.
 
@@ -38,7 +39,7 @@ An interaction costs one round trip carrying a small JSON body each way. While t
 The server is where guards live, so the server's answer — not the click — is what happened. A dispatch reports three separate facts:
 
 - **ok** — the server processed the event and answered. A non-2xx status (other than a refusal's 422, which is an answer), a body that is not a JSON envelope, a network failure and a timeout are all `ok: false`, with the server's `error` sentence as `error.message` when it sent one.
-- **committed** — the event actually committed a transition. A guard dropping an event is a *normal outcome*, not an error: `ok && !committed` means the machine declined, and the UI shouldn't pretend otherwise. When the guard said why, with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), the result carries it as `refusal` (`{ code, message?, issues? }`) and the server answered 422. The reason is the answer to that one dispatch: the machine stores nothing, so a reason that later guards act on belongs in a state instead (a declined payment is a `declined` state).
+- **committed** — the event actually committed a transition. A guard dropping an event is a *normal outcome*, not an error: `ok && !committed` means the machine declined, and the UI shouldn't pretend otherwise. When there is a reason, the result carries it as `refusal` (`{ code, source, message?, issues? }`) and the server answered 422: the payload failed its schema (`source: 'schema'`, code `'invalid'`), or the guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason) (`source: 'guard'`). The reason is the answer to that one dispatch: the machine stores nothing, so a reason that later guards act on belongs in a state instead (a declined payment is a `declined` state).
 - **patchCount** — what changed on *this* page. A committed event can legitimately patch zero slots here (the machines it touched aren't bound on this route) — the state still changed, and live routes elsewhere still see it.
 
 This is also why there is no optimistic-update layer: a button that announces success before `committed` is guessing at a guard's decision. The [latency question](/introduction/why-stator/#the-latency-question) covers what Stator does instead — and when the honest answer is "this state belongs in a [client island](/guides/client-components/)".

@@ -17,7 +17,7 @@ type SavePhase = { phase: 'committing' } | { phase: 'conflict'; message: string 
 export default defineMachine({
   name: 'AlertsMachine',
   lifecycle: 'app',
-  events: {} as AlertEvents,
+  events: AlertEvents, // an events({ … }) map; completions are serverOnly<T>()
   context: { entries: [] as AlertEntry[], saves: {} as Record<string, SavePhase> },
   initial: 'loading',
   states: {

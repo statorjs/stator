@@ -29,7 +29,7 @@ When these docs say *instance*, they mean the thing your code holds. *Actor* app
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as CartEvents,
+  events: CartEvents,
   context: { items: [] },
   initial: 'idle',
   states: { idle: { on: { /* … */ } } },
@@ -69,18 +69,19 @@ defineMachine({
 
 ## Typed events and transitions
 
-You declare a machine's event surface as a discriminated union and hand it over as a phantom value:
+You declare a machine's events as a map, keyed by event type, with [`events()`](/reference/machine/#declaring-events):
 
 ```ts
-type CartEvents =
-  | { type: 'ADD_ITEM'; productId: string }
-  | { type: 'CLEAR' }
+const CartEvents = events({
+  ADD_ITEM: v.object({ productId: v.string() }),   // a payload, with its schema
+  CLEAR: null,                                     // no payload
+})
 
 // in the config:
-events: {} as CartEvents,
+events: CartEvents,
 ```
 
-The engine only reads its *type*; `{} as CartEvents` carries no runtime data. From there, every transition narrows per event:
+The map is both the type and the check. The machine's event union is inferred from it, and where an event arrives from outside (a page, an island, an API route) its payload is checked against the schema before the machine sees it. The schemas are any [Standard Schema](https://standardschema.dev) validator's; these are Valibot's. From there, every transition narrows per event:
 
 ```ts
 on: {

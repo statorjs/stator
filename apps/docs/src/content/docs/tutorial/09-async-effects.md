@@ -12,7 +12,8 @@ Desksmith renders, reacts, persists, and broadcasts — but it can't take an ord
 This is the tutorial's first machine with **more than one state**. Every machine so far has lived in a single `idle` state; a checkout genuinely moves — shipping details, then payment, then done — so its transitions name a target with `to:`. Create `machines/checkout.ts`:
 
 ```ts title="machines/checkout.ts"
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 type CheckoutContext = {
   shippingName: string
@@ -22,22 +23,23 @@ type CheckoutContext = {
   error: string
 }
 
-type Field = 'shippingName' | 'shippingAddress' | 'paymentLast4'
+const FIELDS = ['shippingName', 'shippingAddress', 'paymentLast4'] as const
+type Field = (typeof FIELDS)[number]
 
-type CheckoutEvents =
-  | { type: 'SET_FIELD'; field: Field; value: string }
-  | { type: 'SUBMIT_SHIPPING' }
-  | { type: 'SUBMIT_PAYMENT' }
-  | { type: 'BACK' }
-  | { type: 'RESET' }
+const CheckoutEvents = events({
+  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
+  SUBMIT_SHIPPING: null,
+  SUBMIT_PAYMENT: null,
+  BACK: null,
+  RESET: null,
+})
 
-const SHIPPING_FIELDS: readonly string[] = ['shippingName', 'shippingAddress']
-const PAYMENT_FIELDS: readonly string[] = ['paymentLast4']
+const SHIPPING_FIELDS: readonly Field[] = ['shippingName', 'shippingAddress']
+const PAYMENT_FIELDS: readonly Field[] = ['paymentLast4']
 
-// Each step accepts only its own fields, and only string values.
-const setsOneOf =
-  (fields: readonly string[]) => (_ctx: CheckoutContext, ev: { field: unknown; value: unknown }) =>
-    typeof ev.field === 'string' && fields.includes(ev.field) && typeof ev.value === 'string'
+// The schema admits any of the three fields; each step accepts only its own.
+const setsOneOf = (fields: readonly Field[]) => (_ctx: CheckoutContext, ev: { field: Field }) =>
+  fields.includes(ev.field)
 
 const setField = (ctx: CheckoutContext, ev: { field: Field; value: string }) => {
   ctx[ev.field] = ev.value.slice(0, 200)
@@ -49,7 +51,7 @@ const shippingValid = (ctx: CheckoutContext) =>
 export default defineMachine({
   name: 'CheckoutMachine',
   lifecycle: 'session',
-  events: {} as CheckoutEvents,
+  events: CheckoutEvents,
   emits: ['ORDER_PLACED'],
 
   context: {
@@ -110,7 +112,7 @@ export default defineMachine({
 
 Three things are new here besides `to:`:
 
-- **`SET_FIELD`'s guard** — the event names which field to set, and it arrives as JSON from a browser, so its type is a hope, not a fact. `setsOneOf` lets each step accept only its own fields with string values. Without it, a visitor could post `field: 'orderNumber'` and write any context key. See [Dispatching events](/guides/dispatching-events/).
+- **`SET_FIELD`'s schema and guard** — the event names which field to set, and it arrives as JSON from a browser. The schema is what makes its type a fact: `v.picklist(FIELDS)` admits only the three form fields and `v.string()` only a string value, so a visitor who posts `field: 'orderNumber'` gets a 422 and can't write any other context key. The guard adds the rule a schema can't know: `setsOneOf` lets each step accept only its own fields. See [Dispatching events](/guides/dispatching-events/#payloads-are-checked-against-the-machines-schemas).
 
 - **`emits: ['ORDER_PLACED']` + `emit: 'ORDER_PLACED'`** — the machine *announces a fact* when the order lands. Nothing listens yet; we'll wire the cart to it at the end of this chapter. Declared emits are how machines compose without importing each other's internals — see [Composition](/concepts/composition/).
 - **`error` in context** — empty for now. The async upgrade below is what puts something in it.
@@ -195,18 +197,20 @@ export async function chargeCard(
 }
 ```
 
-Add the three completion events to `CheckoutEvents`:
+Add the three completion events to `CheckoutEvents` (and `serverOnly` to the import from `@statorjs/stator/machine`). They are raised by the machine's own effect and timer, never by a page, so they are declared `serverOnly`: a browser that posts one is refused, and since the only sender is your own code they are typed and need no schema. Name the map's type too, for the effect's return annotation below:
 
 ```ts title="machines/checkout.ts"
-type CheckoutEvents =
-  | { type: 'SET_FIELD'; field: Field; value: string }
-  | { type: 'SUBMIT_SHIPPING' }
-  | { type: 'SUBMIT_PAYMENT' }
-  | { type: 'CHARGE_OK'; receipt: string }
-  | { type: 'CHARGE_FAILED'; reason: string }
-  | { type: 'CHARGE_TIMEOUT' }
-  | { type: 'BACK' }
-  | { type: 'RESET' }
+const CheckoutEvents = events({
+  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
+  SUBMIT_SHIPPING: null,
+  SUBMIT_PAYMENT: null,
+  CHARGE_OK: serverOnly<{ receipt: string }>(),
+  CHARGE_FAILED: serverOnly<{ reason: string }>(),
+  CHARGE_TIMEOUT: serverOnly(),
+  BACK: null,
+  RESET: null,
+})
+type CheckoutEvent = typeof CheckoutEvents
 ```
 
 Then `SUBMIT_PAYMENT` stops jumping straight to `complete`. It enters a new `placing` state and declares the charge as its effect (`import { chargeCard } from '../lib/payments.ts'` at the top of the machine file):
@@ -218,7 +222,7 @@ SUBMIT_PAYMENT: {
   do: (ctx) => {
     ctx.error = ''
   },
-  effect: async (ctx, _ev, meta): Promise<CheckoutEvents | null> => {
+  effect: async (ctx, _ev, meta): Promise<CheckoutEvent | null> => {
     try {
       const res = await chargeCard(ctx.paymentLast4, meta.effectId)
       return { type: 'CHARGE_OK', receipt: res.receipt }
@@ -268,7 +272,7 @@ Notice what moved: the order-number stamp and the `emit: 'ORDER_PLACED'` left `S
 
 Three details worth internalizing:
 
-- **The `: Promise<CheckoutEvents | null>` annotation is required.**
+- **The `: Promise<CheckoutEvent | null>` annotation is required.**
   TypeScript defers inference for arrows inside `defineMachine`, so you annotate — and in exchange, returning an event type the machine doesn't declare is a compile error.
 - **Effects never throw outward.** Catch inside, return your failure event. (A throw is logged and dropped — a backstop, not a plan.)
 - **`meta.effectId`** is unique per logical invocation. Pass it to the payment API as an idempotency key — here the receipt even derives from it, so a retried charge yields the same order number.

@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import { COLORWAYS_ORDER, type ColorwayKey, type Product } from '../lib/catalog-data.ts'
 import { chargeCard } from '../lib/payments.ts'
 import { productForSku } from '../lib/sku.ts'
@@ -10,25 +11,36 @@ import InventoryMachine from './inventory.ts'
  * own context (server-authoritative; the client never supplies a price).
  */
 
-type Events =
-  | { type: 'ADD'; sku: string }
-  | { type: 'INCREMENT'; sku: string }
-  | { type: 'DECREMENT'; sku: string }
-  | { type: 'REMOVE'; sku: string }
-  | { type: 'CLEAR' }
-  | { type: 'BEGIN_CHECKOUT' }
-  | { type: 'SET_CONTACT'; name: string; email: string }
-  | { type: 'SET_SHIPPING'; address: string; port: string }
-  | { type: 'SUBMIT'; token: string }
-  | {
-      type: 'CHARGE_APPROVED'
-      receiptId: string
-      amountCents: number
-      summary: string
-      items: Array<{ sku: string; qty: number }>
-    }
-  | { type: 'CHARGE_DECLINED'; reason: string }
-  | { type: 'BACK' }
+const BySku = v.object({ sku: v.string() })
+
+const CartEvents = events({
+  ADD: BySku,
+  INCREMENT: BySku,
+  DECREMENT: BySku,
+  REMOVE: BySku,
+  CLEAR: null,
+  BEGIN_CHECKOUT: null,
+  SET_CONTACT: v.object({ name: v.string(), email: v.string() }),
+  SET_SHIPPING: v.object({ address: v.string(), port: v.string() }),
+  SUBMIT: v.object({ token: v.string() }),
+  // The settlement events come only from the charge effect (server-authoritative
+  // — the amount is computed from context, never the client). Marking them
+  // `serverOnly` means a forged POST /__events `CHARGE_APPROVED` — a paid order
+  // without a charge — is rejected with 403 at the wire boundary. Clients still
+  // drive checkout via BEGIN_CHECKOUT/SET_*/SUBMIT; only the completions are
+  // sealed, and since only this machine's effect raises them they are typed
+  // and need no schema.
+  CHARGE_APPROVED: serverOnly<{
+    receiptId: string
+    amountCents: number
+    summary: string
+    items: Array<{ sku: string; qty: number }>
+  }>(),
+  CHARGE_DECLINED: serverOnly<{ reason: string }>(),
+  BACK: null,
+})
+// Named so the charge effect's return type can say it.
+type CartEvent = typeof CartEvents
 
 interface CartLine {
   sku: string
@@ -120,13 +132,7 @@ const frozen = { when: () => false }
 const CartMachineDef = defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  // The settlement events come only from the charge effect (server-authoritative
-  // — the amount is computed from context, never the client). Declaring them
-  // server-only means a forged POST /__events `CHARGE_APPROVED` — a paid order
-  // without a charge — is rejected with 403 at the wire boundary. Clients still
-  // drive checkout via BEGIN_CHECKOUT/SET_*/SUBMIT; only the completions are sealed.
-  serverOnly: ['CHARGE_APPROVED', 'CHARGE_DECLINED'],
+  events: CartEvents,
   peers: [InventoryMachine],
   emits: {
     orderPlaced: {
@@ -196,7 +202,7 @@ const CartMachineDef = defineMachine({
             // The completion event carries everything the settle transitions
             // need — receipt, amount, summary — so approve can also clear the
             // manifest without losing the order record.
-            effect: async (ctx, ev, meta): Promise<Events | null> => {
+            effect: async (ctx, ev, meta): Promise<CartEvent | null> => {
               const amountCents = subtotalOf(ctx.lines)
               const summary = ctx.lines
                 .map((l) => `${l.qty}× ${productForSku(l.sku)?.product.name ?? l.sku}`)
