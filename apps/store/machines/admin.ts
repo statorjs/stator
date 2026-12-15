@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 /**
  * The gateway machine — the documented pattern from the app-machines guide,
@@ -10,10 +11,11 @@ import { defineMachine } from '@statorjs/stator/machine'
 export default defineMachine({
   name: 'AdminMachine',
   lifecycle: 'session',
-  events: {} as
-    | { type: 'BECOME_ADMIN' }
-    | { type: 'LEAVE_ADMIN' }
-    | { type: 'REQUEST_RESTOCK'; sku: string },
+  events: events({
+    BECOME_ADMIN: null,
+    LEAVE_ADMIN: null,
+    REQUEST_RESTOCK: v.object({ sku: v.string() }),
+  }),
   emits: {
     restockRequested: {
       payload: (_ctx, ev: { sku: string }) => ({ sku: ev.sku }),

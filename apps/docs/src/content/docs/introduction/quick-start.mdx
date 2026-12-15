@@ -18,14 +18,12 @@ A counter. One session-scoped machine with a `count`, a page that displays it, a
 Create `machines/counter.ts`:
 
 ```ts title="machines/counter.ts"
-import { defineMachine } from '@statorjs/stator/machine'
-
-type CounterEvents = { type: 'INCREMENT' } | { type: 'DECREMENT' }
+import { defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as CounterEvents,
+  events: events({ INCREMENT: null, DECREMENT: null }),
 
   context: { count: 0 },
   initial: 'idle',
@@ -44,7 +42,7 @@ export default defineMachine({
 })
 ```
 
-`lifecycle: 'session'` means each browser session gets its own counter. `events: {} as CounterEvents` declares the typed event union; `do` mutates a draft of the context; `selectors` are the read surface.
+`lifecycle: 'session'` means each browser session gets its own counter. `events({ … })` declares the events the machine accepts, each with the schema of its payload, or `null` when it has none, as here; `do` mutates a draft of the context; `selectors` are the read surface.
 
 ## Write a route that reads it
 

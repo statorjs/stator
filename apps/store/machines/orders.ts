@@ -1,4 +1,4 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import CartMachine from './cart.ts'
 
 export interface OrderRecord {
@@ -14,9 +14,11 @@ export default defineMachine({
   name: 'OrdersMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as
-    | { type: 'ORDER_PLACED'; receiptId: string; amountCents: number; summary: string }
-    | { type: 'TIDE_RESET' },
+  // Delivered by the subscription below and by this machine's own timer.
+  events: events({
+    ORDER_PLACED: serverOnly<{ receiptId: string; amountCents: number; summary: string }>(),
+    TIDE_RESET: serverOnly(),
+  }),
   context: { orders: [] as OrderRecord[] },
   initial: 'logging',
   states: {

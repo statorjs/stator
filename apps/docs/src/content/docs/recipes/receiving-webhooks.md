@@ -43,6 +43,22 @@ export const POST = defineApiRoute({
 })
 ```
 
+`dispatchToApp` checks the payload against the event's schema before the machine sees it, so declare what a delivery must contain. The event is `serverOnly`, since no browser sends it, and it takes a schema because its payload comes from outside your process:
+
+```ts
+// machines/billing.ts
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+
+events: events({
+  PAYMENT_EVENT: serverOnly(
+    v.object({ deliveryId: v.string(), kind: v.string(), data: v.looseObject({}) }),
+  ),
+}),
+```
+
+A body that does not match comes back `{ committed: false, refusal: { code: 'invalid', source: 'schema', issues } }` and the machine is untouched.
+
 ## Prove it's real: verify the signature
 
 The framework's cookie and CSRF defenses guard *browser* requests. A cookieless server-to-server caller sails past them — so the trust has to come from the payload itself. Every provider signs the body with a shared secret. Verify it before you dispatch, in constant time.

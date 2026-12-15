@@ -53,7 +53,7 @@ When a page needs to command an app machine — an admin "restock" button, a "cl
 export default defineMachine({
   name: 'AdminMachine',
   lifecycle: 'session',
-  events: {} as { type: 'REQUEST_RESTOCK'; sku: string },
+  events: events({ REQUEST_RESTOCK: v.object({ sku: v.string() }) }),
   emits: { restockRequested: { payload: (_ctx, ev) => ({ sku: ev.sku }) } },
   context: { isAdmin: false },
   initial: 'ready',

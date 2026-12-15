@@ -1,12 +1,18 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { LOW_WATER, REFILL_LEVEL, RESTOCK_ETA_MS, seedStock } from '../lib/stock.ts'
 import AdminMachine from './admin.ts'
 
-type Events =
-  | { type: 'ORDER_PLACED'; items: Array<{ sku: string; qty: number }> }
-  | { type: 'RESTOCK_ORDERED'; sku: string }
-  | { type: 'RESTOCK_ARRIVED'; skus: string[] }
-  | { type: 'TIDE_RESET' }
+// Orders and restock requests arrive through subscriptions, and the rest are
+// this machine's own effect and timer. No browser sends any of them, so each
+// is `serverOnly`: typed, with no validator to run.
+const InventoryEvents = events({
+  ORDER_PLACED: serverOnly<{ items: Array<{ sku: string; qty: number }> }>(),
+  RESTOCK_ORDERED: serverOnly<{ sku: string }>(),
+  RESTOCK_ARRIVED: serverOnly<{ skus: string[] }>(),
+  TIDE_RESET: serverOnly(),
+})
+// Named so an effect's return type can say it.
+type InventoryEvent = typeof InventoryEvents
 
 /**
  * Shared, persisted stock — one instance for every session, hydrated from
@@ -18,7 +24,7 @@ export default defineMachine({
   name: 'InventoryMachine',
   lifecycle: 'app',
   persist: true,
-  events: {} as Events,
+  events: InventoryEvents,
   context: { stock: seedStock(), pending: [] as string[] },
   initial: 'tracking',
   states: {
@@ -35,7 +41,7 @@ export default defineMachine({
           // The supplier sim: anything at/below low water gets a restock
           // order with a delivery delay. Refill SETS the level, so racing
           // chains converge harmlessly.
-          effect: async (ctx, _ev, _meta): Promise<Events | null> => {
+          effect: async (ctx, _ev, _meta): Promise<InventoryEvent | null> => {
             const lows = Object.keys(ctx.stock).filter((sku) => ctx.stock[sku]! <= LOW_WATER)
             if (lows.length === 0) return null
             await new Promise((r) => setTimeout(r, RESTOCK_ETA_MS))
@@ -50,7 +56,7 @@ export default defineMachine({
           },
           // The admin-triggered supplier order: same ETA, same converging
           // refill as the automatic low-water path.
-          effect: async (_ctx, ev, _meta): Promise<Events | null> => {
+          effect: async (_ctx, ev, _meta): Promise<InventoryEvent | null> => {
             await new Promise((r) => setTimeout(r, RESTOCK_ETA_MS))
             return { type: 'RESTOCK_ARRIVED', skus: [ev.sku] }
           },

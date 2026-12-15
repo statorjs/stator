@@ -13,7 +13,8 @@
     "test:browser": "node tests/picker.browser.mjs"
   },
   "dependencies": {
-    "@statorjs/stator": "workspace:*"
+    "@statorjs/stator": "workspace:*",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
