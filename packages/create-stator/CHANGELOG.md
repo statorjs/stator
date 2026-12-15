@@ -1,5 +1,11 @@
 # create-stator
 
+## 1.7.1
+
+### Patch Changes
+
+- `pnpm create stator` no longer prints Node's `DEP0190` deprecation warning while it installs dependencies. ([#334](https://github.com/statorjs/stator/pull/334))
+
 ## 1.7.0
 
 ### Minor Changes
