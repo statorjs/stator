@@ -425,7 +425,13 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const handle = (request: Request): Response | Promise<Response> =>
     serveDev(request) ?? app.fetch(request)
 
-  const reportEventSchemas = eventSchemaReporter(config.events?.schemas ?? 'warn', (text, level) =>
+  // Unset, the list is a warning at dev start. Under `stator test` every test
+  // file boots a dev app of its own, so the same list would print once per
+  // file and bury the results: there the default says nothing. A mode the
+  // config names is kept as written, `'warn'` included.
+  const eventSchemasMode =
+    config.events?.schemas ?? (process.env.NODE_ENV === 'test' ? 'off' : 'warn')
+  const reportEventSchemas = eventSchemaReporter(eventSchemasMode, (text, level) =>
     level === 'error' ? console.error(text) : console.warn(text),
   )
 

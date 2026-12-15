@@ -106,7 +106,7 @@ For most schemas the two are the same type.
 
 **Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not; a major does.
 
-**`events: {} as MyEvents`** is the form before 3.2 and keeps working through 3.x: the events are typed and nothing is checked at runtime. It is removed in 4.0. `stator dev` lists the events of machines still declared this way when it starts; [`events.schemas`](/reference/config/) sets whether that is a warning, an error or silent. A client `machine()` is not affected: its events never come from outside.
+**`events: {} as MyEvents`** is the form before 3.2 and keeps working through 3.x: the events are typed and nothing is checked at runtime. It is removed in 4.0. `stator dev` lists the events of machines still declared this way when it starts; [`events.schemas`](/reference/config/) sets whether that is a warning, an error or silent. `stator test` leaves the list out unless the config sets a mode, since every test file starts an app of its own. A client `machine()` is not affected: its events never come from outside.
 
 ### Refusing with a reason
 

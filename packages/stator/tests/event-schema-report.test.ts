@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { type AnyMachineDef, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 import { createApp } from '../src/server/create-app.ts'
+import { createDevApp } from '../src/server/dev.ts'
 import {
   eventSchemaReporter,
   eventsWithoutSchema,
@@ -189,5 +190,47 @@ describe('createApp and events.schemas', () => {
       Object.assign(console, original)
     }
     assert.deepStrictEqual(printed, [])
+  })
+})
+
+describe('the dev app and events.schemas', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  // PlainDesk in this fixture declares its events as a type only.
+  const root = resolve(here, 'fixtures/event-schemas')
+
+  /** Boot a dev app as `stator dev` or `stator test` would, and return what
+   *  it warned. */
+  const warnedBy = async (nodeEnv: string, schemas?: 'off' | 'warn'): Promise<string> => {
+    const printed: string[] = []
+    const original = { warn: console.warn, env: process.env.NODE_ENV }
+    console.warn = (...args) => void printed.push(args.join(' '))
+    process.env.NODE_ENV = nodeEnv
+    try {
+      const app = await createDevApp({
+        root,
+        machinesDir: resolve(root, 'machines'),
+        routesDir: resolve(root, 'routes'),
+        ...(schemas ? { events: { schemas } } : {}),
+      })
+      await app.close()
+    } finally {
+      console.warn = original.warn
+      if (original.env === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = original.env
+    }
+    return printed.join('\n')
+  }
+  const REPORT = /PlainDesk: NOTE {2}\(events are a type only\)/
+
+  it('lists the events by default in development', async () => {
+    assert.match(await warnedBy('development'), REPORT)
+  })
+
+  it('says nothing by default under test, where every test file boots an app', async () => {
+    assert.doesNotMatch(await warnedBy('test'), /events\(\) map/)
+  })
+
+  it('still lists them under test when the config asks for warn', async () => {
+    assert.match(await warnedBy('test', 'warn'), REPORT)
   })
 })
