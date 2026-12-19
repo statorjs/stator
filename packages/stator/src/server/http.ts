@@ -8,7 +8,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
-import { applyRenderedEffects, runApiRoute } from './api-route.ts'
+import { applyRenderedEffects, bodyRefusedBySchema, runApiRoute } from './api-route.ts'
 import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
 import { scheduleSessionEffects } from './effects.ts'
@@ -373,8 +373,10 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     // Successful requests log at debug (one line per asset is prod noise); 4xx
     // warns and 5xx errors stay visible at the default level. A 422 from
     // /__events is a guard's refusal (a visitor's typo, not a fault), so it
-    // logs at debug like a 200.
-    const refused = status === 422 && c.req.path === '/__events'
+    // logs at debug like a 200. So does a 422 for a body that failed a command
+    // route's schema. A 422 a handler chose to return is the handler's, and
+    // still warns.
+    const refused = status === 422 && (c.req.path === '/__events' || bodyRefusedBySchema(c))
     httpLog[status >= 500 ? 'error' : status >= 400 && !refused ? 'warn' : 'debug'](
       {
         method: c.req.method,

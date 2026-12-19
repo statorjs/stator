@@ -9,7 +9,8 @@ import { calls } from './fixtures/body-schema/calls.ts'
 /**
  * A command route's `body` schema: the body is read as JSON or as a form and
  * checked before the handler runs. A body that fails is answered 422 in the
- * shape `/__events` refuses with, and one that cannot be read is a 400.
+ * shape `/__events` refuses with, one that cannot be read is a 400, and one
+ * of another content type is a 415.
  */
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -92,10 +93,10 @@ describe('command route body schema', () => {
     assert.equal(calls.handler, 0)
   })
 
-  it('a body that is neither JSON nor a form is a 400', async () => {
+  it('a body that is neither JSON nor a form is a 415', async () => {
     const app = await boot()
     const res = await post(app, '/signup', 'name=Ada', { 'content-type': 'text/plain' })
-    assert.equal(res.status, 400)
+    assert.equal(res.status, 415)
     assert.deepEqual(await res.json(), { error: 'expected a JSON or form body' })
     assert.equal(calls.handler, 0)
   })
@@ -135,5 +136,25 @@ describe('command route body schema', () => {
       () => defineApiRoute({ body: { name: 'string' } as never, handler: () => new Response() }),
       /body must be a Standard Schema/,
     )
+  })
+})
+
+describe('command route body schema: the request log', () => {
+  it('a 422 from the schema logs at debug, as a refusal from /__events does', async (t) => {
+    const app = await boot()
+    const { httpLog } = await import('../src/server/http.ts')
+    const warned: unknown[] = []
+    const debugged: Array<{ status?: number }> = []
+    t.mock.method(httpLog, 'warn', (obj: unknown) => warned.push(obj))
+    t.mock.method(httpLog, 'debug', (obj: { status?: number }) => debugged.push(obj))
+
+    const refusedRes = await post(app, '/signup', json({ name: 7, age: null }), asJson)
+    assert.equal(refusedRes.status, 422)
+    assert.deepEqual(warned, [])
+    assert.ok(debugged.some((line) => line.status === 422))
+
+    const unsupported = await post(app, '/signup', 'x', { 'content-type': 'text/plain' })
+    assert.equal(unsupported.status, 415)
+    assert.equal(warned.length, 1)
   })
 })

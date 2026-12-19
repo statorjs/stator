@@ -73,9 +73,9 @@ What the caller gets when the body is not right:
 | --- | --- | --- |
 | fails the schema | `422` | the envelope `/__events` refuses with: `{ committed: false, refusal: { code: 'invalid', source: 'schema', issues } }` |
 | is not valid JSON, or is not a readable form | `400` | `{ "error": "could not read the body as JSON" }` |
-| has another content type | `400` | `{ "error": "expected a JSON or form body" }` |
+| has another content type, or none | `415` | `{ "error": "expected a JSON or form body" }` |
 
-Your handler runs for none of them, and nothing is dispatched. Each issue carries a `path` and a `message`, the same shape an [event's schema](/guides/event-failures/) reports, so one piece of client code can show both.
+Your handler runs for none of them, and nothing is dispatched. A `422` from a schema is a caller's mistake, so the request log records it at debug, as it does a refusal from `/__events`. Each issue carries a `path` and a `message`, the same shape an [event's schema](/guides/event-failures/) reports, so one piece of client code can show both.
 
 The body is read once. `request.json()` answers with what a JSON body parsed to and `request.formData()` with a form's fields. `request.text()` and `request.arrayBuffer()` reject on a route with a `body` schema, because the bytes are gone.
 

@@ -192,6 +192,16 @@ export async function runApiRoute(
   })
 }
 
+/** Requests whose declared body failed its schema. */
+const schemaRefused = new WeakSet<Request>()
+
+/** True when this request was answered 422 because its body failed the
+ *  route's `body` schema: a caller's mistake, which the request log records
+ *  as it records a refusal from `/__events`. */
+export function bodyRefusedBySchema(c: Context): boolean {
+  return schemaRefused.has(c.req.raw)
+}
+
 /**
  * Read a command route's body as JSON or as a form, check it against the
  * route's `body` schema, and hand back the request with `body` on it.
@@ -211,7 +221,7 @@ async function readBody(
   const isForm = type === 'application/x-www-form-urlencoded' || type === 'multipart/form-data'
   const isJson = type === 'application/json' || type.endsWith('+json')
   if (!isForm && !isJson) {
-    return { response: c.json({ error: 'expected a JSON or form body' }, 400) }
+    return { response: c.json({ error: 'expected a JSON or form body' }, 415) }
   }
 
   let value: unknown
@@ -241,6 +251,7 @@ async function readBody(
       committed: false,
       refusal: schemaRefusal(result.issues),
     }
+    schemaRefused.add(c.req.raw)
     return { response: c.json(refused, 422) }
   }
 

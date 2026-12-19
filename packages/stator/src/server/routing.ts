@@ -283,8 +283,8 @@ export interface DefineApiRouteConfig<
    *  an object (a name sent once is its value, a name sent more than once is
    *  a list). The handler gets the schema's output as `request.body`. A body
    *  that fails is answered 422 with the refusal `/__events` answers with, a
-   *  body that cannot be read as JSON or a form is answered 400, and the
-   *  handler runs for neither. */
+   *  body that is JSON or a form and cannot be read is answered 400, any
+   *  other content type is answered 415, and the handler runs for none. */
   body?: StandardSchemaV1<unknown, TBody>
   /** The machines the handler may dispatch to. */
   machines?: TReads
