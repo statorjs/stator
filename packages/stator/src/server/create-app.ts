@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 import type { Hono } from 'hono'
+import { reportCollectionErrorsWith } from '../collection/collection.ts'
 import type { LogLevel } from '../config.ts'
 import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
@@ -223,6 +224,9 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
   // is the production entry point, so it defaults quiet). setLogLevel also covers
   // the scoped children (http/sse/…), which a bare `logger.level =` would miss.
   setLogLevel(process.env.LOG_LEVEL ?? resolved.logLevel ?? 'warn')
+  reportCollectionErrorsWith((name, err) =>
+    logger.error({ collection: name, err: String(err) }, 'a collection listener threw'),
+  )
   setSessionSameSite(resolved.sameSite ?? 'Lax')
   const { defs } = await discoverMachines(machinesDir, undefined, {
     ...(config.machineHashes ? { hashes: config.machineHashes } : {}),

@@ -1,7 +1,7 @@
 {
   "name": "@statorjs/stator",
   "version": "3.2.1",
-  "description": "Server-canonical web framework: business logic in composable state machines, UI as a thin renderer binding machine outputs to DOM positions. Ships TypeScript source, loaded natively by its own toolchain — no build step.",
+  "description": "Server-canonical web framework: business logic in composable state machines, UI as a thin renderer binding machine outputs to DOM positions. Ships TypeScript source, loaded natively by its own toolchain \u2014 no build step.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -42,6 +42,10 @@
     "./machine": {
       "types": "./src/engine/index.ts",
       "default": "./src/engine/index.ts"
+    },
+    "./collection": {
+      "types": "./src/collection/index.ts",
+      "default": "./src/collection/index.ts"
     },
     "./dev": {
       "types": "./src/server/dev.ts",

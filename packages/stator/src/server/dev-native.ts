@@ -21,6 +21,7 @@ import {
 import { routeOfferedEvents } from '../build/offered-events.ts'
 import { routeCssMap, routeCssPath } from '../build/route-css.ts'
 import { sourceId } from '../build/source-id.ts'
+import { reportCollectionErrorsWith, reuseCollectionsByName } from '../collection/collection.ts'
 import { CompileError, compile, formatCompileError, regionResolverFor } from '../compiler/index.ts'
 import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
 import { dispatchToApp } from './app-dispatch.ts'
@@ -132,6 +133,12 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const sessionStore = resolved.session ?? new InMemoryStore()
   const logLevel = process.env.LOG_LEVEL ?? resolved.logLevel ?? 'info'
   setLogLevel(logLevel)
+  reportCollectionErrorsWith((name, err) =>
+    logger.error({ collection: name, err: String(err) }, 'a collection listener threw'),
+  )
+  // An edit re-imports the modules it reaches and boot.ts is not run again, so
+  // a collection defined a second time must be the one boot is writing to.
+  reuseCollectionsByName(true)
   const inspectorOn = resolved.inspector ?? true
   const machinesDir = real(resolve(config.machinesDir))
   const routesDir = real(resolve(config.routesDir))
