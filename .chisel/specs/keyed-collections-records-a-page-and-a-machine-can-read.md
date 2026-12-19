@@ -41,15 +41,16 @@ Read on `main` at f21e5fa6:
 
 ```ts
 // collections/forecasts.ts — any module. There is no directory to discover.
+// The entry point has no server code in it, so a machine, a page and boot can all import it.
 import { collection } from '@statorjs/stator/collection'
 
 export const forecasts = collection<PlaceData>({ name: 'forecasts' })
 ```
 
 - `collection({ name })` returns the in-memory collection: a map with `set(key, value)`, `delete(key)`, `ready()` and `stale(boolean)`. It starts not ready. The first `set`, or a call to `ready()`, makes it ready.
-- `collection({ name, source })` wraps a store that is not Stator's. A source supplies `get`, `keys`, `subscribe`, and optionally `start` and `stop`. The wrapper supplies everything else.
-- Keys are strings. Membership order is insertion order for the in-memory collection and the order of `keys()` for a source.
-- A name is unique in an app. Stator learns of a collection the first time a page reads it or a machine names it, and two collections with one name are an error then.
+- In dev, `collection({ name })` with a name already known returns the collection that exists. An edit that reaches a collection's module re-imports it (`server/dev-native.ts:153-163`), and `boot` is not run again, so without this `boot` would go on writing to a collection no page reads. A production start has no re-import and rejects a second collection with the same name.
+- Keys are strings. Membership order is insertion order.
+- A name is unique in an app. It is how a binding and a peer refer to a collection.
 - There is no registration and no directory. A collection is an import.
 - Only server code writes. A browser changes state through an event or a command.
 
@@ -73,7 +74,7 @@ const tile = read([forecasts.entry(placeId), settings], (f, s) => windVM(f, s.un
 </ul>
 ```
 
-- **`collection.entry(key)`** is a handle. It exposes `key` and nothing else. `read(entry, selector)` gives the selector the value, or `undefined` when the key is not there.
+- **`collection.entry(key)`** is a handle, an `Entry<T>`. It exposes `key` and nothing else. `read(entry, selector)` gives the selector a `T`. From `entry(key)` that is the value or `undefined`, since the key may not be there. A row of `each` is an `Entry` of the value alone. It is one type, so a row passes to a component as it is.
 - **`each(collection, fn)`** renders a row per member in membership order. The row is an entry whose value is present.
 - **`read(collection, selector)`** reads the whole collection. The selector sees `ready`, `stale` and `members`, each member a key and a value. A result that is a list of members gives rows that are those entries, and no `key` option is taken. Any other list is an ordinary keyed list and needs `key`.
 - **`read([a, b], selector)`** takes machines, entries and collections together. The selector gets one argument per source.
@@ -106,22 +107,21 @@ export default defineMachine({
 - The event carries keys. The machine reads values through `peers`, where a collection appears under its name with `get`, `keys`, `ready` and `stale`.
 - A subscriber is an app machine. A session machine that names a collection in `subscribes` is an error at construction, as app-to-session is. A session machine may name one in `peers`.
 - Delivery is a `send`, counted against the cascade limit with the collection named in the trail.
-- A collection named in `subscribes` is started when app subscriptions are wired and stopped at shutdown, before the drain.
 - A machine's own hash moves when it starts to import a collection, as it does for any import. Nothing else resets.
 
 How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, so `server/reads-helpers.ts` is not edited. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`, which is types alone.
 
 ### Subscribing from app code
 
-`collection.subscribe(listener)` calls the listener once per flush with the changed and removed keys. It is what a wrapper is built on: a collection that reads another and announces on its own schedule. The guides show one for an interval. Stator ships none.
+`collection.subscribe(listener)` calls the listener once per flush with the changed and removed keys, and returns a function that stops it. It is what a wrapper is built on: a second in-memory collection that a listener on the first writes to on its own schedule. The guides show one for an interval. Stator ships none.
 
 ### PRs, in order
 
-1. `collection()`, the in-memory collection, the source wrapper and the flush. No consumer.
+1. `collection()` at `@statorjs/stator/collection`, the in-memory collection, `subscribe`, the flush, and reuse by name in dev. No consumer.
 2. Sources on a binding, the index beside `byMachine`, `collection.entry`, `each(collection)` and entry reads through `read` and `itemBind`.
 3. `read(collection, selector)` with `ready`, `stale` and rows that are members.
 4. `read` with several sources.
-5. A collection in `subscribes` and in `peers`, with start and stop.
+5. A collection in `subscribes` and in `peers`.
 6. Guides: where a record lives, fetching into a collection from an effect, a wrapper for an interval.
 7. `examples/weather`, after the release is on npm.
 
@@ -133,6 +133,8 @@ Each PR carries its changeset. The release is tried through snapshot releases un
 - Persistence of the in-memory collection. It is refilled by whatever wrote it.
 - A collection written from the browser.
 - History, and every value between two flushes.
+- A collection over a store that is not Stator's. An app writes its records into the in-memory collection.
+- Subscribing to an app machine from app code.
 - The row of a list held in one machine as a handle. That is 3.5.
 - Families. That is 3.5.
 
@@ -140,6 +142,10 @@ Each PR carries its changeset. The release is tried through snapshot releases un
 
 The plan records the larger ones. Particular to this spec:
 
+- **`collection({ source })` over an app's own store, with `start` and `stop`.** Cut. No app has asked for it, and it raised a question of its own about a source that is slow to list its keys. A wrapper does not need it.
+- **The collection exported from `@statorjs/stator/server` or `/machine`.** Rejected: the first brings the server into a machine file's imports, and the second is where a machine that can run in a browser comes from.
+- **Two handle types, one for a row and one for a key that may be missing.** Rejected: one type with a parameter says the same and passes between them.
+- **Running `boot` again on every rebuild in dev.** Not taken here: it is a larger change to dev than a collection needs. It is parked in the plan, where it is noted as already wanted.
 - **A `collections/` directory, discovered like `machines/`.** Rejected: a collection has no lifecycle Stator must own beyond start and stop, and an import is enough to find it.
 - **Editing `server/reads-helpers.ts` to resolve a collection.** Rejected: it is covered by the engine hash and would reset every session. The runtime's lookup by name does the same job.
 - **A compiler change so that `read(row, …)` over a collection is not lowered.** Not needed. The compiler cannot see whether `each` was given a collection, and `itemBind` can.
@@ -148,12 +154,8 @@ The plan records the larger ones. Particular to this spec:
 
 ## Open Questions
 
-- **Subscribing to an app machine from app code.** The plan lists it for a library that streams JSON. Nothing in an app reads an app machine outside a route or another machine today, so there is no place for the subscription to live. It is left out of 3.4 until that library says what it needs.
-- **The import path.** `@statorjs/stator/collection`, or an export of an existing entry.
-- **The type of a missing entry.** `collection.entry(key)` gives `V | undefined` to a selector and a row of `each(collection)` gives `V`. Whether two handle types read well, or every selector takes `V | undefined`.
-- **A source that is slow to list its keys.** `keys()` is synchronous. Whether a source over a remote store must keep its own index.
-- **Dev reload.** A module-level collection is emptied when the process restarts. `boot` runs again and refills it. An in-process rebuild does not run `boot`, so the 3.4 work checks whether the module survives one.
+None.
 
 ## Implementation Notes
 
-Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*.
+Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*. Its five open questions were closed the same day.

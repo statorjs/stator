@@ -83,7 +83,7 @@ From the tree, checked at 3.2.1:
 | `server/routing.ts` | body schema (3.3) |
 | `server/create-app.ts`, `server/dev-native.ts`, `server/boot.ts` | collections in the boot context (3.4) |
 | `server/render-context.ts`, `server/recompute.ts`, `template/each.ts`, `template/read.ts` | a key index beside the machine index, and entry reads (3.4) → a required key, rows as handles and the deprecations (3.5) |
-| `server/sse.ts` | the announcement of touched app machines beside fan-out (3.4) |
+| `server/sse.ts` | fan-out takes announced keys as well as touched machines (3.4) |
 | `server/app-dispatch.ts` | one call that announces the changed keys of a collection (3.4) |
 | `server/machine-store.ts` | the cascade limit and the commit check (3.2.x) → collections in the subscriber index (3.4) → delivery by key (3.5) |
 | `engine/types.ts`, `engine/actor.ts` | a collection as a subscription source and a peer (3.4) → families (3.5) |
@@ -110,8 +110,8 @@ The test for any piece of state: can this app refuse the change?
 ### Keyed collections
 
 - **A keyed collection** has a membership key and one key per entry, and its membership is ordered. It announces which keys changed, one key or a set, and reports ready and stale. A read made inside an announcement sees the value that caused it.
-- **Stator ships one collection.** It is a map in memory with `set`, `delete`, `ready` and `stale`. A single value is a collection of one key. An app whose records live elsewhere writes them into it from `boot`, or implements the interface over its own store.
-- **Three things implement it:** a source of records that the app registers. A family, whose entries are machine instances (3.5). And a single app machine, which is a collection of one key.
+- **Stator ships one collection.** It is a map in memory with `set`, `delete`, `ready` and `stale`. A single value is a collection of one key. An app whose records live elsewhere writes them into it from `boot`. Wrapping a store that is not Stator's is parked.
+- **Three things implement it:** the in-memory collection. A family, whose entries are machine instances (3.5). And a single app machine, which is a collection of one key.
 - **`each(collection, fn)`** depends on membership only.
 - **An entry is a handle.** It exposes its key and nothing else, and every field is read through `read`, including one that never changes. A family's entry is a machine instance, which can only be read that way, so a record's entry is the same and a reader cannot tell them apart. There is no read that is not tracked until an app asks for one.
 - **`read(entry, selector)`** depends on that entry only. It is an ordinary read of a key, so it may sit inside a `when` or `match` arm and it crosses a component boundary. A selector may return an object.
@@ -121,13 +121,13 @@ The test for any piece of state: can this app refuse the change?
 - **A collection is read whole with `read(collection, selector)`.** The selector sorts, filters and maps in plain code, and its result goes through the keyed form of `each`. So a collection is exact and a selector's result is walked. Stator adds no list operations. A selector worth reusing is an exported function. A list too large to walk is a second collection that the source keeps in the order it wants.
 - **Rows read their entries.** The selector of a whole-collection read sees each member as its key and its value. When it returns members of the collection, filtered or in another order, each row is that member's entry: the walk decides membership and order only, and a row's fields are read exactly, by key. When it returns anything else, such as mapped objects, the list is an ordinary keyed list and its rows are compared in full. A sorted table is the common list, and without this the common list would be the slow one.
 - **A filtered view is a selector.** "The devices at one site" is the collection of all devices read through a selector. Stator has no filtered collection, and the source does not need to supply one.
-- **A collection reads like a machine and is not one.** A machine can be read as a collection. A collection is not defined as a machine with no events: a machine is one key and clones its context on every change, and a collection may sit over a store that is not Stator's.
+- **A collection reads like a machine and is not one.** A machine can be read as a collection. A collection is not defined as a machine with no events: a machine is one key and clones its context on every change.
 - **A collection holds the latest value and no history.** A consumer that needs each value in between subscribes and keeps its own.
 - **The index** maps a key to the bindings that depend on it. An announcement looks its key up and nothing walks. It is added beside the machine index. Existing machine bindings are not moved.
 - Announcements in the same tick are batched. A machine's commit announces in the same pass, so one delivery that reaches several machines gives one batch.
 - **A page does not wait for a collection.** It renders at once. An entry that is missing reaches the selector as `undefined` and the author renders a placeholder. Its arrival is an ordinary patch. The collection's own `ready` and `stale` are read through the same `read`, which is how a list tells empty from not yet loaded.
 - **A collection is read by import. A machine is still read through the instance its route declares.** Whether an app machine may be read by its imported definition is decided in the families spec, where an instance is a definition and a key and an app machine is the case of one key.
-- **Subscribing is public.** App code and libraries subscribe to a collection as a machine does. An app machine can be subscribed to as a collection of one key. A change reaches an app machine by four paths, and each fans out today: browser events (`server/http.ts:958`), command routes (`server/api-route.ts:146`), server dispatch (`server/app-dispatch.ts:85`) and effect completions (`server/effects.ts:309`). The announcement sits with the fan-out they share.
+- **Subscribing is public.** App code and libraries subscribe to a collection as a machine does. Subscribing to an app machine from app code is parked: one library wants it, and nothing in an app reads an app machine outside a route or another machine, so there is no place for it yet.
 
 ### One `each`
 
@@ -170,13 +170,7 @@ How often a consumer reacts is the consumer's choice. A rule that raises an aler
 
 One window in production use is per key: it opens at an entry's first change and delivers five seconds later. It always delivers, however often the entry changes, and it keeps a burst of writes to one entry together. A single flush on a global tick would split such a burst. Which window to use is the app's choice, which is why this is a recipe.
 
-What the interface must allow for a wrapper to be thin:
-
-- Subscribing to a collection is public.
-- A wrapper announces one key or a set.
-- Ready and stale pass through it.
-- Stator starts a collection it finds as a subscription source when subscriptions are wired, and stops it at shutdown. A wrapper's timer needs no `boot` teardown.
-- A collection carries a name, shown wherever a machine's sources are inspected.
+A wrapper needs one thing from Stator, and it is public: `subscribe`. It is a second in-memory collection that a listener on the first one writes to, on whatever schedule it keeps. It holds references to the same values, so nothing is copied. Its timer is the app's, cleared from the `boot` teardown.
 
 Two machines that each wrap the same collection flush at different moments. To react to the same batch they share one exported wrapper.
 
@@ -200,7 +194,6 @@ Example: an example with a command route that reads a JSON body declares its sch
 - A page may `each` over a collection and `read` an entry of it, through the key index. An entry is a handle, and a page renders without waiting for the collection.
 - `read` with several sources.
 - A collection as a source in `subscribes` and as a peer, with the call that announces changed keys beside `sendToApp`.
-- An app machine announces its key when it commits.
 - Subscribing to a collection is public.
 - The guides gain the record and workflow test, next to `where-data-lives`.
 
@@ -248,7 +241,7 @@ A stream of JSON patches from live state is wanted by apps that are not on Stato
 
 What Stator owes it:
 
-- Subscribing to a collection is public, and an app machine can be subscribed to. Both are in 3.4.
+- Subscribing to a collection is public, in 3.4. In a Stator app the library streams collections. Machine state reaches it when a machine writes what it wants streamed into a collection from an emit, until subscribing to an app machine has a design.
 - Nothing more for shutdown. A `Response` from a data route is passed through untouched (`server/query-route.ts:203`), and the drain hangs up only the page connections Stator registered (`server/shutdown.ts:93`). A stream it does not know holds `server.close()` open until the deadline, five seconds by default, and is then destroyed with no final frame. The `boot` teardown runs before that, so the library closes its own streams there. This is a recipe, not a hook.
 - Such a stream does not count toward presence, which is about pages.
 
@@ -348,6 +341,9 @@ Each stays in a library or a recipe:
 | --- | --- |
 | A draft for actions that shares structure, drops a write of the same value and records the paths written, in place of the clone per action | the walk of a list held in one machine, or the clone, measured as the cost |
 | Holding traffic until `boot` resolves | an app that serves wrong pages until its `boot` finishes, where a placeholder over a collection that is not ready does not cover it |
+| A collection over a store that is not Stator's | an app whose records are too many to hold in memory a second time |
+| Subscribing to an app machine from app code | the JSON stream library reaching the point where it needs machine state directly |
+| Running `boot` again on a rebuild in dev | module state that `boot` fills going stale after an edit, somewhere that reuse by name does not reach. Already met once outside collections |
 | A first-party interval or window wrapper for a collection | the same wrapper written in a second app |
 | A subscription to a change in another machine's selector, with no declared emit | a bug caused by a transition that forgot its emit |
 | One run of a selector shared by every connection that holds it, for a read of shared sources alone. It needs the compiler to hoist a selector that captures nothing, so that two renders hold the same function. A selector that captures a value, as most sorted and filtered lists do, is not covered | selector runs measured as the cost when many tabs share a view |
@@ -431,4 +427,4 @@ None in this plan. The 3.4 spec, [`keyed-collections-records-a-page-and-a-machin
 
 ## Implementation Notes
 
-Not started. Written 2026-12-16 from the direction discussion and revised the same day after an independent review. Revised again 2026-12-17: views with known paths in place of comparing output, one dependency core under pages and data routes, and records separated from workflows. The code references were read at 3.2.1. Revised a third time 2026-12-19 after a review against the evidence service's machines: a collection as a subscription source, the in-memory collection, wrappers, ordered membership in views, and a smaller scope for families. The same day the releases were cut down and reordered: command schemas alone in 3.3, live views ahead of the page move, families in 3.5, identity with actions in 3.6, and a view that reads records and app machines together. The subscription, timer and fan-out references were read on this branch. Revised a fourth time the same day: rewritten for a general app, with keyed collections on pages in 3.4, one `each` and families in 3.5, live JSON streams left to a library, and identity, access and actions off the schedule. Then decided with the author: an entry is a handle, a page does not wait for a collection, and reading an app machine by definition waits for the families spec. `examples/weather` and the shutdown path for a streamed `Response` were read the same day. Seven open questions were then closed with the author: `read` with several sources, a fixed key per read, the effect as the writer of a fetched record, the keyed form of `each` in place of a named adapter, no history, and a collection read whole through a selector in place of any list operations. Then: rows of such a selector read their entries, and a filtered view is a selector. The engine hash and the restore of app machine timers were read and are in *Constraints*. Work started 2026-12-19. The three 3.2.x fixes are written with tests on `fix/app-subscription-delivery` and `fix/unkeyed-list-resend`: both delivery bugs and the list bug were reproduced by a failing test first. `server/reads-helpers.ts` was read, and a collection as a peer needs no edit there. In `examples/weather` the panels sit inside a keyed `each` over the session's places (`routes/index.stator:38-44`), which is the enclosing scope the plan relies on. Its row reads `p.id` directly, so it is one of the rows that changes when a row becomes a handle.
+Not started. Written 2026-12-16 from the direction discussion and revised the same day after an independent review. Revised again 2026-12-17: views with known paths in place of comparing output, one dependency core under pages and data routes, and records separated from workflows. The code references were read at 3.2.1. Revised a third time 2026-12-19 after a review against the evidence service's machines: a collection as a subscription source, the in-memory collection, wrappers, ordered membership in views, and a smaller scope for families. The same day the releases were cut down and reordered: command schemas alone in 3.3, live views ahead of the page move, families in 3.5, identity with actions in 3.6, and a view that reads records and app machines together. The subscription, timer and fan-out references were read on this branch. Revised a fourth time the same day: rewritten for a general app, with keyed collections on pages in 3.4, one `each` and families in 3.5, live JSON streams left to a library, and identity, access and actions off the schedule. Then decided with the author: an entry is a handle, a page does not wait for a collection, and reading an app machine by definition waits for the families spec. `examples/weather` and the shutdown path for a streamed `Response` were read the same day. Seven open questions were then closed with the author: `read` with several sources, a fixed key per read, the effect as the writer of a fetched record, the keyed form of `each` in place of a named adapter, no history, and a collection read whole through a selector in place of any list operations. Then: rows of such a selector read their entries, and a filtered view is a selector. The engine hash and the restore of app machine timers were read and are in *Constraints*. Work started 2026-12-19. The three 3.2.x fixes are written with tests on `fix/app-subscription-delivery` and `fix/unkeyed-list-resend`: both delivery bugs and the list bug were reproduced by a failing test first. `server/reads-helpers.ts` was read, and a collection as a peer needs no edit there. In `examples/weather` the panels sit inside a keyed `each` over the session's places (`routes/index.stator:38-44`), which is the enclosing scope the plan relies on. Its row reads `p.id` directly, so it is one of the rows that changes when a row becomes a handle. The 3.4 spec's five questions were then closed with the author, and two of them by cutting: a collection over another store, and subscribing to an app machine from app code, are both parked.
