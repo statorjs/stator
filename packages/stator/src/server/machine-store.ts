@@ -158,7 +158,8 @@ export class MachineStore {
    * per cycle (`['A', 'B', 'A']`). A machine-level cycle is a *potential*
    * runtime loop, not a certain one — guards or state targeting may break it
    * — so construction warns rather than rejects; the runtime cascade depth
-   * cap (see SessionRuntime.wireSubscriptions) is the hard backstop.
+   * cap (SessionRuntime.wireSubscriptions, and wireAppSubscriptions here) is
+   * the hard backstop.
    */
   findSubscriptionCycles(): string[][] {
     const cycles: string[][] = []
@@ -349,6 +350,12 @@ export class MachineStore {
     )
   }
 
+  /** Synchronous app→app emit→subscribe cascade depth + trail. App instances
+   *  live for the process, so one counter serves every cascade: sends are
+   *  synchronous and each listener unwinds what it pushed. */
+  private appCascadeDepth = 0
+  private appCascadeTrail: string[] = []
+
   /** Wire app→app subscription listeners. Session-involved subscriptions
    *  (session→session, session→app) are wired per-request inside
    *  SessionRuntime. Same-lifecycle so no sourceSessionId injection. */
@@ -356,11 +363,37 @@ export class MachineStore {
     for (const targetHandle of this.appInstances.values()) {
       const targetName = targetHandle.def.name
       for (const sub of targetHandle.def.subscribes) {
-        const sourceHandle = this.appInstances.get(sub.from.name)
+        const sourceName = sub.from.name
+        const sourceHandle = this.appInstances.get(sourceName)
         if (!sourceHandle) continue
         sourceHandle.actor.on(sub.event as never, (emitted) => {
-          targetHandle.actor.send(buildDispatchEvent(emitted, sub.dispatch) as never)
-          recordTouch(targetName)
+          this.appCascadeDepth += 1
+          this.appCascadeTrail.push(`${sourceName} —${sub.event}→ ${targetName}`)
+          try {
+            if (this.appCascadeDepth > MAX_CASCADE_DEPTH) {
+              throw new Error(
+                `stator: emit cascade exceeded ${MAX_CASCADE_DEPTH} hops — ` +
+                  `subscription cycle? Last hops:\n  ${this.appCascadeTrail.slice(-6).join('\n  ')}`,
+              )
+            }
+            const before = targetHandle.actor.getCommitCount()
+            const delivered = buildDispatchEvent(emitted, sub.dispatch)
+            const result = targetHandle.actor.send(delivered as never)
+            // A subscriber that refused did not change: marking it touched
+            // would persist and fan out a snapshot nobody altered.
+            if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)
+            // The code only: the origin committed, and the reason belongs to
+            // the subscriber, not to whoever sent the origin its event.
+            else if (result?.refusal) {
+              storeLog.debug(
+                { machine: targetName, event: delivered.type, code: result.refusal.code },
+                'subscriber refused a delivered event',
+              )
+            }
+          } finally {
+            this.appCascadeDepth -= 1
+            this.appCascadeTrail.pop()
+          }
         })
       }
     }
