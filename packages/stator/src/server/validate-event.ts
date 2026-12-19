@@ -49,15 +49,7 @@ export async function validateEvent(
 
   const { type, ...payload } = event
   const result = await declared.schema['~standard'].validate(payload)
-  if (result.issues) {
-    return {
-      refusal: {
-        code: 'invalid',
-        source: 'schema',
-        issues: result.issues.slice(0, MAX_ISSUES).map(issueOf),
-      },
-    }
-  }
+  if (result.issues) return { refusal: schemaRefusal(result.issues) }
   const value: unknown = result.value
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(
@@ -68,6 +60,16 @@ export async function validateEvent(
   }
   // `type` last: a schema cannot rename the event.
   return { event: { ...value, type } }
+}
+
+/** The refusal a failed schema becomes, at every door that checks one: an
+ *  event's payload and a command route's body answer in the same shape. */
+export function schemaRefusal(issues: ReadonlyArray<StandardSchemaV1.Issue>): Refusal {
+  return {
+    code: 'invalid',
+    source: 'schema',
+    issues: issues.slice(0, MAX_ISSUES).map(issueOf),
+  }
 }
 
 function issueOf(issue: StandardSchemaV1.Issue): RefusalIssue {

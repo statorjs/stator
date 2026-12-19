@@ -42,6 +42,45 @@ export const DELETE = defineApiRoute({
 
 `request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`.
 
+## Checking the body
+
+Declare a `body` schema and the body is read and checked before your handler runs. Any [Standard Schema](https://standardschema.dev) works, so a Zod, Valibot or ArkType schema goes in as it is:
+
+```ts
+// routes/signup.ts
+import { defineApiRoute } from '@statorjs/stator/server'
+import { z } from 'zod'
+import SignupMachine from '../machines/signup.ts'
+
+const Signup = z.object({ name: z.string().min(1), age: z.coerce.number().int() })
+
+export const POST = defineApiRoute({
+  machines: [SignupMachine],
+  body: Signup,
+  handler: async (request, { dispatch }) => {
+    // request.body is the schema's output: { name: string; age: number }
+    await dispatch(SignupMachine, { type: 'SUBMIT', ...request.body })
+    return { directives: [{ type: 'navigate', to: '/welcome' }] }
+  },
+})
+```
+
+The body is read as JSON, or as a form whose fields become an object. A field name sent once is its value, and a name sent more than once is a list of its values. A file field is a `File`. Form values are strings, so coerce in the schema where you want a number or a date.
+
+What the caller gets when the body is not right:
+
+| The body | Status | Response |
+| --- | --- | --- |
+| fails the schema | `422` | the envelope `/__events` refuses with: `{ committed: false, refusal: { code: 'invalid', source: 'schema', issues } }` |
+| is not valid JSON, or is not a readable form | `400` | `{ "error": "could not read the body as JSON" }` |
+| has another content type | `400` | `{ "error": "expected a JSON or form body" }` |
+
+Your handler runs for none of them, and nothing is dispatched. Each issue carries a `path` and a `message`, the same shape an [event's schema](/guides/event-failures/) reports, so one piece of client code can show both.
+
+The body is read once. `request.json()` answers with what a JSON body parsed to and `request.formData()` with a form's fields. `request.text()` and `request.arrayBuffer()` reject on a route with a `body` schema, because the bytes are gone.
+
+A form posted without JavaScript gets the same `422` as any caller. A page that has to render its errors again from a plain form post leaves `body` off and checks in its handler, where it can redirect back with the reason.
+
 ## Body size
 
 Set a limit on how large a request body can be. `requests.maxBodyBytes` in `stator.config.ts` applies to every API route and to anything your middleware reads; `maxBodyBytes` on a command route's `defineApiRoute` overrides it for that route and method, up or down:

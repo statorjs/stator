@@ -50,6 +50,7 @@ export type {
   ApiRouteEnvelope,
   ApiRouteHelpers,
   ApiRouteResult,
+  CommandRequest,
   DefineApiRouteConfig,
   DefineDataRouteConfig,
   DefineQueryRouteConfig,
