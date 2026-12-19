@@ -86,10 +86,15 @@ function defineApiRoute(config: DefineQueryRouteConfig): QueryRouteDefinition  /
 
 interface DefineApiRouteConfig {
   maxBodyBytes?: number   // largest request body, in bytes; overrides requests.maxBodyBytes
+  body?: StandardSchemaV1 // checked before the handler runs; its output is request.body
   machines?: MachineDef[] // 3.1+
   reads?: MachineDef[]    // deprecated: the old name of machines, removed in 4.0
-  handler: (request: RouteRequest, helpers: ApiRouteHelpers) => ApiRouteResult | Promise<ApiRouteResult>
+  handler: (request: CommandRequest<Body>, helpers: ApiRouteHelpers) => ApiRouteResult | Promise<ApiRouteResult>
 }
+
+// RouteRequest for a route with no body schema.
+// RouteRequest & { readonly body: Body } for a route with one.
+type CommandRequest<Body = undefined>
 
 interface DefineQueryRouteConfig extends DefineDataRouteConfig {
   method: 'GET'
@@ -99,6 +104,8 @@ interface DefineQueryRouteConfig extends DefineDataRouteConfig {
 Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `machines` graph. It resolves `{ committed, refusal? }`, with `refusal` present when the machine's guard refused with `refuse()`; the handler decides what the reason becomes (a field in its JSON, a 422). The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, `string` when it declares none.
 
 `maxBodyBytes` caps this route's request body for its method, overriding `requests.maxBodyBytes` in [config](/reference/config/) up or down; `Infinity` accepts any size, and anything else that is not a positive number throws when the route is defined. A body over the limit is answered `413` whatever the handler does: a declared `Content-Length` over it is refused before the handler runs, and a chunked body makes the handler's read (`request.formData()`, `json()`, `text()`, `arrayBuffer()`, or `request.raw`) reject with a **`BodyTooLargeError`** (`name: 'BodyTooLargeError'`, `limit: number`, exported from `@statorjs/stator/server`). The handler can let it throw. A data route has no `maxBodyBytes`: a GET has no body.
+
+`body` takes a Standard Schema. The request body is read as JSON or as a form and checked against it before the handler runs, and the handler reads the schema's output as `request.body`. A body that fails is answered `422` with `{ patches: [], directives: [], committed: false, refusal }`, where `refusal` is `{ code: 'invalid', source: 'schema', issues }`. A body that is JSON or a form and cannot be read is answered `400`, and any other content type is answered `415`. A `body` that is not a Standard Schema throws when the route is defined. See [checking the body](/guides/api-routes/#checking-the-body).
 
 **Deprecated:** `defineApiRoute({ method: 'GET', … })` builds a data route, the same definition `defineDataRoute` builds from the same fields. It keeps working through 3.x and is removed in 4.0; write `defineDataRoute` instead.
 

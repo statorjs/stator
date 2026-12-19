@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { setCookie } from 'hono/cookie'
 import type { RefusalOf, SendResult } from '../engine/index.ts'
+import type { WireEnvelope } from '../wire/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
@@ -22,7 +23,7 @@ import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } f
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
-import { validateEvent } from './validate-event.ts'
+import { schemaRefusal, validateEvent } from './validate-event.ts'
 
 /** Exported for tests, which watch its `warn`. */
 export const apiLog = scopedLogger('api')
@@ -50,9 +51,17 @@ export async function runApiRoute(
 ): Promise<Response> {
   const { sessionId } = getOrCreateSessionId(c)
   let rotation: { clear: boolean } | null = null
-  const request = params
+  let request: RouteRequest = params
     ? { ...buildRouteRequest(c, discovered.paramNames), params }
     : buildRouteRequest(c, discovered.paramNames)
+
+  // A declared body is read and checked before the session is locked or a
+  // machine is loaded: a body that fails changes nothing.
+  if (route.body) {
+    const checked = await readBody(c, route.body, request)
+    if (checked.response) return checked.response
+    request = checked.request
+  }
 
   return withSessionLock(sessionId, async () => {
     const runtime = new SessionRuntime(sessionId, store)
@@ -181,6 +190,104 @@ export async function runApiRoute(
       runtime.dispose()
     }
   })
+}
+
+/** Requests whose declared body failed its schema. */
+const schemaRefused = new WeakSet<Request>()
+
+/** True when this request was answered 422 because its body failed the
+ *  route's `body` schema: a caller's mistake, which the request log records
+ *  as it records a refusal from `/__events`. */
+export function bodyRefusedBySchema(c: Context): boolean {
+  return schemaRefused.has(c.req.raw)
+}
+
+/**
+ * Read a command route's body as JSON or as a form, check it against the
+ * route's `body` schema, and hand back the request with `body` on it.
+ *
+ * The body is read here, once, so the request's own readers answer from what
+ * was read: `json()` for a JSON body and `formData()` for a form. The readers
+ * that would need the bytes again reject and name `request.body`.
+ */
+async function readBody(
+  c: Context,
+  schema: NonNullable<ApiRouteDefinition['body']>,
+  request: RouteRequest,
+): Promise<
+  { response: Response; request?: undefined } | { request: RouteRequest; response?: undefined }
+> {
+  const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+  const isForm = type === 'application/x-www-form-urlencoded' || type === 'multipart/form-data'
+  const isJson = type === 'application/json' || type.endsWith('+json')
+  if (!isForm && !isJson) {
+    return { response: c.json({ error: 'expected a JSON or form body' }, 415) }
+  }
+
+  let value: unknown
+  let form: FormData | undefined
+  try {
+    if (isForm) {
+      form = await request.formData()
+      value = formObject(form)
+    } else {
+      value = await request.json()
+    }
+  } catch (err) {
+    // The body-limit middleware replaces this with its own 413 body.
+    if (isBodyTooLarge(err) || bodyOverLimit(c)) {
+      return { response: c.text('Payload Too Large', 413) }
+    }
+    return {
+      response: c.json({ error: `could not read the body as ${isForm ? 'a form' : 'JSON'}` }, 400),
+    }
+  }
+
+  const result = await schema['~standard'].validate(value)
+  if (result.issues) {
+    const refused: WireEnvelope = {
+      patches: [],
+      directives: [],
+      committed: false,
+      refusal: schemaRefusal(result.issues),
+    }
+    schemaRefused.add(c.req.raw)
+    return { response: c.json(refused, 422) }
+  }
+
+  const consumed = (reader: string) => () =>
+    Promise.reject(
+      new Error(
+        `stator: ${reader}() after the route's body schema read the body. Use request.body, the schema's output.`,
+      ),
+    )
+  return {
+    request: {
+      ...request,
+      // Getters do not survive a spread as getters; these three are plain
+      // values of the request and are copied as such.
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: result.value,
+      json: isJson ? <T = unknown>() => Promise.resolve(value as T) : consumed('json'),
+      formData: form ? () => Promise.resolve(form as FormData) : consumed('formData'),
+      text: consumed('text'),
+      arrayBuffer: consumed('arrayBuffer'),
+    } as RouteRequest,
+  }
+}
+
+/** A form's fields as an object: a name sent once is its value, and a name
+ *  sent more than once is the list of its values, in order. */
+function formObject(form: FormData): Record<string, unknown> {
+  const out: Record<string, unknown> = Object.create(null)
+  form.forEach((_value, name) => {
+    if (name in out) return
+    const values = form.getAll(name)
+    out[name] = values.length === 1 ? values[0] : values
+  })
+  return { ...out }
 }
 
 /** `instanceof Response` alone misses Response objects from another realm or

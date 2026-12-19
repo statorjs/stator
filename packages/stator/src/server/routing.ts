@@ -1,4 +1,4 @@
-import type { RefusalOf, SendResult } from '../engine/index.ts'
+import type { RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { assertBodyLimit } from './body-limit.ts'
@@ -167,6 +167,18 @@ function hideReads<T extends { reads: unknown }>(definition: T): T {
   return Object.defineProperty(definition, 'reads', { enumerable: false })
 }
 
+/** Throw where the route is defined on a `body` that is not a Standard
+ *  Schema: a validator's own object, or a plain shape. */
+function assertBodySchema(schema: StandardSchemaV1): StandardSchemaV1 {
+  const props = (schema as { '~standard'?: { validate?: unknown } } | null)?.['~standard']
+  if (typeof props?.validate !== 'function') {
+    throw new Error(
+      'stator: defineApiRoute body must be a Standard Schema (a Zod, Valibot or ArkType schema is one).',
+    )
+  }
+  return schema
+}
+
 export function isStatorRoute(v: unknown): v is RouteDefinition {
   return (
     typeof v === 'object' && v !== null && (v as Record<string, unknown>).__isStatorRoute === true
@@ -225,10 +237,22 @@ export interface ApiRouteHelpers {
   readonly cookies: CookieJar
 }
 
+/** What a command route's handler is given as `request`: the request, plus
+ *  `body` when the route declared a `body` schema. */
+export type CommandRequest<TBody = undefined> = [TBody] extends [undefined]
+  ? RouteRequest
+  : RouteRequest & {
+      /** The request body, checked against the route's `body` schema. It is
+       *  the schema's output. */
+      readonly body: TBody
+    }
+
 export interface ApiRouteDefinition {
   readonly __isStatorApiRoute: true
   /** Largest request body this route accepts, in bytes, when it set one. */
   maxBodyBytes?: number
+  /** The schema the request body is checked against, when it declared one. */
+  body?: StandardSchemaV1
   /** The machines the handler may dispatch to (`machines:`). Normalized to
    *  `[]`. */
   machines: AnyMachineDef[]
@@ -236,7 +260,8 @@ export interface ApiRouteDefinition {
    *  reads until 4.0. */
   reads: AnyMachineDef[]
   handler: (
-    request: RouteRequest,
+    // biome-ignore lint/suspicious/noExplicitAny: erased — the body type is the config's, checked where the route is defined
+    request: any,
     helpers: ApiRouteHelpers,
   ) => Promise<ApiRouteResult> | ApiRouteResult
 }
@@ -245,18 +270,29 @@ export interface ApiRouteDefinition {
  *  (`POST`, `PUT`, `PATCH`, `DELETE`) is the HTTP method, so
  *  `export const DELETE = defineApiRoute({ handler })` is a DELETE. A data
  *  GET is `defineDataRoute`. */
-export interface DefineApiRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> {
+export interface DefineApiRouteConfig<
+  TReads extends ReadonlyArray<AnyMachineDef>,
+  TBody = undefined,
+> {
   /** Largest request body this route accepts, in bytes. Overrides
    *  `requests.maxBodyBytes` for this route and method, up or down.
    *  `Infinity` accepts any size. A body over it is answered 413. */
   maxBodyBytes?: number
+  /** A Standard Schema the request body is checked against before the
+   *  handler runs. The body is read as JSON, or as a form whose fields become
+   *  an object (a name sent once is its value, a name sent more than once is
+   *  a list). The handler gets the schema's output as `request.body`. A body
+   *  that fails is answered 422 with the refusal `/__events` answers with, a
+   *  body that is JSON or a form and cannot be read is answered 400, any
+   *  other content type is answered 415, and the handler runs for none. */
+  body?: StandardSchemaV1<unknown, TBody>
   /** The machines the handler may dispatch to. */
   machines?: TReads
   /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
    *  both is an error. */
   reads?: TReads
   handler: (
-    request: RouteRequest,
+    request: CommandRequest<TBody>,
     helpers: ApiRouteHelpers,
   ) => Promise<ApiRouteResult> | ApiRouteResult
 }
@@ -278,22 +314,24 @@ export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef> = rea
  * HTTP method; there is no `method` field. A GET that returns data is a
  * `defineDataRoute`.
  */
-export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
-  config: DefineApiRouteConfig<TReads>,
-): ApiRouteDefinition
-export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
-  config: DefineQueryRouteConfig<TReads> | DefineApiRouteConfig<TReads>,
+export function defineApiRoute<
+  TReads extends ReadonlyArray<AnyMachineDef> = readonly [],
+  TBody = undefined,
+>(config: DefineApiRouteConfig<TReads, TBody>): ApiRouteDefinition
+export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>, TBody = undefined>(
+  config: DefineQueryRouteConfig<TReads> | DefineApiRouteConfig<TReads, TBody>,
 ): QueryRouteDefinition | ApiRouteDefinition {
   // The data-route branch builds through defineDataRoute, so the two
   // spellings produce the same definition from one code path.
   if ('method' in config && config.method === 'GET') return defineDataRoute(config)
-  const command = config as DefineApiRouteConfig<TReads>
+  const command = config as DefineApiRouteConfig<TReads, TBody>
   if (command.maxBodyBytes !== undefined)
     assertBodyLimit(command.maxBodyBytes, 'defineApiRoute maxBodyBytes')
   const machines = declaredMachines(command, 'defineApiRoute')
   return hideReads({
     __isStatorApiRoute: true,
     ...(command.maxBodyBytes !== undefined ? { maxBodyBytes: command.maxBodyBytes } : {}),
+    ...(command.body !== undefined ? { body: assertBodySchema(command.body) } : {}),
     machines,
     reads: machines,
     handler: command.handler,
