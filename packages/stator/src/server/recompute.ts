@@ -138,9 +138,11 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
           diffItemBindings(pending, rows[i]!, newArray[i], i)
         }
         binding.lastValue = newArray
-      } else if (!arrayShallowEqual(newArray, oldArray)) {
+      } else if (!listContentEqual(newArray, oldArray)) {
         // No item bindings, or the length changed → wholesale re-render (and
         // refresh binding.rows so a later same-length pass is granular again).
+        // Compared by content: an action runs on a clone of the context, so
+        // after any action every row is a new object, changed or not.
         const fn = binding.itemRenderer
         const rendered = runInRender(state, () => renderListBody(state, slotId, newArray, fn))
         pending.push({
@@ -285,12 +287,50 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-function arrayShallowEqual(a: readonly unknown[], b: readonly unknown[]): boolean {
+function listContentEqual(a: readonly unknown[], b: readonly unknown[]): boolean {
   if (a === b) return true
   if (!Array.isArray(a) || !Array.isArray(b)) return false
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
+    if (!contentEqual(a[i], b[i])) return false
+  }
+  return true
+}
+
+/**
+ * Structural equality over what a machine context holds: primitives, arrays,
+ * plain objects, dates, maps and sets. Anything else compares by reference, so
+ * a value this cannot read is treated as changed and the list re-renders.
+ */
+function contentEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a)) return Array.isArray(b) && listContentEqual(a, b)
+  if (Array.isArray(b)) return false
+  if (a instanceof Date) return b instanceof Date && a.getTime() === b.getTime()
+  if (a instanceof Map) {
+    if (!(b instanceof Map) || a.size !== b.size) return false
+    for (const [k, v] of a) {
+      if (!b.has(k) || !contentEqual(v, b.get(k))) return false
+    }
+    return true
+  }
+  if (a instanceof Set) {
+    if (!(b instanceof Set) || a.size !== b.size) return false
+    for (const v of a) if (!b.has(v)) return false
+    return true
+  }
+  const proto = Object.getPrototypeOf(a)
+  if (proto !== Object.getPrototypeOf(b) || (proto !== Object.prototype && proto !== null)) {
+    return false
+  }
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const k of keys) {
+    if (!Object.hasOwn(b, k)) return false
+    if (!contentEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) {
+      return false
+    }
   }
   return true
 }
