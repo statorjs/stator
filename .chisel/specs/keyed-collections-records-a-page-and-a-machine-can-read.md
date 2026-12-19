@@ -18,7 +18,7 @@ This spec adds a keyed collection: a named set of records that server code write
 - A list over a collection, sorted or filtered by a selector, compares keys when the collection changes and re-evaluates only the rows whose entries changed.
 - One binding reads a record and a session machine together and is re-evaluated when either changes.
 - An app machine subscribes to a collection and reads it as a peer. Its chart decides what a change means.
-- No session is reset. No edit that changes emitted code lands under `engine/` or in the host modules the engine hash covers, and `tests/engine-hash.test.ts` passes unchanged.
+- Sessions are reset once, by the PR that puts a collection in `subscribes` and `peers`. Every other PR leaves the engine hash as it was, and each is checked by measuring it.
 - Every existing test passes unchanged, and the page wire format gains no operation.
 - `examples/weather` holds its forecasts in a collection, and `PanelsMachine` is gone.
 
@@ -30,9 +30,9 @@ Read on `main` at f21e5fa6:
 - **Fan-out takes machine names.** `fanOut(touched)` walks every connection, intersects `touched` with that connection's `byMachine`, and recomputes per name (`server/sse.ts:327-380`).
 - **`read` accepts a machine proxy and nothing else** (`template/read.ts`, through `defForProxy`). An item read is lowered by the compiler to `itemBind`, which is owned by its row (`template/each.ts:59-68`).
 - **`each` takes an array or a read**, with an optional `key` (`template/each.ts:23`, `:78`).
-- **A peer is resolved by name** through `runtime.proxyFor` (`server/reads-helpers.ts:28-38`). That file is covered by the engine hash. `proxyFor` is in `server/session-runtime.ts`, which is not (`server/machine-hash.ts:146-156`).
+- **A peer is resolved by name** through `runtime.proxyFor` (`server/reads-helpers.ts:28-38`). `server/reads-helpers.ts`, `server/session-runtime.ts`, `server/machine-store.ts` and `server/app-dispatch.ts` are all covered by the engine hash (`server/machine-hash.ts:132-156`), so any change to how a peer is resolved or a subscription is wired resets every session.
 - **A subscription names a machine and one of its emits.** The store validates it (`server/machine-store.ts:198`), indexes it by source name (`:242`) and wires app-to-app delivery at boot (`:355`).
-- **The engine's `computeCapabilities` reads only `name` from a peer** (`engine/define-machine.ts:165`). Its message says "machine". Changing that string would move the engine hash.
+- **The engine's `computeCapabilities` reads only `name` from a peer** (`engine/define-machine.ts:165`), so a collection needs no change there.
 - **`boot` is handed `dispatchToApp`, `config` and `presence`** (`server/boot.ts`), and its teardown runs before the shutdown drain.
 
 ## Approach
@@ -107,9 +107,9 @@ export default defineMachine({
 - The event carries keys. The machine reads values through `peers`, where a collection appears under its name with `get`, `keys`, `ready` and `stale`.
 - A subscriber is an app machine. A session machine that names a collection in `subscribes` is an error at construction, as app-to-session is. A session machine may name one in `peers`.
 - Delivery is a `send`, counted against the cascade limit with the collection named in the trail.
-- A machine's own hash moves when it starts to import a collection, as it does for any import. Nothing else resets.
+- This is the one part of 3.4 that resets sessions, and it lands as one PR so that it does so once. The changeset says so.
 
-How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, so `server/reads-helpers.ts` is not edited. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`, which is types alone.
+How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, and `loadGraph` skips a peer that is a collection. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`. The delivery fixes from the 3.2.x list are in the same file and ride the same reset if they have not shipped.
 
 ### Subscribing from app code
 
@@ -147,7 +147,7 @@ The plan records the larger ones. Particular to this spec:
 - **Two handle types, one for a row and one for a key that may be missing.** Rejected: one type with a parameter says the same and passes between them.
 - **Running `boot` again on every rebuild in dev.** Not taken here: it is a larger change to dev than a collection needs. It is parked in the plan, where it is noted as already wanted.
 - **A `collections/` directory, discovered like `machines/`.** Rejected: a collection has no lifecycle Stator must own beyond start and stop, and an import is enough to find it.
-- **Editing `server/reads-helpers.ts` to resolve a collection.** Rejected: it is covered by the engine hash and would reset every session. The runtime's lookup by name does the same job.
+- **Arranging the work to avoid a reset**, by wiring subscriptions from a module outside the engine hash. Rejected: a peer cannot be resolved without an edit the hash covers, so the reset happens anyway, and code placed to dodge the hash is code in the wrong place. Sessions do not outlive the code that made them.
 - **A compiler change so that `read(row, …)` over a collection is not lowered.** Not needed. The compiler cannot see whether `each` was given a collection, and `itemBind` can.
 - **Flushing on each write.** Rejected: a source that writes ten records in a loop would fan out ten times.
 - **A separate fan-out for collections.** Rejected: a page that binds a record and a machine that reacted to it would get two sets of patches for one change.
