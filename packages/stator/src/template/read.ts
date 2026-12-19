@@ -1,4 +1,12 @@
-import { type Collection, collectionOf, type Entry, isEntry } from '../collection/collection.ts'
+import {
+  type Collection,
+  type CollectionView,
+  collectionOf,
+  type Entry,
+  isCollection,
+  isEntry,
+  viewOf,
+} from '../collection/collection.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
 import { defForProxy } from '../server/instance-proxy.ts'
 import {
@@ -43,6 +51,17 @@ export function read<T, TResult>(
   selector: (value: T) => TResult,
 ): ReadResult<TResult>
 /**
+ * A collection as a whole: `read(places, (c) => c.ready)`, or
+ * `read(places, (c) => c.members.filter(…).sort(…))` for a list. The selector
+ * is given the collection's status and its members, and the read is run again
+ * on any change to the collection. A list of members handed to `each` gives
+ * rows that still read their own records by key.
+ */
+export function read<V, TResult>(
+  collection: Collection<V>,
+  selector: (view: CollectionView<V>) => TResult,
+): ReadResult<TResult>
+/**
  * Live field of an `each` row — `read(item, (i) => i.field)`. `read()` is the
  * one marker for live data, so an item field that changes over time is read the
  * same way a machine value is. The compiler lowers this form to a per-row
@@ -71,6 +90,11 @@ export function read(
   const state = requireCurrentRenderState()
   if (isEntry(instance)) {
     return readSource(state, { collection: collectionOf(instance), key: instance.key }, selector)
+  }
+  if (isCollection(instance)) {
+    return readSource(state, { collection: instance }, (c: Collection<unknown>) =>
+      selector(viewOf(c)),
+    )
   }
   const def = defForProxy(instance as unknown as object)
   if (!def) {
