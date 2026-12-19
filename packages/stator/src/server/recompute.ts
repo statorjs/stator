@@ -8,6 +8,7 @@ import {
   keyToken,
   type RenderState,
   runInRender,
+  sourceValue,
   unregisterBindingsForScope,
 } from './render-context.ts'
 import type { SessionRuntime } from './session-runtime.ts'
@@ -82,8 +83,11 @@ export function recompute(
 }
 
 function recomputeInner(state: RenderState, machineName: string, runtime: SessionRuntime): Patch[] {
-  const proxy = runtime.proxyFor(machineName)
-  if (!proxy) return []
+  // A collection source is read from the collection. A key that is not there
+  // reads as `undefined`, which is a value and not a missing machine.
+  const source = state.sources.get(machineName)
+  const proxy = source ? sourceValue(source) : runtime.proxyFor(machineName)
+  if (!source && !proxy) return []
 
   const pending: PendingPatch[] = []
   // Keyed-list scopes torn down this pass (removed rows) — any patch already

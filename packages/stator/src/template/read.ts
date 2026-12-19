@@ -1,10 +1,14 @@
+import { type Collection, collectionOf, type Entry, isEntry } from '../collection/collection.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
 import { defForProxy } from '../server/instance-proxy.ts'
 import {
   allocSlotId,
+  bindSource,
   type ErasedSelector,
   requireCurrentRenderState,
   type SlotId,
+  type SourceRef,
+  sourceValue,
 } from '../server/render-context.ts'
 import { hasBrand, READ_RESULT } from './brand.ts'
 import type { InstanceOf } from './types.ts'
@@ -28,6 +32,15 @@ export function isReadResult(v: unknown): v is ReadResult {
 export function read<TDef extends AnyMachineDef, TResult>(
   instance: InstanceOf<TDef>,
   selector: (instance: InstanceOf<TDef>) => TResult,
+): ReadResult<TResult>
+/**
+ * A record in a collection: `read(forecasts.entry(id), (f) => f?.temp)`. The
+ * selector is given the value under the entry's key, and the read is run again
+ * when that key changes and for no other change to the collection.
+ */
+export function read<T, TResult>(
+  entry: Entry<T>,
+  selector: (value: T) => TResult,
 ): ReadResult<TResult>
 /**
  * Live field of an `each` row — `read(item, (i) => i.field)`. `read()` is the
@@ -56,6 +69,9 @@ export function read(
   selector: (instance: any) => unknown,
 ): ReadResult {
   const state = requireCurrentRenderState()
+  if (isEntry(instance)) {
+    return readSource(state, { collection: collectionOf(instance), key: instance.key }, selector)
+  }
   const def = defForProxy(instance as unknown as object)
   if (!def) {
     // The item-read overload exists only for typing — the compiler rewrites
@@ -80,4 +96,28 @@ export function read(
     instance: source,
     value,
   }
+}
+
+/** A read bound to a collection source. Shared by `read(entry, …)` and by
+ *  `each(collection, …)`, which binds the collection as a whole. */
+export function readSource(
+  state: ReturnType<typeof requireCurrentRenderState>,
+  ref: SourceRef,
+  // biome-ignore lint/suspicious/noExplicitAny: erased — the source's value type is the caller's
+  selector: (value: any) => unknown,
+): ReadResult {
+  const id = bindSource(state, ref)
+  return {
+    [READ_RESULT]: true,
+    slotId: allocSlotId(state),
+    machineName: id,
+    selector: selector as ErasedSelector,
+    instance: ref.collection,
+    value: selector(sourceValue(ref)),
+  }
+}
+
+/** Every member of a collection as an entry, in membership order. */
+export function entriesOf(collection: Collection<unknown>): Entry<unknown>[] {
+  return collection.keys().map((key) => collection.entry(key))
 }
