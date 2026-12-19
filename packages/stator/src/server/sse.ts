@@ -1,7 +1,8 @@
+import type { Collection } from '../collection/collection.ts'
 import type { Patch } from '../wire/index.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
-import type { RenderState } from './render-context.ts'
+import { type RenderState, setCollectionBoundHook, sourceId } from './render-context.ts'
 import type { RouteDefinition, RouteRequest } from './routing.ts'
 import type { SessionRuntime } from './session-runtime.ts'
 
@@ -324,6 +325,46 @@ export function closeLiveConnections(): number {
  * rather than left to the POST response. When true, the response must carry
  * none, or the same positional list op lands twice.
  */
+/**
+ * Deliver a collection's change to every live page that reads it: the
+ * collection as a whole first, so a new member's row is rendered at its
+ * current values, then each changed or removed key.
+ *
+ * Nothing here is per session. A collection is the same for every visitor, so
+ * every connection with a binding on one of the ids is recomputed.
+ */
+export function fanOutSources(ids: readonly string[]): void {
+  if (ids.length === 0 || connections.size === 0) return
+  let enqueued = 0
+  for (const conn of connections.values()) {
+    if (conn.closed) continue
+    const patches: Patch[] = []
+    for (const id of ids) {
+      if (!conn.renderState.byMachine.has(id)) continue
+      patches.push(...recompute(conn.renderState, id, conn.runtime))
+    }
+    if (patches.length === 0) continue
+    enqueue(conn, JSON.stringify({ patches }))
+    enqueued++
+  }
+  sseLog.debug({ sources: ids.length, total: connections.size, enqueued }, 'fan-out (collection)')
+}
+
+/** Collections some page has bound, each listened to once. */
+const watchedCollections = new WeakSet<Collection<unknown>>()
+
+setCollectionBoundHook((collection) => {
+  if (watchedCollections.has(collection)) return
+  watchedCollections.add(collection)
+  collection.subscribe((change) => {
+    fanOutSources([
+      sourceId({ collection }),
+      ...change.changed.map((key) => sourceId({ collection, key })),
+      ...change.removed.map((key) => sourceId({ collection, key })),
+    ])
+  })
+})
+
 export async function fanOut(
   touched: ReadonlySet<string>,
   source?: { sessionId?: string; originClientId?: string },

@@ -1,3 +1,4 @@
+import type { Collection } from '../collection/collection.ts'
 import type { Resource } from '../template/resource.ts'
 import type { HtmlFragment } from '../template/types.ts'
 
@@ -139,12 +140,35 @@ export function makeScope(prefix: string): Scope {
   return { prefix, counter: 0, elementCounter: 0 }
 }
 
+/** What a binding on a collection depends on: one key of it, or, with no key,
+ *  the collection as a whole (its membership, order and status). */
+export interface SourceRef {
+  collection: Collection<unknown>
+  key?: string
+}
+
+/** The id a collection source is indexed under. It holds a NUL, which no
+ *  machine name does, so it never meets one in `byMachine`. */
+export function sourceId(ref: SourceRef): string {
+  return ref.key === undefined ? `\0${ref.collection.name}` : `\0${ref.collection.name}\0${ref.key}`
+}
+
+/** What a selector bound to a source is given: the value under the key (or
+ *  `undefined` when the key is not there), or the collection itself. */
+export function sourceValue(ref: SourceRef): unknown {
+  return ref.key === undefined ? ref.collection : ref.collection.get(ref.key)
+}
+
 export interface RenderState {
   images?: import('./images.ts').ImagesRenderInfo
   sessionId: SessionId
   routeKey: string
   bindings: Map<SlotId, Binding>
+  /** Slot ids by what they depend on: a machine's name, or a collection
+   *  source's id (`sourceId`). A binding's `machineName` holds either. */
   byMachine: Map<MachineName, Set<SlotId>>
+  /** The collection sources this page reads, by id. */
+  sources: Map<string, SourceRef>
   scopeStack: Scope[]
   /** `defer` slots recorded during the sync pass, drained by the resolve phase. */
   deferred: DeferRecord[]
@@ -178,6 +202,7 @@ export function createRenderState(sessionId: SessionId, routeKey: string): Rende
     routeKey,
     bindings: new Map(),
     byMachine: new Map(),
+    sources: new Map(),
     scopeStack: [makeScope('')],
     deferred: [],
     deferDepth: 0,
@@ -328,7 +353,10 @@ export function unregisterBindingsForScope(state: RenderState, scopePrefix: stri
     const slotIds = state.byMachine.get(b.machineName)
     if (slotIds) {
       slotIds.delete(slotId)
-      if (slotIds.size === 0) state.byMachine.delete(b.machineName)
+      if (slotIds.size === 0) {
+        state.byMachine.delete(b.machineName)
+        state.sources.delete(b.machineName)
+      }
     }
   }
 }
@@ -352,4 +380,22 @@ export function isEventDescriptor(v: unknown): v is EventDescriptor {
     v !== null &&
     (v as Record<string, unknown>).__isEventDescriptor === true
   )
+}
+
+/** Called the first time a page binds a collection, so whoever delivers
+ *  patches can start listening to it. Set by the SSE layer. The render path
+ *  does not import that layer: it would be a cycle. */
+let onCollectionBound: (collection: Collection<unknown>) => void = () => {}
+
+export function setCollectionBoundHook(hook: (collection: Collection<unknown>) => void): void {
+  onCollectionBound = hook
+}
+
+/** Record a collection source on this render and answer the id its bindings
+ *  are indexed under. */
+export function bindSource(state: RenderState, ref: SourceRef): string {
+  const id = sourceId(ref)
+  state.sources.set(id, ref)
+  onCollectionBound(ref.collection)
+  return id
 }

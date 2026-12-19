@@ -1,3 +1,4 @@
+import { type Collection, type Entry, isCollection, isEntry } from '../collection/collection.ts'
 import {
   allocSlotId,
   type ErasedItemRenderer,
@@ -16,7 +17,7 @@ import {
   unregisterBindingsForScope,
 } from '../server/render-context.ts'
 import { EACH_RESULT, hasBrand, ITEM_READ } from './brand.ts'
-import { isReadResult, type ReadResult } from './read.ts'
+import { entriesOf, isReadResult, type ReadResult, read, readSource } from './read.ts'
 import { type HtmlFragment, isHtmlFragment } from './types.ts'
 import { VOID_ELEMENTS } from './void-elements.ts'
 
@@ -55,9 +56,18 @@ export function isItemReadResult(v: unknown): v is ItemReadResult {
   return hasBrand(v, ITEM_READ)
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: erased item selector — the item type is the each callback's, recovered at the call site
-export function itemBind(selector: (item: any, index: number) => unknown): ItemReadResult {
+export function itemBind(
+  // biome-ignore lint/suspicious/noExplicitAny: erased item selector — the item type is the each callback's, recovered at the call site
+  selector: (item: any, index: number) => unknown,
+): ItemReadResult | ReadResult {
   const state = requireCurrentRenderState()
+  // The row of an `each` over a collection is an entry: its fields are read
+  // by key, like any entry read, and are not the row's to re-check.
+  const item = state.currentItem
+  if (isEntry(item)) {
+    const index = state.currentItemIndex ?? 0
+    return read(item, (value: unknown) => selector(value, index))
+  }
   if (!state.currentRowBindings) {
     throw new Error(
       'stator: read(item, …) (itemBind) called outside an each() row render — an item ' +
@@ -74,12 +84,35 @@ export function itemBind(selector: (item: any, index: number) => unknown): ItemR
   return { [ITEM_READ]: true, selector, value }
 }
 
+/**
+ * A row per member of a collection, in membership order. The row is an entry:
+ * read its fields with `read(entry, selector)`. A member added, removed or
+ * moved changes that row alone, and a change to a record re-runs the reads on
+ * its entry and nothing else.
+ */
+export function each<V>(
+  items: Collection<V>,
+  fn: (entry: Entry<V>, index: number) => HtmlFragment,
+): EachResult
 export function each<T>(
   items: readonly T[] | ReadResult<readonly T[]>,
   fn: (item: T, index: number) => HtmlFragment,
   opts?: EachOptions<T>,
+): EachResult
+export function each<T>(
+  source: readonly T[] | ReadResult<readonly T[]> | Collection<unknown>,
+  fn: (item: T, index: number) => HtmlFragment,
+  options?: EachOptions<T>,
 ): EachResult {
   const state = requireCurrentRenderState()
+  let items = source as readonly T[] | ReadResult<readonly T[]>
+  let opts = options
+  if (isCollection(source)) {
+    // The list binds the collection as a whole, for membership and order. Each
+    // row's fields bind their own key.
+    items = readSource(state, { collection: source }, entriesOf) as ReadResult<readonly T[]>
+    opts = { key: (entry) => (entry as Entry<unknown>).key }
+  }
 
   let array: T[]
   let slotId: SlotId

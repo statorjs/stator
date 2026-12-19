@@ -80,14 +80,14 @@ const tile = read([forecasts.entry(placeId), settings], (f, s) => windVM(f, s.un
 - **`read([a, b], selector)`** takes machines, entries and collections together. The selector gets one argument per source.
 - A collection is outside the machine store, so its records survive the store being rebuilt in dev. Today an edit that reaches any machine rebuilds the store and starts every app machine from its initial context (`server/dev-native.ts:440-449`), and `boot.ts` is not run again, so whatever `boot` dispatched at startup is gone until the process restarts. Two apps have met this as state missing from the page after an edit.
 - A page does not wait for a collection. A missing entry is `undefined`, and its arrival is a patch.
-- An entry read is not owned by a row. It may sit in a `when` or `match` arm and in a component that was passed the entry.
+- An entry read is not owned by a row. A component that was passed the entry reads it with `read`. Written directly in a `when` or `match` arm of a row, `read(row, …)` is still refused by the compiler, which cannot tell a collection's row from an array's and lowers both the same way. Until rows are handles everywhere (3.4), an arm reads its row from a component the row is passed to.
 
 How it is built:
 
-- A binding holds a list of sources in place of one machine name. A source is a machine name, a collection name, or a collection name and a key.
-- `RenderState` gains an index from a source to slot ids beside `byMachine`. Machine bindings stay in `byMachine` and are not moved.
-- `fanOut` takes the announced keys as well as the touched machines. A connection is skipped unless one of its indexes holds one of them.
-- `itemBind` checks whether the current row is an entry. If it is, it registers a read of that entry. The compiler is not changed, and a component that receives an entry as a prop reaches the same code through `read`.
+- A collection source has an id that no machine name can equal, and its bindings sit in `byMachine` under that id, beside the machine bindings. `RenderState.sources` maps the id back to the collection and key. One index and one `recompute` serve both. A binding that reads several sources comes with `read([a, b], …)`.
+- The SSE layer listens to a collection from the first time a page binds it, and delivers a flush with `fanOutSources`: the collection as a whole first, then each changed or removed key.
+- `fanOut` for machines is unchanged in this step. The two are joined, so that one change gives one set of patches, when a collection can be a machine's source.
+- `itemBind` checks whether the current row is an entry. If it is, it registers a read of that entry. The compiler is not changed.
 - A list over members registers one binding on the collection for membership and order. It emits the `insert`, `remove` and `move` operations the keyed list emits today.
 
 ### Machines
@@ -160,4 +160,4 @@ None.
 
 ## Implementation Notes
 
-Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*. Its five open questions were closed the same day. PR 1 is on `feat/collection-core`: the engine hash is the same as on `main`, measured.
+Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*. Its five open questions were closed the same day. PR 1 merged as #342. PR 2 is on `feat/collection-on-pages`, with the engine hash the same as on `main`, measured. It keeps one index for machines and collection sources where this spec first described two, and it leaves the compiler's rule against a row read in an arm in place.
