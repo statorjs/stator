@@ -21,14 +21,14 @@ The direction in one sentence: **records and workflows are different things, and
 
 | Release | Theme | What ships |
 | --- | --- | --- |
-| 3.2.x | patches | `stator test` without the events report (#336, merged); the unkeyed-list re-render, if the investigation confirms it; a depth limit on app-to-app subscription cascades; a subscriber marked touched only when it commits |
-| 3.3 | command schemas | a body schema on command routes |
-| 3.4 | keyed collections | the collection interface and an in-memory collection; `read` and `each` over a collection on pages; a `read` with several sources; a collection in a machine's `subscribes` and `peers`; subscribing to a collection from app code |
-| 3.5 | one `each`, and families | a key required on a live list held in one machine, and its rows as handles; the older list forms deprecated; families as keyed collections of workflow machines |
+| 3.3 | a body schema, keyed collections, and three fixes | a body schema on command routes; the collection interface and an in-memory collection; `read` and `each` over a collection on pages; a `read` with several sources; a collection in a machine's `subscribes` and `peers`; subscribing to a collection from app code; the unkeyed-list resend fixed; a depth limit on app-to-app subscription cascades; a subscriber marked touched only when it commits |
+| 3.4 | one `each`, and families | a key required on a live list held in one machine, and its rows as handles; the older list forms deprecated; families as keyed collections of workflow machines |
 | 4.0 | removals | the older list forms and the item-read lowering removed |
 | not scheduled | identity, access and actions | waits for a second app. See *Not scheduled* |
 
-Each release needs a spec of its own before work starts. This file holds the order, the gates and the reasons. It continues [`implementation-plan-3-1-through-3-3`](./implementation-plan-3-1-through-3-3.md), whose constraints still apply.
+There are two releases, not four. An earlier version of this plan had the fixes in 3.2.x, the body schema in 3.3, collections in 3.4 and families in 3.5. A session reset does not need a release of its own at this stage, so the first three ship together as 3.3. *Alternatives Considered* and the record under *A live JSON library* keep the numbers they were written with.
+
+Each piece of work needs a spec of its own before it starts. This file holds the order, the gates and the reasons. It continues [`implementation-plan-3-1-through-3-3`](./implementation-plan-3-1-through-3-3.md), whose constraints still apply.
 
 Evidence, from four apps:
 
@@ -44,9 +44,9 @@ This plan was revised four times. The first three aimed at live data routes: a J
 ## Success Criteria
 
 - Every PR is non-breaking and every release ships from `main`.
-- No release resets sessions more than once. 3.3 resets none. 3.4 resets once: a collection as a subscription source and as a peer edits `server/machine-store.ts`, `server/session-runtime.ts` and `server/app-dispatch.ts`, and the engine hash covers all three. 3.5 resets once, for families. The two fixes to app-to-app delivery also move the hash, so they ship in the release that already resets, or in a patch that says it resets.
+- No release resets sessions more than once. 3.3 resets once: the fixes to app-to-app delivery, and a collection as a subscription source and as a peer, edit `server/machine-store.ts`, `server/session-runtime.ts` and `server/app-dispatch.ts`, which the engine hash covers, and they ship together. 3.4 resets once, for families.
 - For a collection or a family, the work done for a change is proportional to what depends on the changed key, never to the size of a list. A list held in one machine is compared row by row, and that form of `each` is the only place it happens.
-- Existing page list and binding tests pass unchanged through 3.5, and the page wire format does not change.
+- Existing page list and binding tests pass unchanged through 3.4, and the page wire format does not change.
 - Core gains four concepts: a keyed collection, a collection as a machine's source, the one `each`, and a family.
 - Each new primitive is used by an example before its release, and by an app that is not an example before the next release builds on it.
 - Stator ships no JSON stream format, client for one, envelope, aggregation layer, data store, identity provider integration or MCP server. See *Out of scope*.
@@ -81,12 +81,12 @@ From the tree, checked at 3.2.1:
 | File | Order of edits |
 | --- | --- |
 | `server/routing.ts` | body schema (3.3) |
-| `server/create-app.ts`, `server/dev-native.ts`, `server/boot.ts` | collections in the boot context (3.4) |
-| `server/render-context.ts`, `server/recompute.ts`, `template/each.ts`, `template/read.ts` | a key index beside the machine index, and entry reads (3.4) → a required key, rows as handles and the deprecations (3.5) |
-| `server/sse.ts` | fan-out takes announced keys as well as touched machines (3.4) |
-| `server/app-dispatch.ts` | one call that announces the changed keys of a collection (3.4) |
-| `server/machine-store.ts` | the cascade limit and the commit check (3.2.x) → collections in the subscriber index (3.4) → delivery by key (3.5) |
-| `engine/types.ts`, `engine/actor.ts` | a collection as a subscription source and a peer (3.4) → families (3.5) |
+| `server/create-app.ts`, `server/dev-native.ts`, `server/boot.ts` | collections in the boot context (3.3) |
+| `server/render-context.ts`, `server/recompute.ts`, `template/each.ts`, `template/read.ts` | the unkeyed list compared by content, a key index beside the machine index, and entry reads (3.3) → a required key, rows as handles and the deprecations (3.4) |
+| `server/sse.ts` | fan-out takes announced keys as well as touched machines (3.3) |
+| `server/app-dispatch.ts` | one call that announces the changed keys of a collection (3.3) |
+| `server/machine-store.ts` | the cascade limit, the commit check and collections in the subscriber index (3.3) → delivery by key (3.4) |
+| `engine/types.ts`, `engine/actor.ts` | a collection as a subscription source and a peer (3.3) → families (3.4) |
 
 ## Approach
 
@@ -111,7 +111,7 @@ The test for any piece of state: can this app refuse the change?
 
 - **A keyed collection** has a membership key and one key per entry, and its membership is ordered. It announces which keys changed, one key or a set, and reports ready and stale. A read made inside an announcement sees the value that caused it.
 - **Stator ships one collection.** It is a map in memory with `set`, `delete`, `ready` and `stale`. A single value is a collection of one key. An app whose records live elsewhere writes them into it from `boot`. Wrapping a store that is not Stator's is parked.
-- **Three things implement it:** the in-memory collection. A family, whose entries are machine instances (3.5). And a single app machine, which is a collection of one key.
+- **Three things implement it:** the in-memory collection. A family, whose entries are machine instances (3.4). And a single app machine, which is a collection of one key.
 - **`each(collection, fn)`** depends on membership only.
 - **An entry is a handle.** It exposes its key and nothing else, and every field is read through `read`, including one that never changes. A family's entry is a machine instance, which can only be read that way, so a record's entry is the same and a reader cannot tell them apart. There is no read that is not tracked until an app asks for one.
 - **`read(entry, selector)`** depends on that entry only. It is an ordinary read of a key, so it may sit inside a `when` or `match` arm and it crosses a component boundary. A selector may return an object.
@@ -140,13 +140,13 @@ Today a live list is `each(read(m, (i) => i.rows), fn)`: an array that came out 
 
 In both the row is a handle, read through `read`. So `<StockRow row={row} />` reads its own row, and the rule that an item read is owned by its row goes. A plain array with no `read` is a list that never updates.
 
-What changes for the second form is small: a key is required, and a row that uses `row.field` directly reads it through `read`. The compiler already recognises the item parameter, so a codemod is likely. How far it can go is for the 3.5 spec. The compiler no longer lowers `read(item, …)` once the older behaviour is gone.
+What changes for the second form is small: a key is required, and a row that uses `row.field` directly reads it through `read`. The compiler already recognises the item parameter, so a codemod is likely. How far it can go is for the 3.4 spec. The compiler no longer lowers `read(item, …)` once the older behaviour is gone.
 
 The shape of the call says which list it is. No adapter with a name of its own is added.
 
 The walk stays for the second form. Removing it needs the engine to know what an action wrote, which can land later with no change to a template. See *Parked*.
 
-The path is additive: the collection form in 3.4, rows as handles and a `stator check` warning on a live list with no key or with a direct field in 3.5, removal of the older behaviour in 4.0.
+The path is additive: the collection form in 3.3, rows as handles and a `stator check` warning on a live list with no key or with a direct field in 3.4, removal of the older behaviour in 4.0.
 
 ### Machines that watch a collection
 
@@ -174,21 +174,20 @@ A wrapper needs one thing from Stator, and it is public: `subscribe`. It is a se
 
 Two machines that each wrap the same collection flush at different moments. To react to the same batch they share one exported wrapper.
 
-### Before 3.4
+### 3.3: three fixes
 
-- **The unkeyed list.** An unkeyed `each` with no item bindings re-renders whole when its items are not reference-equal (`server/recompute.ts:288`), and every action clones the context. Write the failing test first. If it holds, the fix is a 3.2.x patch.
-- **Two fixes to app-to-app delivery**, as 3.2.x patches, before collections feed the same path: the depth limit the session path has, and marking a subscriber touched only when it commits. Both are in `server/machine-store.ts`, which the engine hash covers, so they reset sessions.
+- **The unkeyed list.** An unkeyed `each` with no item bindings re-rendered whole when its items were not reference-equal (`server/recompute.ts:288`), and every action clones the context, so any event on the machine resent the list. Confirmed by a failing test and fixed by comparing content.
+- **Two fixes to app-to-app delivery**, before collections feed the same path: the depth limit the session path has, and marking a subscriber touched only when it commits. Both are in `server/machine-store.ts`, which the engine hash covers, so they reset sessions.
 
+### 3.3: a body schema on command routes
 
-### 3.3: command schemas
-
-One small change.
+One small change, with a spec of its own: [`a-body-schema-on-command-routes`](./a-body-schema-on-command-routes.md).
 
 - `defineApiRoute({ body })` takes a Standard Schema. A body that fails it is answered 422 with the refusal shape the event door uses.
 
 Example: an example with a command route that reads a JSON body declares its schema.
 
-### 3.4: keyed collections
+### 3.3: keyed collections
 
 - The keyed collection interface, the in-memory collection, and registration of a record source in config or `boot`.
 - A page may `each` over a collection and `read` an entry of it, through the key index. An entry is a handle, and a page renders without waiting for the collection.
@@ -199,7 +198,7 @@ Example: an example with a command route that reads a JSON body declares its sch
 
 Example: `examples/weather` holds its forecasts in a collection, written by the fetch effect, and keeps the refresh policy and the in-flight marks in its machine. Its tiles read a forecast and the visitor's settings together, and `PanelsMachine` becomes plain functions. A second example has a machine that subscribes to a collection written from `boot`.
 
-### 3.5: one `each`, and families
+### 3.4: one `each`, and families
 
 Two lanes. Neither waits for the other.
 
@@ -241,7 +240,7 @@ A stream of JSON patches from live state is wanted by apps that are not on Stato
 
 What Stator owes it:
 
-- Subscribing to a collection is public, in 3.4. In a Stator app the library streams collections. Machine state reaches it when a machine writes what it wants streamed into a collection from an emit, until subscribing to an app machine has a design.
+- Subscribing to a collection is public, in 3.3. In a Stator app the library streams collections. Machine state reaches it when a machine writes what it wants streamed into a collection from an emit, until subscribing to an app machine has a design.
 - Nothing more for shutdown. A `Response` from a data route is passed through untouched (`server/query-route.ts:203`), and the drain hangs up only the page connections Stator registered (`server/shutdown.ts:93`). A stream it does not know holds `server.close()` open until the deadline, five seconds by default, and is then destroyed with no final frame. The `boot` teardown runs before that, so the library closes its own streams there. This is a recipe, not a hook.
 - Such a stream does not count toward presence, which is about pages.
 
@@ -312,13 +311,13 @@ export const GET = defineDataRoute({
 
 | Gate | Before | Passes when |
 | --- | --- | --- |
-| Collections in use | 3.5 starts | an app that is not an example reads a collection on a page and has a machine subscribed to one |
+| Collections in use | work on 3.4 starts | an app that is not an example reads a collection on a page and has a machine subscribed to one |
 | A second app | identity, access or actions take a release | two apps have built the feature by hand |
 
 ### Release mechanics
 
 - One spec, one changeset and one worktree per lane, as for 3.1. PRs stay small and non-breaking.
-- 3.4 is tried before release through snapshot releases under the `next` tag (`changeset version --snapshot next`, then `changeset publish --tag next`). Pre mode is not used, so patches keep shipping from `main`.
+- 3.3 is tried before release through snapshot releases under the `next` tag (`changeset version --snapshot next`, then `changeset publish --tag next`). Pre mode is not used, so patches keep shipping from `main`.
 - Example changes that use a new API land after that release is on npm, because `create-stator` fetches examples from `main` and pins the published version.
 - The record and workflow test gets a page in the guides, next to `where-data-lives`. The list guide says when a list belongs in one machine and when it is a collection.
 
@@ -423,8 +422,8 @@ From the first revision:
 
 ## Open Questions
 
-None in this plan. The 3.4 spec, [`keyed-collections-records-a-page-and-a-machine-can-read`](./keyed-collections-records-a-page-and-a-machine-can-read.md), carries its own.
+None in this plan. The collections spec, [`keyed-collections-records-a-page-and-a-machine-can-read`](./keyed-collections-records-a-page-and-a-machine-can-read.md), carries its own.
 
 ## Implementation Notes
 
-Not started. Written 2026-12-16 from the direction discussion and revised the same day after an independent review. Revised again 2026-12-17: views with known paths in place of comparing output, one dependency core under pages and data routes, and records separated from workflows. The code references were read at 3.2.1. Revised a third time 2026-12-19 after a review against the evidence service's machines: a collection as a subscription source, the in-memory collection, wrappers, ordered membership in views, and a smaller scope for families. The same day the releases were cut down and reordered: command schemas alone in 3.3, live views ahead of the page move, families in 3.5, identity with actions in 3.6, and a view that reads records and app machines together. The subscription, timer and fan-out references were read on this branch. Revised a fourth time the same day: rewritten for a general app, with keyed collections on pages in 3.4, one `each` and families in 3.5, live JSON streams left to a library, and identity, access and actions off the schedule. Then decided with the author: an entry is a handle, a page does not wait for a collection, and reading an app machine by definition waits for the families spec. `examples/weather` and the shutdown path for a streamed `Response` were read the same day. Seven open questions were then closed with the author: `read` with several sources, a fixed key per read, the effect as the writer of a fetched record, the keyed form of `each` in place of a named adapter, no history, and a collection read whole through a selector in place of any list operations. Then: rows of such a selector read their entries, and a filtered view is a selector. The engine hash and the restore of app machine timers were read and are in *Constraints*. Work started 2026-12-19. The three 3.2.x fixes are written with tests on `fix/app-subscription-delivery` and `fix/unkeyed-list-resend`: both delivery bugs and the list bug were reproduced by a failing test first. `server/reads-helpers.ts` was read, and a collection as a peer needs no edit there. In `examples/weather` the panels sit inside a keyed `each` over the session's places (`routes/index.stator:38-44`), which is the enclosing scope the plan relies on. Its row reads `p.id` directly, so it is one of the rows that changes when a row becomes a handle. An earlier revision of this file said that `server/machine-store.ts` and `server/session-runtime.ts` were outside the engine hash and that 3.4 would reset no session. That was a misreading of `server/machine-hash.ts`: both are entry modules of the hash. It was caught by measuring the hash on each branch, and corrected here. The 3.4 spec's five questions were then closed with the author, and two of them by cutting: a collection over another store, and subscribing to an app machine from app code, are both parked.
+Not started. Written 2026-12-16 from the direction discussion and revised the same day after an independent review. Revised again 2026-12-17: views with known paths in place of comparing output, one dependency core under pages and data routes, and records separated from workflows. The code references were read at 3.2.1. Revised a third time 2026-12-19 after a review against the evidence service's machines: a collection as a subscription source, the in-memory collection, wrappers, ordered membership in views, and a smaller scope for families. The same day the releases were cut down and reordered: command schemas alone in 3.3, live views ahead of the page move, families in 3.5, identity with actions in 3.6, and a view that reads records and app machines together. The subscription, timer and fan-out references were read on this branch. Revised a fourth time the same day: rewritten for a general app, with keyed collections on pages in 3.4, one `each` and families in 3.5, live JSON streams left to a library, and identity, access and actions off the schedule. Then decided with the author: an entry is a handle, a page does not wait for a collection, and reading an app machine by definition waits for the families spec. `examples/weather` and the shutdown path for a streamed `Response` were read the same day. Seven open questions were then closed with the author: `read` with several sources, a fixed key per read, the effect as the writer of a fetched record, the keyed form of `each` in place of a named adapter, no history, and a collection read whole through a selector in place of any list operations. Then: rows of such a selector read their entries, and a filtered view is a selector. The engine hash and the restore of app machine timers were read and are in *Constraints*. Work started 2026-12-19. The three 3.2.x fixes are written with tests on `fix/app-subscription-delivery` and `fix/unkeyed-list-resend`: both delivery bugs and the list bug were reproduced by a failing test first. `server/reads-helpers.ts` was read, and a collection as a peer needs no edit there. In `examples/weather` the panels sit inside a keyed `each` over the session's places (`routes/index.stator:38-44`), which is the enclosing scope the plan relies on. Its row reads `p.id` directly, so it is one of the rows that changes when a row becomes a handle. An earlier revision of this file said that `server/machine-store.ts` and `server/session-runtime.ts` were outside the engine hash and that 3.4 would reset no session. That was a misreading of `server/machine-hash.ts`: both are entry modules of the hash. It was caught by measuring the hash on each branch, and corrected here. The 3.4 spec's five questions were then closed with the author, and two of them by cutting: a collection over another store, and subscribing to an app machine from app code, are both parked. The releases were renumbered the same day: the fixes, the body schema and collections are one minor, 3.3, and one `each` with families is 3.4.

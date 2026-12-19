@@ -10,7 +10,7 @@ area: runtime
 
 Stator has one home for state that changes: a machine. State the app only learns, such as a forecast or a row another system writes, either goes in a machine anyway or stays where no page can react to it. `examples/weather` shows the cost. Every place's forecast sits in the context of `ForecastCache`, so all of them are cloned on every event, and a change to one place re-evaluates the bindings of every session on every place. A second machine with no state exists only to join the forecast to a visitor's settings.
 
-This spec adds a keyed collection: a named set of records that server code writes, that a page reads with `read` and `each`, and that a machine can subscribe to and read as a peer. It is the 3.4 release of [`implementation-plan-keyed-collections-one-each-and-families`](./implementation-plan-keyed-collections-one-each-and-families.md), which holds the reasons and the decisions this spec does not repeat.
+This spec adds a keyed collection: a named set of records that server code writes, that a page reads with `read` and `each`, and that a machine can subscribe to and read as a peer. It is the larger part of the 3.3 release in [`implementation-plan-keyed-collections-one-each-and-families`](./implementation-plan-keyed-collections-one-each-and-families.md), which holds the reasons and the decisions this spec does not repeat.
 
 ## Success Criteria
 
@@ -109,9 +109,9 @@ export default defineMachine({
 - A subscriber is an app machine. A session machine that names a collection in `subscribes` is an error at construction, as app-to-session is. A session machine may name one in `peers`.
 - Delivery is a `send`, counted against the cascade limit with the collection named in the trail.
 - **A machine is told what is already there.** When a subscription is wired and the collection is ready, the machine is delivered every key present, once, as changed. Wiring happens at boot and, in dev, each time the store is rebuilt. Without this a machine built after the records arrived would wait for the next change to learn of any of them.
-- This is the one part of 3.4 that resets sessions, and it lands as one PR so that it does so once. The changeset says so.
+- This is the one part of the collections work that resets sessions, and it lands as one PR. The delivery fixes reset them too, in the same release. The changeset says so.
 
-How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, and `loadGraph` skips a peer that is a collection. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`. The delivery fixes from the 3.2.x list are in the same file and ride the same reset if they have not shipped.
+How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, and `loadGraph` skips a peer that is a collection. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`. The fixes to app-to-app delivery are in the same file and ship in the same release.
 
 ### Subscribing from app code
 
@@ -125,7 +125,7 @@ How it is built: the subscriber index and its validation in `server/machine-stor
 4. `read` with several sources.
 5. A collection in `subscribes` and in `peers`.
 6. Guides: where a record lives, fetching into a collection from an effect, a wrapper for an interval.
-7. `examples/weather`, after the release is on npm.
+7. `examples/weather`, after 3.3 is on npm.
 
 Each PR carries its changeset. The release is tried through snapshot releases under the `next` tag.
 
@@ -137,8 +137,8 @@ Each PR carries its changeset. The release is tried through snapshot releases un
 - History, and every value between two flushes.
 - A collection over a store that is not Stator's. An app writes its records into the in-memory collection.
 - Subscribing to an app machine from app code.
-- The row of a list held in one machine as a handle. That is 3.5.
-- Families. That is 3.5.
+- The row of a list held in one machine as a handle. That is 3.4.
+- Families. That is 3.4.
 
 ## Alternatives Considered
 
