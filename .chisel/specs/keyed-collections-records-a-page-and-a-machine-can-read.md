@@ -47,7 +47,7 @@ import { collection } from '@statorjs/stator/collection'
 export const forecasts = collection<PlaceData>({ name: 'forecasts' })
 ```
 
-- `collection({ name })` returns the in-memory collection: a map with `set(key, value)`, `delete(key)`, `ready()` and `stale(boolean)`. It starts not ready. The first `set`, or a call to `ready()`, makes it ready.
+- `collection({ name })` returns the in-memory collection: a map with `set(key, value)`, `delete(key)`, `markReady()` and `markStale(boolean)`. `ready` and `stale` are the values those two write, read as plain properties. It starts not ready. The first `set`, or a call to `markReady()`, makes it ready.
 - In dev, `collection({ name })` with a name already known returns the collection that exists. An edit that reaches a collection's module re-imports it (`server/dev-native.ts:153-163`), and `boot` is not run again, so without this `boot` would go on writing to a collection no page reads. A production start has no re-import and rejects a second collection with the same name.
 - Keys are strings. Membership order is insertion order.
 - A name is unique in an app. It is how a binding and a peer refer to a collection.
@@ -78,6 +78,7 @@ const tile = read([forecasts.entry(placeId), settings], (f, s) => windVM(f, s.un
 - **`each(collection, fn)`** renders a row per member in membership order. The row is an entry whose value is present.
 - **`read(collection, selector)`** reads the whole collection. The selector sees `ready`, `stale` and `members`, each member a key and a value. A result that is a list of members gives rows that are those entries, and no `key` option is taken. Any other list is an ordinary keyed list and needs `key`.
 - **`read([a, b], selector)`** takes machines, entries and collections together. The selector gets one argument per source.
+- A collection is outside the machine store, so its records survive the store being rebuilt in dev. Today an edit that reaches any machine rebuilds the store and starts every app machine from its initial context (`server/dev-native.ts:440-449`), and `boot.ts` is not run again, so whatever `boot` dispatched at startup is gone until the process restarts. Two apps have met this as state missing from the page after an edit.
 - A page does not wait for a collection. A missing entry is `undefined`, and its arrival is a patch.
 - An entry read is not owned by a row. It may sit in a `when` or `match` arm and in a component that was passed the entry.
 
@@ -107,6 +108,7 @@ export default defineMachine({
 - The event carries keys. The machine reads values through `peers`, where a collection appears under its name with `get`, `keys`, `ready` and `stale`.
 - A subscriber is an app machine. A session machine that names a collection in `subscribes` is an error at construction, as app-to-session is. A session machine may name one in `peers`.
 - Delivery is a `send`, counted against the cascade limit with the collection named in the trail.
+- **A machine is told what is already there.** When a subscription is wired and the collection is ready, the machine is delivered every key present, once, as changed. Wiring happens at boot and, in dev, each time the store is rebuilt. Without this a machine built after the records arrived would wait for the next change to learn of any of them.
 - This is the one part of 3.4 that resets sessions, and it lands as one PR so that it does so once. The changeset says so.
 
 How it is built: the subscriber index and its validation in `server/machine-store.ts` take a collection as a source. `runtime.proxyFor` answers a collection's name with its read-only view, and `loadGraph` skips a peer that is a collection. `SubscribeEntry` and `PeersMap` widen in `engine/types.ts`. The delivery fixes from the 3.2.x list are in the same file and ride the same reset if they have not shipped.
@@ -158,4 +160,4 @@ None.
 
 ## Implementation Notes
 
-Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*. Its five open questions were closed the same day.
+Not started. Written 2026-12-19 from the plan and from a read of the files in *Constraints*. Its five open questions were closed the same day. PR 1 is on `feat/collection-core`: the engine hash is the same as on `main`, measured.
