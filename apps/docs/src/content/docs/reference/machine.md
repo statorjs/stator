@@ -25,9 +25,11 @@ function defineMachine(config: DefineMachineConfig): MachineDef
   events?: E                    // the machine's events — pass `events({ … })`; 3.2+ (see below)
   refusals?: Rc                 // typed refusal codes — pass `{} as 'invalid' | 'full'`; 3.1+
   selectors?: Record<string, (ctx: C, helpers?) => unknown>  // helpers.peers for cross-machine views
-  peers?: MachineDef[]          // machines this one consults (typed helpers.peers); 3.1+
+  peers?: Array<MachineDef | Collection>  // machines and collections this one consults
+                                // (typed helpers.peers); 3.1+
   reads?: MachineDef[]          // deprecated: the old name of peers, removed in 4.0
-  subscribes?: SubscribeEntry[] // cross-machine subscriptions
+  subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
+                                // emits of other machines, and changes to collections
   emits?: string[] | Record<string, { payload?: (ctx, ev) => object }>
   persist?: boolean             // app machines only: survive restarts (while the machine's
                                 // code is unchanged) via the AppStore
@@ -40,6 +42,8 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
 **`peers` is the new name for `reads`** (3.1). `peers: [...]` on `defineMachine` and `helpers.peers` in actions, guards and selectors are the same list and the same map as `reads: [...]` and `helpers.reads`, which keep working through 3.x, are marked `@deprecated`, and are removed in 4.0. Every helpers object carries the map under both keys, so a machine can move one use at a time. Declaring both `peers` and `reads` on one machine throws at definition. A test stub passed to `createActor`'s `resolveHelpers` may use either key; a helpers object built by hand and typed as `ActionHelpers` needs both. `MachineDef` and `describeMachine()` carry `peers` beside `reads`. `persist: true` on a session machine is an error; sessions always persist through the session `Store`.
+
+**A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be an app machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
 
 **Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken), and a snapshot whose hash no longer matches the running machine is discarded at hydration — the machine starts fresh. Machine state is working state, not persistence; see [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
 

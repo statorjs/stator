@@ -19,9 +19,14 @@ The tagged template that builds a page. Plain interpolated values are auto-escap
 
 ```ts
 function read<TDef, T>(instance: InstanceOf<TDef>, selector: (instance) => T): ReadResult<T>
+function read<V, T>(entry: Entry<V>, selector: (value: V) => T): ReadResult<T>
+function read<V, T>(collection: Collection<V>, selector: (view: CollectionView<V>) => T): ReadResult<T>
+function read<S extends readonly unknown[], T>(sources: S, selector: (...values) => T): ReadResult<T>
 ```
 
 The reactive primitive. Called with a machine instance from the route context and a selector, it renders the current value **and** registers a binding at that DOM position — when a dispatch changes the selected value, the server emits a patch for exactly that slot. A `ReadResult` also feeds `each`, `when`, `match`, and the `classList`/`styleList` specs to make those positions reactive.
+
+The source may also be part of a [keyed collection](/guides/collections/). An **entry** (`collection.entry(key)`, or a row of `each(collection, …)`) gives the selector the record under that key and re-runs when that key changes. A **collection** gives the selector `{ ready, stale, members }` and re-runs on any change to it. An **array of sources** mixes machines, entries and collections: the selector gets one argument per source, each as a read of that source alone would give it, and re-runs when any of them changes.
 
 ## each
 
@@ -31,11 +36,15 @@ function each<T>(
   fn: (item: T, index: number) => HtmlFragment,
   opts?: { key?: (item: T) => string | number },
 ): EachResult
+function each<V>(collection: Collection<V>, fn: (entry: Entry<V>, index: number) => HtmlFragment): EachResult
+function each<V>(members: ReadResult<readonly Member<V>[]>, fn: (entry: Entry<V>, index: number) => HtmlFragment): EachResult
 ```
 
 Renders a list delimited by HTML comment markers — no wrapper element is injected, so the rows are real children of their parent (`each` works inside `<tbody>`, `<select>`, and `<ul>`, and sibling selectors like `.a + .b` or `:nth-child` match what you wrote). Pass a `ReadResult` and the list is reactive; without `key`, any list change re-renders the whole body.
 
 With `key`, list changes emit per-item `insert`/`remove`/`move` patches instead — inner state like focus and CSS transitions survives reorders. Keyed lists have two hard rules, both enforced with thrown errors: keys must be unique strings or finite numbers (duplicates are a data bug, not something to be polite about), and each keyed item must render **exactly one root element** — the patch ops address list children by index, so a multi-root item would corrupt every sibling index after it.
+
+Given a [keyed collection](/guides/collections/), or a read of one whose selector returns members, `each` is keyed by the record's key and each row is that record's `Entry`. A row's fields are read with `read(entry, …)` and patch on their own.
 
 ## when
 

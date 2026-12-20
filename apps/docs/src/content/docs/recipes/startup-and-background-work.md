@@ -31,6 +31,8 @@ export default defineBoot(async ({ dispatchToApp }) => {
 })
 ```
 
+A source whose data is records, not events for a machine to judge, writes a [keyed collection](/guides/collections/) instead: `robots.set(id, robot)` in the poll, with no machine in between. Pages read the records directly, and an app machine that needs to react [subscribes to the collection](/guides/collections/#reacting-subscribes).
+
 `boot.ts` runs once per process. A dev restart re-runs it; an in-process rebuild does not; tests that only call `app.fetch` never trigger it (it fires from `listen`). Return a teardown and the framework runs it on `SIGTERM`/`SIGINT`, before closing the server — so a subscription's `unsubscribe` or a timer's `clearInterval` isn't left racing the exit.
 
 ## Boot is a *source*, not a controller

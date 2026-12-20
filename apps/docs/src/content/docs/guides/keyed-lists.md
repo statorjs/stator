@@ -74,6 +74,12 @@ The same ownership rule is why a machine read can't appear inside a `defer()` ar
 
 Inner slot ids are derived from the item's **key**, not its position (`s0:kp1:s0`), which is what lets a patch address "the row for p1, wherever it is now."
 
+## When the list is a collection
+
+A list of records the app is told about, such as forecasts or devices, is better held in a [keyed collection](/guides/collections/) than in a machine's context. `each(collection, (row) => …)` is keyed by the record's key with no `key` to pass, each row reads its own record, and a change to one record never re-runs the list.
+
+A list belongs in one machine when the machine decides it: a cart's lines, a queue the user reorders, rows with a workflow of their own. That is the list this page is about.
+
 ## Keying is also a performance choice
 
 A session/app context is `structuredClone`d on every transition, so `read(m, (m) => m.rows)` returns a fresh array after **every** event to that machine — even one that never touched `rows`. Per-row bindings absorb that: a list whose rows carry them compares *values* and stays quiet when nothing changed, keyed or not. The whole body only re-renders when the array changes **length**, or when a row has no per-field binding to patch (see above).
