@@ -163,7 +163,7 @@ export default defineMachine({
       },
       on: {
         LOADED: { to: 'ready', do: (ctx, ev) => { ctx.items = ev.cart.items } },
-        EMPTY: 'ready',
+        EMPTY: { to: 'ready' },
       },
     },
     ready: {

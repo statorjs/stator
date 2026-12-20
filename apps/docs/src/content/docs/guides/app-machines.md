@@ -131,12 +131,12 @@ App machines are in-process singletons. Two replicas would each run their own co
 
 ## Mutual machine relationships
 
-Sometimes two machines relate in both directions: a session cart `reads:` the shared inventory (stock-ceiling guards) while inventory `subscribes:` to the cart's `orderPlaced`. Declaring each half in its own module would make the two files import each other — a cycle the module loader resolves by handing one side `undefined` (Stator diagnoses this at boot with a named error).
+Sometimes two machines relate in both directions: a session cart names the shared inventory in `peers:` (stock-ceiling guards) while inventory `subscribes:` to the cart's `orderPlaced`. Declaring each half in its own module would make the two files import each other — a cycle the module loader resolves by handing one side `undefined` (Stator diagnoses this at boot with a named error).
 
 The pattern: **the importing end owns both halves.** The machine that already imports the other attaches the reverse subscription after definition:
 
 ```ts title="machines/cart.ts"
-// already imports inventory for reads:
+// already imports inventory for peers:
 const CartMachine = defineMachine({ peers: [InventoryMachine], /* … */ })
 
 InventoryMachine.subscribes.push({

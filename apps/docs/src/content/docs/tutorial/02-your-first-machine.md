@@ -51,6 +51,8 @@ export default defineMachine({
 
 `lifecycle: 'app'` means **one shared instance for the whole server** — perfect for a catalog that's the same for every visitor and never changes per session. The cart, by contrast, is `lifecycle: 'session'`: each visitor gets their own.
 
+A tiny fixed catalog is fine in a machine for this tutorial. A real catalog belongs in storage and is read where it is needed, because a machine's whole context is cloned on every transition. See [Where data lives](/recipes/where-data-lives/).
+
 ## Context & initial state
 
 `context` is the machine's data. `initial` names the starting state, and `states` declares the state graph. The catalog never changes, so it has a single `ready` state with no transitions — it just holds data and exposes selectors.
@@ -139,7 +141,7 @@ A few things are doing real work here:
 - **`events({ … })`** declares the cart's events, keyed by type. An entry is the schema of the event's payload, or `null` for an event with none. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s; Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
 - **`do(ctx, ev)`** mutates a draft of the context. You write plain mutations; the engine clones and commits.
 - **Guarded branches.** `ADD_ITEM` is an array of candidates; the first whose `when` passes wins. A first-time add pushes a new line; a repeat add bumps the quantity.
-- **`reads: [ProductsMachine]`** lets the cart pull the catalog. Inside `do`, `reads.ProductsMachine.byId(...)` resolves the product so the cart can capture its price.
+- **`peers: [ProductsMachine]`** lets the cart pull the catalog. Inside `do`, `peers.ProductsMachine.byId(...)` resolves the product so the cart can capture its price.
 
 ## Selectors
 

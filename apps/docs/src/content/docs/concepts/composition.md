@@ -11,9 +11,9 @@ Stator composes at two levels: **machines** compose into a state graph, and **co
 
 Machines relate to each other in exactly two ways — one synchronous, one reactive.
 
-### reads:
+### peers:
 
-`reads:` is a synchronous pull. A machine declares the machines it depends on, and inside its transitions it can read their current state:
+`peers:` is a synchronous pull. A machine declares the machines it depends on, and inside its transitions it can read their current state:
 
 ```ts
 peers: [ProductsMachine],
@@ -24,7 +24,7 @@ do: (ctx, ev, { peers }) => {
 },
 ```
 
-`reads.ProductsMachine` is typed from the declared tuple, with the read machine's selectors preserved. Reads resolve server-side — which is why a machine that reads another is [server-pinned](/concepts/state-machines/#capabilities).
+`peers.ProductsMachine` is typed from the declared tuple, with the peer machine's selectors preserved. Peers resolve server-side — which is why a machine that reads another is [server-pinned](/concepts/state-machines/#capabilities).
 
 ### subscribes / emits
 
