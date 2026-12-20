@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
 import { isResponseLike } from './api-route.ts'
-import { scheduleSessionEffects } from './effects.ts'
+import { hydrateForRead } from './hydrate-read.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import {
@@ -19,7 +19,6 @@ import type {
   RouteContext,
 } from './routing.ts'
 import { getOrCreateSessionId, peekSessionId } from './session.ts'
-import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 
 const queryLog = scopedLogger('query')
@@ -93,11 +92,10 @@ export async function runQueryRoute(
 
   const runtime = new SessionRuntime(sessionId, store)
   try {
-    // The lock orders hydration of a session's machines. A route that reads
-    // none has nothing to hydrate, and must not queue every anonymous caller
-    // behind one shared id.
-    if (needsSession) await withSessionLock(sessionId, () => runtime.loadGraph(route.machines))
-    else await runtime.loadGraph(route.machines)
+    // A fresh machine whose hydrate fired a load entry effect or armed a timer
+    // is saved here, so the next request restores it. The common query is a
+    // pure read and writes nothing.
+    await hydrateForRead(runtime, store, route.machines)
 
     // Same shape as a page's render context: proxies keyed by machine name.
     // Session machines come from the hydrated runtime, app machines resolve
@@ -121,16 +119,6 @@ export async function runQueryRoute(
     } catch (err) {
       queryLog.error({ err: String(err), path: c.req.path }, 'data route handler threw')
       return c.text('Internal Server Error', 500)
-    }
-
-    // A fresh machine whose hydrate fired a load entry effect: persist so the
-    // next request restores instead of re-firing, and schedule the effect
-    // off-lock. The common query is a pure read and skips both (mirrors GET
-    // page handling).
-    const entryFired = runtime.entryFiredMachines()
-    if (entryFired.size > 0) {
-      await runtime.persistTouched(entryFired)
-      scheduleSessionEffects(runtime, store, sessionId)
     }
 
     const res = synthesizeDataResponse(c, result)
