@@ -3,6 +3,7 @@ import {
   type RenderState,
   registerBinding,
   requireCurrentRenderState,
+  sourceValue,
 } from '../../server/render-context.ts'
 import { isItemReadResult } from '../each.ts'
 import { isReadResult, type ReadResult } from '../read.ts'
@@ -13,9 +14,9 @@ import { type DirectiveInvocation, defineDirective, invoke } from './core.ts'
  * Each directive owns an entire attribute. Conditional reads appear *inside*
  * the spec, never alongside literal text — that rule is enforced by html.ts.
  *
- * The directive registers one attr binding per unique machine appearing in
- * the spec; each binding's selector recomposes the full attribute value, so
- * any machine event that affects the spec emits exactly one patch for the
+ * The directive registers one attr binding, indexed under every machine and
+ * collection source appearing in the spec. Its selector recomposes the full
+ * attribute value, so a change to any of them emits exactly one patch for the
  * attribute (and the value always includes every static entry).
  */
 
@@ -72,7 +73,7 @@ function collectMachines(spec: unknown, out: Set<string>): void {
   if (spec == null || spec === false) return
   if (typeof spec === 'string') return
   if (isReadResult(spec)) {
-    out.add(spec.machineName)
+    for (const name of spec.dependsOn ?? [spec.machineName]) out.add(name)
     return
   }
   if (Array.isArray(spec)) {
@@ -82,7 +83,7 @@ function collectMachines(spec: unknown, out: Set<string>): void {
   if (typeof spec === 'object') {
     for (const v of Object.values(spec)) {
       rejectItemRead(v)
-      if (isReadResult(v)) out.add(v.machineName)
+      if (isReadResult(v)) for (const name of v.dependsOn ?? [v.machineName]) out.add(name)
     }
   }
 }
@@ -163,7 +164,7 @@ function cssValue(v: string): string {
 }
 
 /**
- * Register one attr-binding per unique machine the spec depends on. Each
+ * Register one attr binding under every source the spec depends on. The
  * binding's selector ignores its arg and recomputes the entire attribute
  * by re-walking the spec — every ReadResult inside re-evaluates its selector
  * against the RESOLVED instance (current proxy under a fan-out recompute,
@@ -181,15 +182,22 @@ function bindListAttr<TSpec>(
 
   // Resolution is per-evaluation, through the render state the binding was
   // registered under — recompute sets `currentRuntime` for the fan-out pass.
-  const resolve: InstanceResolver = (r) =>
-    state.currentRuntime?.proxyFor(r.machineName) ?? r.instance
+  const resolve: InstanceResolver = (r) => {
+    // A collection source is read from the collection, as recompute reads it.
+    const source = state.sources.get(r.machineName)
+    if (source) return sourceValue(source)
+    return state.currentRuntime?.proxyFor(r.machineName) ?? r.instance
+  }
 
   const initial = compose(spec, resolve)
-  for (const machineName of machines) {
-    const slotId = allocSlotId(state)
+  // One binding under every source. A binding apiece would each keep its own
+  // last value, and a change through one source would be missed by the next.
+  const names = [...machines]
+  if (names.length > 0) {
     registerBinding(state, {
-      slotId,
-      machineName,
+      slotId: allocSlotId(state),
+      machineName: names[0]!,
+      dependsOn: names,
       selector: () => compose(spec, resolve),
       lastValue: initial,
       kind: 'attr',
