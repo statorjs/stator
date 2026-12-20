@@ -59,6 +59,10 @@ export function elementAt(start: Comment, end: Comment, index: number): Element 
   return null
 }
 
+/** The key token a keyed-list row carries on its root element. */
+export const rowKey = (row: Element | null): string | null =>
+  row?.getAttribute('data-stator-key') ?? null
+
 /** Count element children in the region. */
 export function elementCount(start: Comment, end: Comment): number {
   let i = 0

@@ -116,7 +116,9 @@ describe('attr-position item bindings', () => {
     const { rt, list, state } = await build([row('a', 'red'), row('b', 'green')])
     const out = renderKeyed(state, list)
     // <li> element ids in render order: [a's, b's].
-    const liIds = [...out.html.matchAll(/<li data-stator-id="([^"]+)"/g)].map((m) => m[1])
+    const liIds = [
+      ...out.html.matchAll(/<li data-stator-key="[^"]+" data-stator-id="([^"]+)"/g),
+    ].map((m) => m[1])
     assert.equal(liIds.length, 2)
     const bLiId = liIds[1]
 

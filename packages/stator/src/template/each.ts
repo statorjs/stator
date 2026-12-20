@@ -391,7 +391,26 @@ export function renderKeyedItem<T>(
         `items would corrupt sibling indices`,
     )
   }
-  return { html, bindings }
+  return { html: stampRowKey(html, token), bindings }
+}
+
+/**
+ * Mark a row's root element with its key token. Keyed-list ops address rows by
+ * index, and the client checks this marker against the key each op names, so
+ * a page whose rows are not the ones the server diffed from is caught before
+ * an op lands on the wrong row. `html` is a single root element, with nothing
+ * but whitespace and comments around it.
+ */
+function stampRowKey(html: string, token: string): string {
+  let i = 0
+  while (true) {
+    i = html.indexOf('<', i)
+    if (!html.startsWith('<!--', i)) break
+    i = html.indexOf('-->', i + 4) + 3
+  }
+  const name = /^<[a-zA-Z][\w-]*/.exec(html.slice(i))![0]
+  const at = i + name.length
+  return `${html.slice(0, at)} data-stator-key="${token}"${html.slice(at)}`
 }
 
 /**

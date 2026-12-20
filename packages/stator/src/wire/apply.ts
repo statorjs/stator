@@ -7,7 +7,9 @@
  * Observability: every applied patch/directive dispatches a `stator:*`
  * CustomEvent on `window` (the inspector's contract), regardless of which
  * path applied it. A patch that throws while applying fires
- * `stator:patch-error` instead, and the rest of the batch still applies.
+ * `stator:patch-error` instead, and the rest of the batch still applies. A
+ * keyed-list op that names a row the page does not show at that index fires
+ * `stator:patch-diverged`, and the page reloads without the rest of the batch.
  */
 import { setAttr } from './attr-value.ts'
 import type { Directive, Patch } from './index.ts'
@@ -18,6 +20,7 @@ import {
   moveWithin,
   removeAt,
   replaceRegion,
+  rowKey,
 } from './region-apply.ts'
 import { isSafeNavigationUrl } from './safe-url.ts'
 
@@ -42,13 +45,43 @@ function warnMissing(target: { kind: string; id: string }): void {
   console.warn(`stator: patch target ${target.kind} "${target.id}" not in DOM — skipped`)
 }
 
-export function applyPatches(patches: Patch[]): void {
+type Region = { start: Comment; end: Comment }
+
+/**
+ * Whether a keyed-list op finds a different row at its index than the one the
+ * server named. The server computes indices from its own rows, so a page that
+ * missed a change (it is not live, and another tab or visitor changed the
+ * list) or whose rows client code rearranged would otherwise have the op land
+ * on a neighbour.
+ */
+function rowDiverged(
+  patch: Extract<Patch, { op: 'insert' | 'remove' | 'move' }>,
+  region: Region,
+): boolean {
+  if (patch.op === 'insert') {
+    const next = elementAt(region.start, region.end, patch.index)
+    return patch.before === null ? next !== null : rowKey(next) !== patch.before
+  }
+  const index = patch.op === 'remove' ? patch.index : patch.from
+  return rowKey(elementAt(region.start, region.end, index)) !== patch.key
+}
+
+/**
+ * Apply a batch of patches. `diverged` is called, in place of the rest of the
+ * batch, when a keyed-list op shows the page's rows are not the server's. The
+ * event that produced the batch has already committed, so a fresh page is the
+ * way to show its result.
+ */
+export function applyPatches(
+  patches: Patch[],
+  diverged: () => void = () => location.reload(),
+): void {
   // Resolve each region's marker pair once per batch. The markers are stable
   // anchors — ops mutate only the nodes between them — so a pair found for one
   // op stays valid for the rest of the batch (keyed lists emit a run of ops on
   // the same slot). null caches a genuine miss.
-  const regions = new Map<string, { start: Comment; end: Comment } | null>()
-  const regionFor = (id: string): { start: Comment; end: Comment } | null => {
+  const regions = new Map<string, Region | null>()
+  const regionFor = (id: string): Region | null => {
     let r = regions.get(id)
     if (r === undefined) {
       r = findRegion(document, id)
@@ -59,11 +92,19 @@ export function applyPatches(patches: Patch[]): void {
 
   // Each patch applies in its own `try`: one that throws (markup the server's
   // value cannot parse into, a node client code moved) must not take the rest
-  // of the batch, or the caller's directives, with it. A keyed-list batch is
-  // positional, so ops after a failed one can land one place off; that is
-  // still nearer the server than dropping them, and a live route's next sync
-  // resets the list wholesale.
+  // of the batch, or the caller's directives, with it. A keyed-list op after a
+  // failed one finds the wrong row at its index, which the key check turns
+  // into a reload.
   for (const patch of patches) {
+    if (patch.op === 'insert' || patch.op === 'remove' || patch.op === 'move') {
+      const region = regionFor(patch.target.id)
+      if (region && rowDiverged(patch, region)) {
+        console.warn('stator: keyed-list rows differ from the server, reloading', patch)
+        emit('stator:patch-diverged', { patch, timestamp: Date.now() })
+        diverged()
+        return
+      }
+    }
     let element: Element | null
     try {
       element = applyPatch(patch, regionFor)
@@ -78,10 +119,7 @@ export function applyPatches(patches: Patch[]): void {
 
 /** Apply one patch. Returns the element the inspector should flash (or null when
  *  the target is missing or the change left no single node to highlight). */
-function applyPatch(
-  patch: Patch,
-  regionFor: (id: string) => { start: Comment; end: Comment } | null,
-): Element | null {
+function applyPatch(patch: Patch, regionFor: (id: string) => Region | null): Element | null {
   // `text`/`attr` address a single node: a text-binding `data-slot` span or a
   // `data-stator-id` element.
   if (patch.op === 'text' || patch.op === 'attr') {
