@@ -2,6 +2,7 @@ import { type CollectedActor, popCollector, pushCollector } from './use.ts'
 
 const ACTORS = Symbol('stator.actors')
 const DISPOSERS = Symbol('stator.disposers')
+const WIRED = Symbol('stator.wired')
 
 /** camelCase author name → kebab DOM attribute (`unitPrice` → `unit-price`). */
 function camelToKebab(name: string): string {
@@ -45,7 +46,8 @@ const Base: typeof HTMLElement =
  *
  * Lifecycle: on connect, start the actors created by `use()` during
  * construction and run the element's `setup()` (where the compiler emits the
- * `bind()` / `on:` wiring); on disconnect, dispose bindings and stop actors.
+ * `bind()` / `on:` wiring); on a disconnect that lasts, dispose bindings and
+ * stop actors. An element moved within the document is not torn down.
  * Element lifetime owns actor lifetime — full-page navigation resets client
  * state, which is the intended default for ephemeral UI.
  */
@@ -54,7 +56,9 @@ export class StatorElement extends Base {
    *  (set by `defineElement`). */
   [ACTORS]: CollectedActor[] = [];
   /** @internal — binding disposers registered during setup. */
-  [DISPOSERS]: Array<() => void> = []
+  [DISPOSERS]: Array<() => void> = [];
+  /** @internal — true from the first connect until a disconnect that lasts. */
+  [WIRED] = false
 
   /** Named handles to `ref:`-marked elements within this island, resolved
    *  lazily by `data-ref`. `this.refs.btn` → the nearest `[data-ref="btn"]`. */
@@ -115,6 +119,10 @@ export class StatorElement extends Base {
   protected setup(): void {}
 
   connectedCallback(): void {
+    // Reconnected before the teardown below ran: the same element, moved. It
+    // is still wired and its actors still hold their state.
+    if (this[WIRED]) return
+    this[WIRED] = true
     // Apply deferred seeds now that attributes are available, then start.
     for (const { actor, seedThunk } of this[ACTORS]) {
       if (seedThunk) actor.seed(seedThunk())
@@ -124,9 +132,16 @@ export class StatorElement extends Base {
   }
 
   disconnectedCallback(): void {
-    for (const dispose of this[DISPOSERS]) dispose()
-    this[DISPOSERS] = []
-    for (const { actor } of this[ACTORS]) actor.stop()
+    // The DOM reports a move as a disconnect followed at once by a connect,
+    // and a keyed-list move is exactly that. Teardown waits a microtask so an
+    // element that is back in the document by then is left running.
+    queueMicrotask(() => {
+      if (this.isConnected || !this[WIRED]) return
+      this[WIRED] = false
+      for (const dispose of this[DISPOSERS]) dispose()
+      this[DISPOSERS] = []
+      for (const { actor } of this[ACTORS]) actor.stop()
+    })
   }
 }
 
