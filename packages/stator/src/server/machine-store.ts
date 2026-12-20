@@ -342,11 +342,23 @@ export class MachineStore {
         list.push({ targetName: handle.def.name, sub })
       }
     }
-    for (const [source, subscribers] of bySource) {
-      setMachineHandler(source, (change) =>
-        this.deliverCollectionChange(source, subscribers, change),
-      )
-      if (source.ready) await announceExisting(source)
+    // A machine that names the collection in `peers` is not sent anything.
+    // Its selectors derive from the collection, so its bindings are re-run.
+    const readers = new Map<Collection<unknown>, string[]>()
+    for (const def of this.defs.values()) {
+      for (const peer of def.collectionPeers) {
+        const source = peer as Collection<unknown>
+        readers.set(source, [...(readers.get(source) ?? []), def.name])
+      }
+    }
+    for (const source of new Set([...bySource.keys(), ...readers.keys()])) {
+      const subscribers = bySource.get(source) ?? []
+      const reading = readers.get(source) ?? []
+      setMachineHandler(source, (change) => ({
+        ...this.deliverCollectionChange(source, subscribers, change),
+        readers: reading,
+      }))
+      if (subscribers.length > 0 && source.ready) await announceExisting(source)
     }
   }
 
@@ -356,7 +368,7 @@ export class MachineStore {
     source: Collection<unknown>,
     subscribers: ReadonlyArray<{ targetName: string; sub: CollectionSubscribeEntry }>,
     change: CollectionChange,
-  ): MachineDelivery {
+  ): Omit<MachineDelivery, 'readers'> {
     const touched = new Set<string>()
     // No session is behind a collection's change: peers resolve among app
     // machines, and a session machine named as one is not found.

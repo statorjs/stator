@@ -17,6 +17,7 @@ import { engineHash, hashMachines } from '../src/server/machine-hash.ts'
 
 const BUNDLED = [
   'engine/actor.ts',
+  'engine/collection-peer.ts',
   'engine/define-machine.ts',
   'engine/events.ts',
   'engine/index.ts',

@@ -14,20 +14,23 @@ import { scopedLogger } from './logger.ts'
 
 const log = scopedLogger('collection')
 
-/** What delivering to machines gave: the machines that committed, and their
- *  persistence. */
+/** What delivering to machines gave: the machines that committed, their
+ *  persistence, and the machines whose selectors read the collection. */
 export interface MachineDelivery {
   touched: ReadonlySet<string>
   settled: Promise<void>
+  readers: readonly string[]
 }
 
 type MachineHandler = (change: CollectionChange) => MachineDelivery
 
-/** Tells live pages. `change` is `null` when only machines moved. */
+/** Tells live pages. `change` is `null` when only machines moved. `readers`
+ *  did not move, and what their selectors derive from the collection did. */
 type PageHandler = (
   collection: Collection<unknown>,
   change: CollectionChange | null,
   touched: ReadonlySet<string>,
+  readers: readonly string[],
 ) => Promise<void> | void
 
 const machineHandlers = new WeakMap<Collection<unknown>, MachineHandler>()
@@ -61,7 +64,7 @@ async function announce(collection: Collection<unknown>, change: CollectionChang
   try {
     const delivery = machineHandlers.get(collection)?.(change)
     if (delivery) await delivery.settled
-    await pageHandler?.(collection, change, delivery?.touched ?? new Set())
+    await pageHandler?.(collection, change, delivery?.touched ?? new Set(), delivery?.readers ?? [])
   } catch (err) {
     log.error({ collection: collection.name, err: String(err) }, 'collection delivery failed')
   }
@@ -78,5 +81,5 @@ export async function announceExisting(collection: Collection<unknown>): Promise
   if (!handler) return
   const delivery = handler({ changed: collection.keys(), removed: [], status: false })
   await delivery.settled
-  if (delivery.touched.size > 0) await pageHandler?.(collection, null, delivery.touched)
+  if (delivery.touched.size > 0) await pageHandler?.(collection, null, delivery.touched, [])
 }

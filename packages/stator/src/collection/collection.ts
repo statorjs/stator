@@ -93,9 +93,9 @@ export function viewOf<V>(collection: Collection<V>): CollectionView<V> {
   }
 }
 
-export interface Collection<V> {
+export interface Collection<V, Name extends string = string> {
   /** The name a binding and a machine's `peers` know this collection by. */
-  readonly name: string
+  readonly name: Name
   /** The value under `key`, or `undefined` when the key is not there. */
   get(key: string): V | undefined
   has(key: string): boolean
@@ -152,6 +152,14 @@ interface Registry {
 
 const REGISTRY = Symbol.for('stator.collection.registry')
 
+/** How many machine transitions are running now. The server counts them under
+ *  this key. This module imports no server code, so it reads the count there. */
+const TRANSITIONS = Symbol.for('stator.dispatch.depth')
+
+function transitionDepth(): number {
+  return (globalThis as { [TRANSITIONS]?: number })[TRANSITIONS] ?? 0
+}
+
 function registry(): Registry {
   const g = globalThis as { [REGISTRY]?: Registry }
   g[REGISTRY] ??= {
@@ -194,7 +202,9 @@ export function resetCollections(): void {
  * A name belongs to one collection. A second collection with a name already
  * taken is an error, except under `stator dev`, where it answers the first.
  */
-export function collection<V>(options: { name: string }): Collection<V> {
+export function collection<V, const Name extends string = string>(options: {
+  name: Name
+}): Collection<V, Name> {
   const { name } = options
   if (typeof name !== 'string' || name === '') {
     throw new Error('stator: collection() needs a name — collection({ name: "forecasts" }).')
@@ -202,7 +212,7 @@ export function collection<V>(options: { name: string }): Collection<V> {
   const reg = registry()
   const existing = reg.byName.get(name)
   if (existing) {
-    if (reg.reuseByName) return existing as Collection<V>
+    if (reg.reuseByName) return existing as Collection<V, Name>
     throw new Error(
       `stator: a collection named "${name}" already exists. A name belongs to one collection: ` +
         'export it from one module and import it where it is used.',
@@ -254,7 +264,19 @@ export function collection<V>(options: { name: string }): Collection<V> {
     }
   }
 
-  const self: Collection<V> = {
+  // A guard, an action and a selector read. A write from one of them would
+  // announce a change in the middle of the transition that caused it.
+  const refuseDuringTransition = (): void => {
+    if (transitionDepth() > 0) {
+      throw new Error(
+        `stator: collection "${name}" was written while a machine was handling an event. A ` +
+          'guard, an action and a selector only read. Write from an effect, and let the machine ' +
+          'react to the change through `subscribes`.',
+      )
+    }
+  }
+
+  const self: Collection<V, Name> = {
     name,
     get: (key) => values.get(key),
     has: (key) => values.has(key),
@@ -272,6 +294,7 @@ export function collection<V>(options: { name: string }): Collection<V> {
       if (typeof key !== 'string') {
         throw new Error(`stator: collection "${name}" keys are strings — got ${typeof key}.`)
       }
+      refuseDuringTransition()
       if (values.has(key) && Object.is(values.get(key), value)) return
       touch(key)
       values.set(key, value)
@@ -281,18 +304,21 @@ export function collection<V>(options: { name: string }): Collection<V> {
       }
     },
     delete(key) {
+      refuseDuringTransition()
       if (!values.has(key)) return false
       touch(key)
       values.delete(key)
       return true
     },
     markReady() {
+      refuseDuringTransition()
       if (ready) return
       ready = true
       statusChanged = true
       schedule()
     },
     markStale(next = true) {
+      refuseDuringTransition()
       if (stale === next) return
       stale = next
       statusChanged = true

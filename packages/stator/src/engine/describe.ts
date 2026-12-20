@@ -59,6 +59,8 @@ export interface MachineDescription {
   peers: string[]
   /** @deprecated The same list as `peers`, under its old name. Removed in 4.0. */
   reads: string[]
+  /** Names of the keyed collections declared in `peers:`. */
+  collectionPeers: string[]
   subscribes: Array<{ from: string; event: string; dispatch: string }>
   /** Subscriptions to keyed collections. `dispatch` is `null` when a function
    *  decides the event. */
@@ -135,6 +137,7 @@ export function describeMachine(def: AnyMachineDef): MachineDescription {
       event: s.event,
       dispatch: typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type,
     })),
+    collectionPeers: def.collectionPeers.map((c) => c.name),
     collectionSubscribes: def.collectionSubscribes.map((s) => ({
       from: s.from.name,
       dispatch: typeof s.dispatch === 'string' ? s.dispatch : null,

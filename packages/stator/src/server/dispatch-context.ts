@@ -20,6 +20,12 @@ export interface DispatchContext {
 
 let current: DispatchContext | null = null
 
+/** The number of dispatches running now, where a module that imports no
+ *  server code can read it: a keyed collection refuses a write while it is
+ *  above zero. */
+const DEPTH = Symbol.for('stator.dispatch.depth')
+const depth = globalThis as { [DEPTH]?: number }
+
 export function getDispatchContext(): DispatchContext | null {
   return current
 }
@@ -27,10 +33,30 @@ export function getDispatchContext(): DispatchContext | null {
 export function withDispatchContext<T>(ctx: DispatchContext, fn: () => T): T {
   const prev = current
   current = ctx
+  depth[DEPTH] = (depth[DEPTH] ?? 0) + 1
   try {
     return fn()
   } finally {
     current = prev
+    depth[DEPTH] = (depth[DEPTH] ?? 1) - 1
+  }
+}
+
+/**
+ * Run `fn` as code that is no part of the dispatch around it. An app effect
+ * is started from inside the send that entered its state, and its body is
+ * the app's own work, free to write where a guard or an action is not.
+ */
+export function outsideDispatch<T>(fn: () => T): T {
+  const prev = current
+  const prevDepth = depth[DEPTH]
+  current = null
+  depth[DEPTH] = 0
+  try {
+    return fn()
+  } finally {
+    current = prev
+    depth[DEPTH] = prevDepth
   }
 }
 

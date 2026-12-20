@@ -13,6 +13,7 @@ export type {
   SendResult,
 } from './actor.ts'
 export { createActor } from './actor.ts'
+export { collectionPeer, collectionPeersOf } from './collection-peer.ts'
 export type { DefineMachineConfig } from './define-machine.ts'
 export { defineMachine } from './define-machine.ts'
 export type {
@@ -45,6 +46,7 @@ export type {
   BrowserEventOf,
   Capabilities,
   CollectionKeys,
+  CollectionPeer,
   CollectionSource,
   CollectionSubscribeEntry,
   Effect,
@@ -63,6 +65,8 @@ export type {
   InstanceOf,
   Lifecycle,
   MachineDef,
+  NamedPeers,
+  Peer,
   PeersMap,
   ReadsMap,
   Refusal,

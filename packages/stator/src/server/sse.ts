@@ -325,35 +325,12 @@ export function closeLiveConnections(): number {
  * rather than left to the POST response. When true, the response must carry
  * none, or the same positional list op lands twice.
  */
-/**
- * Deliver a collection's change to every live page that reads it: the
- * collection as a whole first, so a new member's row is rendered at its
- * current values, then each changed or removed key.
- *
- * Nothing here is per session. A collection is the same for every visitor, so
- * every connection with a binding on one of the ids is recomputed.
- */
-export function fanOutSources(ids: readonly string[]): void {
-  if (ids.length === 0 || connections.size === 0) return
-  let enqueued = 0
-  for (const conn of connections.values()) {
-    if (conn.closed) continue
-    const patches: Patch[] = []
-    for (const id of ids) {
-      if (!conn.renderState.byMachine.has(id)) continue
-      patches.push(...recompute(conn.renderState, id, conn.runtime))
-    }
-    if (patches.length === 0) continue
-    enqueue(conn, JSON.stringify({ patches }))
-    enqueued++
-  }
-  sseLog.debug({ sources: ids.length, total: connections.size, enqueued }, 'fan-out (collection)')
-}
-
 // A collection is listened to from the first page that binds it. Its change
 // and the machines that moved because of it reach a page in one message.
 setCollectionBoundHook(watchCollection)
-setPageHandler(async (collection, change, touched) => {
+setPageHandler(async (collection, change, touched, readers) => {
+  // The collection as a whole, then each changed or removed key. Nothing here
+  // is per session: a collection is the same for every visitor.
   const ids = change
     ? [
         sourceId({ collection }),
@@ -361,18 +338,20 @@ setPageHandler(async (collection, change, touched) => {
         ...change.removed.map((key) => sourceId({ collection, key })),
       ]
     : []
-  if (touched.size === 0) fanOutSources(ids)
-  else await fanOut(touched, undefined, ids)
+  await fanOut(touched, undefined, { ids, readers })
 })
 
 export async function fanOut(
   touched: ReadonlySet<string>,
   source?: { sessionId?: string; originClientId?: string },
-  /** Collection source ids that changed with these machines, recomputed into
-   *  the same message. */
-  sourceIds: readonly string[] = [],
+  /** A collection's change that came with these machines: the source ids to
+   *  recompute into the same message, and the machines whose selectors read
+   *  the collection, which re-diff on every connection as derived state. */
+  collection: { ids: readonly string[]; readers: readonly string[] } = { ids: [], readers: [] },
 ): Promise<{ originatorQueued: boolean }> {
-  if (touched.size === 0 || connections.size === 0) return { originatorQueued: false }
+  const sourceIds = collection.ids
+  const nothing = touched.size === 0 && sourceIds.length === 0 && collection.readers.length === 0
+  if (nothing || connections.size === 0) return { originatorQueued: false }
 
   let enqueued = 0
   let skippedNoIntersect = 0
@@ -384,9 +363,11 @@ export async function fanOut(
   // SELECTORS derive from a touched machine must re-diff even though their
   // own state didn't move. (Every connection shares the one MachineStore.)
   const first = connections.values().next().value
+  const seeds = new Set([...touched, ...collection.readers])
   const { all: expandedTouched, derived } = first
-    ? first.runtime.store.expandTouchedForRecompute(touched)
-    : { all: new Set(touched), derived: new Set<string>() }
+    ? first.runtime.store.expandTouchedForRecompute(seeds)
+    : { all: seeds, derived: new Set<string>() }
+  for (const reader of collection.readers) if (!touched.has(reader)) derived.add(reader)
 
   for (const conn of connections.values()) {
     if (conn.closed) continue
