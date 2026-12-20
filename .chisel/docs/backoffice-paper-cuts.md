@@ -11,13 +11,11 @@ Two results that are not paper cuts, recorded because the design discussion aske
 
 ---
 
-## 1. Sign-in cannot be a guard when the database is async (2026-12-20, build)
+## 1. Sign-in cannot be a guard when the database is async (2026-12-20, build) — BY DESIGN, docs gap only
 
-The authentication recipe and `with-auth` verify the password inside the `LOGIN` guard, which works because `node:sqlite` and `scryptSync` are synchronous. With an async driver the lookup cannot run in a guard, so the check moved to the sign-in route handler, and the machine is told the result with a `SIGNED_IN { staffId, name, role }` event.
+**Adjudicated (Tony, 2026-12-20)**: intended. A session that is not signed in is redirected to a sign-in flow, and that flow lives in a route, which can await. The route verifies, establishes the session and redirects back. Nothing to change in the framework.
 
-That event is exactly the shape the recipe calls the one anti-pattern: a bare identity-granting event. It is safe here only because it is declared `serverOnly`, and the wire test forges it to prove the 403.
-
-**Cost**: the documented recipe does not apply to any app on Postgres, MySQL or a hosted database, which is most apps. Authentication is no longer visible in the chart: `anonymous → signedIn` has no guard, and the proof lives in a route file. **Would help**: an async-database variant of the authentication recipe built on a `serverOnly` grant, stated as the supported shape and not left for the reader to derive against a warning that says never to do it.
+What is left is documentation. The authentication recipe and `with-auth` verify the password inside the `LOGIN` guard, which only works with a synchronous driver, and the recipe's one named anti-pattern is a bare identity-granting event. The route-verified shape needs exactly such an event (`SIGNED_IN { staffId, name, role }`), made safe by `serverOnly`, and the wire test forges it to prove the 403. **Would help**: the recipe showing the route-verified sign-in as the shape for an async database, with the `serverOnly` grant named as the supported exception.
 
 ## 2. `seed` cannot read the row again (2026-12-20, build)
 
@@ -45,11 +43,13 @@ The edit form needs two things: the row, which is async and so arrives in a `def
 
 **Cost**: an element that exists to carry JSON past a rule, an id two files agree on by convention, and an observer. The compile error was clear and named the fix. **Would help**: forms answering in place (cut 4) removes the need here. More generally an island in a `defer` arm is static markup with a live attribute on its own root, and the rule could allow that one position.
 
-## 6. A row looked up in a `defer` cannot change the response (2026-12-20, build, confirmed by test)
+## 6. A row looked up in a `defer` can set the status, but nothing says so, and it cannot reach the head (2026-12-20, build; corrected the same day)
 
-`/customers/99999` answers `200` with "No customer has that id". The frontmatter has finished before the query resolves, so nothing can set a `404`. For the same reason the page title cannot contain the customer's name, and a viewer cannot be redirected from a page based on the row.
+First logged as "cannot change the response". That was wrong: the response is not sent until every `defer` has resolved, so the deferred function can set `Stator.response.status`. The edit page now does, and the wire test asserts the `404` for an id with no customer.
 
-**Cost**: a wrong status for crawlers and monitoring, and a generic title on every detail page. With a synchronous driver this is one line in the frontmatter, as `registration`'s edit page shows. **Would help**: this is the "async step before render" question from the design discussion, and it is the strongest evidence for it in this app. Either an async loader that runs before the frontmatter, or a way for a `defer` arm to set status and head.
+What it took to find: reading `server/http.ts`. No guide or recipe mentions it. Three shapes failed first. JSX in a frontmatter helper is a compile error. A component rendered by the arm cannot touch `Stator.response` (a clear compile error). `const { response } = Stator` passes `stator check` and throws `ReferenceError: Stator is not defined` at render (cut 13). The shape that works is a frontmatter function that awaits the row, sets the status, and is passed to `defer`.
+
+**Still open**: the page title cannot contain the customer's name, because the layout's `<title>` is rendered before the row exists. A redirect from the loader (status plus `Location`) should work by the same mechanism and has not been tried. **Would help**: a paragraph in the `defer` recipe: "the loader can set the status". Whether head content needs the row often enough to justify more is still the "async step before render" question, now with less evidence behind it than first claimed.
 
 ## 7. One session has one write in flight (2026-12-20, build)
 
@@ -86,6 +86,12 @@ With `static attrs = { outcome: (raw) => JSON.parse(raw) }` and `outcome: string
 Saving `lib/db.ts` logged "machine code changed — their sessions start fresh" for `EditorMachine`, because a machine's hash covers every module it reaches and the editor reaches the database module through its effects.
 
 **Cost**: none that mattered, since the machine holds only the last outcome. Recorded because a machine that calls a data module will reset on every query edit during development, and an app that kept more in such a machine would notice. Working as designed.
+
+## 13. Destructuring `Stator` passes the check and fails at render (2026-12-20, build)
+
+`const { response } = Stator` in a route's frontmatter typechecks and compiles, then throws `ReferenceError: Stator is not defined` on the first request. `Stator.response` is rewritten by the compiler and `Stator` on its own is not a value.
+
+**Cost**: one failed test run. **Would help**: a compile error for any use of `Stator` that is not a member access, naming the member form.
 
 ---
 

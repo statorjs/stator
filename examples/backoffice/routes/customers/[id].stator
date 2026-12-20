@@ -11,6 +11,16 @@ import Layout from '../../templates/layout.stator'
 const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
 
 const id = Number(Stator.request.params.id)
+const response = Stator.response
+
+// The frontmatter cannot await, so the query is a function the `defer` below
+// calls. The response is not sent until it resolves, so it can still say that
+// the id has no customer.
+const load = async () => {
+  const customer = Number.isInteger(id) ? await getCustomer(id) : undefined
+  if (!customer) response.status = 404
+  return customer
+}
 ---
 <Layout title="Edit customer" staff={staff}>
   <h1>Edit customer</h1>
@@ -20,7 +30,7 @@ const id = Number(Stator.request.params.id)
   <output id="save-outcome" hidden data-outcome={read(editor, (e) => JSON.stringify(e.outcome))}></output>
   {/* The row is read once, for this request. It fills the form's starting
       values and is not kept: after that the inputs hold the typing. */}
-  {defer(() => (Number.isInteger(id) ? getCustomer(id) : undefined), {
+  {defer(load, {
     ready: (customer) =>
       customer ? (
         <CustomerForm

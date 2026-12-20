@@ -155,6 +155,7 @@ describe('an edit page', () => {
     assert.match(found, /name="email"[^>]*value="alan\.knuth\.3@fable\.example"/)
 
     const missing = await page(cookie, '/customers/99999')
+    assert.equal(missing.status, 404)
     assert.match(await missing.text(), /No customer has that id\./)
   })
 })
