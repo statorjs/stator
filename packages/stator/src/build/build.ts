@@ -364,12 +364,23 @@ async function buildClientAssets(
     entries: islands.map((i) => ({ rel: i.rel, file: i.entry })),
   })
 
+  // The app's own `static/assets/` files are already here, copied with the
+  // rest of `static/`, and they stay. An emitted name carries a content hash,
+  // so a file of the app's can only hold that name by being a copy of an
+  // earlier build's output. Refuse when the bytes differ: one of the two
+  // would be served under the other's URL.
   const assetsDir = join(outDir, 'static', 'assets')
-  await rm(assetsDir, { recursive: true, force: true })
   for (const asset of bundle.assets) {
     const target = join(assetsDir, asset.fileName)
+    const source = Buffer.from(asset.source)
+    const existing = await readFile(target).catch(() => undefined)
+    if (existing && !existing.equals(source)) {
+      throw new Error(
+        `stator build: static/assets/${asset.fileName} is also the name of an island bundle this build emits, with different contents. Rename or remove the file.`,
+      )
+    }
     await mkdir(dirname(target), { recursive: true })
-    await writeFile(target, asset.source)
+    await writeFile(target, source)
   }
 
   const routes: Record<string, string[]> = {}
