@@ -23,6 +23,8 @@ import { Card, CardGrid } from '@astrojs/starlight/components'
 
 Most frameworks put canonical state in the browser and spend the rest of their API surface keeping it honest with the server. Stator inverts that: a typed state machine on the server is the single source of truth, templates declare exactly what they read from it, and every interaction is an event. The server diffs what changed and sends the DOM a few small patches. No hydration, no client store, no second copy of the truth.
 
+Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
+
 If you're a TypeScript developer building the kind of software that is fundamentally *sessions and server state* — shops, dashboards, admin tools, multi-step flows — you've been shipping a SPA plus an API to build what is, architecturally, one program. Stator lets you write that one program.
 
 <CardGrid stagger>
@@ -53,11 +55,11 @@ If you're a TypeScript developer building the kind of software that is fundament
 
 ## When to reach for it — and when not to
 
-**A strong fit:** server-authoritative apps — carts and checkouts, internal tools, live dashboards, guarded multi-step flows. Anything where the database is the truth and users share a view of it.
+**A strong fit:** server-authoritative apps — carts and checkouts, internal tools, live dashboards, guarded multi-step flows, and server-rendered content sites with an admin or live parts. Anything where the database is the truth and users share a view of it.
 
-**Not the tool:** offline-first or local-first apps, canvas-heavy interactive surfaces where nearly everything is client state, static content sites, or systems that must run multi-replica from day one (horizontal scaling is designed but not shipped).
+**Not the tool:** offline-first or local-first apps, canvas-heavy interactive surfaces where nearly everything is client state, or systems that must run multi-replica from day one (horizontal scaling is designed but not shipped). Stator is also not a static site generator: every page needs a running server.
 
-The longer version, including the tradeoffs you accept, is in [Why Stator?](/introduction/why-stator/)
+The full list of limits, and the tradeoffs you accept, is in [Why Stator?](/introduction/why-stator/#when-not-to-yet)
 
 ## Sixty seconds of Stator
 

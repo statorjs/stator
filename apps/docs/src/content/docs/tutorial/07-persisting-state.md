@@ -51,11 +51,11 @@ export default defineConfig({
 })
 ```
 
-Nothing in your machines or templates changes — the store is a pure infrastructure swap. Set `REDIS_URL` and carts now survive restarts and deploys.
+Nothing in your machines or templates changes — the store is a pure infrastructure swap. Set `REDIS_URL` and carts now survive restarts, and deploys that leave the cart machine's code untouched. A deploy that changes a machine's code resets that machine's sessions, so anything whose loss would be an incident belongs in your own database. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).
 
 ### What persists vs not
 
-- **Session machines** (the cart) — persisted to the store, survive restarts on Redis.
+- **Session machines** (the cart) — persisted to the store. On Redis they survive restarts, until the session expires or the machine's code changes.
 - **App machines** (the catalog) — live in process memory; re-seeded on boot by default. A machine whose shared state must survive restarts opts in with `persist: true` and an `AppStore` — see [App machines](/guides/app-machines/#surviving-restarts-persist-true). For a seeded catalog, re-seeding is exactly right.
 
 :::caution
