@@ -9,7 +9,9 @@
  * against each other, letting an /__events POST and an API-route mutation on
  * the same session race.
  *
- * GETs are read-only and do not acquire the lock.
+ * A GET takes it only to hydrate the session machines it reads, and to save
+ * one it is the first to load (hydrate-read.ts). It never holds it across a
+ * render. A GET that reads no session machine does not acquire it.
  */
 import { logSid, scopedLogger } from './logger.ts'
 

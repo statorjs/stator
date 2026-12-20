@@ -13,6 +13,7 @@ import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
 import { scheduleSessionEffects } from './effects.ts'
 import { record, replayFor } from './event-dedupe.ts'
+import { hydrateForRead } from './hydrate-read.ts'
 import {
   type ImagesRenderInfo,
   type ResolvedImagesConfig,
@@ -1218,7 +1219,11 @@ async function renderGetCandidate(
 
   const runtime = new SessionRuntime(sessionId, store)
   try {
-    await runtime.loadGraph(route.machines)
+    // A machine this GET is the first to load is saved here, before the
+    // render, whether or not this candidate ends up winning: that it was
+    // loaded for the first time is a fact about the machine (shared,
+    // cross-cutting state), not about which route's response is served.
+    await hydrateForRead(runtime, store, route.machines)
     const result = await renderRoute(route, routeKey, sessionId, runtime, request, {
       images,
       status: discovered.isNotFoundFallback ? 404 : undefined,
@@ -1261,17 +1266,6 @@ async function renderGetCandidate(
       head: headHtml.join(''),
       bodyEnd: bodyHtml.join(''),
     })
-
-    // Fired regardless of whether this candidate ends up winning: an entry
-    // effect firing is a fact about the MACHINE having been loaded for the
-    // first time (shared, cross-cutting state), not about which route's
-    // response the caller ultimately serves — a discarded losing candidate
-    // still genuinely loaded whatever it read.
-    const entryFired = runtime.entryFiredMachines()
-    if (entryFired.size > 0) {
-      await runtime.persistTouched(entryFired)
-      scheduleSessionEffects(runtime, store, sessionId)
-    }
 
     // Layer 3 — derived Cache-Control (`deriveCacheControl` holds the rule,
     // shared with data routes). Computed here but only ever WRITTEN from
