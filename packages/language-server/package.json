@@ -1,6 +1,6 @@
 {
   "name": "@statorjs/language-server",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Volar-based language server for .stator files.",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,46 @@
 # @statorjs/stator
 
+## 3.3.0
+
+### Minor Changes
+
+- A keyed collection, the home for state an app learns and does not decide. `collection<V>({ name })` from `@statorjs/stator/collection` is a named set of records held in memory, with `set`, `delete`, `get`, `keys`, `markReady` and `markStale`. Writes are gathered and announced once per microtask to anything that called `subscribe`. Nothing in a page or a machine reads a collection yet. ([#342](https://github.com/statorjs/stator/pull/342))
+- A page reads a collection. `read(collection.entry(key), selector)` binds one record: it is run again when that key changes and for no other change, and a key that is not there yet reads as `undefined`. `each(collection, (entry) => …)` renders a row per member, where each row is an entry read with `read(entry, selector)`. A member added or removed is one insert or one remove, and a change to a record patches the fields of its row alone. A row can be handed to a component, which reads it the same way.
+
+  Inside a `when` or `match` arm in a row, an entry is read from a component the row is passed to. A `read` of the row written directly in the arm is still refused by the compiler, as it is for a row of any list. ([#343](https://github.com/statorjs/stator/pull/343))
+
+- A machine names a keyed collection in `peers`. A guard, an action and a selector read it as `peers.robots`, a view with `get`, `keys`, `ready` and `stale` and nothing that writes. A page that reads a machine whose selectors derive from the collection is re-run when the collection changes. A session machine may name a collection in `peers`.
+
+  `peers` keys a collection by its name, so the name is given as a type: `collection<Robot, 'robots'>({ name: 'robots' })`. A collection declared without it is a type error in `peers` that says so. The one-argument form is unchanged everywhere else.
+
+  A collection refuses a write made while a machine is handling an event. A guard, an action and a selector only read: write from an effect, from `boot.ts` or from a route, and let a machine react through `subscribes`. ([#346](https://github.com/statorjs/stator/pull/346))
+
+- An app machine subscribes to a keyed collection. `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }` once per flush, each a list of keys, and the machine reads the records from the collection. `dispatch` may be a function from the change to an event, or to `null` to deliver nothing. There is no `event` field, since a collection has no emits.
+
+  A machine is told what the collection already holds when it is wired: every key present, as changed, once the collection is ready. Under `stator dev` that happens each time an edit rebuilds the machines, so a machine that derives its state from records gets it back after an edit.
+
+  A live page gets one message for a change: the record's own patches and the patches of every machine that moved because of it. A session machine that subscribes to a collection is an error at start.
+
+  This release resets every session once, as any change to how machines are wired does. ([#346](https://github.com/statorjs/stator/pull/346))
+
+- A page reads a collection as a whole. `read(collection, selector)` gives the selector the collection's `ready`, `stale` and `members`, each member a key and a value. `ready` tells a collection that is empty from one that has not loaded, and a `when` can turn on either flag.
+
+  A sorted or filtered list is a selector: `each(read(places, (c) => c.members.filter(…).sort(…)), (place) => …)`. When the selector returns members, the rows are those records' entries, so a change to one record re-runs the reads on its row alone, and the selector is run again only to settle which rows there are and in what order. A list of the app's own objects takes a `key` and is an ordinary keyed list. ([#344](https://github.com/statorjs/stator/pull/344))
+
+- A command route can declare a `body` schema. `defineApiRoute({ body })` takes any Standard Schema, reads the request body as JSON or as a form, and checks it before the handler runs. The handler reads the schema's output as `request.body`, typed from the schema. A body that fails is answered `422` in the shape `/__events` refuses with, a body that is JSON or a form and cannot be read is answered `400`, and any other content type is answered `415`. The handler runs for none of them. A route with no `body` behaves as before. ([#340](https://github.com/statorjs/stator/pull/340))
+- `read` takes several sources. `read([forecasts.entry(id), settings], (forecast, s) => …)` gives the selector one argument per source and runs again when any of them changes. Machines, collection entries and whole collections are taken together, so a record is joined with a visitor's machine at the binding and the read still listens to that record's key alone. A list filtered by a machine is the same form: `each(read([places, settings], (c, s) => c.members.filter(…)), (place) => …)`, with rows that read their own records.
+
+  `class:list` and `style:list` now register one binding for all the sources in their spec. Two fixes come with it: a spec that read two machines could miss a patch when the second change brought the attribute back to its first value, and a collection entry read inside a spec was handed the collection in place of the record. ([#345](https://github.com/statorjs/stator/pull/345))
+
+### Patch Changes
+
+- A subscription between two app machines now has the limits a subscription from a session machine already had. A cycle of emits between app machines ends with an error that names the last hops, where it used to overflow the stack. An app machine that refuses an event delivered by a subscription is no longer saved or fanned out, since it did not change.
+
+  This release resets sessions. The fix is in the code that runs machines, so every machine's code hash changes and each session starts fresh on its next request. ([#338](https://github.com/statorjs/stator/pull/338))
+
+- `stator test` no longer prints the list of undeclared machine events. Every test file starts an app of its own, so an app with machines still declared as a type got the same list once per file, over the test results. `stator dev` prints it as before, and so does a test run when the config sets `events.schemas` to `'warn'`; `'require'` is still an error everywhere. ([#336](https://github.com/statorjs/stator/pull/336))
+- A list written with `each` and no `key`, whose rows read their item directly, is no longer sent again after every event on its machine. It was compared by reference, and every event leaves each row a new object, so an event that never touched the list resent the whole of it. The list is now compared by content and is sent only when a row differs. ([#339](https://github.com/statorjs/stator/pull/339))
+
 ## 3.2.1
 
 ### Patch Changes
