@@ -1,8 +1,8 @@
 ---
 title: 'A layout fingerprint reloads a page whose ids no longer match'
-status: ready
+status: shipped
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-20
 area: runtime
 ---
 

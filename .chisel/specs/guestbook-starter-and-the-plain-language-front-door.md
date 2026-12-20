@@ -1,8 +1,8 @@
 ---
 title: Guestbook starter and the plain-language front door
-status: draft
+status: shipped
 created: 2026-07-24
-updated: 2026-07-24
+updated: 2026-12-20
 area: docs
 ---
 

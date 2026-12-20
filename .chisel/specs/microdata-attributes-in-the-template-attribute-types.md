@@ -1,8 +1,8 @@
 ---
 title: Microdata attributes in the template attribute types
-status: draft
+status: shipped
 created: 2026-11-15
-updated: 2026-11-15
+updated: 2026-12-20
 area: compiler
 ---
 

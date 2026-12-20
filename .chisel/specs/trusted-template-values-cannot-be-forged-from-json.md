@@ -1,8 +1,8 @@
 ---
 title: 'Trusted template values cannot be forged from JSON'
-status: ready
+status: shipped
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-20
 area: template
 ---
 

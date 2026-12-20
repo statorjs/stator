@@ -5,22 +5,32 @@ sidebar:
   order: 1
 ---
 
-Everything you import from `@statorjs/stator` comes through an explicit subpath — there is no root export.
+The root, `@statorjs/stator`, exports the config-authoring surface only: `defineConfig` and the `StatorConfig` and `LogLevel` types. Everything else comes through an explicit subpath.
 
 ## Subpaths
 
 | Subpath | What it is | Stability |
 | --- | --- | --- |
+| `.` (the root) | `defineConfig` and its types, the same as [`/config`](/reference/config/) | Stable |
+| [`/config`](/reference/config/) | `defineConfig` and the `StatorConfig` type for `stator.config.ts` | Stable |
 | [`/server`](/reference/server/) | App assembly, routing, dispatch, stores | Stable + Toolchain |
-| [`/machine`](/reference/machine/) | The isomorphic state-machine engine (browser-safe) | Stable |
+| [`/server/runtime`](/reference/server/#runtime-subpath) | What compiled `.stator` output, the dev server and the build run on | Toolchain |
+| [`/machine`](/reference/machine/) | The isomorphic state-machine engine (browser-safe): `defineMachine`, `events`, `createActor` | Stable |
+| [`/collection`](/reference/collection/) | Keyed collections: `collection()` and its types | Stable |
 | [`/template`](/reference/template/) | `html`, `read`, control flow, directives | Stable + Toolchain |
 | [`/client`](/reference/client/) | Island authoring: `StatorElement`, `use`, `machine`, `dispatch` | Stable |
-| [`/dev`](/reference/dev-and-build/#createdevapp) | The dev server | Stable |
-| [`/build`](/reference/dev-and-build/#buildapp) | Production build + type sync | Stable |
-| [`/components`](/reference/components/) | Built-in server components (`JsonLd`) | Stable |
+| [`/components`](/reference/components/) | Built-in server components: `Image`, `Picture`, `getImage`, `getPicture`, `JsonLd` | Stable |
+| `/components.css` | The aggregated stylesheet of the built-in components' scoped styles | Not classified |
+| [`/dev`](/reference/dev-and-build/#createdevapp) | The dev server: `createDevApp` | Stable |
+| [`/build`](/reference/dev-and-build/#buildapp) | Production build, component-library compile and type sync | Stable |
+| [`/register`](/guides/testing/) | Stator's TypeScript loader, for a process the `stator` CLI does not start (`node --import @statorjs/stator/register`) | Not classified |
+| `/test-env` | The preload `stator test` gives every test file: silent framework logging, and DOM globals for a file that asks with `// @env happy-dom` | Not classified |
+| `/editor` | Type-only. The `Stator.*` macro types the language server reads from the project's own install | Not classified |
 | `/compiler` | The `.stator` compiler | Internal |
 
 ## Stability policy
+
+A subpath marked **Not classified** has no stated tier yet. Use it only in the way the page that documents it shows.
 
 There are three tiers:
 

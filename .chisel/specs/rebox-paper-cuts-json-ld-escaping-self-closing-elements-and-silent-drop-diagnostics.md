@@ -1,8 +1,8 @@
 ---
 title: 'Rebox paper cuts: JSON-LD escaping, self-closing elements, and silent-drop diagnostics'
-status: ready
+status: shipped
 created: 2026-10-10
-updated: 2026-10-11
+updated: 2026-12-20
 area: compiler
 ---
 

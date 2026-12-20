@@ -1,8 +1,8 @@
 ---
 title: 'Keyed collections: records a page and a machine can read'
-status: draft
+status: shipped
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 area: runtime
 ---
 

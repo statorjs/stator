@@ -1,8 +1,8 @@
 ---
 title: 'A page served by a fall-through names its route'
-status: ready
+status: shipped
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-20
 area: server
 ---
 

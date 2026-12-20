@@ -1,8 +1,8 @@
 ---
 title: HTTP middleware and security hardening
-status: draft
+status: shipped
 created: 2026-08-15
-updated: 2026-08-15
+updated: 2026-12-20
 area: runtime
 ---
 

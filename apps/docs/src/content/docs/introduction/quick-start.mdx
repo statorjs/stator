@@ -69,11 +69,11 @@ The `on:click` handlers send a typed event with `counter.send(...)`. There's no 
 
 ## Run it
 
-Generate the type declarations, then start the dev server:
-
-<PackageManagers type="run" args="sync" />
+Start the dev server:
 
 <PackageManagers type="run" args="dev" />
+
+`stator dev` generates the type declarations and keeps them current as you work. `stator check` runs the full typecheck.
 
 Open the page and click. In your browser's network panel you'll see each click return a tiny patch list targeting just the count's slot — not the whole page. That's "the DOM renders where its state lives" in practice.
 

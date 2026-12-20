@@ -1,8 +1,8 @@
 ---
 title: Lazy session establishment and cacheable anonymous reads
-status: draft
+status: shipped
 created: 2026-09-10
-updated: 2026-09-10
+updated: 2026-12-20
 area: runtime
 ---
 

@@ -104,7 +104,7 @@ on: {
 
 `selectors` are pure derived views over `context`. They're the read surface: templates call `read(machine, sel)` against them, on server and client machines alike. A selector that takes an argument returns a function (`contains: (ctx) => (id) => …`).
 
-Selectors receive the same helpers actions and guards get, so a machine that declares `reads:` can **project a cross-machine verdict as display state**:
+Selectors receive the same helpers actions and guards get, so a machine that declares `peers:` can **project a cross-machine verdict as display state**:
 
 ```ts
 selectors: {
@@ -115,7 +115,7 @@ selectors: {
 
 That's the same rule the ADD guard enforces, projected onto a button: `disabled={read(cart, (c) => c.atCeiling(sku))}`. The framework knows the dependency (it's declared), so bindings on the *reading* machine re-diff when the *read* machine changes — the verdict can't go stale.
 
-Purity is over the machine's **declared dependency graph**, not just its own context. A selector that uses only `ctx` runs identically on the server and in a client island; a reads-aware selector server-pins the machine (see Capabilities), same as reads in actions and guards.
+Purity is over the machine's **declared dependency graph**, not just its own context. A selector that uses only `ctx` runs identically on the server and in a client island; a selector that reads `peers` server-pins the machine (see Capabilities), same as `peers` in actions and guards.
 
 ## Capabilities
 

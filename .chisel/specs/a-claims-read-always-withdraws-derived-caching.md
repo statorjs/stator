@@ -1,8 +1,8 @@
 ---
 title: 'A claims read always withdraws derived caching'
-status: ready
+status: shipped
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-20
 area: server
 ---
 

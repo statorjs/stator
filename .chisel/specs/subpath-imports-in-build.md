@@ -1,8 +1,8 @@
 ---
 title: 'The build resolves # subpath imports as dev does'
-status: ready
+status: shipped
 created: 2026-11-27
-updated: 2026-11-29
+updated: 2026-12-20
 area: build
 ---
 

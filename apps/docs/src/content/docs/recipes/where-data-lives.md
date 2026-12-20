@@ -132,4 +132,4 @@ When something big must be referenced from a machine, keep the **id** in context
 
 - **A real persistence adapter.** The in-memory store is for development. Point the framework at Redis (or your adapter) so snapshots survive restarts — another reason to keep them small.
 - **Indexes on your reference tables.** A guard or selector that reads storage runs on the request path. An unindexed `LIKE` scan on every keystroke is its own cliff.
-- **Snapshot migrations** if a machine's context shape changes between deploys — old persisted snapshots hydrating into a new shape is undefined without a `migrate` step.
+- **A plan for resets.** A deploy that changes a machine's code resets that machine's sessions, and there is no snapshot migration. Keep anything that must outlive a deploy in storage and reload it on entry. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).

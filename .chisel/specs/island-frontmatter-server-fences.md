@@ -1,8 +1,8 @@
 ---
 title: "Island frontmatter: server fences in client-component files"
-status: draft
+status: shipped
 created: 2026-08-11
-updated: 2026-08-11
+updated: 2026-12-20
 area: compiler
 ---
 

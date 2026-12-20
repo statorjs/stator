@@ -16,10 +16,12 @@ Everything in Stator follows from four ideas. Hold these and the rest of the fra
 
 A **machine** is the canonical source of truth for a slice of state. It owns a `context` (the data), a set of `states`, and the transitions between them. Nothing else holds an authoritative copy — not the template, not the DOM, not a client store.
 
+Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
+
 Machines have a **lifecycle** that says how long an instance lives:
 
 - `lifecycle: 'session'` — one instance per browser session (a cart, a form, a wizard). Persisted between requests via the [store](/concepts/sessions-and-state/).
-- `lifecycle: 'app'` — one instance for the whole server process (a product catalog, feature flags). Shared by every session.
+- `lifecycle: 'app'` — one instance for the whole server process (a live poll tally, feature flags). Shared by every session.
 
 ```ts
 export default defineMachine({
@@ -89,11 +91,11 @@ When an event arrives, the server runs a short, stateless cycle:
 
 Machines compose two ways:
 
-- **`peers:`** — synchronous access to another machine's state (the cart reads the product catalog to price an item).
+- **`peers:`** — synchronous access to another machine's state (the cart reads the shared inventory to cap a quantity at what is in stock).
 - **`subscribes:` / `emits`** — one machine reacts to a fact another machine emitted (an admin view denormalizes from the cart's `ITEM_ADDED`).
 
 ```ts
-peers: [ProductsMachine],
+peers: [InventoryMachine],
 subscribes: [{ from: CheckoutMachine, event: 'ORDER_PLACED', dispatch: 'CLEAR' }],
 ```
 

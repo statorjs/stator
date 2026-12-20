@@ -7,7 +7,9 @@ sidebar:
 
 This page makes the case in framework terms — components, reactivity, rendering models. If that vocabulary isn't home turf, [the simple version](/introduction/the-simple-version/) tells the same story without it.
 
-Stator is a **server-canonical** web framework. Your application's state lives in **state machines** on the server; your templates **read** from those machines; and **events** are the only thing that changes state. When state changes, the server computes the minimal set of DOM updates and sends them back as small patches — so the page changes exactly where its underlying state changed, and nowhere else.
+Stator is a **server-canonical** web framework. Your application's state lives in **state machines** on the server, your templates **read** from those machines, and **events** are the only thing that changes state. When state changes, the server computes the minimal set of DOM updates and sends them back as small patches — so the page changes exactly where its underlying state changed, and nowhere else.
+
+Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
 
 ## Stator in one paragraph
 
@@ -24,6 +26,7 @@ Interactivity that genuinely belongs in the browser (a theme toggle, an open/clo
 - **`.stator` single-file components** — frontmatter for imports and props, a JSX-flavored body, scoped `<style>`, and an optional client `<script>`.
 - **Typed state machines** — `defineMachine` with a typed event union, transitions, guards, selectors, and cross-machine composition.
 - **Machine-mediated dispatch** — you address a machine by its imported definition and send a typed event; no magic strings.
+- **Keyed collections** — `collection()` is a named, in-memory set of records that server code writes and pages and machines read with the same `read` and `each`. See [Keyed collections](/guides/collections/).
 - **Slot-level server rendering** — `read(machine, selector)` registers a binding; changes come back as targeted DOM patches over a small wire format, never a full re-render.
 
 ### Opt-in client islands
@@ -41,7 +44,7 @@ When a piece of state should never touch the server, a `.stator` file can *be* a
 ## What Stator is not (today)
 
 :::caution[Scope]
-Stator targets a **single-replica** deployment today. Durable app→session delivery (the inbox), horizontal scaling across replicas, and nested/parallel statecharts are explicitly deferred. See [Why Stator](/introduction/why-stator/#what-ships-and-whats-deferred) for the full boundary.
+Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable app→session delivery (the inbox), horizontal scaling across replicas, and nested/parallel statecharts are explicitly deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
 :::
 
 ## Where to go next
