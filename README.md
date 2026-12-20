@@ -9,15 +9,23 @@
 > state machines that have no awareness of the UI, and the UI is a thin
 > renderer binding machine outputs to DOM positions.
 
-Machines are the canonical state: templates read from them, events are how anything changes, and the server is authoritative. Each interaction POSTs an event, the machine transitions, and the framework diffs the affected bindings into a small JSON patch list — no client-side app state by default. Where the UI genuinely needs to feel instant, a `.stator` file becomes a **client island**: the same machine engine running in the browser as a custom element.
+The server is authoritative, and state has three homes. Machines hold the state the app decides (a cart, a form draft, a workflow's phase), and events are the only way it changes. Keyed collections hold records the app is told about and cannot refuse (a forecast, a device's status). Durable facts live in your own database. Templates read machines and collections. Each interaction POSTs an event, the machine transitions, and the framework diffs the affected bindings into a small JSON patch list — no client-side app state by default. Where the UI genuinely needs to feel instant, a `.stator` file becomes a **client island**: the same machine engine running in the browser as a custom element.
 
 Design rationale and per-feature specs live in [`.chisel/specs/`](./.chisel/specs/) (shipped + draft), managed via the [Chisel](https://chisel.build) CLI. Developer docs (tutorial, concepts, guides) live in [`apps/docs`](./apps/docs) — `pnpm --filter docs dev`.
 
 ## Quickstart
 
 ```bash
+pnpm create stator my-app
+```
+
+It asks which template to start from (`minimal`, `todomvc`, `desksmith`, `live-poll`, `with-auth`, `weather` or `registration`), fetches it, and offers to install dependencies and start a git repository. Stator needs Node 24 or newer. Then `pnpm dev` in the new directory. See [`packages/create-stator`](./packages/create-stator) for the flags.
+
+### Working on Stator itself
+
+```bash
 pnpm install
-pnpm dev
+pnpm --filter stator-example-desksmith dev
 # open http://localhost:3000
 ```
 
@@ -41,10 +49,18 @@ const [cart] = Stator.machines([Cart])
 A **machine** is a typed, flat state graph:
 
 ```ts
+const CartEvents = events({
+  ADD: v.object({ productId: v.string() }),   // a schema per event, checked when it arrives
+  CHECKOUT: null,                             // no payload
+  CHARGE_OK: serverOnly<{ receipt: string }>(),   // raised by the effect, never by a browser
+  CHARGE_FAILED: serverOnly<{ reason: string }>(),
+})
+type CartEvents = typeof CartEvents
+
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',           // or 'app' — one shared instance per server
-  events: {} as CartEvents,       // typed event union; send() is checked
+  events: CartEvents,             // the event union is inferred; send() is checked
   context: { items: [] as Item[] },
   initial: 'idle',
   states: {
@@ -58,7 +74,9 @@ export default defineMachine({
             // async I/O runs AFTER commit, never under the session lock;
             // the returned event dispatches through the normal path
             const res = await charge(ctx, meta.effectId /* idempotency key */)
-            return res.ok ? { type: 'CHARGE_OK' } : { type: 'CHARGE_FAILED' }
+            return res.ok
+              ? { type: 'CHARGE_OK', receipt: res.receipt }
+              : { type: 'CHARGE_FAILED', reason: res.reason }
           },
         },
       },
@@ -76,7 +94,13 @@ A **client island** is a whole-file custom element — the file kind is structur
 </theme-toggle>
 
 <script>
-  const Theme = machine({ mode: 'light', on: { TOGGLE: (s) => { /* … */ } } })
+  const Theme = machine(
+    { mode: 'light' },                                  // context: just data
+    {
+      on: { TOGGLE: (s) => { s.mode = s.mode === 'light' ? 'dark' : 'light' } },
+      select: { label: (s) => (s.mode === 'dark' ? 'Dark' : 'Light') },
+    },
+  )
   export class ThemeToggle extends StatorElement {
     theme = use(Theme)
     toggle() { this.theme.send('TOGGLE') }
@@ -89,9 +113,11 @@ A machine an island only dispatches to collapses to an identity stub (`{ name }`
 ## What's here
 
 - **Custom isomorphic engine** — flat typed state graphs (`to`/`when`/`do`/ `emit`/`effect`), mutation-syntax actions over `structuredClone` drafts, declared emits, snapshot persistence. Runs identically server- and client-side; a few KB, not a statechart library.
-- **Engine effects** — async I/O declared on transitions, host-scheduled after commit. The session lock is never held during I/O; completions re-enter the normal event path and reach live pages over SSE. At-most-once, non-durable in 1.0 (durability rides the 1.x inbox).
+- **Engine effects** — async I/O declared on transitions, host-scheduled after commit. The session lock is never held during I/O; completions re-enter the normal event path and reach live pages over SSE. At-most-once and non-durable: a crash mid-effect loses it. Durable, retried effects are deferred work.
 - **`.stator` compiler + native dev server** — SFCs compile to server render modules (and client modules for islands) on import; scoped CSS; a live-reload dev loop that runs your app from its source tree exactly as production runs a build, with compile-error overlays (code frames included) and an auto-injected inspector toolbar.
 - **Production build** — `buildApp` compiles to a `dist/` of plain TS served with no Vite, bundles islands to hashed assets with a route→island manifest, and `loadProductionHead` injects the right script tags per route.
+- **Event payload schemas** — `events({ ADD: v.object({ … }), RESET: null })` declares a machine's events as a map of Standard Schema validators (Valibot, Zod, ArkType). The event union is inferred from the map, and every event that arrives from outside is checked against its schema before any guard runs.
+- **Keyed collections** — `collection<V>({ name })` on the `collection` subpath is a named, in-memory set of records that server code writes and pages and machines read: the home for state the app is told about. `read(collection.entry(key), …)` patches when that key changes, `each(collection, …)` renders a row per member, and a machine reads one through `peers` or reacts through `subscribes`.
 - **Keyed `each`** — `each(items, fn, { key })` emits per-item insert/remove/move patches from a server-side diff; rows keep identity (focus, transitions) across reorders. `read(item, …)` makes a row field live — text or attribute — patching in place without re-rendering the row.
 - **Wire protocol** — documented in [`WIRE.md`](./WIRE.md); a single shared module both sides typecheck against.
 - **SSE live routes** — `live: true` opens a per-connection stream; every state change fans out patches to connections whose route reads a touched machine, across sessions. `app.dispatchToApp` pushes server-originated updates (webhooks, cron) through the same path.
@@ -107,18 +133,31 @@ A machine an island only dispatches to collapses to an identity stub (`{ name }`
 ```
 packages/stator/         # the framework (@statorjs/stator)
   src/
-    engine/              # defineMachine, createActor — isomorphic core
-    server/              # routing, HTTP, SSE, stores, effects, dispatch
+    engine/              # defineMachine, events, createActor — isomorphic core
+    collection/          # keyed collections
+    server/              # routing, HTTP, SSE, stores, effects, dispatch, images
     template/            # html`...`, read, each, when/match, directives
     compiler/            # .stator → server module + client module
-    vite/                # island-bundling internals (Vite impl behind the bundleIslands seam)
     build/               # production build + head injection
     client/              # page runtime + island runtime (StatorElement)
+    components/          # <Image>, <Picture>, JsonLd
+    cli/                 # the stator CLI (dev, build, start, check, test)
     wire/                # the patch/directive protocol, shared by both sides
+packages/create-stator   # `pnpm create stator` scaffolder
 packages/language-server # Volar-based .stator language server
 editors/vscode           # VSCode extension (grammar + LSP client)
+examples/minimal         # one machine, one page
+examples/todomvc         # server-owned todos
 examples/desksmith       # the tutorial's companion app (cart/checkout, all .stator)
 examples/live-poll       # shared app-machine state + cross-session SSE
+examples/with-auth       # accounts, guarded login, roles, session rotation
+examples/weather         # live forecasts over SSE, a canvas island
+examples/registration    # the forms pattern
+examples/guestbook       # one shared page, signed with a plain form post
+examples/indie-blog      # a content site: posts, feeds, webmentions, SQLite
+examples/stockroom       # an editable inventory admin with per-row saves
+apps/store               # Plimsoll, the reference storefront behind the public demo
+apps/landing             # the project landing page
 apps/docs                # developer docs (Astro Starlight)
 ```
 
@@ -126,15 +165,19 @@ apps/docs                # developer docs (Astro Starlight)
 
 Where this is going — and why each item earned its place — lives in [ROADMAP.md](ROADMAP.md): upcoming example starters, docs recipes, and the primitives our own apps proved missing.
 
-## Known limitations (1.0 scope)
+## Known limitations
 
-- **Single replica.** SSE fan-out and app machines are in-process. The Redis-backplane path for horizontal scaling is designed and deferred to 1.x.
-- **Flat machines.** No nested/parallel/history states or `invoke` — the snapshot format reserves the shape; richness is 1.x extension points.
-- **Effects are at-most-once.** A crash between commit and completion loses the effect (the machine stays in its pending state). Durable effects ride the 1.x inbox work.
-- **Templates must parse as TSX** — a permanent design constraint (it's what makes the compiler and LSP cheap). No modifier syntax (`on:click.prevent`); compose typed wrappers instead.
-- **Frontmatter is plain TypeScript, not TSX.** No JSX in the fence — conditional markup lives in the template (`when()`/`match()`), and a not-found page cascades to `routes/404.stator`.
-- **App machines are emit-driven** from sessions (plus `dispatchToApp` from server code); there is no direct client→app dispatch yet.
-- **`subscribes:` is callback-shaped.** Declarative source/predicate/transform subscriptions are 1.x.
+The full list, with the reasoning, is in [Why Stator](./apps/docs/src/content/docs/introduction/why-stator.md#when-not-to-yet). In short:
+
+- **Single replica.** SSE fan-out, app machines and keyed collections are in-process. Horizontal scaling over a Redis backplane is designed and not shipped.
+- **Flat machines.** No nested, parallel or history states and no `invoke`.
+- **Effects are at-most-once.** A crash between commit and completion loses the effect and the machine stays in its pending state. Durable effects are deferred work.
+- **No optimistic updates.** A server-state event is a round trip. State that must be instant belongs in a client island.
+- **Frontmatter, guards and selectors are synchronous.** A page cannot `await` a query in frontmatter. Read through a synchronous storage API, `defer()` an async region, or load through a machine's entry effect.
+- **Templates must parse as TSX.** This is a permanent design constraint, and it is what keeps the compiler and language server small. There is no modifier syntax (`on:click.prevent`).
+- **Frontmatter is plain TypeScript, not TSX.** No JSX in the fence. Conditional markup lives in the template (`when()`/`match()`), and a not-found page cascades to `routes/404.stator`.
+- **A browser never sends an event to an app machine.** This is a rule, not a gap. Client events go to a session machine, which emits, and the app machine subscribes. Server code uses `dispatchToApp`.
+- **A machine-to-machine `subscribes:` entry maps one emitted event to one dispatched event.** It has no predicate or transform.
 - **Machine state is working state.** Sessions never outlive the code that made them: a change to a machine's code resets its sessions at the next hydration, in dev and prod alike. Durable facts belong in your own store, written by effects and reloaded on entry.
 
 ## Scripts
@@ -142,7 +185,7 @@ Where this is going — and why each item earned its place — lives in [ROADMAP
 | from repo root   | what it does                                       |
 |------------------|----------------------------------------------------|
 | `pnpm install`   | install workspace deps                             |
-| `pnpm dev`       | run the example app with the dev server            |
+| `pnpm --filter stator-example-desksmith dev` | run an example with the dev server |
 | `pnpm test`      | full test suite (Redis tests skip without a server)|
 | `pnpm test:redis`| just the Redis integration tests (localhost default)|
 | `pnpm typecheck` | `tsc --noEmit` across the workspace                |
@@ -150,7 +193,7 @@ Where this is going — and why each item earned its place — lives in [ROADMAP
 
 ## Deploy (Fly.io + Upstash Redis)
 
-The example app deploys on Fly.io with Upstash Redis for session storage. Single small machine, always-on (SSE connections need the process running).
+The reference app in [`apps/store`](./apps/store) deploys on Fly.io with Upstash Redis for session storage. Single small machine, always-on (SSE connections need the process running).
 
 ```bash
 fly launch --no-deploy --copy-config        # adopts fly.toml; pick app name
