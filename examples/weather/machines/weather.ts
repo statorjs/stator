@@ -6,7 +6,7 @@ import SearchMachine from './search.ts'
 /**
  * The DOMAIN machine: which places this session tracks and which is active.
  * It owns no forecast data and no clock — data lives in the shared
- * `ForecastCache` (app lifecycle, one copy per process), and refresh cadence
+ * `forecasts` collection (one copy per process), and refresh cadence
  * lives on the CLIENT (`refresh-clock` island). What this machine contributes
  * to the refresh path is the EMIT: `REVALIDATE` (from the app bar or the tick
  * island) re-emits the session's places as `REFRESH_REQUESTED`, which the
@@ -17,9 +17,9 @@ import SearchMachine from './search.ts'
  * coordinates the server will fetch, comes from the geocoder's results held
  * in that machine and arrives here as `ADD_PLACE`, which is `serverOnly`.
  *
- * Display state (tile VMs) lives in `PanelsMachine`, which reads this
- * machine, the settings and the cache — the read/write split that also keeps
- * the machine module graph acyclic.
+ * Forecasts are records in the `forecasts` collection, and the tile
+ * view-models are plain functions in `lib/panels.ts`. This machine knows
+ * neither.
  */
 
 export interface SavedPlace extends Place {

@@ -1,4 +1,5 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import type { PlaceData } from '../collections/forecasts.ts'
+import type { Clock, Units } from '../machines/settings.ts'
 import {
   aqiInfo,
   cardinal,
@@ -11,24 +12,21 @@ import {
   uvAdvice,
   uvRating,
   weatherIconSvg,
-} from '../lib/open-meteo.ts'
-import ForecastCache, { type PlaceData } from './forecast-cache.ts'
-import SettingsMachine, { type Clock, type Units } from './settings.ts'
-import WeatherMachine, { type SavedPlace } from './weather.ts'
+} from './open-meteo.ts'
 
 /**
- * The DISPLAY machine: every tile view-model, computed by READING three other
- * machines — the session's WeatherMachine (places, active), its
- * SettingsMachine (units, clock) and the shared ForecastCache (the data). It
- * holds no state of its own; its selectors receive `{ peers }` and join the
- * sources per place id.
- *
- * The split is what keeps the machine module graph acyclic (weather emits to
- * the cache; the cache never has to know about display), and it's the reason
- * a cache update pushes to every open tab of every interested session: fan-out
- * expands touched machines through the reverse-peers graph, so bindings on
- * this machine re-diff whenever any source moves.
+ * The tile view-models: plain functions from a place's forecast record and
+ * the visitor's settings to what a tile shows. A template joins the two at
+ * the binding, `read([forecast, settings], (f, s) => panelVM(f, s).temp)`, so
+ * a tile re-runs when its own record changes or the visitor's units do, and
+ * for nothing else.
  */
+
+/** The part of the settings a view-model formats with. */
+export interface Format {
+  units: Units
+  clock: Clock
+}
 
 // ---- Formatting (unit/clock aware) --------------------------------------
 const fmtTemp = (t: number | null | undefined, units: Units): string => {
@@ -60,8 +58,8 @@ const fmtClock = (hm: string, clock: Clock): string => {
 
 /** Everything one city panel renders, computed for a single place id. The whole
  *  panel (hero + every tile) is per-location, so the Panorama slides between
- *  complete pages — the template binds `panelForId(p.id).<field>` throughout. */
-interface PanelVM {
+ *  complete pages. */
+export interface PanelVM {
   status: 'loading' | 'ready' | 'error'
   scene: string
   temp: string
@@ -96,11 +94,7 @@ interface PanelVM {
   moonPath: string
 }
 
-const panelVM = (
-  units: Units,
-  clock: Clock,
-  data: PlaceData | null,
-): PanelVM => {
+export const panelVM = (data: PlaceData | undefined, { units, clock }: Format): PanelVM => {
   const c = data?.forecast?.current ?? null
   const day0 = data?.forecast?.daily?.[0] ?? null
   const aq = data?.aqi ?? null
@@ -178,7 +172,7 @@ const rainAmt = (mm: number | null | undefined, units: Units): string => {
 /** Rough day/night for an hour label, for the glyph (no per-hour is_day field). */
 const hourIsDay = (time: string): boolean => time >= '07:00' && time <= '19:00'
 
-const hourlyVM = (units: Units, clock: Clock, data: PlaceData | null): HourRow[] =>
+export const hourlyVM = (data: PlaceData | undefined, { units, clock }: Format): HourRow[] =>
   (data?.forecast?.hourly ?? []).slice(0, 24).map((h, i) => ({
     time: i === 0 ? 'Now' : fmtClock(h.time, clock),
     temp: fmtTemp(h.temp, units),
@@ -187,7 +181,7 @@ const hourlyVM = (units: Units, clock: Clock, data: PlaceData | null): HourRow[]
     icon: weatherIconSvg(h.code, hourIsDay(h.time)),
   }))
 
-const dailyVM = (units: Units, data: PlaceData | null): DayRow[] =>
+export const dailyVM = (data: PlaceData | undefined, { units }: Format): DayRow[] =>
   (data?.forecast?.daily ?? []).map((d, i) => ({
     day: weekdayOf(d.date, i),
     date: d.date.slice(8, 10),
@@ -199,37 +193,3 @@ const dailyVM = (units: Units, data: PlaceData | null): DayRow[] =>
     rain: rainAmt(d.precipSum, units),
     icon: weatherIconSvg(d.code, true),
   }))
-
-export default defineMachine({
-  name: 'PanelsMachine',
-  lifecycle: 'session',
-  // Display-only: no events, no transitions — this machine exists for its
-  // peers-joining selectors.
-  peers: [WeatherMachine, SettingsMachine, ForecastCache],
-  context: {},
-  initial: 'ready',
-  states: { ready: {} },
-  selectors: {
-    /** Everything a single city panel renders — joined per place id from the
-     *  session's WeatherMachine and the shared ForecastCache. */
-    panelForId: (_ctx, { peers }) => (id: string): PanelVM =>
-      panelVM(peers.SettingsMachine.units, peers.SettingsMachine.clock, peers.ForecastCache.byId(id)),
-    /** Forecast rows, kept off the scalar VM so a scalar tile read doesn't
-     *  rebuild them. Bound with a NON-keyed `each` so a units toggle reformats
-     *  the whole strip (the rows are static text — no islands to churn). */
-    hourlyForId: (_ctx, { peers }) => (id: string): HourRow[] =>
-      hourlyVM(peers.SettingsMachine.units, peers.SettingsMachine.clock, peers.ForecastCache.byId(id)),
-    dailyForId: (_ctx, { peers }) => (id: string): DayRow[] =>
-      dailyVM(peers.SettingsMachine.units, peers.ForecastCache.byId(id)),
-    /** True while the cache is fetching any of THIS session's places — drives
-     *  the app bar spinner in every tab (cache changes fan out everywhere). */
-    refreshing: (_ctx, { peers }) => {
-      const mine = new Set(peers.WeatherMachine.places.map((p: SavedPlace) => p.id))
-      return peers.ForecastCache.fetchingIds.some((id: string) => mine.has(id))
-    },
-    /** Raw epoch of the active place's last load — the app bar's island
-     *  formats it VIEWER-local (chrome time; the server can't know the zone). */
-    updatedAtMs: (_ctx, { peers }) =>
-      peers.ForecastCache.byId(peers.WeatherMachine.activeId)?.updatedAt ?? 0,
-  },
-})

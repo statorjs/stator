@@ -1,11 +1,14 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import type { Entry } from '@statorjs/stator/collection'
+import type { PlaceData } from '../collections/forecasts.ts'
+import { dailyVM } from '../lib/panels.ts'
+import SettingsMachine from '../machines/settings.ts'
 import { raw } from '@statorjs/stator/template'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { panels, placeId } = Stator.props<{
-  panels: InstanceOf<typeof PanelsMachine>
-  placeId: string
+const { forecast, settings } = Stator.props<{
+  forecast: Entry<PlaceData | undefined>
+  settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
 <div class="tile w4 press peek-tile" style="--c:#0050EF;--tc:#fff">
@@ -13,7 +16,7 @@ const { panels, placeId } = Stator.props<{
     <div class="slide fc-slide">
       <div class="daily">
         <div class="drow drow-head"><span class="d-day">Next 5 days</span><span></span><span class="d-pop">Rain</span><span class="d-lo">Lo</span><span class="d-hi">Hi</span></div>
-        {each(read(panels, (w) => w.dailyForId(placeId).slice(0, 5)), (d) => (
+        {each(read([forecast, settings], (f, s) => dailyVM(f, s).slice(0, 5)), (d) => (
           <div class="drow"><div class="d-day"><span class="d-date num">{d.date}</span>{d.day}</div>{raw(d.icon)}<div class="d-pop"><span class="num">{d.precip}</span><span class="d-rain num">{d.rain}</span></div><div class="d-lo num">{d.lo}</div><div class="d-hi num">{d.hi}</div></div>
         ))}
       </div>
@@ -21,7 +24,7 @@ const { panels, placeId } = Stator.props<{
     <div class="slide fc-slide">
       <div class="daily">
         <div class="drow drow-head"><span class="d-day">Days 6–10</span><span></span><span class="d-pop">Rain</span><span class="d-lo">Lo</span><span class="d-hi">Hi</span></div>
-        {each(read(panels, (w) => w.dailyForId(placeId).slice(5, 10)), (d) => (
+        {each(read([forecast, settings], (f, s) => dailyVM(f, s).slice(5, 10)), (d) => (
           <div class="drow"><div class="d-day"><span class="d-date num">{d.date}</span>{d.day}</div>{raw(d.icon)}<div class="d-pop"><span class="num">{d.precip}</span><span class="d-rain num">{d.rain}</span></div><div class="d-lo num">{d.lo}</div><div class="d-hi num">{d.hi}</div></div>
         ))}
       </div>

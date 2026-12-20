@@ -7,8 +7,9 @@ import * as v from 'valibot'
  * syncs live across every open tab over SSE: toggle units in one tab and the
  * others reformat instantly, with no client-side state.
  *
- * `PanelsMachine` lists this machine in its `peers`, so every formatted
- * temperature and time re-renders when a preference changes.
+ * Every tile reads this machine together with its place's forecast record,
+ * so every formatted temperature and time re-renders when a preference
+ * changes.
  */
 
 const UNITS = ['metric', 'imperial'] as const

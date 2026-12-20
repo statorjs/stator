@@ -10,8 +10,10 @@ pnpm test       # machines, the API client and the sky model, no browser needed
 
 ## What to look at
 
-- `machines/forecast-cache.ts` is an **app** machine: one cache of fetched forecasts, shared by every visitor and refreshed by an **effect**.
-- `machines/weather.ts`, `settings.ts` and `search.ts` are **session** machines: this visitor's places, units and search results. `panels.ts` holds no state; it **reads** the others and the cache, and shapes what each tile shows.
+- `collections/forecasts.ts` is a **keyed collection**: one forecast per place, shared by every visitor. A forecast is something the app is told, so it is a record and not machine state.
+- `machines/forecast-cache.ts` is an **app** machine that holds the fetch policy: what is in flight and whether a request is worth a fetch. Its **effect** writes each forecast into the collection.
+- `machines/weather.ts`, `settings.ts` and `search.ts` are **session** machines: this visitor's places, units and search results.
+- `lib/panels.ts` is plain functions that shape what each tile shows. A tile joins its place's record with the visitor's settings in one `read([forecast, settings], …)`, so it re-runs when that record or those settings change and for nothing else.
 - Picking a search result sends its position, not the place: `search.ts` looks it up in the geocoder's results, so the coordinates the server fetches never come from the browser.
 - `routes/index.stator` is a **live** page: a refreshed forecast reaches every open tab over SSE.
 - `lib/open-meteo.ts` is the API client. It is plain code that the cache's effect calls; nothing in it knows about Stator.

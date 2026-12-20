@@ -2,7 +2,7 @@
 // @stator live
 import SearchMachine from '../machines/search.ts'
 import SettingsMachine from '../machines/settings.ts'
-import PanelsMachine from '../machines/panels.ts'
+import ForecastCache from '../machines/forecast-cache.ts'
 import WeatherMachine from '../machines/weather.ts'
 import AppBar from '../templates/app-bar.stator'
 import AppBarCtl from '../templates/app-bar-ctl.stator'
@@ -13,7 +13,7 @@ import PivotCtl from '../templates/pivot-ctl.stator'
 import RefreshClock from '../templates/refresh-clock.stator'
 import SearchBar from '../templates/search-bar.stator'
 
-const [weather, settings, search, panels] = Stator.machines([WeatherMachine, SettingsMachine, SearchMachine, PanelsMachine])
+const [weather, settings, search, cache] = Stator.machines([WeatherMachine, SettingsMachine, SearchMachine, ForecastCache])
 ---
 <Layout>
   <section class="wx">
@@ -31,14 +31,14 @@ const [weather, settings, search, panels] = Stator.machines([WeatherMachine, Set
 
     {/* Pivot headers — native scroll-snap strip; PivotCtl highlights the centred
         panel and scrolls one into view on click. Scroll position is the truth. */}
-    <Pivot weather={weather} panels={panels} />
+    <Pivot weather={weather} settings={settings} />
 
     {/* Panorama: one full panel per location, swiped with native CSS scroll-snap. */}
     <div class="panorama" aria-label="Locations">
       {each(
         read(weather, (w) => w.places),
         (p) => (
-          <Panel panels={panels} placeId={p.id} />
+          <Panel settings={settings} placeId={p.id} />
         ),
         { key: (p) => p.id },
       )}
@@ -48,7 +48,7 @@ const [weather, settings, search, panels] = Stator.machines([WeatherMachine, Set
 
     {/* WP ApplicationBar: settings drawer, edit mode, refresh. Its chrome
         state lives in AppBarCtl's client machine. */}
-    <AppBar weather={weather} settings={settings} panels={panels} />
+    <AppBar weather={weather} settings={settings} cache={cache} />
     <AppBarCtl />
     <RefreshClock />
   </section>
