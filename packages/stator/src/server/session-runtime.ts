@@ -43,6 +43,11 @@ export class SessionRuntime {
   /** Effects surfaced during processEvent, queued until the entry point has
    *  persisted and released the session lock (see server/effects.ts). */
   private pendingEffects: EffectInvocation[] = []
+  /** Machines that entered a state declaring `after` timers in this runtime.
+   *  The timer's send re-enters through the store and is dropped when the
+   *  store holds no snapshot, so a machine that started fresh into such a
+   *  state has to be persisted for its timer to mean anything. */
+  private timedEntries = new Set<string>()
   /** The session as a def's `seed` sees it — loaded once per runtime, and
    *  only when a seeding machine starts fresh. */
   private sessionMeta: Promise<EffectSession> | undefined
@@ -110,8 +115,10 @@ export class SessionRuntime {
       onEffect: (invocation) => this.pendingEffects.push(invocation),
       // `after` state timeouts: arm on entry, cancel on exit. Timers live in the
       // process-wide registry (server/timers.ts), not this transient runtime.
-      onStateEnter: (stateKey, ctx) =>
-        armAfterTimers(this.store, this.sessionId, def, stateKey, ctx),
+      onStateEnter: (stateKey, ctx) => {
+        if (def.states[stateKey]?.after?.length) this.timedEntries.add(def.name)
+        armAfterTimers(this.store, this.sessionId, def, stateKey, ctx)
+      },
       // Exiting a state also aborts its in-flight entry effect (load role) —
       // the completion would be guard-dropped anyway; this stops the work.
       onStateExit: (stateKey) => {
@@ -175,12 +182,14 @@ export class SessionRuntime {
     return this.store.getDef(name)?.lifecycle
   }
 
-  /** Machines whose entry effect fired on a fresh `start()` — queued in
-   *  `pendingEffects` but distinct from `touched` (an entry commits no
-   *  transition). Entry points persist this set so a freshly-entered state
-   *  isn't re-created and re-fired next request. Read before draining. */
+  /** Machines a fresh `start()` left with work anchored to their state: an
+   *  entry effect that fired (queued in `pendingEffects`) or an `after` timer
+   *  that was armed. Distinct from `touched` (entering the initial state
+   *  commits no transition). Entry points persist this set so a
+   *  freshly-entered state isn't re-created and re-fired next request, and so
+   *  its timer finds the machine when it fires. Read before draining. */
   entryFiredMachines(): Set<string> {
-    return new Set(this.pendingEffects.map((e) => e.machineName))
+    return new Set([...this.pendingEffects.map((e) => e.machineName), ...this.timedEntries])
   }
 
   /** Hand queued effect invocations to the scheduler, clearing the queue. */
