@@ -1,0 +1,42 @@
+---
+// @stator live
+import { getCustomer } from '../../lib/customers.ts'
+import EditorMachine from '../../machines/editor.ts'
+import StaffMachine from '../../machines/staff.ts'
+import CustomerForm from '../../templates/customer-form.stator'
+import Layout from '../../templates/layout.stator'
+
+// Live, because the answer to a save arrives after the request that asked for
+// it: the write runs in an effect, and its outcome is patched in when it lands.
+const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
+
+const id = Number(Stator.request.params.id)
+---
+<Layout title="Edit customer" staff={staff}>
+  <h1>Edit customer</h1>
+  {/* What the last write came to, kept current by the server. The form reads
+      it from here because a live read cannot be placed inside a `defer` arm,
+      which is where an edit form is rendered. */}
+  <output id="save-outcome" hidden data-outcome={read(editor, (e) => JSON.stringify(e.outcome))}></output>
+  {/* The row is read once, for this request. It fills the form's starting
+      values and is not kept: after that the inputs hold the typing. */}
+  {defer(() => (Number.isInteger(id) ? getCustomer(id) : undefined), {
+    ready: (customer) =>
+      customer ? (
+        <CustomerForm
+          cid={customer.id}
+          canEdit={staff.canEdit}
+          name={customer.name}
+          email={customer.email}
+          plan={customer.plan}
+          seats={customer.seats}
+          active={customer.active}
+        />
+      ) : (
+        <p>
+          No customer has that id. <a href="/">Back to customers</a>
+        </p>
+      ),
+    error: () => <p role="alert">This customer could not be loaded. Reload to try again.</p>,
+  })}
+</Layout>

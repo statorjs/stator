@@ -1,0 +1,26 @@
+{
+  "name": "stator-example-backoffice",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "stator dev",
+    "build": "stator build",
+    "start": "stator start",
+    "check": "stator check",
+    "test": "stator test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@statorjs/stator": "workspace:*",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "pino-pretty": "^13.2.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

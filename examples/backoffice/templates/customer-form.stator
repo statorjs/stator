@@ -1,0 +1,243 @@
+---
+import { MAX_SEATS, PLANS, type Plan } from '../lib/schemas.ts'
+
+// The values a form starts with are per use: an edit page passes the row it
+// read, and the new-customer page passes nothing.
+const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
+  cid?: number
+  canEdit: boolean
+  name?: string
+  email?: string
+  plan?: Plan
+  seats?: number
+  active?: boolean
+}>()
+---
+<customer-form>
+  <form ref:form on:submit={submit} aria-label="Customer">
+    <fieldset>
+      <label>
+        Name
+        <input name="name" type="text" required maxlength="80" value={name ?? ''} disabled={!canEdit} />
+      </label>
+      <p role="alert">{read(form, (f) => f.errors.name)}</p>
+
+      <label>
+        Email
+        <input name="email" type="email" required value={email ?? ''} disabled={!canEdit} />
+      </label>
+      <p role="alert">{read(form, (f) => f.errors.email)}</p>
+
+      <label>
+        Plan
+        <select name="plan" disabled={!canEdit}>
+          {PLANS.map((p) => (
+            <option value={p} selected={(plan ?? 'free') === p}>{p}</option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Seats
+        <input name="seats" type="number" required min="1" max={MAX_SEATS} value={seats ?? 1} disabled={!canEdit} />
+      </label>
+      <p role="alert">{read(form, (f) => f.errors.seats)}</p>
+
+      <label class="check">
+        <input name="active" type="checkbox" checked={active ?? true} disabled={!canEdit} />
+        Active
+      </label>
+
+      <p role="alert" data-form>{read(form, (f) => f.problem)}</p>
+      {canEdit ? (
+        <div>
+          <button type="submit" disabled={read(form, (f) => f.waiting)}>
+            {read(form, (f) => (f.waiting ? 'Saving…' : 'Save'))}
+          </button>
+          <a href="/">Cancel</a>
+          {cid ? (
+            <details>
+              <summary>Delete</summary>
+              <button type="button" class="danger" disabled={read(form, (f) => f.waiting)} on:click={remove}>
+                Delete this customer
+              </button>
+            </details>
+          ) : null}
+        </div>
+      ) : (
+        <p class="note">
+          Your account can view customers but not change them. <a href="/">Back to customers</a>
+        </p>
+      )}
+    </fieldset>
+  </form>
+</customer-form>
+
+<script>
+  import type { Refusal } from '@statorjs/stator/client'
+  import * as v from 'valibot'
+  import { CustomerFields } from '../lib/schemas.ts'
+  import EditorMachine, { type Outcome } from '../machines/editor.ts'
+
+  type Field = 'name' | 'email' | 'seats'
+  type Errors = Record<Field, string | null>
+  const noErrors: Errors = { name: null, email: null, seats: null }
+
+  /** The first message for each field among a list of issues. */
+  const byField = (issues: readonly { path?: readonly unknown[]; message: string }[]): Errors => {
+    const errors = { ...noErrors }
+    for (const issue of issues) {
+      const head = issue.path?.[0]
+      const field = (typeof head === 'object' && head !== null ? (head as { key: unknown }).key : head) as Field
+      if (field in errors && errors[field] === null) errors[field] = issue.message
+    }
+    return errors
+  }
+
+  // What the form is showing: a message per field, one for the form as a
+  // whole, and whether a write is in flight. The inputs hold the typing.
+  const Form = machine(
+    { errors: noErrors, problem: null as string | null, waiting: false },
+    {
+      events: {} as
+        | { type: 'INVALID'; errors: Errors }
+        | { type: 'SENT' }
+        | { type: 'REFUSED'; refusal?: Refusal }
+        | { type: 'UNSENT' }
+        | { type: 'PROBLEM'; field: 'email' | null; message: string },
+      on: {
+        INVALID: (s, e) => {
+          s.errors = e.errors
+          s.problem = null
+        },
+        SENT: (s) => {
+          s.errors = noErrors
+          s.problem = null
+          s.waiting = true
+        },
+        REFUSED: (s, e) => {
+          s.waiting = false
+          s.errors = byField(e.refusal?.issues ?? [])
+          s.problem =
+            e.refusal?.message ?? (e.refusal?.issues ? null : 'Another save is still in flight. Try again in a moment.')
+        },
+        UNSENT: (s) => {
+          s.waiting = false
+          s.problem = 'The server could not be reached, so nothing was saved. Try again.'
+        },
+        PROBLEM: (s, e) => {
+          s.waiting = false
+          s.errors = e.field ? { ...noErrors, [e.field]: e.message } : noErrors
+          s.problem = e.field ? null : e.message
+        },
+      },
+    },
+  )
+
+  export class CustomerForm extends StatorElement {
+    static attrs = { cid: Number }
+    form = use(Form)
+
+    /** Whether this form sent the write the next outcome answers. An outcome
+     *  left from an earlier page is not this form's to act on. */
+    asked = false
+
+    connectedCallback() {
+      super.connectedCallback()
+      // The outcome of a write is the editor machine's state, and it arrives
+      // after the dispatch that started the write has been answered. The page
+      // keeps it in an element beside this form, patched live, and the form
+      // watches that element.
+      const relay = document.getElementById('save-outcome')
+      if (!relay) return
+      const observer = new MutationObserver(() => this.heard(JSON.parse(relay.dataset.outcome ?? 'null')))
+      observer.observe(relay, { attributes: true, attributeFilter: ['data-outcome'] })
+      this.track(() => observer.disconnect())
+    }
+
+    heard(outcome: Outcome | null) {
+      if (!this.asked || !outcome || outcome.kind === 'saving') return
+      this.asked = false
+      if (outcome.kind === 'done') location.assign('/')
+      else if (outcome.kind === 'problem') {
+        this.form.send({ type: 'PROBLEM', field: outcome.field, message: outcome.message })
+      }
+    }
+
+    /** Wait for the answer to a dispatch. Committed means the guard allowed
+     *  it and the write has started: what the database made of it comes
+     *  later, through `heard`. */
+    async settle(sent: ReturnType<typeof dispatch>) {
+      this.form.send('SENT')
+      const result = await sent
+      if (!result.ok) this.form.send('UNSENT')
+      else if (!result.committed) this.form.send({ type: 'REFUSED', refusal: result.refusal })
+      else this.asked = true
+    }
+
+    submit(e: Event) {
+      e.preventDefault()
+      const el = (name: string) => (this.refs.form as HTMLFormElement).elements.namedItem(name) as HTMLInputElement
+      const parsed = v.safeParse(CustomerFields, {
+        name: el('name').value,
+        email: el('email').value,
+        plan: el('plan').value,
+        seats: el('seats').valueAsNumber,
+        active: el('active').checked,
+      })
+      if (!parsed.success) return this.form.send({ type: 'INVALID', errors: byField(parsed.issues) })
+      const { cid } = this.attrs
+      return this.settle(
+        cid
+          ? dispatch(EditorMachine, { type: 'UPDATE', id: cid, ...parsed.output })
+          : dispatch(EditorMachine, { type: 'CREATE', ...parsed.output }),
+      )
+    }
+
+    remove() {
+      const { cid } = this.attrs
+      if (cid) return this.settle(dispatch(EditorMachine, { type: 'DELETE', id: cid }))
+    }
+  }
+</script>
+
+<style>
+  fieldset {
+    display: grid;
+    gap: 0.35rem;
+    max-width: 28rem;
+    margin: 0;
+    padding: 1.25rem;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+  }
+  p[role='alert'] {
+    min-height: 1.2rem;
+    margin: 0;
+    font-size: 0.82rem;
+  }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ink);
+  }
+  div {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.4rem;
+  }
+  details {
+    margin-left: auto;
+    font-size: 0.9rem;
+  }
+  details button {
+    margin-top: 0.5rem;
+  }
+  .note {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+</style>

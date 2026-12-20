@@ -1,0 +1,7 @@
+dist/
+.stator/
+node_modules/
+.env.local
+.env*.local
+# The PGlite data directory: the database itself.
+.data/

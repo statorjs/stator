@@ -1,0 +1,68 @@
+---
+import type { InstanceOf } from '@statorjs/stator/template'
+import type StaffMachine from '../machines/staff.ts'
+
+const { title, staff } = Stator.props<{
+  title: string
+  /** The signed-in person, for the header. Left out on the sign-in page. */
+  staff?: InstanceOf<typeof StaffMachine>
+}>()
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Back office</title>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/"><strong>Back office</strong></a>
+      {staff ? (
+        <nav>
+          <span>
+            {read(staff, (s) => s.name)} · <small>{read(staff, (s) => s.role)}</small>
+          </span>
+          <form method="post" action="/auth/logout">
+            <button type="submit" class="quiet">Sign out</button>
+          </form>
+        </nav>
+      ) : null}
+    </header>
+    <main><children /></main>
+  </body>
+</html>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 1px solid var(--rule);
+    background: var(--card);
+  }
+  header a {
+    color: var(--ink);
+    text-decoration: none;
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  small {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 0.7rem;
+  }
+  main {
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: 1.5rem;
+  }
+</style>

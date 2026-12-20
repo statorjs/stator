@@ -1,0 +1,95 @@
+# backoffice example — paper-cut log
+
+The evidence artifact for first-party forms (3.4) and for one `each` and families (3.5): every place building a database-backed admin on the 3.3 surface was awkward, surprising, or needed a workaround. The app is `examples/backoffice`: customers in Postgres (PGlite, async driver, SQL tagged templates, no ORM), with search, sort, pagination and role-guarded writes.
+
+Format: what happened → what it cost → what would help. Dated; append as found.
+
+Two results that are not paper cuts, recorded because the design discussion asked:
+
+- **No keyed collection was needed.** The list is a per-request query in a `defer`, the edit form reads one row, and nothing is shared and reactive across visitors. A collection would have been a cache with no reader.
+- **No rows are held in a machine.** The two session machines hold identity and the outcome of the last write. The "guard decides, effect writes, completion reports" split held for every write.
+
+---
+
+## 1. Sign-in cannot be a guard when the database is async (2026-12-20, build)
+
+The authentication recipe and `with-auth` verify the password inside the `LOGIN` guard, which works because `node:sqlite` and `scryptSync` are synchronous. With an async driver the lookup cannot run in a guard, so the check moved to the sign-in route handler, and the machine is told the result with a `SIGNED_IN { staffId, name, role }` event.
+
+That event is exactly the shape the recipe calls the one anti-pattern: a bare identity-granting event. It is safe here only because it is declared `serverOnly`, and the wire test forges it to prove the 403.
+
+**Cost**: the documented recipe does not apply to any app on Postgres, MySQL or a hosted database, which is most apps. Authentication is no longer visible in the chart: `anonymous → signedIn` has no guard, and the proof lives in a route file. **Would help**: an async-database variant of the authentication recipe built on a `serverOnly` grant, stated as the supported shape and not left for the reader to derive against a warning that says never to do it.
+
+## 2. `seed` cannot read the row again (2026-12-20, build)
+
+`with-auth` seeds a fresh machine by reading the user row by the id in the claims, so nothing but the id is trusted from the session. `seed` is synchronous, so here it cannot query, and the claims carry `name` and `role` and are trusted as they stand.
+
+**Cost**: a role changed in the database does not reach a signed-in session until it signs out. The claims became a second copy of the staff row. **Would help**: the persistence guide's entry-effect reload is the documented answer and was not built here. It would mean a `signedIn` state that first renders with the claims' role and corrects itself a moment later, which is a visible flicker for the one fact that gates the page. An async step before a session machine's first render would remove the choice.
+
+## 3. Three guards wanted the session's claims (2026-12-20, build)
+
+`CREATE`, `UPDATE` and `DELETE` on `EditorMachine` each ask one question: is this person an admin. The answer is in the session's claims. A guard sees context, the event and peers, so the role has to be copied into `StaffMachine` and read as `peers.StaffMachine.canEdit`.
+
+**Cost**: `StaffMachine` exists mostly to put the claims where a guard can reach them. It is 70 lines, plus `seed` to rebuild it from the claims it mirrors. Effects already receive `meta.session.claims()`, so the two halves of one write see identity through different doors. **Would help**: `helpers.session.claims()` in guards. The count asked for in the design discussion is three guards out of three.
+
+## 4. `committed: true` is not "saved" (2026-12-20, build)
+
+A dispatch answers once the guard has passed. The row is written afterwards, in the effect, and an email that is already taken is found only then. So the form island gets `committed: true`, cannot yet say whether the save worked, and has to wait for a second signal.
+
+**Cost**: this is most of the island. An `asked` flag so the form acts only on the outcome of its own write. The outcome stored in machine context. Both form pages made `live`, which holds an SSE connection open for the length of an edit only to hear one answer. A 15-second `after` on `saving` so a write that never reports does not strand the session. About 60 lines in the island and 25 in the machine exist for this. Without JavaScript the customer form does nothing. **Would help**: the forms spec's "a submit waits for its effect, and the completion can answer the form" covers this case exactly. This app is the test for it: the unique-email path should need no `live`, no stored outcome and no flag.
+
+## 5. A live read cannot go inside a `defer` arm, so neither can an island that takes one (2026-12-20, build)
+
+The edit form needs two things: the row, which is async and so arrives in a `defer` arm, and the write's outcome, which is a live read of `EditorMachine`. Passing `outcome={read(editor, …)}` to the island inside the arm is a compile error.
+
+**Workaround**: a hidden `<output id="save-outcome" data-outcome={read(…)}>` beside the `defer`, which the island watches with a `MutationObserver`. The client-components guide sanctions this as "observing server-owned DOM".
+
+**Cost**: an element that exists to carry JSON past a rule, an id two files agree on by convention, and an observer. The compile error was clear and named the fix. **Would help**: forms answering in place (cut 4) removes the need here. More generally an island in a `defer` arm is static markup with a live attribute on its own root, and the rule could allow that one position.
+
+## 6. A row looked up in a `defer` cannot change the response (2026-12-20, build, confirmed by test)
+
+`/customers/99999` answers `200` with "No customer has that id". The frontmatter has finished before the query resolves, so nothing can set a `404`. For the same reason the page title cannot contain the customer's name, and a viewer cannot be redirected from a page based on the row.
+
+**Cost**: a wrong status for crawlers and monitoring, and a generic title on every detail page. With a synchronous driver this is one line in the frontmatter, as `registration`'s edit page shows. **Would help**: this is the "async step before render" question from the design discussion, and it is the strongest evidence for it in this app. Either an async loader that runs before the frontmatter, or a way for a `defer` arm to set status and head.
+
+## 7. One session has one write in flight (2026-12-20, build)
+
+`EditorMachine` is one machine per session, with one `saving` state. A second write sent while the first is in flight is not handled in `saving`, so it comes back `committed: false` with no reason, and the form says "Another save is still in flight". Two tabs editing two different customers share that one state and that one outcome.
+
+**Cost**: acceptable for a form-at-a-time admin, and wrong the moment a list gets inline row actions (pause this customer, then that one). The alternative on today's surface is `stockroom`'s context map of phases per id, which puts the per-record workflow outside the chart. **Would help**: families. A write per customer id, each with its own `idle → saving → idle`, is what this machine wants to be. This is the app to rebuild on that API before it is frozen.
+
+## 8. The "saved" notice is state that outlives its page (2026-12-20, build)
+
+After a write the island navigates to the list, which shows "Ada Lovelace was updated." That sentence has to survive a navigation, so it lives in `EditorMachine`'s context and stays until it is dismissed or the next write starts. It shows again on every visit to the list in between.
+
+**Cost**: a `CLEAR` event, a dismiss button, and a notice that is stale by the second page view. The other choice is a query-string notice (`/?saved=241`), which is what the publishing app does 26 times. **Would help**: this is the flash question the forms spec defers. One data point for it: the notice is wanted exactly once, on the next page render, and neither machine state nor the URL has that lifetime.
+
+## 9. A helper around `dispatch` opens the page's event gate (2026-12-20, build)
+
+The island first had `send(event)` wrapping `dispatch(EditorMachine, event)` for its three writes. `stator check` warned that the event type could not be read, so both form pages would accept every event their machines handle.
+
+**Workaround**: three literal `dispatch` calls, with the helper taking the promise instead of the event.
+
+**Cost**: small. The warning was specific and named both pages. Recorded because the natural refactor silently weakens a security gate, and the only signal is a warning. **Would help**: resolving an event's type through a local helper's parameter type when it is a union of literals.
+
+## 10. `<fieldset disabled>` is a type error (2026-12-20, build)
+
+`HTMLAttributes<'fieldset'>` has no `disabled`, so the idiomatic way to make a whole form read-only for a viewer fails `stator check`.
+
+**Workaround**: `disabled={!canEdit}` on each of the five controls. **Would help**: add `disabled`, `form` and `name` to the fieldset attribute type. A bug, not a design question.
+
+## 11. An island attr named in the fence's props type rejects a live read (2026-12-20, build, not isolated)
+
+With `static attrs = { outcome: (raw) => JSON.parse(raw) }` and `outcome: string` in `Stator.props<…>()`, passing `outcome={read(editor, …)}` failed with `ReadResult<string>` not assignable to `string | (string & ReadResult<string>)`. The attr was removed for cut 5 before this was reduced to a minimal case, so it may be a misuse and not a bug. It needs a reproduction before it is counted.
+
+## 12. Editing the data module resets the machine that imports it (2026-12-20, dev)
+
+Saving `lib/db.ts` logged "machine code changed — their sessions start fresh" for `EditorMachine`, because a machine's hash covers every module it reaches and the editor reaches the database module through its effects.
+
+**Cost**: none that mattered, since the machine holds only the last outcome. Recorded because a machine that calls a data module will reset on every query edit during development, and an app that kept more in such a machine would notice. Working as designed.
+
+---
+
+## Not yet exercised
+
+- **The form island in a browser.** The browser extension was not connected during the build. The machines, the data modules and the whole flow over HTTP are tested, including the outcome the island reads. The island's own behaviour (field errors, the wait for the outcome, the navigation after a save, the delete disclosure) has been typechecked and not run.
+- **A Postgres server.** Only PGlite has been run. The README's `postgres` driver notes are from that package's documented API.

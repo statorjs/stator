@@ -24,6 +24,7 @@
     "stator-example-weather",
     "stator-example-stockroom",
     "stator-example-registration",
-    "stator-example-indie-blog"
+    "stator-example-indie-blog",
+    "stator-example-backoffice"
   ]
 }
