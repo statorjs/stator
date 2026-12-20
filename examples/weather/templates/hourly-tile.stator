@@ -1,11 +1,13 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import type { Entry } from '@statorjs/stator/collection'
+import type { PlaceData } from '../collections/forecasts.ts'
+import SettingsMachine from '../machines/settings.ts'
 import HourlySlide from './hourly-slide.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { panels, placeId } = Stator.props<{
-  panels: InstanceOf<typeof PanelsMachine>
-  placeId: string
+const { forecast, settings } = Stator.props<{
+  forecast: Entry<PlaceData | undefined>
+  settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
 <div class="tile w4 press peek-tile" style="--c:#1BA1E2;--tc:#fff">
@@ -13,14 +15,14 @@ const { panels, placeId } = Stator.props<{
       whichever fits the tile's real height — two 12-hour frames when two rows of
       hours fit, four 6-hour frames when they don't (short tiles). */}
   <div class="slides slides-two">
-    <HourlySlide panels={panels} placeId={placeId} from={0} to={12} title="Next 12 hours" />
-    <HourlySlide panels={panels} placeId={placeId} from={12} to={24} title="In 12–24 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={0} to={12} title="Next 12 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={12} to={24} title="In 12–24 hours" />
   </div>
   <div class="slides slides-four">
-    <HourlySlide panels={panels} placeId={placeId} from={0} to={6} title="Next 6 hours" />
-    <HourlySlide panels={panels} placeId={placeId} from={6} to={12} title="In 6–12 hours" />
-    <HourlySlide panels={panels} placeId={placeId} from={12} to={18} title="In 12–18 hours" />
-    <HourlySlide panels={panels} placeId={placeId} from={18} to={24} title="In 18–24 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={0} to={6} title="Next 6 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={6} to={12} title="In 6–12 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={12} to={18} title="In 12–18 hours" />
+    <HourlySlide forecast={forecast} settings={settings} from={18} to={24} title="In 18–24 hours" />
   </div>
 </div>
 

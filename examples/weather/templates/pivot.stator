@@ -1,11 +1,13 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import { forecasts } from '../collections/forecasts.ts'
+import { panelVM } from '../lib/panels.ts'
+import SettingsMachine from '../machines/settings.ts'
 import WeatherMachine from '../machines/weather.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { weather, panels } = Stator.props<{
+const { weather, settings } = Stator.props<{
   weather: InstanceOf<typeof WeatherMachine>
-  panels: InstanceOf<typeof PanelsMachine>
+  settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
 <nav class="pivot" aria-label="Saved locations">
@@ -14,7 +16,7 @@ const { weather, panels } = Stator.props<{
     (p) => (
       <button class="pivot-item" data-id={p.id}>
         <span class="pivot-name">{p.name}</span>
-        <span class="pivot-temp num">{read(panels, (w) => w.panelForId(p.id).temp)}</span>
+        <span class="pivot-temp num">{read([forecasts.entry(p.id), settings], (f, s) => panelVM(f, s).temp)}</span>
         <span
           class="pivot-remove"
           role="button"

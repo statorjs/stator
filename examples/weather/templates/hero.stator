@@ -1,26 +1,29 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import type { Entry } from '@statorjs/stator/collection'
+import type { PlaceData } from '../collections/forecasts.ts'
+import { panelVM } from '../lib/panels.ts'
+import SettingsMachine from '../machines/settings.ts'
 import LiveSky from './live-sky.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { panels, placeId } = Stator.props<{
-  panels: InstanceOf<typeof PanelsMachine>
-  placeId: string
+const { forecast, settings } = Stator.props<{
+  forecast: Entry<PlaceData | undefined>
+  settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
 <div class="hero">
-  <LiveSky scene={read(panels, (w) => w.panelForId(placeId).scene)} />
+  <LiveSky scene={read([forecast, settings], (f, s) => panelVM(f, s).scene)} />
   <div class="hero-body">
-    <div class="hero-temp num">{read(panels, (w) => w.panelForId(placeId).temp)}</div>
-    <div class="hero-cond">{read(panels, (w) => w.panelForId(placeId).cond)}</div>
+    <div class="hero-temp num">{read([forecast, settings], (f, s) => panelVM(f, s).temp)}</div>
+    <div class="hero-cond">{read([forecast, settings], (f, s) => panelVM(f, s).cond)}</div>
     <div class="hero-meta">
-      <span>Feels <span class="num">{read(panels, (w) => w.panelForId(placeId).feels)}</span></span>
+      <span>Feels <span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).feels)}</span></span>
       <span>
-        <span class="num">{read(panels, (w) => w.panelForId(placeId).wind)}</span>
-        {' '}{read(panels, (w) => w.panelForId(placeId).windUnit)}
-        {' '}{read(panels, (w) => w.panelForId(placeId).cardinal)}
+        <span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).wind)}</span>
+        {' '}{read([forecast, settings], (f, s) => panelVM(f, s).windUnit)}
+        {' '}{read([forecast, settings], (f, s) => panelVM(f, s).cardinal)}
       </span>
-      <span class="num">{read(panels, (w) => w.panelForId(placeId).humidity)}% RH</span>
+      <span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).humidity)}% RH</span>
     </div>
   </div>
 </div>

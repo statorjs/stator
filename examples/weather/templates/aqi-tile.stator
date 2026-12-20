@@ -1,17 +1,20 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import type { Entry } from '@statorjs/stator/collection'
+import type { PlaceData } from '../collections/forecasts.ts'
+import { panelVM } from '../lib/panels.ts'
+import SettingsMachine from '../machines/settings.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { panels, placeId } = Stator.props<{
-  panels: InstanceOf<typeof PanelsMachine>
-  placeId: string
+const { forecast, settings } = Stator.props<{
+  forecast: Entry<PlaceData | undefined>
+  settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
 <div
   class="tile m2 press peek-tile"
   style:list={{
-    '--c': read(panels, (w) => w.panelForId(placeId).aqiColor),
-    '--tc': read(panels, (w) => w.panelForId(placeId).aqiTextColor),
+    '--c': read([forecast, settings], (f, s) => panelVM(f, s).aqiColor),
+    '--tc': read([forecast, settings], (f, s) => panelVM(f, s).aqiTextColor),
   }}
 >
   <div class="slides">
@@ -21,16 +24,16 @@ const { panels, placeId } = Stator.props<{
         <svg class="t-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 8q3-2.4 6 0t6 0" /><path d="M3 13q3-2.4 6 0t6 0" /><path d="M3 18q3-2.4 6 0t6 0" /></svg>
       </div>
       <div>
-        <div class="t-big">{read(panels, (w) => w.panelForId(placeId).aqi)}</div>
-        <div class="t-sub">{read(panels, (w) => w.panelForId(placeId).aqiLabel)}</div>
+        <div class="t-big">{read([forecast, settings], (f, s) => panelVM(f, s).aqi)}</div>
+        <div class="t-sub">{read([forecast, settings], (f, s) => panelVM(f, s).aqiLabel)}</div>
       </div>
     </div>
     <div class="slide">
       <svg class="t-bg-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 8q3-2.4 6 0t6 0" /><path d="M3 13q3-2.4 6 0t6 0" /><path d="M3 18q3-2.4 6 0t6 0" /></svg>
       <div class="t-label">
-        {read(panels, (w) => w.panelForId(placeId).aqiLabel)} · {read(panels, (w) => w.panelForId(placeId).aqiPollutant)}
+        {read([forecast, settings], (f, s) => panelVM(f, s).aqiLabel)} · {read([forecast, settings], (f, s) => panelVM(f, s).aqiPollutant)}
       </div>
-      <div class="t-sub t-adv">{read(panels, (w) => w.panelForId(placeId).aqiAdvice)}</div>
+      <div class="t-sub t-adv">{read([forecast, settings], (f, s) => panelVM(f, s).aqiAdvice)}</div>
     </div>
   </div>
 </div>

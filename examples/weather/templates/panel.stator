@@ -1,5 +1,6 @@
 ---
-import PanelsMachine from '../machines/panels.ts'
+import { forecasts } from '../collections/forecasts.ts'
+import SettingsMachine from '../machines/settings.ts'
 import Hero from './hero.stator'
 import TileMotion from './tile-motion.stator'
 import UvTile from './uv-tile.stator'
@@ -10,22 +11,24 @@ import HourlyTile from './hourly-tile.stator'
 import DailyTile from './daily-tile.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-// One full location panel: hero + the tile grid. Pure composition — it owns no
-// reads, just threads the machine handle and placeId down to each tile.
-const { panels, placeId } = Stator.props<{
-  panels: InstanceOf<typeof PanelsMachine>
+// One full location panel: hero + the tile grid. It takes the place's record
+// as an entry of the forecasts collection, once, and threads that handle and
+// the settings down. Each tile reads the two together.
+const { settings, placeId } = Stator.props<{
+  settings: InstanceOf<typeof SettingsMachine>
   placeId: string
 }>()
+const forecast = forecasts.entry(placeId)
 ---
 <section class="panel" data-id={placeId}>
   <div class="grid">
     <TileMotion />
-    <Hero panels={panels} placeId={placeId} />
-    <UvTile panels={panels} placeId={placeId} />
-    <AqiTile panels={panels} placeId={placeId} />
-    <WindTile panels={panels} placeId={placeId} />
-    <SunMoonTile panels={panels} placeId={placeId} />
-    <HourlyTile panels={panels} placeId={placeId} />
-    <DailyTile panels={panels} placeId={placeId} />
+    <Hero forecast={forecast} settings={settings} />
+    <UvTile forecast={forecast} settings={settings} />
+    <AqiTile forecast={forecast} settings={settings} />
+    <WindTile forecast={forecast} settings={settings} />
+    <SunMoonTile forecast={forecast} settings={settings} />
+    <HourlyTile forecast={forecast} settings={settings} />
+    <DailyTile forecast={forecast} settings={settings} />
   </div>
 </section>
