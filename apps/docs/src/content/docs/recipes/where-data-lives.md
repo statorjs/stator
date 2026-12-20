@@ -74,6 +74,16 @@ states: {
 
 Even here, be deliberate: `ctx.rows` is now working state the UI renders, so it *should* live in context — but scope it to what the view needs (a page of results), not the whole table.
 
+## Records the app is told about: a collection
+
+Some reactive data is not working state either. A forecast, a device's status, a row another system owns: the UI re-renders against it, and yet no machine decides it. The app is told, and cannot refuse.
+
+Copying such records into a machine's context makes the machine a cache. Every unrelated event clones them, and every page that shows one record re-runs when any of them changes. A [keyed collection](/guides/collections/) is their home: server code writes a record under a key, and a page that reads that key is patched when it changes.
+
+The test is one question. **Can this app refuse the change?** If it can, the state is a workflow and belongs in a machine. If it cannot, it is a record and belongs in a collection.
+
+A collection is held in memory, so it is for what the server can load again: the live edge of a dataset, not the dataset. The catalog stays in storage.
+
 ## Writing data: effects write
 
 Reads come from storage synchronously. Writes go **out** through an effect — the one place a machine is allowed to touch the outside world. A transition effect is the command role (at-most-once), which is exactly where an external write belongs:
@@ -101,6 +111,12 @@ Read-in-load, write-in-command: the `entry` effect fetches, the transition `effe
 - a form draft in flight
 - a workflow's phase (`idle` / `saving` / `failed`) and its small result
 - a *page* of results a view is currently showing
+
+**Belongs in a collection** (reactive, learned from outside, reloadable):
+
+- a forecast, a price, a device's status
+- the current rows of a feed another system owns
+- anything a `boot.ts` source or a webhook keeps up to date
 
 **Belongs in storage** (reference data, unbounded, or heavy):
 
