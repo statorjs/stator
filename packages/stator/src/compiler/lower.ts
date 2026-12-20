@@ -3,7 +3,7 @@ import { escapeAttribute } from '../template/parser.ts'
 import { isVoidElement } from '../template/void-elements.ts'
 import { elementMarker, ISLAND_MARKER_ATTR, slotMarker } from '../wire/island-markers.ts'
 import { type ClientDirective, inferDeps } from './client-script.ts'
-import { CompileError, type DiagnosticLocation, locAt } from './diagnostics.ts'
+import { CompileError, type DiagnosticLocation, locAt, parseDiagnosticsOf } from './diagnostics.ts'
 import { mark, splice, stripMarks } from './source-map.ts'
 
 export { CompileError } from './diagnostics.ts'
@@ -298,6 +298,25 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   }
   find(sf)
   if (!fragment) throw new CompileError('stator: could not parse template body as JSX')
+
+  // The parser recovers from a syntax error and still returns a tree, and
+  // lowering that tree gives markup nobody wrote: a comment printed as text,
+  // an element closed in the wrong place. The first error is reported where
+  // it is, since the ones after it are usually its consequences.
+  const syntax = parseDiagnosticsOf(sf)[0]
+  if (syntax) {
+    const htmlComment =
+      wrapped.startsWith('<!--', syntax.start) || wrapped.startsWith('!--', syntax.start)
+    const reason = htmlComment
+      ? 'an HTML comment is not valid in a template. Write {/* … */} for a comment that is left out of the page.'
+      : ts.flattenDiagnosticMessageText(syntax.messageText, ' ')
+    throw new CompileError(
+      `stator: template syntax error: ${reason}`,
+      opts.source != null && opts.templateOffset != null
+        ? locAt(opts.source, sourceOffset(syntax.start), opts.file)
+        : undefined,
+    )
+  }
 
   // `Stator.*` markers are rewritten in the frontmatter only; the template has
   // no `Stator` binding, so any reference here would fail at render.
