@@ -1,5 +1,6 @@
 import type { AnyMachineDef, EffectInvocation, EventObject } from '../engine/index.ts'
 import { sendToApp } from './app-dispatch.ts'
+import { outsideDispatch } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import { CLAIMS_KEY } from './session.ts'
@@ -93,7 +94,7 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
   try {
     let completion: Awaited<ReturnType<EffectInvocation['run']>>
     try {
-      completion = await invocation.run(controller.signal)
+      completion = await outsideDispatch(() => invocation.run(controller.signal))
     } catch (err) {
       effectLog.error(
         { machine: machineName, effectId, err: String(err) },

@@ -1,4 +1,4 @@
-import type { ActionHelpers, AnyMachineDef } from '../engine/index.ts'
+import { type ActionHelpers, type AnyMachineDef, collectionPeersOf } from '../engine/index.ts'
 import { getDispatchContext } from './dispatch-context.ts'
 
 /**
@@ -12,9 +12,12 @@ import { getDispatchContext } from './dispatch-context.ts'
 export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
   return () => {
     const dc = getDispatchContext()
+    // A collection is the same in every session, so it needs no runtime.
+    const collections = collectionPeersOf(def)
     if (!dc) {
       const peers = new Proxy({} as Record<string, unknown>, {
         get(_t, prop) {
+          if (typeof prop === 'string' && Object.hasOwn(collections, prop)) return collections[prop]
           throw new Error(
             `stator: "${def.name}" accessed peers.${String(prop)} (helpers.peers, or its old ` +
               `name helpers.reads) outside an active dispatch — actions/guards that use peers ` +
@@ -25,7 +28,7 @@ export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
       })
       return { peers, reads: peers }
     }
-    const peers: Record<string, unknown> = {}
+    const peers: Record<string, unknown> = { ...collections }
     for (const r of def.peers) {
       const proxy = dc.runtime.proxyFor(r.name)
       if (!proxy) {

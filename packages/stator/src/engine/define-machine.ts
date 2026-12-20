@@ -2,13 +2,17 @@ import { isUnlisted, readEvents } from './events.ts'
 import type {
   AnyMachineDef,
   Capabilities,
+  CollectionSource,
+  CollectionSubscribeEntry,
   EffectSession,
   EmitDeclaration,
   EmitsConfig,
   EventObject,
   Lifecycle,
   MachineDef,
+  NamedPeers,
   OnMap,
+  Peer,
   PeersMap,
   Seed,
   SelectorMap,
@@ -21,20 +25,23 @@ export interface DefineMachineConfig<
   E extends EventObject,
   S extends string,
   Name extends string,
-  TReads extends readonly AnyMachineDef[],
+  TReads extends readonly Peer[],
   Sel extends SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
 > {
   name: Name
   lifecycle: L
-  /** Machines this one consults. Inferred as a tuple so `helpers.peers` is
-   *  typed per peer machine (keyed by name, selectors preserved). */
-  peers?: TReads
+  /** Machines and keyed collections this one consults. Inferred as a tuple so
+   *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
+   *  or a collection's read-only view). */
+  peers?: TReads & NamedPeers<TReads>
   /** @deprecated Renamed `peers` (same meaning). Removed in 4.0. Declaring
    *  both is an error. */
   reads?: TReads
-  subscribes?: SubscribeEntry[]
+  /** Emits of other machines, and changes to keyed collections, delivered to
+   *  this machine as events. */
+  subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
   /** The machine's events. Pass `events({ ... })`, a map of payload schemas
    *  keyed by event type: the event union is inferred from it, and a host
    *  validates with it where an event comes in from outside. `{} as MyEvents`
@@ -129,9 +136,9 @@ const carriedPeers = new WeakSet<object>()
  */
 function declaredPeers(
   name: string,
-  peers: readonly AnyMachineDef[] | undefined,
-  reads: readonly AnyMachineDef[] | undefined,
-): AnyMachineDef[] {
+  peers: readonly Peer[] | undefined,
+  reads: readonly Peer[] | undefined,
+): Peer[] {
   let declared = peers ?? reads ?? []
   if (peers !== undefined && reads !== undefined && peers !== reads) {
     if (carriedPeers.has(peers)) declared = reads
@@ -162,10 +169,16 @@ function hideAlias<T extends object>(def: T, key: keyof T & string): T {
  * client-side for exactly this reason). Secrets and cross-session emit are
  * future inputs to this function; they're noted as TODO, not silently ignored.
  */
-function computeCapabilities(reads: readonly AnyMachineDef[]): Capabilities {
+function computeCapabilities(
+  reads: readonly AnyMachineDef[],
+  collections: readonly CollectionSource[],
+): Capabilities {
   const reasons: string[] = []
   for (const r of reads) {
     reasons.push(`reads machine "${r.name}" (cross-machine reads resolve server-side only)`)
+  }
+  for (const c of collections) {
+    reasons.push(`reads collection "${c.name}" (a collection is held on the server)`)
   }
   // TODO(capability-pass): also flag secret access and cross-session emit.
   return { serverPinned: reasons.length > 0, reasons }
@@ -184,7 +197,7 @@ function requireDeclared(
     name: string
     states: Record<string, { on?: object; after?: Array<{ send: { type: string } }> }>
     on?: object
-    subscribes?: SubscribeEntry[]
+    subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
     serverOnly?: readonly string[]
   },
   declared: Record<string, unknown>,
@@ -195,6 +208,8 @@ function requireDeclared(
     for (const timer of state.after ?? []) named.add(timer.send.type)
   }
   for (const s of config.subscribes ?? []) {
+    // A function names its event when it runs, which is too late to check here.
+    if (typeof s.dispatch === 'function') continue
     named.add(typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type)
   }
   for (const type of config.serverOnly ?? []) named.add(type)
@@ -208,19 +223,73 @@ function requireDeclared(
   }
 }
 
+/** Whether a peer or a subscription's source is a keyed collection, told by
+ *  shape. */
+function isCollectionSource(value: unknown): value is CollectionSource {
+  const v = value as { __isStatorMachine?: unknown; subscribe?: unknown } | null | undefined
+  return v != null && v.__isStatorMachine !== true && typeof v.subscribe === 'function'
+}
+
+/** Whether a subscription's source is a keyed collection. A source that is
+ *  missing altogether is left with the machine entries, where the store
+ *  explains it as the circular import it usually is. */
+function fromCollection(
+  entry: SubscribeEntry | CollectionSubscribeEntry,
+): entry is CollectionSubscribeEntry {
+  return isCollectionSource(entry.from)
+}
+
+function collectionSubscribes(
+  machine: string,
+  entries: Array<SubscribeEntry | CollectionSubscribeEntry>,
+): CollectionSubscribeEntry[] {
+  const out = entries.filter(fromCollection)
+  for (const entry of out) {
+    if ('event' in entry && entry.event !== undefined) {
+      throw new Error(
+        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" with an ` +
+          '`event`. A collection has no emits to name: drop `event`, and the machine is ' +
+          'delivered the keys that changed.',
+      )
+    }
+    if (typeof entry.dispatch !== 'string' && typeof entry.dispatch !== 'function') {
+      throw new Error(
+        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" — ` +
+          '`dispatch` is an event type, or a function from the change to an event or null.',
+      )
+    }
+  }
+  return out
+}
+
 export function defineMachine<
   C extends object,
   E extends EventObject = EventObject,
   S extends string = string,
   Name extends string = string,
-  const TReads extends readonly AnyMachineDef[] = readonly [],
+  const TReads extends readonly Peer[] = readonly [],
   Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc>,
 ): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
-  const reads = declaredPeers(config.name, config.peers, config.reads)
+  const declared = declaredPeers(config.name, config.peers, config.reads)
+  const collectionPeers = declared.filter(isCollectionSource)
+  // The def's own array, which a spread def carries back in: narrowed in
+  // place so it stays the array `declaredPeers` knows.
+  const reads = declared as AnyMachineDef[]
+  for (let i = reads.length - 1; i >= 0; i--) {
+    if (isCollectionSource(reads[i])) reads.splice(i, 1)
+  }
+  for (const c of collectionPeers) {
+    if (reads.some((r) => r.name === c.name)) {
+      throw new Error(
+        `stator: machine "${config.name}" has a machine and a collection both named ` +
+          `"${c.name}" in peers. They would share one key under \`peers\`: rename one.`,
+      )
+    }
+  }
   if (config.persist && config.lifecycle === 'session') {
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
@@ -247,13 +316,15 @@ export function defineMachine<
     persist: config.persist ?? false,
     peers: reads,
     reads,
-    subscribes: config.subscribes ?? [],
+    collectionPeers,
+    subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
+    collectionSubscribes: collectionSubscribes(config.name, config.subscribes ?? []),
     serverOnly,
     ...(events ? { events } : {}),
     ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
     emits: normalizeEmits<C, E>(config.emits),
     selectors: (config.selectors ?? {}) as Sel,
-    capabilities: computeCapabilities(reads),
+    capabilities: computeCapabilities(reads, collectionPeers),
     initial: config.initial,
     states: config.states as Record<string, StateNode<C, E, S>>,
     on: config.on as OnMap<C, E, S> | undefined,

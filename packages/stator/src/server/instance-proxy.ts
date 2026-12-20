@@ -1,4 +1,10 @@
-import type { ActionHelpers, AnyActor, AnyMachineDef, MachineDef } from '../engine/index.ts'
+import {
+  type ActionHelpers,
+  type AnyActor,
+  type AnyMachineDef,
+  collectionPeersOf,
+  type MachineDef,
+} from '../engine/index.ts'
 import type { InstanceOf } from '../template/types.ts'
 import {
   createEventDescriptor,
@@ -33,8 +39,10 @@ export function createInstanceProxy<TDef extends MachineDef>(
   // peer-aware selectors recurse naturally. (A cycle between selectors is an
   // author error and shows up as a stack overflow.) One proxy serves both
   // `peers` and its old name `reads`.
+  const collections = collectionPeersOf(def)
   const peers = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
+      if (Object.hasOwn(collections, prop)) return collections[prop]
       const sibling = resolveRead?.(prop)
       if (sibling === undefined) {
         throw new Error(

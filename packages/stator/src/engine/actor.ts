@@ -1,3 +1,4 @@
+import { collectionPeersOf } from './collection-peer.ts'
 import type {
   ActionHelpers,
   EffectInvocation,
@@ -136,9 +137,11 @@ function newEffectId(): string {
  *  (e.g. a client actor, or a direct unit-test send). A machine that ignores
  *  peers keeps working; one that dereferences them gets a clear error. One
  *  proxy serves both keys. */
-function throwingHelpers(machineName: string): ActionHelpers {
+function throwingHelpers(machineName: string, collections: Record<string, unknown>): ActionHelpers {
   const peers = new Proxy({} as Record<string, unknown>, {
     get(_t, prop) {
+      // A collection is the same wherever it is read, so it needs no resolver.
+      if (typeof prop === 'string' && Object.hasOwn(collections, prop)) return collections[prop]
       throw new Error(
         `stator: "${machineName}" accessed peers.${String(prop)} (helpers.peers, or its old ` +
           `name helpers.reads) with no peers resolver — actions/guards that use peers must ` +
@@ -171,7 +174,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
 
   const helpers = (): ActionHelpers => {
     const resolved = opts.resolveHelpers?.()
-    return resolved ? mirrorHelpers(resolved) : throwingHelpers(def.name)
+    return resolved ? mirrorHelpers(resolved) : throwingHelpers(def.name, collectionPeersOf(def))
   }
 
   let commits = 0

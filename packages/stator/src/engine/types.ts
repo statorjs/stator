@@ -334,6 +334,50 @@ export interface SubscribeEntry {
   dispatch: string | { type: string; [k: string]: unknown }
 }
 
+/** What a keyed collection announces: the keys written and the keys removed
+ *  since it last announced, and whether its `ready` or `stale` changed. */
+export interface CollectionKeys {
+  readonly changed: readonly string[]
+  readonly removed: readonly string[]
+  readonly status: boolean
+}
+
+/** A keyed collection as a machine's subscription source or peer. The engine
+ *  knows it by shape and imports nothing: a `collection()` is one. */
+export interface CollectionSource<V = any, Name extends string = string> {
+  readonly name: Name
+  readonly ready: boolean
+  readonly stale: boolean
+  get(key: string): V | undefined
+  keys(): string[]
+  subscribe(listener: (change: CollectionKeys) => void): () => void
+}
+
+/** A collection as a guard, an action or a selector sees it under `peers`:
+ *  its records and its status, and no way to write. */
+export interface CollectionPeer<V> {
+  get(key: string): V | undefined
+  keys(): string[]
+  readonly ready: boolean
+  readonly stale: boolean
+}
+
+/** What `peers:` takes: a machine, or a keyed collection. */
+export type Peer = AnyMachineDef | CollectionSource
+
+/**
+ * A subscription to a keyed collection: `{ from: robots, dispatch: 'ROBOTS_CHANGED' }`.
+ * A collection has no emits, so there is no `event` to name. A string
+ * `dispatch` delivers `{ type, changed, removed }`, each a list of keys. A
+ * function maps what was announced to the event to deliver, or to `null` to
+ * deliver nothing. It is pure.
+ */
+export interface CollectionSubscribeEntry {
+  from: CollectionSource
+  dispatch: string | ((change: CollectionKeys) => EventObject | null)
+  event?: never
+}
+
 export interface MachineDef<
   C = any,
   E extends EventObject = any,
@@ -353,7 +397,13 @@ export interface MachineDef<
   /** The same array as `peers`, under its old name. The field the server
    *  reads until 4.0; prefer `peers` in new code. */
   reads: AnyMachineDef[]
+  /** The keyed collections declared in `peers:`, kept apart so `peers` stays
+   *  machines only. Normalized to `[]`. */
+  collectionPeers: CollectionSource[]
   subscribes: SubscribeEntry[]
+  /** The entries of `subscribes:` whose source is a keyed collection, kept
+   *  apart so `subscribes` stays machine to machine. Normalized to `[]`. */
+  collectionSubscribes: CollectionSubscribeEntry[]
   /** Event types no client may dispatch to `/__events` (server-generated only:
    *  effect completions, timers, cross-machine internals). Normalized to `[]`.
    *  Enforced with a 403 in production; the chart handles them normally. */
@@ -404,10 +454,40 @@ export type InstanceOf<TDef extends AnyMachineDef> =
     ? { readonly [K in keyof Sel]: ReturnType<Sel[K]> }
     : never
 
-/** Build the typed `helpers.peers` map from a tuple of peer machines: keyed
- *  by each machine's literal `name`, valued by its instance type. */
-export type PeersMap<TPeers extends readonly AnyMachineDef[]> = {
-  [M in TPeers[number] as M['name']]: InstanceOf<M>
+/** Build the typed `helpers.peers` map from a tuple of peers: keyed by each
+ *  one's literal `name`, valued by a machine's instance type or a collection's
+ *  read-only view. */
+export type PeersMap<TPeers extends readonly Peer[]> = {
+  [P in TPeers[number] as PeerName<P>]: P extends AnyMachineDef
+    ? InstanceOf<P>
+    : P extends CollectionSource<infer V>
+      ? CollectionPeer<V>
+      : never
+}
+
+/** A collection is keyed by its name only when the name is known as a literal:
+ *  `collection<Robot, 'robots'>({ name: 'robots' })`. */
+type PeerName<P> = P extends AnyMachineDef
+  ? P['name']
+  : P extends CollectionSource
+    ? string extends P['name']
+      ? never
+      : P['name']
+    : never
+
+/**
+ * The `peers:` tuple as it must be written. A collection whose name is not a
+ * literal type cannot be keyed under `peers`, and its place in the tuple
+ * becomes the message that says how to fix it.
+ */
+export type NamedPeers<TPeers extends readonly Peer[]> = {
+  [K in keyof TPeers]: TPeers[K] extends AnyMachineDef
+    ? TPeers[K]
+    : TPeers[K] extends CollectionSource
+      ? string extends TPeers[K]['name']
+        ? "A collection in peers needs its name as a type: collection<Robot, 'robots'>({ name: 'robots' })"
+        : TPeers[K]
+      : TPeers[K]
 }
 
 /** @deprecated Renamed `PeersMap`. Removed in 4.0. */
