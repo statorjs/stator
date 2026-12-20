@@ -25,6 +25,8 @@ export interface ReadResult<T = unknown> {
   readonly [READ_RESULT]: true
   slotId: SlotId
   machineName: string
+  /** Every source's id, on a read of several sources. */
+  dependsOn?: readonly string[] | undefined
   selector: ErasedSelector
   /** The machine proxy this read was bound against. Re-evaluating
    *  `selector(instance)` always returns fresh state because the proxy
@@ -36,6 +38,14 @@ export interface ReadResult<T = unknown> {
 export function isReadResult(v: unknown): v is ReadResult {
   return hasBrand(v, READ_RESULT)
 }
+
+/** What a selector is given for one source of a read of several. */
+export type SourceValue<TSource> =
+  TSource extends Entry<infer T>
+    ? T
+    : TSource extends Collection<infer V>
+      ? CollectionView<V>
+      : TSource
 
 export function read<TDef extends AnyMachineDef, TResult>(
   instance: InstanceOf<TDef>,
@@ -60,6 +70,16 @@ export function read<T, TResult>(
 export function read<V, TResult>(
   collection: Collection<V>,
   selector: (view: CollectionView<V>) => TResult,
+): ReadResult<TResult>
+/**
+ * Several sources in one read: `read([forecasts.entry(id), settings], (f, s) =>
+ * windVM(f, s.units))`. Machines, entries and collections are taken together,
+ * and the selector is given one argument per source, each as a read of that
+ * source alone would give it. The read is run again when any of them changes.
+ */
+export function read<const TSources extends readonly unknown[], TResult>(
+  sources: TSources,
+  selector: (...values: { [K in keyof TSources]: SourceValue<TSources[K]> }) => TResult,
 ): ReadResult<TResult>
 /**
  * Live field of an `each` row — `read(item, (i) => i.field)`. `read()` is the
@@ -88,6 +108,7 @@ export function read(
   selector: (instance: any) => unknown,
 ): ReadResult {
   const state = requireCurrentRenderState()
+  if (Array.isArray(instance)) return readSeveral(state, instance, selector)
   if (isEntry(instance)) {
     return readSource(state, { collection: collectionOf(instance), key: instance.key }, selector)
   }
@@ -138,6 +159,55 @@ export function readSource(
     selector: selector as ErasedSelector,
     instance: ref.collection,
     value: selector(sourceValue(ref)),
+  }
+}
+
+/** A read of several sources. The binding is indexed under every one of them,
+ *  and its selector resolves them all at each run, so it is the same run
+ *  whichever source changed. */
+function readSeveral(
+  state: ReturnType<typeof requireCurrentRenderState>,
+  sources: readonly unknown[],
+  // biome-ignore lint/suspicious/noExplicitAny: erased — one argument per source
+  selector: (...values: any[]) => unknown,
+): ReadResult {
+  if (sources.length === 0) {
+    throw new Error('stator: read([…]) needs at least one source')
+  }
+  const ids: string[] = []
+  const values: Array<() => unknown> = []
+  sources.forEach((source, i) => {
+    if (isEntry(source)) {
+      const ref = { collection: collectionOf(source), key: source.key }
+      ids.push(bindSource(state, ref))
+      values.push(() => sourceValue(ref))
+      return
+    }
+    if (isCollection(source)) {
+      ids.push(bindSource(state, { collection: source }))
+      values.push(() => viewOf(source))
+      return
+    }
+    const def =
+      typeof source === 'object' && source !== null ? defForProxy(source as object) : undefined
+    if (!def) {
+      throw new Error(
+        `stator: read([…]) source ${i} is not a machine, a collection or a collection entry`,
+      )
+    }
+    ids.push(def.name)
+    // The current proxy under a fan-out recompute, as for a read of one machine.
+    values.push(() => state.currentRuntime?.proxyFor(def.name) ?? source)
+  })
+  const all = (): unknown => selector(...values.map((value) => value()))
+  return {
+    [READ_RESULT]: true,
+    slotId: allocSlotId(state),
+    machineName: ids[0]!,
+    dependsOn: [...new Set(ids)],
+    selector: all,
+    instance: sources[0],
+    value: all(),
   }
 }
 

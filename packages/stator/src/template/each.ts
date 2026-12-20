@@ -148,12 +148,14 @@ export function each<T>(
   let array: T[]
   let slotId: SlotId
   let machineName: string | null = null
+  let dependsOn: readonly string[] | undefined
   let selector: ErasedSelector | null = null
 
   if (isReadResult(items)) {
     array = items.value as T[]
     slotId = items.slotId
     machineName = items.machineName
+    dependsOn = items.dependsOn
     selector = items.selector
   } else {
     array = [...items]
@@ -170,6 +172,7 @@ export function each<T>(
       registerBinding(state, {
         slotId,
         machineName,
+        dependsOn,
         selector,
         lastValue: array,
         kind: 'list-keyed',
@@ -186,6 +189,7 @@ export function each<T>(
       registerBinding(state, {
         slotId,
         machineName,
+        dependsOn,
         selector,
         lastValue: array,
         kind: 'list',
@@ -258,10 +262,13 @@ export function renderListBody<T>(
  * coerced, anything else is an error. Duplicates are an error — two rows with
  * the same key is a data bug, not behavior to be polite about.
  */
-/** Whether a read is of a collection as a whole, not of a machine or one key. */
+/** Whether a read is of a collection as a whole, alone or among several
+ *  sources, and not only of machines and single keys. */
 function isWholeCollection(state: RenderState, r: ReadResult): boolean {
-  const source = state.sources.get(r.machineName)
-  return source !== undefined && source.key === undefined
+  return (r.dependsOn ?? [r.machineName]).some((id) => {
+    const source = state.sources.get(id)
+    return source !== undefined && source.key === undefined
+  })
 }
 
 /** The entries of the members a selector returned. Anything else in the list

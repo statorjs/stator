@@ -94,6 +94,7 @@ export function when<T>(cond: T | ReadResult<T>, fn: () => HtmlFragment): Branch
     registerBinding(state, {
       slotId,
       machineName,
+      dependsOn: isReadResult(cond) ? cond.dependsOn : undefined,
       selector,
       lastValue: value,
       kind: 'branch',
@@ -154,6 +155,7 @@ export function match<TKey extends string>(
     registerBinding(state, {
       slotId,
       machineName,
+      dependsOn: isReadResult(key) ? key.dependsOn : undefined,
       selector,
       lastValue: value,
       kind: 'branch',

@@ -22,6 +22,11 @@ export type ErasedItemRenderer = (item: any, index: number) => HtmlFragment
 interface BindingBase {
   slotId: SlotId
   machineName: MachineName
+  /** Every machine name and collection source id the binding is indexed
+   *  under, when it reads more than one. Its selector then resolves all of its
+   *  sources itself and ignores the argument it is given. Absent on a binding
+   *  with the one source named by `machineName`. */
+  dependsOn?: readonly string[] | undefined
   selector: ErasedSelector
   lastValue: unknown
 }
@@ -327,12 +332,14 @@ export function registerBinding(state: RenderState, binding: Binding): void {
     )
   }
   state.bindings.set(binding.slotId, binding)
-  let slotIds = state.byMachine.get(binding.machineName)
-  if (!slotIds) {
-    slotIds = new Set()
-    state.byMachine.set(binding.machineName, slotIds)
+  for (const name of binding.dependsOn ?? [binding.machineName]) {
+    let slotIds = state.byMachine.get(name)
+    if (!slotIds) {
+      slotIds = new Set()
+      state.byMachine.set(name, slotIds)
+    }
+    slotIds.add(binding.slotId)
   }
-  slotIds.add(binding.slotId)
 }
 
 /**
@@ -350,12 +357,13 @@ export function unregisterBindingsForScope(state: RenderState, scopePrefix: stri
   for (const slotId of toRemove) {
     const b = state.bindings.get(slotId)!
     state.bindings.delete(slotId)
-    const slotIds = state.byMachine.get(b.machineName)
-    if (slotIds) {
+    for (const name of b.dependsOn ?? [b.machineName]) {
+      const slotIds = state.byMachine.get(name)
+      if (!slotIds) continue
       slotIds.delete(slotId)
       if (slotIds.size === 0) {
-        state.byMachine.delete(b.machineName)
-        state.sources.delete(b.machineName)
+        state.byMachine.delete(name)
+        state.sources.delete(name)
       }
     }
   }

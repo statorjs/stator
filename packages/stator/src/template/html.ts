@@ -157,6 +157,7 @@ function handleRead(
     registerBinding(state, {
       slotId: r.slotId,
       machineName: r.machineName,
+      dependsOn: r.dependsOn,
       selector: r.selector,
       lastValue: r.value,
       kind: 'text',
@@ -178,6 +179,7 @@ function handleRead(
     registerBinding(state, {
       slotId: r.slotId,
       machineName: r.machineName,
+      dependsOn: r.dependsOn,
       selector: r.selector,
       lastValue: r.value,
       kind: 'attr',
