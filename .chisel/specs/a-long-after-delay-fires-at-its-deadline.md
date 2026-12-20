@@ -1,8 +1,8 @@
 ---
 title: 'A long after delay fires at its deadline'
-status: ready
+status: shipped
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-20
 area: server
 ---
 

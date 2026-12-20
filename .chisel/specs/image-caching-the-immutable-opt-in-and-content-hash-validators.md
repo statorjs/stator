@@ -1,8 +1,8 @@
 ---
 title: 'Image caching: the immutable opt-in and content-hash validators'
-status: draft
+status: shipped
 created: 2026-08-30
-updated: 2026-08-30
+updated: 2026-12-20
 area: server
 ---
 

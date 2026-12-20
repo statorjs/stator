@@ -1,8 +1,8 @@
 ---
 title: A body schema on command routes
-status: draft
+status: shipped
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 area: server
 ---
 

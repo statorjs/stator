@@ -1,8 +1,8 @@
 ---
 title: 'A build-mismatch reload is guarded against a stale cache'
-status: ready
+status: shipped
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-20
 area: client
 ---
 

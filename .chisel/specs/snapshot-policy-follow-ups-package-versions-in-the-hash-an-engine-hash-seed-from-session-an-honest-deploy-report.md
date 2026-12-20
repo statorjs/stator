@@ -1,8 +1,8 @@
 ---
 title: 'Snapshot policy follow-ups: package versions in the hash, an engine hash, seed from session, an honest deploy report'
-status: draft
+status: shipped
 created: 2026-11-04
-updated: 2026-11-04
+updated: 2026-12-20
 area: engine
 ---
 

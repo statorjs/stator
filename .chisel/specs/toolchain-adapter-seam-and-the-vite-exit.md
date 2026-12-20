@@ -1,8 +1,8 @@
 ---
 title: Toolchain adapter seam and the Vite exit
-status: draft
+status: shipped
 created: 2026-08-15
-updated: 2026-08-23
+updated: 2026-12-20
 area: tooling
 ---
 

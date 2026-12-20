@@ -1,8 +1,8 @@
 ---
 title: Session identity and auth primitives
-status: draft
+status: shipped
 created: 2026-08-16
-updated: 2026-08-16
+updated: 2026-12-20
 area: runtime
 ---
 

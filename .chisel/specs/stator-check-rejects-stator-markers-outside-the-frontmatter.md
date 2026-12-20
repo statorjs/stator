@@ -1,8 +1,8 @@
 ---
 title: stator check rejects Stator markers outside the frontmatter
-status: draft
+status: shipped
 created: 2026-11-15
-updated: 2026-11-15
+updated: 2026-12-20
 area: compiler
 ---
 
