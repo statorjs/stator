@@ -338,28 +338,29 @@ export function createActor<C extends object, E extends EventObject, S extends s
       // candidate that passes drops whatever an earlier one recorded.
       if (!config) return refusal ? { committed: false, refusal } : { committed: false }
 
-      commits += 1 // a transition matched and fired — the event was HANDLED
-
+      // Everything that can throw from the machine's own code runs before
+      // anything is committed: the action on a draft, then the emit payloads
+      // against that draft. A throw here leaves the actor exactly as it was.
+      let next = context
       if (config.do) {
         const draft = structuredClone(context) as C
         config.do(draft, event as never, h)
-        context = draft
+        next = draft
       }
 
-      if (config.to) value = [config.to]
-
-      // Emits fire after the action commits, so payload selectors see
-      // post-mutation context.
+      const emitted: EmittedEvent[] = []
       if (config.emit) {
         const names = Array.isArray(config.emit) ? config.emit : [config.emit]
         for (const name of names) {
           const decl = own(def.emits, name)
-          const payload = decl?.payload ? decl.payload(context, event as never) : {}
-          const emitted = { type: name, ...payload }
-          const listeners = emitListeners.get(name)
-          if (listeners) for (const fn of listeners) fn(emitted)
+          const payload = decl?.payload ? decl.payload(next, event as never) : {}
+          emitted.push({ type: name, ...payload })
         }
       }
+
+      context = next
+      if (config.to) value = [config.to]
+      commits += 1 // a transition matched and fired — the event was HANDLED
 
       // Effects surface after commit with commit-time snapshots (same clone
       // discipline as actions). The engine never awaits them — the host
@@ -413,6 +414,16 @@ export function createActor<C extends object, E extends EventObject, S extends s
       }
 
       notify()
+
+      // Emits are delivered last, once the transition has fully settled. A
+      // listener is other code: it may send to this same actor, which must
+      // find the new state entered, and it may throw, which must not leave
+      // the transition half done.
+      for (const out of emitted) {
+        const listeners = emitListeners.get(out.type)
+        if (listeners) for (const fn of listeners) fn(out)
+      }
+
       return { committed: true }
     },
 
