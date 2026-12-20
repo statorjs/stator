@@ -7,7 +7,7 @@
  * unlayered author styles beat every layer, so the app ALWAYS wins: the flash
  * can never override the page it is inspecting.
  *
- * Bundled into the inspector asset as text by `bundleInspector()`'s esbuild
+ * Bundled into the inspector asset as text by `bundleScript()`'s esbuild
  * `.css: 'text'` loader; there is no separate stylesheet request.
  */
 @layer stator-inspector {

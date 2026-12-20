@@ -245,4 +245,39 @@ describe('static caching headers', () => {
     assert.equal(asset.status, 200)
     assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable')
   })
+
+  it('serves the page runtime minified, with a content ETag that answers a 304', async () => {
+    const app = await boot()
+
+    const first = await app.fetch(new Request('http://localhost/static/client.js'))
+    assert.equal(first.status, 200)
+    assert.equal(first.headers.get('cache-control'), 'no-cache')
+    const etag = first.headers.get('etag')
+    assert.ok(etag)
+    assert.match(etag, /^"[0-9a-f]{16}"$/)
+    const body = await first.text()
+    // A minified bundle has no indented lines.
+    assert.ok(!/\n {2,}\S/.test(body))
+
+    const revalidated = await app.fetch(
+      new Request('http://localhost/static/client.js', { headers: { 'If-None-Match': etag } }),
+    )
+    assert.equal(revalidated.status, 304)
+    assert.equal(await revalidated.text(), '')
+    assert.equal(revalidated.headers.get('etag'), etag)
+    assert.equal(revalidated.headers.get('cache-control'), 'no-cache')
+
+    const weak = await app.fetch(
+      new Request('http://localhost/static/client.js', {
+        headers: { 'If-None-Match': `"other", W/${etag}` },
+      }),
+    )
+    assert.equal(weak.status, 304)
+
+    const stale = await app.fetch(
+      new Request('http://localhost/static/client.js', { headers: { 'If-None-Match': '"stale"' } }),
+    )
+    assert.equal(stale.status, 200)
+    assert.equal(await stale.text(), body)
+  })
 })

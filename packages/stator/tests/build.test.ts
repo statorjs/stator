@@ -106,6 +106,43 @@ describe('build: buildApp', () => {
     assert.ok(!(await readFile(assetPath, 'utf8')).includes('sourceMappingURL'))
   })
 
+  it("keeps the app's own static/assets files beside the island bundles", async () => {
+    assert.equal(result.islands, 1)
+    assert.equal(
+      await readFile(join(outDir, 'static/assets/notes.txt'), 'utf8'),
+      'the app put this here\n',
+    )
+  })
+
+  it("refuses an app file that holds an island bundle's name with other contents", {
+    timeout: 60_000,
+  }, async () => {
+    // A bundle's name is stable for one output directory, so build there once
+    // to learn it, then plant a file of that name in the app.
+    const secondOut = resolve(here, 'fixtures/.tmp-build-app-collide')
+    let squatter: string | undefined
+    try {
+      await buildApp({ root, outDir: secondOut })
+      const manifest = JSON.parse(
+        await readFile(join(secondOut, 'stator-manifest.json'), 'utf8'),
+      ) as { islands: Record<string, string> }
+      const name = manifest.islands['templates/stepper.stator']!.replace('/static/assets/', '')
+      squatter = join(root, 'static/assets', name)
+
+      // The same bytes are no conflict: the file is a copy of the bundle.
+      await writeFile(squatter, await readFile(join(secondOut, 'static/assets', name)))
+      await buildApp({ root, outDir: secondOut })
+
+      await writeFile(squatter, 'something else')
+      await assert.rejects(buildApp({ root, outDir: secondOut }), (err: Error) =>
+        err.message.includes(`static/assets/${name}`),
+      )
+    } finally {
+      if (squatter) await rm(squatter, { force: true })
+      await rm(secondOut, { recursive: true, force: true })
+    }
+  })
+
   it('stubs server-machine imports in the browser bundle', async () => {
     const manifest = JSON.parse(await readFile(join(outDir, 'stator-manifest.json'), 'utf8')) as {
       islands: Record<string, string>

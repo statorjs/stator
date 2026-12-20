@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -359,7 +360,10 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   const imagesInfo = config.images
     ? { widths: config.images.widths, aspectRatios: config.images.aspectRatios }
     : undefined
-  const clientJs = await bundleClient()
+  // `inspect` is the dev servers' flag: a dev session reads these scripts in
+  // the browser's debugger, production ships them small.
+  const minifyScripts = !config.inspect
+  const clientJs = await bundleScript('runtime', minifyScripts)
 
   // Request logger: one line per request with method, path, status, duration.
   // SSE endpoints stay open indefinitely; we log on entry, not on close.
@@ -480,21 +484,13 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
 
   const getMatchers = matchers // SSE/POST filter by `.GET` after matching
 
-  app.get('/static/client.js', (c) => {
-    c.header('Content-Type', 'application/javascript; charset=utf-8')
-    c.header('Cache-Control', 'no-cache')
-    return c.body(clientJs)
-  })
+  app.get('/static/client.js', (c) => serveScript(c, clientJs))
 
   // Dev inspector asset — served only when enabled (the dev server injects the
   // matching script tag). Bundled lazily on first build of the app.
   if (config.inspector) {
-    const inspectorJs = await bundleInspector()
-    app.get('/@stator/inspector.js', (c) => {
-      c.header('Content-Type', 'application/javascript; charset=utf-8')
-      c.header('Cache-Control', 'no-cache')
-      return c.body(inspectorJs)
-    })
+    const inspectorJs = await bundleScript('inspector', minifyScripts)
+    app.get('/@stator/inspector.js', (c) => serveScript(c, inspectorJs))
   }
 
   // Dev state inspection — cookie-scoped to the caller's own session (the
@@ -550,9 +546,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
 
         const inm = c.req.header('if-none-match')
         if (inm) {
-          if (inm.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
-            return c.body(null, 304)
-          }
+          if (etagMatches(inm, etag)) return c.body(null, 304)
         } else {
           const ims = Date.parse(c.req.header('if-modified-since') ?? '')
           // HTTP dates have second precision; compare mtime truncated to match.
@@ -1117,45 +1111,60 @@ async function readCapped(request: Request, maxBytes: number): Promise<string | 
   return text + decoder.decode()
 }
 
-let cachedClientJs: string | null = null
-
-async function bundleClient(): Promise<string> {
-  if (cachedClientJs) return cachedClientJs
-  const here = dirname(fileURLToPath(import.meta.url))
-  const entry = resolve(here, '../client/runtime.ts')
-  const result = await build({
-    entryPoints: [entry],
-    bundle: true,
-    format: 'iife',
-    target: 'es2020',
-    write: false,
-    minify: false,
-    logLevel: 'silent',
-  })
-  cachedClientJs = result.outputFiles[0]!.text
-  return cachedClientJs
+/** Does an `If-None-Match` header name this strong ETag? Weak comparison,
+ *  as revalidation asks for: a `W/` the client or a proxy added still matches. */
+function etagMatches(ifNoneMatch: string, etag: string): boolean {
+  return ifNoneMatch.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)
 }
 
-let cachedInspectorJs: string | null = null
+/** A framework script the server bundles at start, with its validator. */
+interface BundledScript {
+  body: string
+  etag: string
+}
 
-async function bundleInspector(): Promise<string> {
-  if (cachedInspectorJs) return cachedInspectorJs
-  const here = dirname(fileURLToPath(import.meta.url))
-  const entry = resolve(here, '../client/inspector.ts')
-  const result = await build({
-    entryPoints: [entry],
-    bundle: true,
-    format: 'iife',
-    target: 'es2020',
-    write: false,
-    minify: false,
-    // The inspector imports its CSS as a text string (bundled inline, no
-    // separate stylesheet request).
-    loader: { '.css': 'text' },
-    logLevel: 'silent',
-  })
-  cachedInspectorJs = result.outputFiles[0]!.text
-  return cachedInspectorJs
+const bundledScripts = new Map<string, Promise<BundledScript>>()
+
+/** Bundle `client/<name>.ts` as a classic script, once per process and form. */
+function bundleScript(name: 'runtime' | 'inspector', minify: boolean): Promise<BundledScript> {
+  const key = `${name}:${minify}`
+  let pending = bundledScripts.get(key)
+  if (!pending) {
+    pending = (async () => {
+      const here = dirname(fileURLToPath(import.meta.url))
+      const result = await build({
+        entryPoints: [resolve(here, `../client/${name}.ts`)],
+        bundle: true,
+        format: 'iife',
+        target: 'es2020',
+        write: false,
+        minify,
+        // The inspector imports its CSS as a text string (bundled inline, no
+        // separate stylesheet request).
+        loader: { '.css': 'text' },
+        logLevel: 'silent',
+      })
+      const body = result.outputFiles[0]!.text
+      return { body, etag: `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"` }
+    })()
+    bundledScripts.set(key, pending)
+  }
+  return pending
+}
+
+/**
+ * Serve a framework script. Its URL is stable across deploys, so the browser
+ * revalidates on every page load (`no-cache`) and a deploy is picked up at
+ * once. The ETag is the body's hash, which makes that revalidation a bodyless
+ * 304 until the script really changes.
+ */
+function serveScript(c: Context, script: BundledScript): Response {
+  c.header('Cache-Control', 'no-cache')
+  c.header('ETag', script.etag)
+  const inm = c.req.header('if-none-match')
+  if (inm && etagMatches(inm, script.etag)) return c.body(null, 304)
+  c.header('Content-Type', 'application/javascript; charset=utf-8')
+  return c.body(script.body)
 }
 
 /**

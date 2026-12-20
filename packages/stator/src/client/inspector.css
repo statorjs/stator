@@ -8,7 +8,7 @@
  * the shadow tree. The element flash decorates APP nodes and therefore lives
  * document-level instead — see inspector-flash.css.
  *
- * Bundled into the inspector asset as text by `bundleInspector()`'s esbuild
+ * Bundled into the inspector asset as text by `bundleScript()`'s esbuild
  * `.css: 'text'` loader; there is no separate stylesheet request.
  */
 :host {
