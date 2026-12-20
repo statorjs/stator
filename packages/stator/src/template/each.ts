@@ -1,4 +1,12 @@
-import { type Collection, type Entry, isCollection, isEntry } from '../collection/collection.ts'
+import {
+  type Collection,
+  type Entry,
+  entryOfMember,
+  isCollection,
+  isEntry,
+  isMember,
+  type Member,
+} from '../collection/collection.ts'
 import {
   allocSlotId,
   type ErasedItemRenderer,
@@ -94,6 +102,17 @@ export function each<V>(
   items: Collection<V>,
   fn: (entry: Entry<V>, index: number) => HtmlFragment,
 ): EachResult
+/**
+ * A row per member a selector over a collection returned, in the selector's
+ * order: `each(read(places, (c) => c.members.sort(byName)), (place) => …)`. The
+ * rows are entries, as for `each(collection, …)`, so a change to a record
+ * re-runs the reads on its row alone. The selector is run again on any change
+ * to the collection, to settle which rows there are and in what order.
+ */
+export function each<V>(
+  items: ReadResult<readonly Member<V>[]>,
+  fn: (entry: Entry<V>, index: number) => HtmlFragment,
+): EachResult
 export function each<T>(
   items: readonly T[] | ReadResult<readonly T[]>,
   fn: (item: T, index: number) => HtmlFragment,
@@ -111,6 +130,18 @@ export function each<T>(
     // The list binds the collection as a whole, for membership and order. Each
     // row's fields bind their own key.
     items = readSource(state, { collection: source }, entriesOf) as ReadResult<readonly T[]>
+    opts = { key: (entry) => (entry as Entry<unknown>).key }
+  } else if (isReadResult(source) && !opts?.key && isWholeCollection(state, source)) {
+    // A selector over a collection, with no `key`: its rows are members of the
+    // collection, and each becomes that record's entry. The selector is
+    // wrapped, so every later run is converted the same way.
+    const inner = source.selector
+    const toEntries: ErasedSelector = (collection) => memberEntries(inner(collection))
+    items = {
+      ...source,
+      selector: toEntries,
+      value: memberEntries(source.value),
+    } as unknown as ReadResult<readonly T[]>
     opts = { key: (entry) => (entry as Entry<unknown>).key }
   }
 
@@ -227,6 +258,33 @@ export function renderListBody<T>(
  * coerced, anything else is an error. Duplicates are an error — two rows with
  * the same key is a data bug, not behavior to be polite about.
  */
+/** Whether a read is of a collection as a whole, not of a machine or one key. */
+function isWholeCollection(state: RenderState, r: ReadResult): boolean {
+  const source = state.sources.get(r.machineName)
+  return source !== undefined && source.key === undefined
+}
+
+/** The entries of the members a selector returned. Anything else in the list
+ *  has no record to read by key, so the list needs a `key` of its own. */
+function memberEntries(list: unknown): Entry<unknown>[] {
+  if (!Array.isArray(list)) {
+    throw new Error(
+      'stator: each() over a read of a collection needs a list. The selector returned ' +
+        `${list === null ? 'null' : typeof list}.`,
+    )
+  }
+  return list.map((item, i) => {
+    if (!isMember(item)) {
+      throw new Error(
+        `stator: each() over a read of a collection got a row (${i}) that is not one of its ` +
+          'members. Return members from the selector (c.members, filtered or sorted) to give ' +
+          'rows that read their records, or pass { key } to render a list of your own objects.',
+      )
+    }
+    return entryOfMember(item)
+  })
+}
+
 export function coerceKeys(
   items: readonly unknown[],
   keyFn: ErasedKeyFn,

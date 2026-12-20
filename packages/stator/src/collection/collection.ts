@@ -38,6 +38,61 @@ export interface Entry<T> {
   readonly __value?: T
 }
 
+const MEMBER = Symbol.for('stator.collection.member')
+
+/**
+ * One record as a selector over the whole collection sees it: its key and its
+ * value. A selector that returns members, filtered or in another order, gives
+ * `each` rows that are those records' entries.
+ */
+export interface Member<V> {
+  readonly key: string
+  readonly value: V
+  /** @internal The collection the member belongs to. */
+  readonly [MEMBER]: Collection<unknown>
+}
+
+/** What a selector is given by `read(collection, selector)`. */
+export interface CollectionView<V> {
+  /** False until the first write or `markReady()`. Tells an empty collection
+   *  from one that has not loaded. */
+  readonly ready: boolean
+  /** True while the writer has said its records may be out of date. */
+  readonly stale: boolean
+  /** Every record, in the order first set. */
+  readonly members: readonly Member<V>[]
+}
+
+export function isMember(value: unknown): value is Member<unknown> {
+  return typeof value === 'object' && value !== null && MEMBER in value
+}
+
+/** @internal The entry of the record a member stands for. */
+export function entryOfMember(member: Member<unknown>): Entry<unknown> {
+  return member[MEMBER].entry(member.key)
+}
+
+/** @internal The view a selector over the whole collection is given. `members`
+ *  is built when it is first read: a selector that asks only whether the
+ *  collection is ready walks nothing. */
+export function viewOf<V>(collection: Collection<V>): CollectionView<V> {
+  let members: Member<V>[] | undefined
+  return {
+    ready: collection.ready,
+    stale: collection.stale,
+    get members() {
+      members ??= collection.keys().map((key) =>
+        Object.freeze({
+          key,
+          value: collection.get(key) as V,
+          [MEMBER]: collection as Collection<unknown>,
+        }),
+      )
+      return members
+    },
+  }
+}
+
 export interface Collection<V> {
   /** The name a binding and a machine's `peers` know this collection by. */
   readonly name: string
