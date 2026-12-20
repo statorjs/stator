@@ -1,5 +1,29 @@
 # @statorjs/stator
 
+## 3.3.1
+
+### Patch Changes
+
+- An `after` timer on a session machine's initial state fires. A machine that had only just been created was not saved unless something else committed it, and the timer's event is dropped for a machine the store does not hold, so the timer never moved the machine and every page load started the countdown again. A new session machine whose initial state declares `after` is now saved by the request that creates it. App machines were not affected. This release resets every session once, as any change to the engine does. ([#349](https://github.com/statorjs/stator/pull/349))
+- A page or data route GET no longer overwrites an event that committed while it was running. The first GET to load a session machine saves it when its initial state has an entry effect or an `after` timer, and it did so without the session lock, after its render. An event sent in that window committed and was then replaced by the GET's older copy of the machine. A GET now loads a session's machines and saves a new one as one step under the session lock, before it renders. The lock is not held while the page renders, so a slow render or a `defer` does not hold up the session's events, and a GET that reads no session machine still takes no lock and writes nothing. ([#349](https://github.com/statorjs/stator/pull/349))
+- An island in a keyed row survives the row being moved. A move takes the row out of the document and puts it straight back, which the island took as being removed and added: `setup()` ran a second time, listeners and bound text were duplicated, and its client machines were stopped and seeded again. An island now tears down only when it is still out of the document a microtask after it left, so a moved island keeps its wiring and its state. ([#351](https://github.com/statorjs/stator/pull/351))
+- A live page that shows only a machine whose selectors read another session machine is patched when that other machine changes. The page's connection kept the machine it did not bind as it was when the page connected, so the derived selector answered with the old value and no patch was sent until a reload. ([#350](https://github.com/statorjs/stator/pull/350))
+- The page runtime at `/static/client.js` is minified in production and carries an `ETag` of its content. A browser still revalidates it on every page load, so a deploy is picked up at once, but the answer is now a bodyless `304` instead of the whole script. The dev server keeps the script readable, and the inspector script is served the same way. ([#353](https://github.com/statorjs/stator/pull/353))
+- A send settles the transition before it delivers emits. The action and the emit payloads run first, against a draft, so a throw from either leaves the machine as it was and counts no commit. The new state is then entered, its timers armed and its effects scheduled, and only then are emit listeners called.
+
+  This fixes two faults. A listener that sent an event back to the same machine found it between states, and the outer send then re-entered the wrong state: the state value, the `after` timers and the pending entry effect disagreed. And a listener or payload that threw left an app machine in its new state with no entry effect and no timers, for the life of the process.
+
+  A subscribing machine now runs after the emitting machine's effects are scheduled, where it used to run before.
+
+  This release resets every session once, as any change to the engine does. ([#348](https://github.com/statorjs/stator/pull/348))
+
+- `stator build` keeps an app's own files under `static/assets/`. The build cleared that directory before writing island bundles into it, so an app with an island lost those files from `dist` and they answered 404 in production. They now sit beside the bundles. A file of the app's that holds the exact name of an emitted bundle with different contents fails the build with a message naming it. ([#353](https://github.com/statorjs/stator/pull/353))
+- A template that does not parse is a compile error. The compiler did not read the parser's own diagnostics, so an HTML comment, a closing tag with nothing open or an expression left unclosed compiled to markup nobody wrote: a comment printed on the page as text, an element closed in the wrong place. The first syntax error is now reported with its file, line and code frame.
+
+  A template is JSX, so a comment is written `{/* … */}`. An HTML comment `<!-- … -->` is named in the error with that fix.
+
+  The editor reports the same error as you type, since the language server runs the compiler for its diagnostics. ([#352](https://github.com/statorjs/stator/pull/352))
+
 ## 3.3.0
 
 ### Minor Changes
