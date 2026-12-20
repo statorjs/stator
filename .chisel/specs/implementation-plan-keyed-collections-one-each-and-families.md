@@ -206,6 +206,7 @@ Two lanes. Neither waits for the other.
 
 - The row of a live list held in one machine is a handle, read through `read`, and it crosses a component boundary.
 - A live list with no key, and a row field read directly, each get a `stator check` warning that names the replacement.
+- **To consider: a record chosen by other state.** An entry's key is fixed when its read is created, so "the record this machine points at" has no direct form. `examples/weather` shows the cost: the app bar's "updated" time reads the whole `forecasts` collection and scans its members for the active place, and so re-runs on every change to any forecast. Any page with a selected record will meet this. The existing answer, a `match` or keyed `each` around the read, does not fit a single value in place. Candidates to weigh in the 3.4 spec: an entry whose key is a read (`forecasts.entry(read(weather, (w) => w.activeId))`), or a key function in a read of several sources. Either must say what the binding listens to as the key moves.
 
 **Lane 2: families.**
 
