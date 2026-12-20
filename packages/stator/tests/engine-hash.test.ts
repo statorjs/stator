@@ -40,9 +40,12 @@ const BUNDLED = [
 // `validate-event.ts` is admission, like the HTTP layer: it decides whether a
 // machine is sent an event, and is no part of how the machine then runs.
 // `build/machines.ts` is the event-map rewrite the machine hash loads on demand.
+// `collection-delivery.ts` is where the store and the SSE layer each register
+// their half of a collection's listener. The sends themselves are the store's.
 const CUT = [
   'build/machines.ts',
   'engine/describe.ts',
+  'server/collection-delivery.ts',
   'server/logger.ts',
   'server/render-context.ts',
   'server/sse.ts',

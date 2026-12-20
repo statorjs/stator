@@ -31,6 +31,8 @@ export { createApp } from './create-app.ts'
 export { crossSiteGuard } from './csrf.ts'
 export type {
   ActionHelpers,
+  CollectionKeys,
+  CollectionSubscribeEntry,
   DefineMachineConfig,
   Lifecycle,
   MachineDef,

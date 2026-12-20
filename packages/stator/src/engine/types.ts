@@ -334,6 +334,36 @@ export interface SubscribeEntry {
   dispatch: string | { type: string; [k: string]: unknown }
 }
 
+/** What a keyed collection announces: the keys written and the keys removed
+ *  since it last announced, and whether its `ready` or `stale` changed. */
+export interface CollectionKeys {
+  readonly changed: readonly string[]
+  readonly removed: readonly string[]
+  readonly status: boolean
+}
+
+/** A keyed collection as a subscription's source. The engine knows it by
+ *  shape and imports nothing: a `collection()` is one. */
+export interface CollectionSource {
+  readonly name: string
+  readonly ready: boolean
+  keys(): string[]
+  subscribe(listener: (change: CollectionKeys) => void): () => void
+}
+
+/**
+ * A subscription to a keyed collection: `{ from: robots, dispatch: 'ROBOTS_CHANGED' }`.
+ * A collection has no emits, so there is no `event` to name. A string
+ * `dispatch` delivers `{ type, changed, removed }`, each a list of keys. A
+ * function maps what was announced to the event to deliver, or to `null` to
+ * deliver nothing. It is pure.
+ */
+export interface CollectionSubscribeEntry {
+  from: CollectionSource
+  dispatch: string | ((change: CollectionKeys) => EventObject | null)
+  event?: never
+}
+
 export interface MachineDef<
   C = any,
   E extends EventObject = any,
@@ -354,6 +384,9 @@ export interface MachineDef<
    *  reads until 4.0; prefer `peers` in new code. */
   reads: AnyMachineDef[]
   subscribes: SubscribeEntry[]
+  /** The entries of `subscribes:` whose source is a keyed collection, kept
+   *  apart so `subscribes` stays machine to machine. Normalized to `[]`. */
+  collectionSubscribes: CollectionSubscribeEntry[]
   /** Event types no client may dispatch to `/__events` (server-generated only:
    *  effect completions, timers, cross-machine internals). Normalized to `[]`.
    *  Enforced with a 403 in production; the chart handles them normally. */

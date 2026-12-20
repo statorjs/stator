@@ -36,6 +36,7 @@ export function eventsWithoutSchema(defs: readonly AnyMachineDef[]): MachineWith
       for (const timer of state.after) known.add(timer.send)
     }
     for (const s of described.subscribes) known.add(s.dispatch)
+    for (const s of described.collectionSubscribes) if (s.dispatch !== null) known.add(s.dispatch)
     for (const type of described.serverOnly) known.add(type)
     const declared = def.events
     const missing = [...known].filter((type) => !declared || !Object.hasOwn(declared, type)).sort()

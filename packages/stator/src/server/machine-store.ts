@@ -1,7 +1,9 @@
+import type { Collection, CollectionChange } from '../collection/collection.ts'
 import { createActor, type EffectInvocation, type Snapshot } from '../engine/index.ts'
 import { type AppStore, InMemoryAppStore } from './app-store.ts'
-import type { AnyMachineDef, SubscribeEvent } from './define-machine.ts'
-import { recordTouch } from './dispatch-context.ts'
+import { announceExisting, type MachineDelivery, setMachineHandler } from './collection-delivery.ts'
+import type { AnyMachineDef, CollectionSubscribeEntry, SubscribeEvent } from './define-machine.ts'
+import { recordTouch, withDispatchContext } from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
@@ -198,6 +200,15 @@ export class MachineStore {
 
   private validateSubscriptions(): void {
     for (const def of this.defs.values()) {
+      for (const sub of def.collectionSubscribes) {
+        if (def.lifecycle !== 'app') {
+          throw new Error(
+            `stator: session machine "${def.name}" subscribes to collection "${sub.from.name}". ` +
+              'A collection is the same for every visitor, so its changes are delivered to app ' +
+              'machines. Read the collection on the page, or subscribe from an app machine.',
+          )
+        }
+      }
       for (const sub of def.subscribes) {
         if (sub.from == null) {
           // The classic cause: a circular import between machine modules.
@@ -306,6 +317,101 @@ export class MachineStore {
       }
     }
     this.wireAppSubscriptions()
+    await this.wireCollectionSubscriptions()
+  }
+
+  /**
+   * Hand each subscribed collection the machines that listen to it, then tell
+   * those machines what the collection already holds. A machine built after
+   * the records arrived, as every machine is when dev rebuilds the store,
+   * would otherwise wait for the next change to learn of any of them.
+   */
+  private async wireCollectionSubscriptions(): Promise<void> {
+    const bySource = new Map<
+      Collection<unknown>,
+      Array<{ targetName: string; sub: CollectionSubscribeEntry }>
+    >()
+    for (const handle of this.appInstances.values()) {
+      for (const sub of handle.def.collectionSubscribes) {
+        const source = sub.from as Collection<unknown>
+        let list = bySource.get(source)
+        if (!list) {
+          list = []
+          bySource.set(source, list)
+        }
+        list.push({ targetName: handle.def.name, sub })
+      }
+    }
+    for (const [source, subscribers] of bySource) {
+      setMachineHandler(source, (change) =>
+        this.deliverCollectionChange(source, subscribers, change),
+      )
+      if (source.ready) await announceExisting(source)
+    }
+  }
+
+  /** Send one announced change to every machine subscribed to the collection.
+   *  The sends are synchronous. What they touched is persisted after. */
+  private deliverCollectionChange(
+    source: Collection<unknown>,
+    subscribers: ReadonlyArray<{ targetName: string; sub: CollectionSubscribeEntry }>,
+    change: CollectionChange,
+  ): MachineDelivery {
+    const touched = new Set<string>()
+    // No session is behind a collection's change: peers resolve among app
+    // machines, and a session machine named as one is not found.
+    const runtime = { proxyFor: (name: string) => this.appInstances.get(name)?.proxy }
+    withDispatchContext({ runtime, touched }, () => {
+      for (const { targetName, sub } of subscribers) {
+        const target = this.appInstances.get(targetName)
+        if (!target) continue
+        try {
+          const delivered =
+            typeof sub.dispatch === 'function'
+              ? sub.dispatch(change)
+              : { type: sub.dispatch, changed: [...change.changed], removed: [...change.removed] }
+          if (delivered === null) continue
+          if (typeof delivered !== 'object' || typeof delivered.type !== 'string') {
+            throw new Error(
+              `stator: machine "${targetName}" subscribes to collection "${source.name}" with a ` +
+                'dispatch function that returned neither an event nor null.',
+            )
+          }
+          this.appCascadeDepth += 1
+          this.appCascadeTrail.push(`${source.name} (collection) → ${targetName}`)
+          try {
+            if (this.appCascadeDepth > MAX_CASCADE_DEPTH) {
+              throw new Error(
+                `stator: emit cascade exceeded ${MAX_CASCADE_DEPTH} hops — ` +
+                  `subscription cycle? Last hops:\n  ${this.appCascadeTrail.slice(-6).join('\n  ')}`,
+              )
+            }
+            const before = target.actor.getCommitCount()
+            const result = target.actor.send(delivered as never)
+            if (target.actor.getCommitCount() !== before) recordTouch(targetName)
+            else if (result?.refusal) {
+              storeLog.debug(
+                { machine: targetName, event: delivered.type, code: result.refusal.code },
+                'subscriber refused a delivered event',
+              )
+            }
+          } finally {
+            this.appCascadeDepth -= 1
+            this.appCascadeTrail.pop()
+          }
+        } catch (err) {
+          // One subscriber's failure is its own: the others are still told.
+          storeLog.error(
+            { machine: targetName, collection: source.name, err: String(err) },
+            'delivering a collection change to a machine failed',
+          )
+        }
+      }
+    })
+    const settled = (async () => {
+      for (const name of touched) await this.persistAppMachine(name)
+    })()
+    return { touched, settled }
   }
 
   /** Load + validate a persisted app snapshot. Corrupt or unloadable state

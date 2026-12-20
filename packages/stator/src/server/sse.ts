@@ -1,5 +1,5 @@
-import type { Collection } from '../collection/collection.ts'
 import type { Patch } from '../wire/index.ts'
+import { setPageHandler, watchCollection } from './collection-delivery.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
 import { type RenderState, setCollectionBoundHook, sourceId } from './render-context.ts'
@@ -350,24 +350,27 @@ export function fanOutSources(ids: readonly string[]): void {
   sseLog.debug({ sources: ids.length, total: connections.size, enqueued }, 'fan-out (collection)')
 }
 
-/** Collections some page has bound, each listened to once. */
-const watchedCollections = new WeakSet<Collection<unknown>>()
-
-setCollectionBoundHook((collection) => {
-  if (watchedCollections.has(collection)) return
-  watchedCollections.add(collection)
-  collection.subscribe((change) => {
-    fanOutSources([
-      sourceId({ collection }),
-      ...change.changed.map((key) => sourceId({ collection, key })),
-      ...change.removed.map((key) => sourceId({ collection, key })),
-    ])
-  })
+// A collection is listened to from the first page that binds it. Its change
+// and the machines that moved because of it reach a page in one message.
+setCollectionBoundHook(watchCollection)
+setPageHandler(async (collection, change, touched) => {
+  const ids = change
+    ? [
+        sourceId({ collection }),
+        ...change.changed.map((key) => sourceId({ collection, key })),
+        ...change.removed.map((key) => sourceId({ collection, key })),
+      ]
+    : []
+  if (touched.size === 0) fanOutSources(ids)
+  else await fanOut(touched, undefined, ids)
 })
 
 export async function fanOut(
   touched: ReadonlySet<string>,
   source?: { sessionId?: string; originClientId?: string },
+  /** Collection source ids that changed with these machines, recomputed into
+   *  the same message. */
+  sourceIds: readonly string[] = [],
 ): Promise<{ originatorQueued: boolean }> {
   if (touched.size === 0 || connections.size === 0) return { originatorQueued: false }
 
@@ -407,12 +410,18 @@ export async function fanOut(
       }
       applicable.push(name)
     }
-    if (applicable.length === 0) {
+    const sources = sourceIds.filter((id) => conn.renderState.byMachine.has(id))
+    if (applicable.length === 0 && sources.length === 0) {
       skippedNoIntersect++
       continue
     }
 
+    // The collection as a whole comes first, so a new member's row is
+    // rendered at its current values before anything patches inside it.
     const patches: Patch[] = []
+    for (const id of sources) {
+      patches.push(...recompute(conn.renderState, id, conn.runtime))
+    }
     for (const name of applicable) {
       patches.push(...recompute(conn.renderState, name, conn.runtime))
     }

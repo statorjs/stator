@@ -2,6 +2,7 @@ import { isUnlisted, readEvents } from './events.ts'
 import type {
   AnyMachineDef,
   Capabilities,
+  CollectionSubscribeEntry,
   EffectSession,
   EmitDeclaration,
   EmitsConfig,
@@ -34,7 +35,9 @@ export interface DefineMachineConfig<
   /** @deprecated Renamed `peers` (same meaning). Removed in 4.0. Declaring
    *  both is an error. */
   reads?: TReads
-  subscribes?: SubscribeEntry[]
+  /** Emits of other machines, and changes to keyed collections, delivered to
+   *  this machine as events. */
+  subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
   /** The machine's events. Pass `events({ ... })`, a map of payload schemas
    *  keyed by event type: the event union is inferred from it, and a host
    *  validates with it where an event comes in from outside. `{} as MyEvents`
@@ -184,7 +187,7 @@ function requireDeclared(
     name: string
     states: Record<string, { on?: object; after?: Array<{ send: { type: string } }> }>
     on?: object
-    subscribes?: SubscribeEntry[]
+    subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
     serverOnly?: readonly string[]
   },
   declared: Record<string, unknown>,
@@ -195,6 +198,8 @@ function requireDeclared(
     for (const timer of state.after ?? []) named.add(timer.send.type)
   }
   for (const s of config.subscribes ?? []) {
+    // A function names its event when it runs, which is too late to check here.
+    if (typeof s.dispatch === 'function') continue
     named.add(typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type)
   }
   for (const type of config.serverOnly ?? []) named.add(type)
@@ -206,6 +211,39 @@ function requireDeclared(
         'Add each to the map (null for an event with no payload).',
     )
   }
+}
+
+/** Whether a subscription's source is a keyed collection. A source that is
+ *  missing altogether is left with the machine entries, where the store
+ *  explains it as the circular import it usually is. */
+function fromCollection(
+  entry: SubscribeEntry | CollectionSubscribeEntry,
+): entry is CollectionSubscribeEntry {
+  const from = entry.from as { __isStatorMachine?: unknown; subscribe?: unknown } | null | undefined
+  return from != null && from.__isStatorMachine !== true && typeof from.subscribe === 'function'
+}
+
+function collectionSubscribes(
+  machine: string,
+  entries: Array<SubscribeEntry | CollectionSubscribeEntry>,
+): CollectionSubscribeEntry[] {
+  const out = entries.filter(fromCollection)
+  for (const entry of out) {
+    if ('event' in entry && entry.event !== undefined) {
+      throw new Error(
+        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" with an ` +
+          '`event`. A collection has no emits to name: drop `event`, and the machine is ' +
+          'delivered the keys that changed.',
+      )
+    }
+    if (typeof entry.dispatch !== 'string' && typeof entry.dispatch !== 'function') {
+      throw new Error(
+        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" — ` +
+          '`dispatch` is an event type, or a function from the change to an event or null.',
+      )
+    }
+  }
+  return out
 }
 
 export function defineMachine<
@@ -247,7 +285,8 @@ export function defineMachine<
     persist: config.persist ?? false,
     peers: reads,
     reads,
-    subscribes: config.subscribes ?? [],
+    subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
+    collectionSubscribes: collectionSubscribes(config.name, config.subscribes ?? []),
     serverOnly,
     ...(events ? { events } : {}),
     ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
