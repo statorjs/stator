@@ -382,15 +382,29 @@ export async function fanOut(
     //   - DERIVED session machines (expansion only): every connection that
     //     binds them, any session, no rehydration — their own state didn't
     //     change; their selectors' dependencies did.
+    //   - a session machine touched in this connection's session that the
+    //     page does NOT bind still has to be rehydrated when the page binds
+    //     something derived from it: the derived selector reads it through
+    //     this runtime, which would otherwise answer from connect time.
     const applicable: string[] = []
+    const ownSession = source?.sessionId !== undefined && source.sessionId === conn.sessionId
+    const unboundSources: string[] = []
+    let bindsDerived = false
     for (const name of expandedTouched) {
-      if (!conn.renderState.byMachine.has(name)) continue
-      if (conn.runtime.lifecycleOf(name) === 'session' && !derived.has(name)) {
-        if (source?.sessionId === undefined || source.sessionId !== conn.sessionId) continue
+      const directSession = conn.runtime.lifecycleOf(name) === 'session' && !derived.has(name)
+      if (!conn.renderState.byMachine.has(name)) {
+        if (directSession && ownSession) unboundSources.push(name)
+        continue
+      }
+      if (directSession) {
+        if (!ownSession) continue
         await conn.runtime.rehydrate(name)
+      } else if (derived.has(name)) {
+        bindsDerived = true
       }
       applicable.push(name)
     }
+    if (bindsDerived) for (const name of unboundSources) await conn.runtime.rehydrate(name)
     const sources = sourceIds.filter((id) => conn.renderState.byMachine.has(id))
     if (applicable.length === 0 && sources.length === 0) {
       skippedNoIntersect++
