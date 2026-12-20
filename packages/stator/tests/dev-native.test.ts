@@ -217,6 +217,18 @@ describe('native dev server: .stator end to end, no Vite', () => {
     const asset = await get('/@stator/inspector.js')
     assert.equal(asset.status, 200)
     assert.ok((await asset.text()).includes('stator-inspector'))
+    const etag = asset.headers.get('etag')
+    assert.ok(etag)
+    assert.equal(
+      (await get('/@stator/inspector.js', { headers: { 'If-None-Match': etag } })).status,
+      304,
+    )
+  })
+
+  it('serves the page runtime readable in dev, still with a validator', async () => {
+    const runtime = await get('/static/client.js')
+    assert.ok(runtime.headers.get('etag'))
+    assert.ok(/\n {2,}\S/.test(await runtime.text()))
   })
 
   it('opens no second event-stream on a live page — dev signals ride /__sse', async () => {

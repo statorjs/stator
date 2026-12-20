@@ -26,7 +26,7 @@ Cookie: stator_sid=<sid>          ; optional, server sets if absent
 Response: HTML document containing:
 - Slot markers — `<span data-slot="<slot-id>">…</span>` for text positions and for `each`/`when`/`match` body containers.
 - Element identifiers — `data-stator-id="<element-id>"` on any element that owns an attribute binding or an event handler.
-- The client runtime bundled at `/static/client.js`.
+- The client runtime bundled at `/static/client.js`. It is served `Cache-Control: no-cache` with a strong `ETag` of its content, so each page load revalidates it and gets a bodyless `304` until a deploy changes the script.
 - `<meta name="stator-layout" content="<8 hex chars>">` when the page has root-scope bindings: a fingerprint of them (see "Layout handshake").
 - `<meta name="stator-pattern" content="<route pattern>">` when the page was rendered by a route other than the first one matching its path (see "Route pattern").
 
