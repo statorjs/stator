@@ -165,9 +165,10 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
       if (this.asked === 'no' || !outcome) return
       if (this.asked === 'sending') {
         // Not known yet whether the dispatch committed. Keep a finished
-        // outcome for `settle`. A `saving` after it means it belonged to a
-        // write before this one.
-        this.early = outcome.kind === 'saving' ? null : outcome
+        // outcome for `settle`. A `saving` seen after it does not cancel it:
+        // that is the dispatch's own answer being applied late, and the
+        // finished outcome is the newer of the two.
+        if (outcome.kind !== 'saving') this.early = outcome
         return
       }
       if (outcome.kind === 'saving') return
