@@ -32,6 +32,26 @@ describe('scanOffered: one module', () => {
     )
   })
 
+  it("reads a form's submit by its type, on either side of a conditional", () => {
+    assert.deepEqual(types("on('submit', desk.submit('REGISTER'))", 'server'), {
+      types: ['REGISTER'],
+      open: [],
+    })
+    assert.deepEqual(
+      types(
+        "on('submit', id ? desk.submit('UPDATE', { id }, { reset: false }) : desk.submit('REGISTER'))",
+        'server',
+      ).types,
+      ['UPDATE', 'REGISTER'],
+    )
+  })
+
+  it('a submit whose type is computed is open, and a submit() with no type is not a send', () => {
+    assert.deepEqual(types("on('submit', desk.submit(kind))", 'server').open, [1])
+    assert.deepEqual(types('form.submit()', 'server'), { types: [], open: [] })
+    assert.deepEqual(types("desk.submit('REGISTER')", 'client'), { types: [], open: [] })
+  })
+
   it('a computed type is open, with its line', () => {
     assert.deepEqual(types('const a = 1\ncart.send({ type: kind })\ncart.send(ev)', 'server'), {
       types: [],

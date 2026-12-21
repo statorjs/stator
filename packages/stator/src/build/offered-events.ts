@@ -16,9 +16,10 @@ import { isIslandShell, reachFrom } from './reachability.ts'
  * no UI sends: an effect's completion, a timer's event, another machine's
  * internals.
  *
- * Two shapes are read, both by their event `type` literal:
+ * Three shapes are read, each by its event `type` literal:
  *   - `machine.send({ type: 'ADD', … })` in a template or a fence (and in a
  *     hand-written `html` route);
+ *   - `machine.submit('ADD', …)` on a form's `on:submit`, the same way;
  *   - `dispatch(Machine, { type: 'ADD', … })` in an island's `<script>` or a
  *     module it imports.
  * An event whose type is computed cannot be listed. Such a call makes the
@@ -110,6 +111,15 @@ export function scanOffered(code: string, file: string, side: Side): Scan {
         callee.name.text === 'send' &&
         side !== 'client'
       ) {
+        record(n, n.arguments[0], side === 'server' || inOn)
+      } else if (
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === 'submit' &&
+        side !== 'client' &&
+        n.arguments.length > 0
+      ) {
+        // `machine.submit('REGISTER', …)`: the type is the first argument. A
+        // call with none is something else's `submit()`, a DOM form's.
         record(n, n.arguments[0], side === 'server' || inOn)
       }
     }
