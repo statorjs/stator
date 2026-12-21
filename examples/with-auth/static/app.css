@@ -65,3 +65,6 @@ code { background: var(--card); border: 1px solid var(--line); border-radius: 3p
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--harbor); outline-offset: 1px;
 }
+
+/* Where a form shows the refusal for one field. Empty ones are `hidden`. */
+.field-error { color: var(--buoy); font-size: 0.85rem; }

@@ -6,10 +6,20 @@ import type { HTMLAttributes } from '@statorjs/stator/template'
 // stacked `<label>text <input/></label>` shape (styled by the global `.card
 // label` + `input` rules); without one it renders a bare input for the board's
 // post form. `value={read(...)}` forwards as a live binding — spread carries it.
+//
+// A labelled field also carries the place its form shows a refusal for it:
+// `error:for` names the field, and the page runtime fills it when the route
+// the form posts to refuses that field.
 type Props = HTMLAttributes<'input'> & { label?: string }
 
 const { label, ...rest } = Stator.props<Props>()
+const field = typeof rest.name === 'string' ? rest.name : ''
 ---
 {label
-  ? <label>{label} <input {...rest} /></label>
+  ? (
+    <label>
+      {label} <input {...rest} />
+      <span class="field-error" role="alert" error:for={field}></span>
+    </label>
+  )
   : <input {...rest} />}

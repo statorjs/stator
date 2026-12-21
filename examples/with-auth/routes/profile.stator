@@ -21,7 +21,7 @@ if (!auth.isAuthenticated) Stator.response.status = 401
     <div class="stack">
       <section class="card">
         <h2>Display name</h2>
-        <form method="post" action="/profile/name">
+        <form method="post" action="/profile/name" data-stator-enhance>
           <Field label="Shown on your notices" name="name" value={read(auth, (a) => a.name)} required maxlength="40" />
           <button class="btn" type="submit">Save</button>
         </form>

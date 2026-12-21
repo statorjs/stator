@@ -130,3 +130,23 @@ An add form above a growing list wants its fields emptied after each commit, wit
 
 `registered` is session state, so a reload still shows "You're on the list." until the visitor goes back. That is honest, and it is also a state with one reader, which the starter's own README warns against for the edit mode.
 
+## The auth example on route forms (2026-12-21)
+
+`with-auth` had five plain HTML forms and a query-string ladder of four errors on the sign-in page. Every form now carries `data-stator-enhance`, each route declares a `body` schema, and a handler that says no returns `{ refusal }`. The ladder is gone. These came out of it.
+
+### 23. A refused form with no client runtime gets a bare answer (design)
+
+The query-string ladder worked with JavaScript off: the route redirected to `/login?error=…` and the page rendered the sentence. A refusal is a 422 with a JSON body, or a 204 when the handler returned it to a plain HTML post, so a visitor with no runtime now sees raw JSON or nothing. The spec puts a form that works with the runtime absent out of scope for 3.4. This is the first example that gave it up to get the new display.
+
+### 24. A component can carry a route form's error element (note)
+
+`<Field>` renders `error:for` for its own input, so each form on the sign-in page got its field errors with no markup of its own. This works because nothing checks a route form's controls. The same component inside a `machine.submit` form would leave that form unchecked (entry 20).
+
+### 25. A checkbox in a `body` schema is awkward to write (build)
+
+An unchecked box is not sent. `v.pipe(v.optional(v.string()), v.transform((sent) => sent !== undefined))` reads it, and the object's output type still marks the key optional, so the handler writes `membersOnly === true`. Both examples hit it. What would have helped: a documented recipe, or a helper for a posted checkbox and a posted number.
+
+### 26. Posting a notice reloads the page to empty its form (design)
+
+The post form sits above the live wall and wants to be empty after each post. The route answers `navigate` to `/`, the page the visitor is already on, and the reload is what clears the form. It is entry 21 again from the route side: the only ways to clear a form are to render it again or to load the page again.
+

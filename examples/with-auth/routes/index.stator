@@ -43,8 +43,9 @@ const isMember = auth.isAuthenticated
       </header>
 
       {when(read(auth, (a) => a.isAuthenticated), () => (
-        <form class="post-form" method="post" action="/notices/create">
+        <form class="post-form" method="post" action="/notices/create" data-stator-enhance>
           <Field name="title" placeholder="Notice title" required maxlength="80" />
+          <p class="error" role="alert" error:for="title"></p>
           <textarea name="body" placeholder="What does the harbor need to know?" rows="2" maxlength="500"></textarea>
           <label class="check-row">
             <input type="checkbox" name="membersOnly" />

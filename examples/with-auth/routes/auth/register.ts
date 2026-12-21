@@ -1,8 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import { defineApiRoute } from '@statorjs/stator/server'
+import * as v from 'valibot'
 import { createUser, findUserByEmail } from '../../lib/db.ts'
 import { hashPassword } from '../../lib/passwords.ts'
 import AuthMachine from '../../machines/auth.ts'
+
+/** What the form must send. A field that fails is refused before the handler
+ *  runs, and the form shows the message under that field. */
+const Registration = v.object({
+  email: v.pipe(
+    v.string(),
+    v.trim(),
+    v.toLowerCase(),
+    v.regex(/^\S+@\S+\.\S+$/, 'Enter an email address.'),
+  ),
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, 'Choose a display name.'),
+    v.maxLength(40, 'A display name fits in 40 characters.'),
+  ),
+  password: v.pipe(v.string(), v.minLength(8, 'A password needs at least 8 characters.')),
+})
 
 /**
  * Registration: HASH AT THE EDGE. The plaintext password exists only in
@@ -16,17 +35,18 @@ import AuthMachine from '../../machines/auth.ts'
  */
 export const POST = defineApiRoute({
   machines: [AuthMachine],
+  body: Registration,
   handler: async (request, { dispatch, rotateSession, setClaims }) => {
-    const form = await request.formData()
-    const email = String(form.get('email') ?? '').trim().toLowerCase()
-    const name = String(form.get('name') ?? '').trim()
-    const password = String(form.get('password') ?? '')
-
-    if (!/^\S+@\S+\.\S+$/.test(email) || name === '' || password.length < 8) {
-      return { directives: [{ type: 'navigate', to: '/login?error=invalid' }] }
-    }
+    const { email, name, password } = request.body
     if (findUserByEmail(email)) {
-      return { directives: [{ type: 'navigate', to: '/login?error=exists' }] }
+      return {
+        refusal: {
+          code: 'exists',
+          issues: [
+            { path: ['email'], message: 'An account with that email already exists. Sign in instead.' },
+          ],
+        },
+      }
     }
 
     const { salt, hash } = hashPassword(password)
