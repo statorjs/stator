@@ -53,7 +53,11 @@ async function publish(sid: string, fields: Record<string, string>, photo?: File
     body: form, // multipart — the boundary content-type is set by fetch
     redirect: 'manual',
   })
-  return (await res.json()) as { directives?: Array<{ type: string; to: string }> }
+  return (await res.json()) as {
+    directives?: Array<{ type: string; to: string }>
+    committed?: boolean
+    refusal?: { code: string; issues?: Array<{ path: string[]; message: string }> }
+  }
 }
 
 let sid: string
@@ -124,7 +128,9 @@ describe('photo posts over multipart', () => {
   it('rejects a photo without alt text', async () => {
     const photo = new File([PNG], 'x.png', { type: 'image/png' })
     const result = await publish(sid, { title: '', content: 'No alt.', photo_alt: '' }, photo)
-    assert.equal(result.directives?.[0]?.to, '/admin?error=photo-alt')
+    assert.equal(result.committed, false)
+    assert.equal(result.refusal?.code, 'photo-alt')
+    assert.deepEqual(result.refusal?.issues?.[0]?.path, ['photo_alt'])
   })
 
   it('a media path that escapes the dir or has no known extension 404s', async () => {
@@ -140,25 +146,17 @@ describe('photo posts over multipart', () => {
   })
 })
 
-describe('compose draft recovery', () => {
-  it('a validation bounce keeps the typed fields; a successful publish clears them', async () => {
+describe('a refused post', () => {
+  it('stores nothing in the session: the form in the page keeps the typing', async () => {
     const photo = new File([PNG], 'x.png', { type: 'image/png' })
-    await publish(sid, { title: 'Draft Title', content: 'Typed words.', photo_alt: '' }, photo)
-    const bounced = await (
-      await fetch(`${base}/admin`, { headers: { Cookie: `stator_sid=${sid}` } })
-    ).text()
-    assert.ok(bounced.includes('value="Draft Title"'))
-    assert.ok(bounced.includes('re-pick your file'))
-    // The textarea pre-fill must be RAW text — a live-slot wrapper inside
-    // RCDATA renders as literal markup (the bug that shipped first).
-    const textarea = bounced.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? ''
-    assert.ok(textarea.includes('Typed words.'))
-    assert.ok(!textarea.includes('data-slot'))
+    const refused = await publish(sid, { title: 'Draft Title', content: 'Typed words.', photo_alt: '' }, photo)
+    assert.equal(refused.refusal?.code, 'photo-alt')
+    const page = await (await fetch(`${base}/admin`, { headers: { Cookie: `stator_sid=${sid}` } })).text()
+    assert.ok(!page.includes('Draft Title'))
+  })
 
-    await publish(sid, { title: 'Draft Title', content: 'Typed words.', photo_alt: 'alt' }, photo)
-    const after = await (
-      await fetch(`${base}/admin`, { headers: { Cookie: `stator_sid=${sid}` } })
-    ).text()
-    assert.ok(!after.includes('value="Draft Title"'))
+  it('empty content is refused at the content field', async () => {
+    const refused = await publish(sid, { title: '', content: '   ', photo_alt: '' })
+    assert.deepEqual(refused.refusal?.issues?.[0]?.path, ['content'])
   })
 })
