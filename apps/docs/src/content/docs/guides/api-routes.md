@@ -79,7 +79,7 @@ Your handler runs for none of them, and nothing is dispatched. A `422` from a sc
 
 The body is read once. `request.json()` answers with what a JSON body parsed to and `request.formData()` with a form's fields. `request.text()` and `request.arrayBuffer()` reject on a route with a `body` schema, because the bytes are gone.
 
-A form posted without JavaScript gets the same `422` as any caller. A page that has to render its errors again from a plain form post leaves `body` off and checks in its handler, where it can redirect back with the reason.
+A form posted with [`data-stator-enhance`](/guides/forms-and-inputs/#a-form-that-goes-somewhere-else) shows that `422` in the form, each issue under its field. A form posted without JavaScript gets the same `422` as any caller. A page that has to render its errors again from a plain form post leaves `body` off and checks in its handler, where it can redirect back with the reason.
 
 ## Body size
 
@@ -109,10 +109,23 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 `dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. The target must be in the route's loaded `machines` graph, and it must be a **session**-lifecycle machine — dispatching to an app machine throws at request time. To change app state from a handler, go through a session gateway machine's emit (see [app machines](/guides/app-machines/)); for server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
 
-`dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call: a field in its JSON, a 422, a query string on the redirect back to the form. The framework does not turn it into a status. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`:
+`dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
+
+Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`:
 
 ```ts
-const { committed, refusal } = await dispatch(DeskMachine, { type: 'REGISTER', ...fields })
+const { committed, refusal } = await dispatch(DeskMachine, { type: 'UPDATE', id, ...request.body })
+if (!committed && refusal) return { refusal }
+return { directives: [{ type: 'navigate', to: '/' }] }
+```
+
+```ts
+if (isLocked(email)) return { refusal: { code: 'too-many-attempts', message: 'Try again in 15 minutes.' } }
+```
+
+The `422` goes to a caller that accepts JSON, which the page runtime does. A browser posting the form with no script gets the route's directives as a redirect and no refusal. A handler that wants another shape returns its own `Response`:
+
+```ts
 if (refusal?.code === 'duplicate') return Response.json({ error: 'already registered' }, { status: 422 })
 ```
 

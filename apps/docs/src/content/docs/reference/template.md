@@ -94,6 +94,8 @@ function on(modifier: string, handler: () => EventDescriptor): DirectiveInvocati
 
 The event directive, placed in attribute-name position: `${on('click', () => cart.send({ type: 'ADD' }))}`. The handler must be exactly one `machine.send(...)` call — it's serialized into a `data-event-*` attribute the client runtime posts back, not executed in the browser.
 
+For `submit`, the handler can also be the descriptor `machine.submit(type, fixed?)` returns, passed directly: `on:submit={desk.submit('REGISTER')}`. The page runtime reads the form's controls into the event when the form is submitted, and the fields in `fixed` win over a control of the same name. The event must be declared with a schema in `events()` and cannot be `serverOnly`. A refused form is shown in its `error:for="field"` and `error:form` elements. See [forms and inputs](/guides/forms-and-inputs/).
+
 ## classList / styleList
 
 ```ts
