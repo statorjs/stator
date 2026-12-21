@@ -373,13 +373,20 @@ export type EventDescriptor = {
   readonly __isEventDescriptor: true
   machine: string
   event: { type: string; [k: string]: unknown }
+  /** Present when the descriptor came from `machine.submit(...)`: the page
+   *  runtime reads the form's controls into the event when it is submitted.
+   *  `event` then holds the type and the fields the page fixed at render. */
+  form?: { reset: boolean }
 }
 
 export function createEventDescriptor(
   machine: string,
   event: { type: string; [k: string]: unknown },
+  form?: { reset: boolean },
 ): EventDescriptor {
-  return { __isEventDescriptor: true, machine, event }
+  return form
+    ? { __isEventDescriptor: true, machine, event, form }
+    : { __isEventDescriptor: true, machine, event }
 }
 
 export function isEventDescriptor(v: unknown): v is EventDescriptor {

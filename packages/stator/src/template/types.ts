@@ -23,8 +23,27 @@ export interface InstanceCommon<
   TEvent = { type: string; [k: string]: unknown },
 > {
   send(event: TEvent): EventDescriptor | undefined
+  /**
+   * Describe a form for `on:submit`: the form's controls become the fields of
+   * the named event when the visitor submits it. `fixed` holds the fields the
+   * page already knows, and a control cannot override one. A committed form
+   * is reset to its rendered values unless `reset` is `false`.
+   */
+  submit<K extends TypeOf<TEvent>>(
+    type: K,
+    fixed?: Partial<Omit<Extract<TEvent, { type: K }>, 'type'>>,
+    options?: SubmitOptions,
+  ): EventDescriptor
   readonly state: TStateKey
   readonly snapshot: unknown
+}
+
+type TypeOf<TEvent> = TEvent extends { type: infer K extends string } ? K : never
+
+export interface SubmitOptions {
+  /** `false` keeps what the visitor typed after the event commits, for an
+   *  edit form that stays on screen. */
+  reset?: boolean
 }
 
 /**

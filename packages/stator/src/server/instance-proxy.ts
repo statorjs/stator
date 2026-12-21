@@ -76,6 +76,44 @@ export function createInstanceProxy<TDef extends MachineDef>(
     },
   })
 
+  Object.defineProperty(proxy, 'submit', {
+    enumerable: false,
+    configurable: false,
+    value: (
+      type: string,
+      fixed?: Record<string, unknown>,
+      options?: { reset?: boolean },
+    ): EventDescriptor => {
+      if (!getCurrentRenderState()) {
+        throw new Error(
+          `stator: ${def.name}.submit('${type}') was called outside a render. ` +
+            `It describes a form for a template's on:submit. Server code sends with send().`,
+        )
+      }
+      // The fields come from the visitor, so something has to check them, and
+      // only an event declared with a schema has anything that does.
+      const declared = def.events?.[type]
+      if (!declared) {
+        throw new Error(
+          def.events
+            ? `stator: ${def.name}.submit('${type}'): ${def.name} declares no event '${type}'.`
+            : `stator: ${def.name}.submit('${type}'): ${def.name} declares its events as a type only, ` +
+                `so nothing would check what the visitor typed. Declare them with events({ ${type}: <schema> }).`,
+        )
+      }
+      if (declared.trust === 'server') {
+        throw new Error(
+          `stator: ${def.name}.submit('${type}'): '${type}' is serverOnly, and a form is sent by the browser.`,
+        )
+      }
+      return createEventDescriptor(
+        def.name,
+        { ...fixed, type },
+        { reset: options?.reset !== false },
+      )
+    },
+  })
+
   Object.defineProperty(proxy, 'state', {
     enumerable: true,
     configurable: false,

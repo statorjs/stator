@@ -1,0 +1,191 @@
+// @env happy-dom
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
+import { init } from '../src/client/runtime.ts'
+import { stubGlobal, unstubAllGlobals } from './helpers/mocks.ts'
+
+function flush(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 0))
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
+function mount(descriptor: object, controls: string): HTMLFormElement {
+  document.body.innerHTML = `<form data-event-submit='${JSON.stringify(descriptor)}'>${controls}<button>Go</button></form>`
+  init()
+  return document.querySelector('form')!
+}
+
+function submit(form: HTMLFormElement): void {
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+}
+
+function sent(spy: { mock: { calls: Array<{ arguments: unknown[] }> } }, i = 0): any {
+  const [, reqInit] = spy.mock.calls[i]!.arguments as [string, RequestInit]
+  return JSON.parse(reqInit.body as string)
+}
+
+const REGISTER = { machine: 'Desk', event: { type: 'REGISTER' }, form: { reset: true } }
+const CONTROLS = `<input name="name" value=""><input name="seats" type="number" value="1"><input name="updates" type="checkbox">`
+
+beforeEach(() => {
+  mock.method(console, 'error', () => {})
+})
+
+afterEach(() => {
+  unstubAllGlobals()
+  mock.restoreAll()
+  document.body.innerHTML = ''
+})
+
+describe('a form bound with machine.submit', () => {
+  it('sends its controls as the typed fields of the event', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    const spy = mock.fn(async () => Response.json({ patches: [] }))
+    stubGlobal('fetch', spy)
+    form.querySelector<HTMLInputElement>('[name=name]')!.value = 'Ada'
+    form.querySelector<HTMLInputElement>('[name=seats]')!.value = '3'
+    form.querySelector<HTMLInputElement>('[name=updates]')!.checked = true
+
+    submit(form)
+    await flush()
+
+    const body = sent(spy)
+    assert.equal(body.machine, 'Desk')
+    assert.deepEqual(body.event, { name: 'Ada', seats: 3, updates: true, type: 'REGISTER' })
+    assert.equal(typeof body.eventId, 'string')
+  })
+
+  it('a field the page fixed wins over a control of the same name', async () => {
+    const form = mount(
+      { machine: 'Desk', event: { type: 'RENAME', id: 'r1' }, form: { reset: true } },
+      `<input name="id" value="r2"><input name="type" value="DELETE"><input name="name" value="New">`,
+    )
+    const spy = mock.fn(async () => Response.json({ patches: [] }))
+    stubGlobal('fetch', spy)
+
+    submit(form)
+    await flush()
+
+    assert.deepEqual(sent(spy).event, { id: 'r1', type: 'RENAME', name: 'New' })
+  })
+
+  it('resets a committed form to its rendered values', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [] })),
+    )
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    const seats = form.querySelector<HTMLInputElement>('[name=seats]')!
+    name.value = 'Ada'
+    seats.value = '4'
+
+    submit(form)
+    await flush()
+
+    assert.equal(name.value, '')
+    assert.equal(seats.value, '1')
+  })
+
+  it('keeps the values of a committed form bound with reset: false', async () => {
+    const form = mount({ ...REGISTER, form: { reset: false } }, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [] })),
+    )
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Ada'
+
+    submit(form)
+    await flush()
+
+    assert.equal(name.value, 'Ada')
+  })
+
+  it('leaves a refused form as the visitor typed it', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () =>
+        Response.json(
+          { patches: [], committed: false, refusal: { code: 'duplicate' } },
+          { status: 422 },
+        ),
+      ),
+    )
+    const refused: unknown[] = []
+    const onRefused = (e: Event) => refused.push((e as CustomEvent).detail)
+    window.addEventListener('stator:dispatch-refused', onRefused)
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Ada'
+
+    submit(form)
+    await flush()
+    window.removeEventListener('stator:dispatch-refused', onRefused)
+
+    assert.equal(name.value, 'Ada')
+    assert.equal(refused.length, 1)
+  })
+
+  it('leaves the form alone when the request fails', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => new Response('boom', { status: 500 })),
+    )
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Ada'
+
+    submit(form)
+    await flush()
+
+    assert.equal(name.value, 'Ada')
+  })
+
+  it('is pending while its POST is in flight and ignores a second submit', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    const d = deferred<Response>()
+    let calls = 0
+    const spy = mock.fn(() =>
+      calls++ === 0 ? d.promise : Promise.resolve(Response.json({ patches: [] })),
+    )
+    stubGlobal('fetch', spy)
+
+    submit(form)
+    submit(form)
+    await flush()
+
+    assert.equal(spy.mock.calls.length, 1)
+    assert.equal(form.hasAttribute('data-stator-pending'), true)
+
+    d.resolve(Response.json({ patches: [] }))
+    await flush()
+    assert.equal(form.hasAttribute('data-stator-pending'), false)
+
+    submit(form)
+    await flush()
+    assert.equal(spy.mock.calls.length, 2)
+  })
+
+  it('a form bound with machine.send still sends the descriptor as rendered', async () => {
+    const form = mount(
+      { machine: 'Desk', event: { type: 'CLOSE' } },
+      `<input name="name" value="x">`,
+    )
+    const spy = mock.fn(async () => Response.json({ patches: [] }))
+    stubGlobal('fetch', spy)
+
+    submit(form)
+    await flush()
+
+    assert.deepEqual(sent(spy).event, { type: 'CLOSE' })
+    assert.equal(form.querySelector<HTMLInputElement>('[name=name]')!.value, 'x')
+  })
+})

@@ -6,8 +6,9 @@
  *      DOM event types. On fire, look for the nearest ancestor carrying
  *      `data-event-<type>="..."` and POST the JSON descriptor to /__events.
  *   2. Intercept form submissions: when the form has a `data-event-submit`
- *      descriptor, follow the descriptor path; otherwise POST the form's
- *      FormData to its `action` URL.
+ *      descriptor, follow the descriptor path, reading the form's controls
+ *      into the event when the descriptor came from `machine.submit(...)`;
+ *      otherwise POST the form's FormData to its `action` URL.
  *   3. Apply patches in the response according to the wire protocol — see
  *      WIRE.md. Two target kinds (slot, element) × three ops (text, html,
  *      attr) currently implemented.
@@ -25,6 +26,7 @@ import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
+import { readFields } from './form-fields.ts'
 import {
   answerOf,
   emitDispatchError,
@@ -344,14 +346,15 @@ function handleEvent(e: Event): void {
       const descriptorAttr = form.getAttribute('data-event-submit')
       if (descriptorAttr) {
         e.preventDefault()
-        let descriptor: { machine: string; event: { type: string } }
+        let descriptor: Descriptor
         try {
           descriptor = JSON.parse(descriptorAttr)
         } catch {
           console.error('stator: malformed event descriptor on form', form, descriptorAttr)
           return
         }
-        void dispatchEvent(descriptor, form)
+        if (descriptor.form) void submitFields(descriptor, form)
+        else void dispatchEvent(descriptor, form)
         return
       }
       // Opt-in interception via `data-stator-enhance`. Plain forms without
@@ -380,7 +383,7 @@ function handleEvent(e: Event): void {
   const raw = el.getAttribute(attrName)
   if (!raw) return
 
-  let descriptor: { machine: string; event: { type: string } }
+  let descriptor: Descriptor
   try {
     descriptor = JSON.parse(raw)
   } catch {
@@ -391,10 +394,31 @@ function handleEvent(e: Event): void {
   void dispatchEvent(descriptor, el)
 }
 
+interface Descriptor {
+  machine: string
+  event: { type: string; [k: string]: unknown }
+  /** Set by `machine.submit(...)`: the form's controls are the event's fields. */
+  form?: { reset: boolean }
+}
+
+/**
+ * Send a form's controls as the fields of its event. The fields the page
+ * fixed at render win over a control of the same name. A submit while one is
+ * in flight is ignored, a committed form goes back to its rendered values,
+ * and a refused one is left as the visitor typed it.
+ */
+async function submitFields(descriptor: Descriptor, form: HTMLFormElement): Promise<void> {
+  if (pendingCounts.has(form)) return
+  const event = { ...readFields(form), ...descriptor.event }
+  const committed = await dispatchEvent({ machine: descriptor.machine, event }, form)
+  if (committed && descriptor.form?.reset !== false) form.reset()
+}
+
+/** Resolves with whether the event committed. */
 async function dispatchEvent(
   descriptor: { machine: string; event: { type: string } },
   el?: Element,
-): Promise<void> {
+): Promise<boolean> {
   const routeKey = `GET ${location.pathname}${location.search}`
 
   if (el) beginPending(el)
@@ -402,7 +426,7 @@ async function dispatchEvent(
     // `postEvent` fires `stator:event-sent` and `stator:patches-received`.
     // The outcome events fire from `el` and bubble (see transport.ts).
     const result = await postEvent({ ...descriptor, eventId: newEventId() }, routeKey, el)
-    if (!result.ok) return
+    if (!result.ok) return false
     // A 200, or a 422 that carries a refusal: both are envelopes. On a live
     // page the answer is applied at its place among the stream's messages.
     await inOrder(result.envelope, false, () => applyEnvelope(result.envelope))
@@ -410,6 +434,7 @@ async function dispatchEvent(
     // has no caller, so the window event is how the page learns of it.
     const { committed, refusal } = answerOf(result)
     if (!committed) emitDispatchRefused(descriptor, refusal, el)
+    return committed
   } finally {
     if (el) endPending(el)
   }
