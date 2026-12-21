@@ -27,7 +27,7 @@ import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
-import { clearErrors, showDone, showRefusal } from './form-errors.ts'
+import { clearErrors, showRefusal } from './form-errors.ts'
 import { readFields } from './form-fields.ts'
 import {
   answerOf,
@@ -356,24 +356,23 @@ function handleEvent(e: Event): void {
           console.error('stator: malformed event descriptor on form', form, descriptorAttr)
           return
         }
-        if (descriptor.form) void submitFields(descriptor, form)
+        if (descriptor.form) void submitFields(descriptor, form, submitterOf(e))
         else void dispatchEvent(descriptor, form)
         return
       }
-      // Opt-in interception: `enhance` in a template, which renders as
-      // `data-stator-enhanced`, or the older `data-stator-enhance`. Plain forms without
+      // Opt-in interception via `data-stator-enhance`. Plain forms without
       // the attribute submit normally — they may legitimately point at
       // third-party endpoints, or want browser-default behavior for SEO,
       // accessibility, or focus management. Auto-intercepting every form
       // would silently change HTML semantics in ways the developer never
       // asked for.
       if (
-        (form.hasAttribute(ENHANCE) || form.hasAttribute('data-stator-enhance')) &&
+        form.hasAttribute('data-stator-enhance') &&
         form.action &&
         form.method.toLowerCase() === 'post'
       ) {
         e.preventDefault()
-        void submitForm(form)
+        void submitForm(form, submitterOf(e))
         return
       }
       // Fall through: nothing to intercept, browser default submit.
@@ -398,37 +397,35 @@ function handleEvent(e: Event): void {
   void dispatchEvent(descriptor, el)
 }
 
-/** What `<form enhance>` renders as. */
-const ENHANCE = 'data-stator-enhanced'
+/** The button a submit came from, as the browser reports it. */
+function submitterOf(e: Event): HTMLElement | null {
+  return (e as SubmitEvent).submitter ?? null
+}
 
 interface Descriptor {
   machine: string
   event: { type: string; [k: string]: unknown }
   /** Set by `machine.submit(...)`: the form's controls are the event's fields. */
-  form?: { reset: boolean; to?: string }
+  form?: true
 }
 
 /**
  * Send a form's controls as the fields of its event. The fields the page
  * fixed at render win over a control of the same name. A submit while one is
- * in flight is ignored, a committed form goes back to its rendered values,
- * and a refused one is left as the visitor typed it, with the refusal shown
- * in its error elements.
+ * in flight is ignored. The form is left as the visitor typed it either way:
+ * a committed event shows in the patches its machine's new state produced,
+ * and a refused one in the form's error elements.
  */
-async function submitFields(descriptor: Descriptor, form: HTMLFormElement): Promise<void> {
+async function submitFields(
+  descriptor: Descriptor,
+  form: HTMLFormElement,
+  submitter: HTMLElement | null,
+): Promise<void> {
   if (pendingCounts.has(form)) return
   clearErrors(form)
-  const event = { ...readFields(form), ...descriptor.event }
+  const event = { ...readFields(form, submitter), ...descriptor.event }
   const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
-  if (!answer) return
-  if (!answer.committed) {
-    showRefusal(form, answer.refusal)
-    return
-  }
-  if (descriptor.form?.reset !== false) form.reset()
-  const to = descriptor.form?.to
-  if (to !== undefined) runDirectives([{ type: 'navigate', to }])
-  else showDone(form)
+  if (answer && !answer.committed) showRefusal(form, answer.refusal)
 }
 
 /** Resolves with the machine's answer, or `undefined` when none arrived. */
@@ -464,16 +461,19 @@ async function dispatchEvent(
  *
  * A route that refuses the body (its `body` schema, or a handler that answers
  * with a refusal) is shown in the form's error elements, as a refused machine
- * event is. A form written `enhance` goes back to its rendered values once the
- * route has answered. One written `data-stator-enhance` keeps them.
+ * event is. The form is left as the visitor typed it: what happens to it once
+ * the route has answered is the route's to say, in the envelope it returns.
  */
-async function submitForm(form: HTMLFormElement): Promise<void> {
+async function submitForm(form: HTMLFormElement, submitter: HTMLElement | null): Promise<void> {
   if (pendingCounts.has(form)) return
   clearErrors(form)
   const formData = new FormData(form)
+  // The button that was pressed is part of what a form sends.
+  const pressed = submitter as HTMLButtonElement | null
+  if (pressed?.name && !pressed.disabled) formData.append(pressed.name, pressed.value)
   const startedAt = performance.now()
   beginPending(form)
-  let outcome: { refusal: Refusal } | 'done' | undefined
+  let refused: { refusal: Refusal } | undefined
   try {
     let res: Response
     try {
@@ -499,19 +499,13 @@ async function submitForm(form: HTMLFormElement): Promise<void> {
         {},
         form,
       )
-      if (refusal) outcome = { refusal }
+      if (refusal) refused = { refusal }
       return
     }
-    const data = await applyEnvelopeFromResponse(res, startedAt, 'post')
-    if (data && data.committed !== false) outcome = 'done'
+    await applyEnvelopeFromResponse(res, startedAt, 'post')
   } finally {
     endPending(form)
-    if (outcome === 'done') {
-      if (form.hasAttribute(ENHANCE)) form.reset()
-      showDone(form)
-    } else if (outcome) {
-      showRefusal(form, outcome.refusal)
-    }
+    if (refused) showRefusal(form, refused.refusal)
   }
 }
 

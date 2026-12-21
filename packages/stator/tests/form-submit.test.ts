@@ -50,23 +50,22 @@ describe('machine.submit', () => {
     assert.partialDeepStrictEqual(attr(out), {
       machine: 'Desk',
       event: { type: 'REGISTER' },
-      form: { reset: true },
+      form: true,
     })
   })
 
   it('is accepted by on:submit as written, with no function around it', () => {
     const out = render(() => html`<form ${on('submit', desk.submit('REGISTER'))}></form>`)
-    assert.partialDeepStrictEqual(attr(out), { event: { type: 'REGISTER' }, form: { reset: true } })
+    assert.partialDeepStrictEqual(attr(out), { event: { type: 'REGISTER' }, form: true })
   })
 
-  it('carries the fields the page fixed, and `reset: false`', () => {
+  it('carries the fields the page fixed', () => {
     const out = render(
-      () =>
-        html`<form ${on('submit', () => desk.submit('RENAME', { id: 'r1' }, { reset: false }))}></form>`,
+      () => html`<form ${on('submit', () => desk.submit('RENAME', { id: 'r1' }))}></form>`,
     )
     assert.partialDeepStrictEqual(attr(out), {
       event: { type: 'RENAME', id: 'r1' },
-      form: { reset: false },
+      form: true,
     })
   })
 
@@ -76,24 +75,6 @@ describe('machine.submit', () => {
         html`<form ${on('submit', () => desk.submit('RENAME', { type: 'SAVED' } as never))}></form>`,
     )
     assert.equal((attr(out).event as { type: string }).type, 'RENAME')
-  })
-
-  it('carries a path to go to once the event commits', () => {
-    const out = render(
-      () =>
-        html`<form ${on('submit', desk.submit('RENAME', { id: 'r1' }, { to: '/desk' }))}></form>`,
-    )
-    assert.partialDeepStrictEqual(attr(out), { form: { reset: true, to: '/desk' } })
-  })
-
-  it('refuses a `to` that is not a path on this site', () => {
-    for (const to of ['https://example.com', '//example.com', 'desk', '/\\example.com']) {
-      assert.throws(
-        () => render(() => desk.submit('REGISTER', {}, { to })),
-        /`to` must be a path on this site/,
-        to,
-      )
-    }
   })
 
   it('refuses a machine whose events are a type only', () => {

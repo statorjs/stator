@@ -79,11 +79,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
   Object.defineProperty(proxy, 'submit', {
     enumerable: false,
     configurable: false,
-    value: (
-      type: string,
-      fixed?: Record<string, unknown>,
-      options?: { reset?: boolean; to?: string },
-    ): EventDescriptor => {
+    value: (type: string, fixed?: Record<string, unknown>): EventDescriptor => {
       if (!getCurrentRenderState()) {
         throw new Error(
           `stator: ${def.name}.submit('${type}') was called outside a render. ` +
@@ -106,19 +102,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
           `stator: ${def.name}.submit('${type}'): '${type}' is serverOnly, and a form is sent by the browser.`,
         )
       }
-      const to = options?.to
-      // The page goes there with no further check, so it must be a path on
-      // this site and nothing a visitor's data could turn into another host.
-      if (to !== undefined && (!to.startsWith('/') || to.startsWith('//') || to.includes('\\'))) {
-        throw new Error(
-          `stator: ${def.name}.submit('${type}'): \`to\` must be a path on this site that starts with one "/". Got ${JSON.stringify(to)}.`,
-        )
-      }
-      return createEventDescriptor(
-        def.name,
-        { ...fixed, type },
-        { reset: options?.reset !== false, ...(to !== undefined ? { to } : {}) },
-      )
+      return createEventDescriptor(def.name, { ...fixed, type }, true)
     },
   })
 

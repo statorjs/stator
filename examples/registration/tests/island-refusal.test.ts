@@ -65,6 +65,8 @@ describe("an island's dispatch() against the real desk", () => {
   })
 
   it('a duplicate email resolves ok, not committed, with the issue under email', async () => {
+    // The form is on the page only while the desk is `open`.
+    await dispatch(Desk, { type: 'ANOTHER' })
     const result = await dispatch(Desk, { type: 'REGISTER', ...ada, name: 'Also Ada' })
     assert.deepStrictEqual(result, {
       ok: true,

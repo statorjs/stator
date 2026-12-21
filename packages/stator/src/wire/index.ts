@@ -76,9 +76,11 @@ export interface WireEnvelope {
    *  patches, committed: false) from a committed one that happened to patch
    *  nothing on this page. */
   committed?: boolean
-  /** POST /__events only, and only with `committed: false`: why the target
-   *  machine refused, when its guard said (`helpers.refuse`). A response that
-   *  carries it is a 422; a 200 never does. Never sent on SSE frames. */
+  /** Why the request was refused: from `/__events` with `committed: false`,
+   *  when the target machine's guard said (`helpers.refuse`) or the event
+   *  failed its schema, and from a command route whose body failed its schema
+   *  or whose handler returned one. A response that carries it is a 422; a
+   *  200 never does. Never sent on SSE frames. */
   refusal?: Refusal
   /** The live connection this message is ordered on. Present on a live
    *  connection's patch messages and its opening message, and on the

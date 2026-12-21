@@ -34,7 +34,7 @@ export const apiLog = scopedLogger('api')
  *
  * The handler can return:
  *   - A raw Response (escape hatch; framework returns it verbatim).
- *   - A directives envelope `{ patches?, directives? }`. The framework
+ *   - A directives envelope `{ patches?, directives?, refusal? }`. The framework
  *     synthesizes the HTTP response based on the client's Accept header:
  *     `text/html` gets a 303 redirect (or a re-render of the source page);
  *     anything else (default JSON for the client runtime) gets the
@@ -177,7 +177,11 @@ export async function runApiRoute(
       if (isResponseLike(result)) return withContextHeaders(c, result as Response)
 
       const envelope = result as ApiRouteEnvelope
-      if (envelope.patches === undefined && envelope.directives === undefined) {
+      if (
+        envelope.patches === undefined &&
+        envelope.directives === undefined &&
+        envelope.refusal === undefined
+      ) {
         // Neither Response-shaped nor envelope-shaped: synthesizing an empty
         // envelope would silently discard whatever the handler meant to send.
         apiLog.warn(
@@ -192,14 +196,15 @@ export async function runApiRoute(
   })
 }
 
-/** Requests whose declared body failed its schema. */
-const schemaRefused = new WeakSet<Request>()
+/** Requests answered with a refusal: a body that failed the route's schema,
+ *  or a refusal the handler returned. */
+const refusedRequests = new WeakSet<Request>()
 
-/** True when this request was answered 422 because its body failed the
- *  route's `body` schema: a caller's mistake, which the request log records
- *  as it records a refusal from `/__events`. */
+/** True when this request was answered 422 with a refusal, by the route's
+ *  `body` schema or by its handler: an answer about what was sent, which the
+ *  request log records as it records a refusal from `/__events`. */
 export function bodyRefusedBySchema(c: Context): boolean {
-  return schemaRefused.has(c.req.raw)
+  return refusedRequests.has(c.req.raw)
 }
 
 /**
@@ -251,7 +256,7 @@ async function readBody(
       committed: false,
       refusal: schemaRefusal(result.issues),
     }
-    schemaRefused.add(c.req.raw)
+    refusedRequests.add(c.req.raw)
     return { response: c.json(refused, 422) }
   }
 
@@ -356,6 +361,21 @@ function synthesizeResponse(
     // c.body so any cookies set this request (session rotation, the cookie jar)
     // survive; a bare `new Response` would drop c's accumulated Set-Cookie.
     return c.body(null, 204)
+  }
+
+  // A handler that passes a refusal on (a guard's, from `dispatch`) answers
+  // as `/__events` refuses: a 422 the posting form shows beside its fields.
+  if (envelope.refusal) {
+    refusedRequests.add(c.req.raw)
+    return c.json(
+      {
+        patches: envelope.patches ?? [],
+        directives: envelope.directives ?? [],
+        committed: false,
+        refusal: envelope.refusal,
+      },
+      422,
+    )
   }
 
   // JSON / client-runtime path.

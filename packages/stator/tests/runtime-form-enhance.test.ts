@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { init } from '../src/client/runtime.ts'
-import { compile } from '../src/compiler/compile.ts'
 import { stubGlobal, unstubAllGlobals } from './helpers/mocks.ts'
 
 function flush(): Promise<void> {
@@ -54,25 +53,31 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('a form posted to a route with enhance', () => {
-  it('posts its FormData and resets once the route has answered', async () => {
-    const form = mount('data-stator-enhanced')
+describe('a form posted to a route with data-stator-enhance', () => {
+  it('posts its FormData with the pressed button, and leaves the form as typed', async () => {
+    const form = mount('data-stator-enhance')
     const spy = mock.fn(async () => Response.json({ patches: [], directives: [] }))
     stubGlobal('fetch', spy)
     const email = form.querySelector<HTMLInputElement>('[name=email]')!
     email.value = 'ada@example.com'
+    const button = form.querySelector('button')!
+    button.name = 'intent'
+    button.value = 'save'
 
-    submit(form)
+    const event = new Event('submit', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'submitter', { value: button })
+    form.dispatchEvent(event)
     await flush()
 
     const [url, reqInit] = spy.mock.calls[0]!.arguments as unknown as [string, RequestInit]
     assert.match(url, /\/contacts\/save$/)
     assert.equal((reqInit.body as FormData).get('email'), 'ada@example.com')
-    assert.equal(email.value, '')
+    assert.equal((reqInit.body as FormData).get('intent'), 'save')
+    assert.equal(email.value, 'ada@example.com')
   })
 
   it("shows the route's refusal beside the field and keeps what was typed", async () => {
-    const form = mount('data-stator-enhanced')
+    const form = mount('data-stator-enhance')
     stubGlobal(
       'fetch',
       mock.fn(async () => refused()),
@@ -91,27 +96,8 @@ describe('a form posted to a route with enhance', () => {
     assert.equal(form.hasAttribute('data-stator-pending'), false)
   })
 
-  it('shows its done:form element once the route has answered', async () => {
-    const form = mount('data-stator-enhanced')
-    form.insertAdjacentHTML('beforeend', '<p data-stator-done-form hidden>Saved.</p>')
-    let calls = 0
-    stubGlobal(
-      'fetch',
-      mock.fn(async () => (calls++ === 0 ? refused() : Response.json({ patches: [] }))),
-    )
-    const done = form.querySelector('[data-stator-done-form]')!
-
-    submit(form)
-    await flush()
-    assert.equal(done.hasAttribute('hidden'), true)
-
-    submit(form)
-    await flush()
-    assert.equal(done.hasAttribute('hidden'), false)
-  })
-
   it('clears the refusal on the next submit', async () => {
-    const form = mount('data-stator-enhanced')
+    const form = mount('data-stator-enhance')
     let calls = 0
     stubGlobal(
       'fetch',
@@ -130,7 +116,7 @@ describe('a form posted to a route with enhance', () => {
   })
 
   it('shows nothing in the form for a failure that is not a refusal', async () => {
-    const form = mount('data-stator-enhanced')
+    const form = mount('data-stator-enhance')
     stubGlobal(
       'fetch',
       mock.fn(async () => Response.json({ error: 'boom' }, { status: 500 })),
@@ -146,7 +132,7 @@ describe('a form posted to a route with enhance', () => {
   })
 
   it('is pending while its POST is in flight and ignores a second submit', async () => {
-    const form = mount('data-stator-enhanced')
+    const form = mount('data-stator-enhance')
     const d = deferred<Response>()
     const spy = mock.fn(() => d.promise)
     stubGlobal('fetch', spy)
@@ -163,7 +149,7 @@ describe('a form posted to a route with enhance', () => {
   })
 
   it('still fires stator:dispatch-error for a refused route form', async () => {
-    const form = mount('data-stator-enhanced')
+    const form = mount('data-stator-enhance')
     stubGlobal(
       'fetch',
       mock.fn(async () => refused()),
@@ -177,46 +163,5 @@ describe('a form posted to a route with enhance', () => {
     window.removeEventListener('stator:dispatch-error', listener)
 
     assert.partialDeepStrictEqual(seen, [{ phase: 'http', status: 422 }])
-  })
-})
-
-describe('a form written data-stator-enhance', () => {
-  it('keeps its values once the route has answered, and shows a refusal', async () => {
-    const form = mount('data-stator-enhance')
-    let calls = 0
-    stubGlobal(
-      'fetch',
-      mock.fn(async () => (calls++ === 0 ? Response.json({ patches: [] }) : refused())),
-    )
-    const email = form.querySelector<HTMLInputElement>('[name=email]')!
-    email.value = 'ada'
-
-    submit(form)
-    await flush()
-    assert.equal(email.value, 'ada')
-
-    submit(form)
-    await flush()
-    assert.equal(
-      form.querySelector('[data-stator-error-for]')!.textContent,
-      'Not an email address.',
-    )
-  })
-})
-
-describe('enhance compiles', () => {
-  const page = (body: string): string => compile(`---\nconst x = 1\n---\n${body}`).serverCode
-
-  it('renders the marker on a form', () => {
-    const code = page(`<form method="post" action="/save" enhance><input name="a" /></form>`)
-    assert.ok(code.includes('<form method="post" action="/save" data-stator-enhanced>'), code)
-  })
-
-  it('takes no value', () => {
-    assert.throws(() => page(`<form enhance="yes"></form>`), /enhance takes no value/)
-  })
-
-  it('is an ordinary attribute on any other element', () => {
-    assert.ok(page(`<div enhance></div>`).includes('<div enhance>'))
   })
 })

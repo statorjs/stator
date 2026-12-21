@@ -26,8 +26,9 @@ export interface InstanceCommon<
   /**
    * Describe a form for `on:submit`: the form's controls become the fields of
    * the named event when the visitor submits it. `fixed` holds the fields the
-   * page already knows, and a control cannot override one. A committed form
-   * is reset to its rendered values unless `reset` is `false`.
+   * page already knows, and a control cannot override one. What the form
+   * does once the event commits is the machine's to say: the page shows the
+   * state it moved to.
    */
   submit<
     K extends TypeOf<TEvent>,
@@ -36,7 +37,6 @@ export interface InstanceCommon<
   >(
     type: K,
     fixed?: F & { [X in Exclude<keyof F, keyof PayloadOf<TEvent, K>>]: never },
-    options?: SubmitOptions,
   ): FormDescriptor<Omit<PayloadOf<TEvent, K>, keyof F>>
   readonly state: TStateKey
   readonly snapshot: unknown
@@ -51,15 +51,6 @@ type PayloadOf<TEvent, K> = Omit<Extract<TEvent, { type: K }>, 'type'>
  *  still have to supply: the event's fields less the ones the page fixed. It
  *  exists only as a type, for the check of a form against its event. */
 export type FormDescriptor<Fields> = EventDescriptor & { readonly __form?: Fields }
-
-export interface SubmitOptions {
-  /** `false` keeps what the visitor typed after the event commits, for an
-   *  edit form that stays on screen. */
-  reset?: boolean
-  /** A path on this site to go to once the event commits, for a form whose
-   *  page has nothing more to show (an edit page going back to its list). */
-  to?: string
-}
 
 /**
  * Opaque marker for rendered HTML chunks. Produced by the `html` tag and

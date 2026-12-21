@@ -27,8 +27,8 @@ This is the 3.4 release, on its own, ahead of one `each` and families. It is add
 - One schema, the event's, types the form's fields, checks them at the door, and types the action that receives them.
 - A form whose controls do not match the event it names is an error in the editor, in the dev overlay and in `stator build`: a required field with no control, a control the event has no field for, a control whose type cannot produce the field's type, an event the machine does not take from the browser.
 - A field the schema rejects, a field a guard refuses and a field the database rejects are shown the same way, beside the field, with no code in the app.
-- A refused form keeps what the visitor typed. A committed form resets.
-- A form posted to a command route with a `body` schema gets the same error display, pending state and reset.
+- A form keeps what the visitor typed, refused or committed. What the page shows once a form is accepted is the state its machine moved to.
+- A form posted to a command route with a `body` schema gets the same error display and pending state.
 - `registration` loses its island. `with-auth` and `indie-blog` lose their query-string error ladders. `desksmith` checkout uses inputs.
 
 ## Approach
@@ -82,6 +82,7 @@ The control decides the value's type, and the page runtime reads it when the for
 - `type="date"`, `datetime-local`, `time` and `month` send the control's string, which is already ISO.
 - Everything else sends a string. An empty optional text field sends an empty string.
 - `name="address.city"` builds an object, and `name="tags[]"` builds a list.
+- The button that submitted the form sends its `name` and `value`, as HTML does. No other button sends anything.
 - A disabled control and a control with no name send nothing. A file input is a compile error (see Files).
 
 ### Checking the form against the event
@@ -143,44 +144,51 @@ when: (_ctx, ev, { peers, refuse }) =>
 ### Around the submit
 
 - **Pending.** The form carries `data-stator-pending` while its POST is in flight, as a dispatching button does today, and a second submit in that time is ignored.
-- **Reset.** A committed form is reset to its rendered defaults. `desk.submit('SAVE', fixed, { reset: false })` keeps the values, for an edit form that stays on screen.
-- **Refused.** Nothing is written to a control. The draft is the visitor's.
+- **Nothing is written to a control**, whether the form was refused or committed. The draft is the visitor's, and the page runtime never resets a form.
 - **Native validation first.** `required`, `min`, `pattern` and the rest stop the submit in the browser before any request, as they do now.
 
 ### Once the form is accepted
 
-A committed form resets, and that alone tells the visitor nothing. The form says what happens next in one of two ways.
+The page runtime does nothing to an accepted form. What happens next is the server's decision, and it is made with what already exists.
+
+A form that stays on the page gets its answer from the machine's state. The event's transition moves the machine, and the template renders what that state shows:
+
+```ts
+states: {
+  open: { on: { REGISTER: { when: /* … */, to: 'registered', emit: 'REGISTERED' } } },
+  registered: { on: { ANOTHER: { to: 'open' } } },
+}
+```
 
 ```
-<form on:submit={desk.submit('REGISTER')}>
-  …
-  <p role="status" done:form>You're on the list.</p>
-</form>
-
-<form on:submit={desk.submit('UPDATE', { id }, { reset: false, to: '/' })}>…</form>
+{match(read(desk, (d) => d.state), {
+  open: () => <form on:submit={desk.submit('REGISTER')}>…</form>,
+  registered: () => <p role="status">You're on the list.</p>,
+})}
 ```
 
-- `done:form` marks an element the form shows once it is accepted. It renders hidden with the author's own text in it, and is hidden again when the form is next submitted. It works for a form posted to a route with `enhance` too.
-- `to` is a path on this site the page goes to once the event commits, for a form whose page has nothing more to show. It is fixed at render and must start with one `/`.
-- A refused form does neither.
-- The message does not follow the visitor to another page. A form that sets `to` shows no `done:form`, and what the next page says is that page's business.
+- The success message is a state's markup. No directive marks it.
+- A form is cleared by being rendered again. Coming back to `open` puts a new form on the page, with its rendered values.
+- A form whose state does not change keeps its fields as typed. Text the visitor typed was never server state, so no patch reaches it.
+
+A form that leaves the page posts to a command route, and the route answers with a `navigate` directive, as a sign-in does. `machine.submit` takes no options.
 
 ### The same form against a command route
 
 For a write with no rules beyond its schema, and for any form with a file:
 
 ```
-<form method="post" action="/admin/contacts/save" enhance>
+<form method="post" action="/admin/contacts/save" data-stator-enhance>
   <input name="email" type="email" />
   <p error:for="email"></p>
   <input name="avatar" type="file" />
 </form>
 ```
 
-- `enhance` is today's `data-stator-enhance`, documented and given the same error slots, pending state and reset. The old spelling keeps working until 4.0.
+- `data-stator-enhance` is the attribute that exists today. It is documented and given the same error slots and pending state. The runtime does not reset the form.
 - The route's `body` schema answers 422 in the same envelope, so `error:for` works unchanged.
 - This path posts real FormData, so its schema is form-shaped and does its own coercion.
-- Without `enhance` it is a plain HTML form and works with no JavaScript, as it does today.
+- Without the attribute it is a plain HTML form and works with no JavaScript, as it does today.
 
 ### Files
 
@@ -218,7 +226,7 @@ TAKEN: {
 - Two-way binding, and events on each keystroke. The input owns the draft.
 - Optimistic display of a submit that has not been answered.
 - A form that works with the page runtime absent. See Alternatives.
-- A flash message that survives a redirect. A form that answers in place shows `done:form`, and one that leaves sets `to`. A message on the page it lands on is still not built.
+- A flash message that survives a redirect. A form that answers in place shows its machine's state, and one that leaves posts to a route. A message on the page it lands on is still not built.
 - Client-side schema validation in a server template. An island that imports a schema still does this, as the forms guide describes.
 - A form that targets an app machine directly. It goes through a session machine, as every browser event does.
 - A component that declares the controls it renders.
@@ -244,10 +252,10 @@ Order of work:
 
 1. `submit` and the field reader in the page runtime. Built. The schema requirement and the `serverOnly` refusal are render-time errors until step 4 makes them type errors. `on:` takes a descriptor directly, so `on:submit={desk.submit(...)}` needs no arrow function.
 2. `error:for` and `error:form`. Built. An `error:form` element rendered with text keeps that text as its default, so an app can word it. An issue for a field the form has neither a control nor an element for is shown in `error:form`.
-3. `enhance` on the same path. Built. `enhance` renders as `data-stator-enhanced`. Only that spelling resets the form, so a form written `data-stator-enhance` behaves as it did and gains the error display. A refused route form still fires `stator:dispatch-error`, since `stator:dispatch-refused` names a machine and an event and a route form has neither. Open: how an `enhance` form that stays on screen opts out of the reset.
+3. The same path for a form posted to a route. Built, for `data-stator-enhance`: error display and the pending guard. The `enhance` spelling and the reset it did were removed.
 4. The control map and the generated check. Built, in part. The check runs in the editor and `stator check`, with TypeScript's own messages at the control. A missing field lands on the `<form>` tag. An unchecked form is a compiler warning at the control that makes it so. A file input in a `machine.submit` form is a compile error. Not built: the check in the dev overlay and `stator build`, the plain-sentence messages, the control map kept in the build, the dev-overlay report for a schema refusal the form has no control for, and `serverOnly` events and schema-less machines as type errors (both are render-time errors).
-5. `done:form` and `to`, added after the registration rebuild. Built.
-6. Settle and `answer`. This touches the actor host, so it resets every session once.
+5. `done:form` and `to`, added after the registration rebuild. Built, then removed with the reset and `{ reset }`: see the decision record of 2026-12-21.
+6. Settle and `answer`. Not built and not in 3.4: see the decision record of 2026-12-21.
 
 The soak has three layers. The retrofits of `registration`, `with-auth`, `indie-blog` and `desksmith`. `backoffice`, rebuilt on forms. Then the publishing app and the site built on it, with a paper-cut log that decides what changes at 4.0 and whether a flash is needed. The forms guide is rewritten with a section on unchecked forms, and the tutorial gains a forms chapter.
 
@@ -261,7 +269,14 @@ The soak has three layers. The retrofits of `registration`, `with-auth`, `indie-
 
 ## Decision record (2026-12-21, Tony, after the registration rebuild)
 
-- The missing acknowledgement of a committed form is the finding that matters most. `done:form` and `to` answer it.
+- The missing acknowledgement of a committed form is the finding that matters most. A success state of the form's machine answers it.
 - Validation on blur stays an island's job. An app shares its schemas between the machine and the island.
+- The server decides what a form does once it is accepted: reset, clear, navigate. The page runtime has no policy of its own and assumes nothing.
+- That needs no new API. A form that stays on the page is answered by a state of its machine, which the template renders, and a form that leaves posts to a command route that answers with `navigate`. `answer` on a transition and navigation from a machine are not built.
+- `machine.submit` takes no options. `{ reset }`, `{ to }`, the reset of a committed form and `done:form` are removed.
+- There is no `enhance` attribute. A form posted to a route is marked `data-stator-enhance`, as before, and is never reset by the runtime.
+- The pressed button sends its name and value, to match HTML.
+- An empty text field sends an empty string. A schema that wants something says so (`v.minLength(1)`).
+- Forms go straight to 3.4.0, with no `next` release.
 - A control the event has no field for stays an error. A looser check, where the event's fields are only the minimum a form must supply, is a possible later option and is not built.
 - Forms ship in 3.4, not 4.0.

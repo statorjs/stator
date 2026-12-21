@@ -5,9 +5,10 @@ import RosterMachine from './roster.ts'
 
 type DeskContext = Record<string, never>
 
-// The desk holds no context: it is guards + emits, a routing layer. A
-// refusal is the answer to one submit and is shown in the page, and which
-// attendee is being edited is an address (/edit/:id), not machine state.
+// The desk holds no context: it is guards + emits, a routing layer, with one
+// state for "a party was just registered". A refusal is the answer to one
+// submit and is shown in the page, and which attendee is being edited is an
+// address (/edit/:id), not machine state.
 
 /** Why a guard refuses: the email is already on the roster, or there are not
  *  enough seats left. A payload that fails its schema is refused before any
@@ -38,6 +39,7 @@ const DeskMachine = defineMachine({
     UPDATE: v.object({ id: AttendeeId, ...Registration.entries }),
     SET_SEATS: v.object({ id: AttendeeId, seats: Seats }),
     REMOVE: v.object({ id: AttendeeId }),
+    ANOTHER: v.object({}),
   }),
   refusals: {} as DeskRefusal,
   peers: [RosterMachine],
@@ -76,6 +78,7 @@ const DeskMachine = defineMachine({
   context: {},
   initial: 'open',
   states: {
+    // The register form is on the page.
     open: {
       on: {
         REGISTER: {
@@ -87,40 +90,53 @@ const DeskMachine = defineMachine({
               return refuse('full', { message: NOT_ENOUGH_SEATS })
             return true
           },
+          to: 'registered',
           emit: 'REGISTERED',
         },
-        UPDATE: {
-          when: (_ctx, ev, { peers, refuse }) => {
-            const roster = peers.RosterMachine
-            // A row removed since the page rendered: a stale click with
-            // nothing to show, so a bare refusal.
-            const current = roster.attendees.find((a) => a.id === ev.id)
-            if (!current) return false
-            if (roster.attendees.some((a) => a.id !== ev.id && a.email === ev.email))
-              return refuse('duplicate', { issues: [{ path: ['email'], message: DUPLICATE_EMAIL }] })
-            if (roster.seatsTaken - current.seats + ev.seats > roster.capacity)
-              return refuse('full', { message: NOT_ENOUGH_SEATS })
-            return true
-          },
-          emit: 'UPDATED',
-        },
-        SET_SEATS: {
-          when: (_ctx, ev, { peers, refuse }) => {
-            const roster = peers.RosterMachine
-            const current = roster.attendees.find((a) => a.id === ev.id)
-            if (!current) return false
-            if (roster.seatsTaken - current.seats + ev.seats > roster.capacity)
-              return refuse('full', { message: NOT_ENOUGH_SEATS })
-            return true
-          },
-          emit: 'SEATS_CHANGED',
-        },
-        REMOVE: {
-          when: (_ctx, ev, helpers) =>
-            helpers.peers.RosterMachine.attendees.some((a) => a.id === ev.id),
-          emit: 'REMOVED',
-        },
       },
+    },
+    // What the page shows in place of the form once a party is registered.
+    // Going back to `open` renders the form again, empty: what the form does
+    // after it is accepted is this chart's to say.
+    registered: {
+      on: {
+        ANOTHER: { to: 'open' },
+      },
+    },
+  },
+
+  // A row is edited, resized and removed whichever state the form is in.
+  on: {
+    UPDATE: {
+      when: (_ctx, ev, { peers, refuse }) => {
+        const roster = peers.RosterMachine
+        // A row removed since the page rendered: a stale click with
+        // nothing to show, so a bare refusal.
+        const current = roster.attendees.find((a) => a.id === ev.id)
+        if (!current) return false
+        if (roster.attendees.some((a) => a.id !== ev.id && a.email === ev.email))
+          return refuse('duplicate', { issues: [{ path: ['email'], message: DUPLICATE_EMAIL }] })
+        if (roster.seatsTaken - current.seats + ev.seats > roster.capacity)
+          return refuse('full', { message: NOT_ENOUGH_SEATS })
+        return true
+      },
+      emit: 'UPDATED',
+    },
+    SET_SEATS: {
+      when: (_ctx, ev, { peers, refuse }) => {
+        const roster = peers.RosterMachine
+        const current = roster.attendees.find((a) => a.id === ev.id)
+        if (!current) return false
+        if (roster.seatsTaken - current.seats + ev.seats > roster.capacity)
+          return refuse('full', { message: NOT_ENOUGH_SEATS })
+        return true
+      },
+      emit: 'SEATS_CHANGED',
+    },
+    REMOVE: {
+      when: (_ctx, ev, helpers) =>
+        helpers.peers.RosterMachine.attendees.some((a) => a.id === ev.id),
+      emit: 'REMOVED',
     },
   },
 
