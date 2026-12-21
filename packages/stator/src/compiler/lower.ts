@@ -929,6 +929,35 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
         if (meta) meta.refs.add(name)
         return `data-ref=${JSON.stringify(name)}`
       }
+      // `error:for="email"` and `error:form` mark where the answer to a
+      // refused form goes. The element renders hidden, and the page runtime
+      // fills it and shows it.
+      if (ns === 'error') {
+        if (name === 'form') {
+          if (attr.initializer) {
+            throw new CompileError('stator: error:form takes no value', loc(attr))
+          }
+          return 'data-stator-error-form hidden'
+        }
+        if (name === 'for') {
+          const init = attr.initializer
+          if (init && ts.isStringLiteral(init) && init.text !== '') {
+            const field = decodeJsxEntities(init.text)
+            return `data-stator-error-for="${escapeText(escapeAttribute(field))}" hidden`
+          }
+          if (!value) {
+            throw new CompileError(
+              'stator: error:for names a field of the form (error:for="email")',
+              loc(attr),
+            )
+          }
+          return `data-stator-error-for="\${${value}}" hidden`
+        }
+        throw new CompileError(
+          `stator: error:${name} is not a directive. Use error:for="field" or error:form.`,
+          loc(attr),
+        )
+      }
       if (ns === 'bind') throw bindRemoved(name, loc(attr))
       throw new CompileError(`stator: directive "${ns}:${name}" is not supported`, loc(attr))
     }

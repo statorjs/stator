@@ -134,6 +134,64 @@ describe('a form bound with machine.submit', () => {
     assert.equal(refused.length, 1)
   })
 
+  it('shows a refusal beside its field and clears it on the next submit', async () => {
+    const form = mount(
+      REGISTER,
+      `<input name="email"><p data-stator-error-for="email" hidden></p><p data-stator-error-form hidden></p>`,
+    )
+    let calls = 0
+    stubGlobal(
+      'fetch',
+      mock.fn(async () =>
+        calls++ === 0
+          ? Response.json(
+              {
+                patches: [],
+                committed: false,
+                refusal: {
+                  code: 'duplicate',
+                  source: 'guard',
+                  issues: [{ path: ['email'], message: 'That email is already registered.' }],
+                },
+              },
+              { status: 422 },
+            )
+          : Response.json({ patches: [] }),
+      ),
+    )
+    const email = form.querySelector<HTMLInputElement>('[name=email]')!
+    const slot = form.querySelector<HTMLElement>('[data-stator-error-for]')!
+    email.value = 'ada@example.com'
+
+    submit(form)
+    await flush()
+
+    assert.equal(slot.textContent, 'That email is already registered.')
+    assert.equal(slot.hasAttribute('hidden'), false)
+    assert.equal(email.getAttribute('aria-invalid'), 'true')
+    assert.equal(email.value, 'ada@example.com')
+
+    submit(form)
+    assert.equal(slot.textContent, '')
+    assert.equal(slot.hasAttribute('hidden'), true)
+    await flush()
+    assert.equal(email.hasAttribute('aria-invalid'), false)
+    assert.equal(email.value, '')
+  })
+
+  it('shows nothing in the form when no answer arrived', async () => {
+    const form = mount(REGISTER, `<input name="email"><p data-stator-error-form hidden></p>`)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => new Response('boom', { status: 500 })),
+    )
+
+    submit(form)
+    await flush()
+
+    assert.equal(form.querySelector('[data-stator-error-form]')!.hasAttribute('hidden'), true)
+  })
+
   it('leaves the form alone when the request fails', async () => {
     const form = mount(REGISTER, CONTROLS)
     stubGlobal(

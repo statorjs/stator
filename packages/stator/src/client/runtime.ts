@@ -20,12 +20,14 @@
  *      fire from the sending element and bubble to `window`.
  */
 
+import type { Refusal } from '../engine/index.ts'
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
 import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
+import { clearErrors, showRefusal } from './form-errors.ts'
 import { readFields } from './form-fields.ts'
 import {
   answerOf,
@@ -405,20 +407,24 @@ interface Descriptor {
  * Send a form's controls as the fields of its event. The fields the page
  * fixed at render win over a control of the same name. A submit while one is
  * in flight is ignored, a committed form goes back to its rendered values,
- * and a refused one is left as the visitor typed it.
+ * and a refused one is left as the visitor typed it, with the refusal shown
+ * in its error elements.
  */
 async function submitFields(descriptor: Descriptor, form: HTMLFormElement): Promise<void> {
   if (pendingCounts.has(form)) return
+  clearErrors(form)
   const event = { ...readFields(form), ...descriptor.event }
-  const committed = await dispatchEvent({ machine: descriptor.machine, event }, form)
-  if (committed && descriptor.form?.reset !== false) form.reset()
+  const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
+  if (!answer) return
+  if (!answer.committed) showRefusal(form, answer.refusal)
+  else if (descriptor.form?.reset !== false) form.reset()
 }
 
-/** Resolves with whether the event committed. */
+/** Resolves with the machine's answer, or `undefined` when none arrived. */
 async function dispatchEvent(
   descriptor: { machine: string; event: { type: string } },
   el?: Element,
-): Promise<boolean> {
+): Promise<{ committed: boolean; refusal?: Refusal } | undefined> {
   const routeKey = `GET ${location.pathname}${location.search}`
 
   if (el) beginPending(el)
@@ -426,15 +432,15 @@ async function dispatchEvent(
     // `postEvent` fires `stator:event-sent` and `stator:patches-received`.
     // The outcome events fire from `el` and bubble (see transport.ts).
     const result = await postEvent({ ...descriptor, eventId: newEventId() }, routeKey, el)
-    if (!result.ok) return false
+    if (!result.ok) return undefined
     // A 200, or a 422 that carries a refusal: both are envelopes. On a live
     // page the answer is applied at its place among the stream's messages.
     await inOrder(result.envelope, false, () => applyEnvelope(result.envelope))
     // An answer that did not commit is reported, not dropped: a template send
     // has no caller, so the window event is how the page learns of it.
-    const { committed, refusal } = answerOf(result)
-    if (!committed) emitDispatchRefused(descriptor, refusal, el)
-    return committed
+    const answer = answerOf(result)
+    if (!answer.committed) emitDispatchRefused(descriptor, answer.refusal, el)
+    return answer
   } finally {
     if (el) endPending(el)
   }
