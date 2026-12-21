@@ -30,7 +30,7 @@ export const POST = defineApiRoute({
   handler: async (request, { dispatch }) => {
     const id = String(request.params.id)
     const { committed, refusal } = await dispatch(DeskMachine, { type: 'UPDATE', id, ...request.body })
-    if (!committed && refusal) return Response.json({ committed: false, refusal }, { status: 422 })
+    if (!committed && refusal) return { refusal }
     // Saved, or the row was removed while the form was open. The desk page
     // shows which.
     return { directives: [{ type: 'navigate', to: '/' }] }

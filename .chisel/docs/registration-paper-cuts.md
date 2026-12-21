@@ -112,6 +112,8 @@ A component cannot call `Stator.machines`, so the page passes `desk` in and the 
 
 `dispatch` hands the route `{ committed, refusal }`, and the form shows a refusal it is answered with. The envelope a handler returns carries `patches` and `directives` only, so the save route answers with `Response.json({ committed: false, refusal }, { status: 422 })` by hand. What would have helped: a returned `{ refusal }` answered as a 422.
 
+**Fixed in-stack**: a handler that returns `{ refusal }` is answered 422 with it, and the save route does that.
+
 ### 19. A form that leaves the page loses the typed fields and the check (build)
 
 Moving the edit form to a route means its fields arrive as text. The route needs its own schema that reads `seats` from digits and `updates` from a checkbox that is sent or not, next to the event's schema that says the same thing in typed form. Nothing compares the form's controls with the route's `body` schema, so a misspelled control name is found at runtime.

@@ -207,8 +207,9 @@ export interface ApiRouteHelpers {
    *  Processes the event under the dispatch context, persists touched machines,
    *  fires cross-machine subscriptions. The machine must be in the route's
    *  loaded graph (its `reads`, transitively). Answers `{ committed }`, plus
-   *  `refusal` when the machine's guard refused with a reason; what the
-   *  reason becomes (a JSON field, a 422) is the handler's call. The
+   *  `refusal` when the machine's guard refused with a reason. Returning
+   *  `{ refusal }` answers 422 with it, which a form posted with
+   *  `data-stator-enhance` shows beside its fields. The
    *  refusal's `code` is typed by the machine's `refusals:` vocabulary. */
   dispatch: <D extends AnyMachineDef>(
     machine: D,

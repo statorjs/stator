@@ -101,6 +101,22 @@ describe('command route body schema', () => {
     assert.equal(calls.handler, 0)
   })
 
+  it('a refusal the handler returns is a 422 in the same shape', async () => {
+    const app = await boot()
+    const res = await post(app, '/taken', json({}), asJson)
+    assert.equal(res.status, 422)
+    assert.deepEqual(await res.json(), {
+      patches: [],
+      directives: [],
+      committed: false,
+      refusal: {
+        code: 'taken',
+        source: 'guard',
+        issues: [{ path: ['email'], message: 'Already in use.' }],
+      },
+    })
+  })
+
   it('a body over the route limit is still a 413', async () => {
     const app = await boot()
     const res = await post(app, '/tags', json({ pad: 'x'.repeat(200) }), {
