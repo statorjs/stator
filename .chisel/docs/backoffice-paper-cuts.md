@@ -17,6 +17,8 @@ Two results that are not paper cuts, recorded because the design discussion aske
 
 What is left is documentation. The authentication recipe and `with-auth` verify the password inside the `LOGIN` guard, which only works with a synchronous driver, and the recipe's one named anti-pattern is a bare identity-granting event. The route-verified shape needs exactly such an event (`SIGNED_IN { staffId, name, role }`), made safe by `serverOnly`, and the wire test forges it to prove the 403. **Would help**: the recipe showing the route-verified sign-in as the shape for an async database, with the `serverOnly` grant named as the supported exception.
 
+**Documented**: the route-verified sign-in is in the authentication recipe ("With an async database, the route verifies").
+
 ## 2. `seed` cannot read the row again (2026-12-20, build) — BY DESIGN, but ending another person's session has no API
 
 `with-auth` seeds a fresh machine by reading the user row by the id in the claims, so nothing but the id is trusted from the session. `seed` is synchronous, so here it cannot query, and the claims carry `name` and `role` and are trusted as they stand.
@@ -24,6 +26,8 @@ What is left is documentation. The authentication recipe and `with-auth` verify 
 **Adjudicated (Tony, 2026-12-20)**: the claims are the durable fact for the life of a session. A role change ends that person's sessions and they sign in again. A fresh session is safer than correcting the role in place, because a session can hold other state that was built for the old role and an in-place fix relies on the developer scrubbing all of it.
 
 **What is left**: the persistence guide should say this. Then the app needs a way to do it. Claims live in the store under the session id, so deleting the session does revoke them, but an API route can only rotate or clear the session that made the request. Nothing maps a staff id to its session ids, and app code has no handle on `disposeSession`. An admin who demotes someone else cannot end that person's session today without keeping their own index and reaching into the store. Not built here, since the example has no staff editing.
+
+**Documented**: the persistence guide's section on what survives a deploy says the claims are the durable fact and a role change ends the session. The missing API is on the roadmap.
 
 ## 3. Three guards wanted the session's claims (2026-12-20, build)
 
@@ -52,6 +56,8 @@ First logged as "cannot change the response". That was wrong: the response is no
 What it took to find: reading `server/http.ts`. No guide or recipe mentions it. Three shapes failed first. JSX in a frontmatter helper is a compile error. A component rendered by the arm cannot touch `Stator.response` (a clear compile error). `const { response } = Stator` passes `stator check` and throws `ReferenceError: Stator is not defined` at render (cut 13). The shape that works is a frontmatter function that awaits the row, sets the status, and is passed to `defer`.
 
 **Still open**: the page title cannot contain the customer's name, because the layout's `<title>` is rendered before the row exists. A redirect from the loader (status plus `Location`) should work by the same mechanism and has not been tried. **Would help**: a paragraph in the `defer` recipe: "the loader can set the status". Whether head content needs the row often enough to justify more is still the "async step before render" question, now with less evidence behind it than first claimed.
+
+**Documented**: the `defer` recipe has "A missing row is a 404", and the routing guide points at it.
 
 ## 7. One session has one write in flight (2026-12-20, build)
 

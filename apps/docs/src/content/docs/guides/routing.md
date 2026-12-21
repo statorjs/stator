@@ -108,7 +108,7 @@ const found = catalog.bySlug(String(params.slug))
 ))}
 ```
 
-Set a real status code where it matters (crawlers): `Stator.response.status = 404` in the frontmatter's not-found path.
+Set a real status code where it matters (crawlers): `Stator.response.status = 404` in the frontmatter's not-found path. When the lookup is async and lives in a `defer`, the function it calls can set the status instead. See [A missing row is a 404](/recipes/defer-vs-machine/#a-missing-row-is-a-404).
 
 ## Not found: the cascade and `routes/404.stator`
 
