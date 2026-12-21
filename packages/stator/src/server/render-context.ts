@@ -376,13 +376,21 @@ export type EventDescriptor = {
   /** Present when the descriptor came from `machine.submit(...)`: the page
    *  runtime reads the form's controls into the event when it is submitted.
    *  `event` then holds the type and the fields the page fixed at render. */
-  form?: { reset: boolean }
+  form?: FormBinding
+}
+
+/** How a form bound with `machine.submit(...)` behaves once its event commits. */
+export interface FormBinding {
+  /** Whether the form goes back to its rendered values. */
+  reset: boolean
+  /** A path on this site to go to. */
+  to?: string
 }
 
 export function createEventDescriptor(
   machine: string,
   event: { type: string; [k: string]: unknown },
-  form?: { reset: boolean },
+  form?: FormBinding,
 ): EventDescriptor {
   return form
     ? { __isEventDescriptor: true, machine, event, form }

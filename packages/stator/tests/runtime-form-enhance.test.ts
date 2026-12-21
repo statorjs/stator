@@ -91,6 +91,25 @@ describe('a form posted to a route with enhance', () => {
     assert.equal(form.hasAttribute('data-stator-pending'), false)
   })
 
+  it('shows its done:form element once the route has answered', async () => {
+    const form = mount('data-stator-enhanced')
+    form.insertAdjacentHTML('beforeend', '<p data-stator-done-form hidden>Saved.</p>')
+    let calls = 0
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => (calls++ === 0 ? refused() : Response.json({ patches: [] }))),
+    )
+    const done = form.querySelector('[data-stator-done-form]')!
+
+    submit(form)
+    await flush()
+    assert.equal(done.hasAttribute('hidden'), true)
+
+    submit(form)
+    await flush()
+    assert.equal(done.hasAttribute('hidden'), false)
+  })
+
   it('clears the refusal on the next submit', async () => {
     const form = mount('data-stator-enhanced')
     let calls = 0

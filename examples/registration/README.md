@@ -27,7 +27,7 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 
 **Editing is an address, not machine state.** Holding an "editing" mode in the desk machine would let the *mode* survive refresh while the typing (uncontrolled inputs) didn't. A mode earns machine residence only when guards or domain logic act on it (a checkout's states qualify); a mode with one render-region consumer belongs to the URL.
 
-**The desk holds no context.** It is guards and emits, a routing layer. A refusal is the answer to one submit and is shown in the page, never stored. The acknowledgement of a registration is the roster row itself.
+**The desk holds no context.** It is guards and emits, a routing layer. A refusal is the answer to one submit and is shown in the page, never stored. A registration is acknowledged twice: by the roster row, and by the form's `done:form` line, which the page shows once the event commits and hides on the next submit. The edit form goes back to the desk instead (`{ to: '/' }`).
 
 ## Layout
 

@@ -109,6 +109,76 @@ describe('a form bound with machine.submit', () => {
     assert.equal(name.value, 'Ada')
   })
 
+  it('shows its done:form element once committed, and hides it on the next submit', async () => {
+    const form = mount(REGISTER, `${CONTROLS}<p data-stator-done-form hidden>Saved.</p>`)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [] })),
+    )
+    const done = form.querySelector<HTMLElement>('[data-stator-done-form]')!
+
+    submit(form)
+    await flush()
+    assert.equal(done.hasAttribute('hidden'), false)
+    assert.equal(done.textContent, 'Saved.')
+
+    submit(form)
+    assert.equal(done.hasAttribute('hidden'), true)
+    await flush()
+    assert.equal(done.hasAttribute('hidden'), false)
+  })
+
+  it('does not show done:form for a refused form', async () => {
+    const form = mount(REGISTER, `${CONTROLS}<p data-stator-done-form hidden>Saved.</p>`)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () =>
+        Response.json(
+          { patches: [], committed: false, refusal: { code: 'full' } },
+          { status: 422 },
+        ),
+      ),
+    )
+
+    submit(form)
+    await flush()
+
+    assert.equal(form.querySelector('[data-stator-done-form]')!.hasAttribute('hidden'), true)
+  })
+
+  it('goes to the bound path once committed, and nowhere when refused', async () => {
+    const form = mount({ ...REGISTER, form: { reset: false, to: '/desk?saved=1' } }, CONTROLS)
+    let calls = 0
+    stubGlobal(
+      'fetch',
+      mock.fn(async () =>
+        calls++ === 0
+          ? Response.json(
+              { patches: [], committed: false, refusal: { code: 'full' } },
+              { status: 422 },
+            )
+          : Response.json({ patches: [] }),
+      ),
+    )
+    const went: string[] = []
+    stubGlobal('location', {
+      pathname: '/',
+      search: '',
+      assign: (to: string) => went.push(to),
+      set href(to: string) {
+        went.push(to)
+      },
+    })
+
+    submit(form)
+    await flush()
+    assert.deepEqual(went, [])
+
+    submit(form)
+    await flush()
+    assert.deepEqual(went, ['/desk?saved=1'])
+  })
+
   it('leaves a refused form as the visitor typed it', async () => {
     const form = mount(REGISTER, CONTROLS)
     stubGlobal(

@@ -56,6 +56,9 @@ export interface SubmitOptions {
   /** `false` keeps what the visitor typed after the event commits, for an
    *  edit form that stays on screen. */
   reset?: boolean
+  /** A path on this site to go to once the event commits, for a form whose
+   *  page has nothing more to show (an edit page going back to its list). */
+  to?: string
 }
 
 /**

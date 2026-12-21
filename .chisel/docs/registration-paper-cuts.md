@@ -76,9 +76,11 @@ The form island is gone. `templates/reg-form.stator` is a server component: one 
 
 Every `machine.submit` form answered 403, "route offers no event REGISTER". The gate reads a route's offered events from `send({ type })` and `dispatch()` calls in source, and `submit('REGISTER')` was neither. The unit tests posted through a stubbed `fetch`, so only a real page found it. The gate now reads `submit`'s first argument.
 
-### 12. A committed form has nowhere to go and nothing to say (build) — OPEN
+### 12. A committed form has nowhere to go and nothing to say (build) — CLOSED IN-STACK
 
 The island reset the form, showed "You're on the list, Ada." and, on the edit page, went back to `/`. A `machine.submit` form resets and that is all. On the live desk page the new roster row is the acknowledgement, which is enough. On the edit page nothing visible happens after a save: the values stay, the page stays, and the visitor is not told it worked. This is the flash question the forms spec left for after the retrofits, and the edit page is the case that asks it. What would have helped: a place to go on commit (`submit('UPDATE', { id }, { to: '/' })`), or an element the runtime shows once on commit, the mirror of `error:form`.
+
+**Resolution (2026-12-21)**: both were built. The register form carries `<p role="status" done:form>You're on the list.</p>`, shown on commit and hidden on the next submit, and the edit form is bound with `{ reset: false, to: '/' }`. The acknowledgement no longer names the visitor, since the text is the author's and fixed at render. A message that follows the visitor to the next page is still not built.
 
 ### 13. One form for create and update was not checked (build) — FIXED IN-STACK
 
@@ -88,11 +90,13 @@ The island reset the form, showed "You're on the list, Ada." and, on the edit pa
 
 `<select name="ticket">{TICKETS.map(...)}</select>` was typed as sending `string`, which the event's picklist rejects. The options are data, so nothing can be known about them. Such a select is now of unknown type: its name is checked and its values are not.
 
-### 15. A control that is not part of the event must lose its name (build) — NOTE
+### 15. A control that is not part of the event must lose its name (build) — KEPT STRICT
 
 The terms checkbox is the browser's to enforce and no field of `REGISTER`. With `name="terms"` the check reports a control the event has no field for. The fix is to drop the name: `required` still gates the submit, and a control with no name sends nothing. It reads as a rule worth one sentence in the forms guide.
 
-### 16. Blur validation left with the island (build) — NOTE
+**Decision (2026-12-21)**: the check stays strict. A looser mode, where the event's fields are the minimum and extra controls are allowed, is a possible later option.
+
+### 16. Blur validation left with the island (build) — ACCEPTED
 
 The island ran the shared field schemas on blur. A server template cannot, so a short name is now found by the server on submit and shown in the same place. The starter's "one set of schemas on both tiers" point becomes "one set of schemas, at the door". An app that wants the instant check keeps an island, as the forms guide says.
 

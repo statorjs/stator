@@ -147,6 +147,24 @@ when: (_ctx, ev, { peers, refuse }) =>
 - **Refused.** Nothing is written to a control. The draft is the visitor's.
 - **Native validation first.** `required`, `min`, `pattern` and the rest stop the submit in the browser before any request, as they do now.
 
+### Once the form is accepted
+
+A committed form resets, and that alone tells the visitor nothing. The form says what happens next in one of two ways.
+
+```
+<form on:submit={desk.submit('REGISTER')}>
+  …
+  <p role="status" done:form>You're on the list.</p>
+</form>
+
+<form on:submit={desk.submit('UPDATE', { id }, { reset: false, to: '/' })}>…</form>
+```
+
+- `done:form` marks an element the form shows once it is accepted. It renders hidden with the author's own text in it, and is hidden again when the form is next submitted. It works for a form posted to a route with `enhance` too.
+- `to` is a path on this site the page goes to once the event commits, for a form whose page has nothing more to show. It is fixed at render and must start with one `/`.
+- A refused form does neither.
+- The message does not follow the visitor to another page. A form that sets `to` shows no `done:form`, and what the next page says is that page's business.
+
 ### The same form against a command route
 
 For a write with no rules beyond its schema, and for any form with a file:
@@ -200,7 +218,7 @@ TAKEN: {
 - Two-way binding, and events on each keystroke. The input owns the draft.
 - Optimistic display of a submit that has not been answered.
 - A form that works with the page runtime absent. See Alternatives.
-- A flash message that survives a redirect. A form that answers in place needs none. Decided after the retrofits from what is left.
+- A flash message that survives a redirect. A form that answers in place shows `done:form`, and one that leaves sets `to`. A message on the page it lands on is still not built.
 - Client-side schema validation in a server template. An island that imports a schema still does this, as the forms guide describes.
 - A form that targets an app machine directly. It goes through a session machine, as every browser event does.
 - A component that declares the controls it renders.
@@ -228,7 +246,8 @@ Order of work:
 2. `error:for` and `error:form`. Built. An `error:form` element rendered with text keeps that text as its default, so an app can word it. An issue for a field the form has neither a control nor an element for is shown in `error:form`.
 3. `enhance` on the same path. Built. `enhance` renders as `data-stator-enhanced`. Only that spelling resets the form, so a form written `data-stator-enhance` behaves as it did and gains the error display. A refused route form still fires `stator:dispatch-error`, since `stator:dispatch-refused` names a machine and an event and a route form has neither. Open: how an `enhance` form that stays on screen opts out of the reset.
 4. The control map and the generated check. Built, in part. The check runs in the editor and `stator check`, with TypeScript's own messages at the control. A missing field lands on the `<form>` tag. An unchecked form is a compiler warning at the control that makes it so. A file input in a `machine.submit` form is a compile error. Not built: the check in the dev overlay and `stator build`, the plain-sentence messages, the control map kept in the build, the dev-overlay report for a schema refusal the form has no control for, and `serverOnly` events and schema-less machines as type errors (both are render-time errors).
-5. Settle and `answer`. This touches the actor host, so it resets every session once.
+5. `done:form` and `to`, added after the registration rebuild. Built.
+6. Settle and `answer`. This touches the actor host, so it resets every session once.
 
 The soak has three layers. The retrofits of `registration`, `with-auth`, `indie-blog` and `desksmith`. `backoffice`, rebuilt on forms. Then the publishing app and the site built on it, with a paper-cut log that decides what changes at 4.0 and whether a flash is needed. The forms guide is rewritten with a section on unchecked forms, and the tutorial gains a forms chapter.
 
@@ -239,4 +258,10 @@ The soak has three layers. The retrofits of `registration`, `with-auth`, `indie-
 - Pages own controls and components wrap them. Raw inputs styled by site CSS is the recommended idiom.
 - A completion transition answers the form with `answer`. `refuse` keeps meaning nothing committed.
 - No flash in 3.4.
+
+## Decision record (2026-12-21, Tony, after the registration rebuild)
+
+- The missing acknowledgement of a committed form is the finding that matters most. `done:form` and `to` answer it.
+- Validation on blur stays an island's job. An app shares its schemas between the machine and the island.
+- A control the event has no field for stays an error. A looser check, where the event's fields are only the minimum a form must supply, is a possible later option and is not built.
 - Forms ship in 3.4, not 4.0.
