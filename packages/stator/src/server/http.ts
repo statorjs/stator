@@ -49,7 +49,7 @@ import {
 } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
-import { enqueue, fanOut, registerConnection, unregisterConnection } from './sse.ts'
+import { enqueue, enqueueOrdered, fanOut, registerConnection, unregisterConnection } from './sse.ts'
 import { validateEvent } from './validate-event.ts'
 
 /** Every event type a machine's chart handles anywhere (any state's `on`, or
@@ -729,10 +729,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       // rendered at page-GET time, the baseline at connect time, and any
       // state change in between (an effect settling mid-navigation) would
       // otherwise never reach this page.
+      //
+      // Sent even with nothing to converge. It is the first message in the
+      // connection's order and tells the page which connection it is now on,
+      // so an answer to a dispatch that follows at once can be placed.
       const sync = initialSyncPatches(renderState, runtime)
-      if (sync.length > 0) {
-        enqueue(conn, JSON.stringify({ patches: sync }))
-      }
+      enqueueOrdered(conn, sync.length > 0 ? { patches: sync } : {})
 
       // Heartbeat every 25s. This is a real DATA message, not a comment, on
       // purpose: SSE comments keep proxies from reaping the connection but
@@ -952,7 +954,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
 
         // Queues patches on every affected channel and returns; no socket is
         // awaited under the lock.
-        const { originatorQueued } = await fanOut(touched, {
+        const { originatorQueued, originator } = await fanOut(touched, {
           sessionId,
           originClientId: c.req.header('X-Stator-Client'),
         })
@@ -971,6 +973,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           patches: originatorQueued ? [] : patches,
           directives: reload ? [reload] : [],
           committed,
+          // Where this page's patches fall among the ones its event stream
+          // delivers, when the response is what delivers them.
+          ...originator,
         }
         // A guard that refused with a reason answers 422 with the same
         // envelope and the reason beside `committed: false`. A bare refusal

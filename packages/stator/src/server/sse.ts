@@ -1,4 +1,5 @@
-import type { Patch } from '../wire/index.ts'
+import { randomUUID } from 'node:crypto'
+import type { Patch, WireEnvelope } from '../wire/index.ts'
 import { setPageHandler, watchCollection } from './collection-delivery.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
@@ -58,9 +59,29 @@ export interface Connection {
   queuedBytes: number
   /** True while the drain loop owns the socket — an item is in flight. */
   draining: boolean
+  /** This connection's name on the wire. A page uses it to tell this
+   *  connection's messages from those of one it replaced. */
+  stream: string
+  /** The number the next ordered message takes. The page applies them in
+   *  this order, whether one reached it here or in a dispatch's answer. */
+  seq: number
 }
 
-type ConnectionInit = Omit<Connection, 'id' | 'closed' | 'queue' | 'queuedBytes' | 'draining'>
+type ConnectionInit = Omit<
+  Connection,
+  'id' | 'closed' | 'queue' | 'queuedBytes' | 'draining' | 'stream' | 'seq'
+>
+
+/** Take the next place in a connection's order. */
+function place(conn: Connection): { stream: string; seq: number } {
+  return { stream: conn.stream, seq: conn.seq++ }
+}
+
+/** Queue a message at the next place in the connection's order. */
+export function enqueueOrdered(conn: Connection, envelope: WireEnvelope): void {
+  if (conn.closed) return
+  enqueue(conn, JSON.stringify({ ...envelope, ...place(conn) }))
+}
 
 const connections = new Map<string, Connection>()
 let nextId = 0
@@ -74,6 +95,8 @@ export function registerConnection(init: ConnectionInit): Connection {
     queue: [],
     queuedBytes: 0,
     draining: false,
+    stream: randomUUID().slice(0, 8),
+    seq: 0,
   }
   // A page-load holds at most one channel per route, so an existing
   // connection with the same (sessionId, clientId, routeKey) is a corpse whose abort we
@@ -324,6 +347,11 @@ export function closeLiveConnections(): number {
  * patches were queued on its channel (because it already had a backlog)
  * rather than left to the POST response. When true, the response must carry
  * none, or the same positional list op lands twice.
+ *
+ * `originator` is the place the acting page's own patches took in its
+ * connection's order when they were left to the POST response. The response
+ * carries it, so the page applies those patches where they belong among the
+ * ones its event stream delivers.
  */
 // A collection is listened to from the first page that binds it. Its change
 // and the machines that moved because of it reach a page in one message.
@@ -348,7 +376,7 @@ export async function fanOut(
    *  recompute into the same message, and the machines whose selectors read
    *  the collection, which re-diff on every connection as derived state. */
   collection: { ids: readonly string[]; readers: readonly string[] } = { ids: [], readers: [] },
-): Promise<{ originatorQueued: boolean }> {
+): Promise<{ originatorQueued: boolean; originator?: { stream: string; seq: number } }> {
   const sourceIds = collection.ids
   const nothing = touched.size === 0 && sourceIds.length === 0 && collection.readers.length === 0
   if (nothing || connections.size === 0) return { originatorQueued: false }
@@ -358,6 +386,7 @@ export async function fanOut(
   let skippedNoPatches = 0
   let skippedOriginator = 0
   let originatorQueued = false
+  let originator: { stream: string; seq: number } | undefined
 
   // Expand through the reverse-reads graph once per fan-out: machines whose
   // SELECTORS derive from a touched machine must re-diff even though their
@@ -441,13 +470,15 @@ export async function fanOut(
       conn.sessionId === source.sessionId
     if (isOriginator) {
       if (!hasBacklog(conn)) {
+        // The response delivers this diff, so it takes the diff's place.
+        originator = place(conn)
         skippedOriginator++
         continue
       }
       originatorQueued = true
     }
 
-    enqueue(conn, JSON.stringify({ patches }))
+    enqueueOrdered(conn, { patches })
     enqueued++
   }
 
@@ -466,5 +497,5 @@ export async function fanOut(
     },
     'fan-out',
   )
-  return { originatorQueued }
+  return { originatorQueued, ...(originator ? { originator } : {}) }
 }

@@ -172,6 +172,33 @@ Element ids are flat sequential identifiers (`e0`, `e1`, …) allocated on deman
 
 Routes declared `live: true` open `GET /__sse?route=<route-key>`. The framing is standard event-stream `data:` lines; each frame's payload is the same envelope a POST response carries — `{ patches: [...] }` (and optionally `directives`; POST responses additionally carry `committed: boolean`, whether the event transitioned any machine — a guard-dropped event is HTTP 200 with `committed: false`, unless the guard gave a reason, which is a 422 with `refusal`). A POST response can also carry no patches at all: when the page's own live channel already has writes queued for it, the diff is queued behind them and arrives over the stream instead, so the two channels cannot reorder a positional list op. Patches are diffed per connection against that connection's own binding baseline, so successive pushes are deltas, not resets. On connect, the server first pushes an **initial sync** — every binding's current value (keyed lists as one wholesale `html` reset) — so a page that missed changes between render and connect converges; clients apply it like any other frame. The initial sync is also the whole reconnect story: a dropped or watchdog-stale channel reopens (browser auto-reconnect or a client rebuild) and the fresh connection's sync converges the DOM in place — frames are unsequenced and individually unreplayable, and directives missed during an outage are gone. The server also sends an observable ping frame (`{"ping":true}`) every 25s; a visible page that misses two pings closes the half-open channel and reconnects. Comment frames (`: open`, `: keep-alive`) hold the connection through proxies; clients ignore them per the SSE spec.
 
+### Message order
+
+A live page is patched over two sockets: its event stream, and the answers to its own dispatches. The server diffs both against the connection's one baseline, in one order, and a browser can receive them in another. An effect that finishes quickly is the usual case: the event's own patch travels in the `/__events` answer, the effect's patch follows on the stream under a few milliseconds later, and the page can be handed the second first.
+
+So every message that belongs to a live connection says where it falls:
+
+```json
+{ "patches": [...], "stream": "3f9a1c2e", "seq": 4 }
+```
+
+- `stream` names one live connection. A reconnect is a new connection with a new name.
+- `seq` counts that connection's messages from 0. Message 0 is the connection's opening message. It carries the initial sync when there is one, and is sent with no `patches` when there is not, so a page always learns which connection it is on.
+- The stream's patch messages take the numbers after it.
+- When a page's own dispatch is answered in the POST response and not on its stream (see above), that response takes the number the stream's message would have had and carries the same `stream` and `seq`. A replayed response (same `eventId`) carries the same pair.
+
+Both fields are absent from everything else: heartbeats, the build and layout handshake frames, dev signals, API-route answers, and the `/__events` answer to a page with no live connection or whose patches were queued on its stream.
+
+A client applies a stream's messages in `seq` order and holds one that arrives early. The bundled runtime follows these rules:
+
+- A message with no `stream` is applied at once.
+- A stream message that names a stream the page is not on starts that stream. Messages still held for the previous one are dropped, and so is any answer that names it later: the new connection's opening message already brought the page to the server's values.
+- An answer that names a stream the page has not seen yet is held until that stream's opening message arrives.
+- A message whose `seq` has already been applied is dropped.
+- A message held for 5 s is not going to get its turn, because one before it was lost. What is held is dropped and the event stream is reconnected, which resyncs the page.
+
+`dispatch()` and a template send resolve once the answer has been applied at its place, or dropped.
+
 ### Build handshake
 
 A live page echoes the build it was rendered against (`<meta name="stator-build">`) as `&build=<id>` on the connect URL. When the server is running a different build it answers with one frame and ends the stream, with no initial sync:

@@ -43,7 +43,9 @@ A dispatch answers once the guard has passed. The row is written afterwards, in 
 
 **Seen in a browser (2026-12-21), twice**: a delete, and later a create, left the form stuck on "Saving…". Both writes had gone through. The cause is in the framework and not the example. A write commits twice: `saving` when the event is accepted, and `done` when the effect reports. The first reaches the page in the dispatch answer and the second over the live connection, and the client applies each when it arrives. The server sends the answer first, by 0.3 to 2.5 ms over 40 creates. A browser can still apply the later patch first: a scripted headless Chrome run of 30 creates saw `done` applied before `saving` 4 times. The page then shows `saving`, a state the server has left behind.
 
-The form now keeps a finished outcome that arrives before the answer and acts on it once the answer says the write committed. With that, the same 30 creates all left the page, including the 4 that arrived out of order. That fixes this form. Any live page whose effect finishes quickly has the same exposure, and it is on the roadmap under runtime correctness.
+The form now keeps a finished outcome that arrives before the answer and acts on it once the answer says the write committed. With that, the same 30 creates all left the page, including the 4 that arrived out of order. That fixes this form. Any live page whose effect finishes quickly had the same exposure.
+
+**Fixed in the framework**: every message on a live connection now carries its place in that connection's order, on both channels, and the page applies them in that order. The same headless Chrome run, 60 creates, then applied none out of order. In 13 of them the later patch arrived first and was held.
 
 ## 5. A live read cannot go inside a `defer` arm, so neither can an island that takes one (2026-12-20, build)
 

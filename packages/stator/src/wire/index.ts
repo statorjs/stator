@@ -80,4 +80,13 @@ export interface WireEnvelope {
    *  machine refused, when its guard said (`helpers.refuse`). A response that
    *  carries it is a 422; a 200 never does. Never sent on SSE frames. */
   refusal?: Refusal
+  /** The live connection this message is ordered on. Present on a live
+   *  connection's patch messages and its opening message, and on the
+   *  `/__events` answer that delivers the dispatching page's own patches in
+   *  place of that connection. Absent everywhere else. */
+  stream?: string
+  /** This message's place on `stream`, counted from 0 at the connection's
+   *  opening message. A page applies a stream's messages in this order,
+   *  whichever channel each arrived on. Always sent with `stream`. */
+  seq?: number
 }

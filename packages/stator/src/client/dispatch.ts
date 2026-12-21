@@ -1,5 +1,6 @@
 import type { AnyMachineDef, BrowserEventOf, Refusal, RefusalOf } from '../engine/index.ts'
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
+import { inOrder } from '../wire/order.ts'
 import { newEventId } from './client-id.ts'
 import { answerOf, type DispatchError, emitDispatchRefused, postEvent } from './transport.ts'
 
@@ -86,12 +87,18 @@ export async function dispatch<D extends AnyMachineDef>(
   // `applyPatches`; the `try` keeps a directive that throws (a `push-url` the
   // browser refuses) from turning an answered event into a rejection, since
   // `dispatch()` resolves on every path.
-  try {
-    applyPatches(data.patches ?? [])
-    applyDirectives(data.directives ?? [])
-  } catch (err) {
-    console.error('stator: applying the dispatch response failed', err)
-  }
+  //
+  // On a live page the answer has a place among the event stream's messages,
+  // and it is applied there: after the ones before it, which may still be on
+  // their way, and before any later one that arrived first.
+  await inOrder(data, false, () => {
+    try {
+      applyPatches(data.patches ?? [])
+      applyDirectives(data.directives ?? [])
+    } catch (err) {
+      console.error('stator: applying the dispatch response failed', err)
+    }
+  })
   // A refusal is an answer, not a failure: `stator:dispatch-refused`, never
   // `stator:dispatch-error`. Fired after the envelope is applied, as for a
   // template send.

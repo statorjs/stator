@@ -24,7 +24,14 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, 'fixtures/layout-fingerprint')
 
 type App = { fetch: (request: Request) => Response | Promise<Response>; close: () => Promise<void> }
-type Envelope = { patches?: any[]; directives?: any[]; committed?: boolean; ping?: boolean }
+type Envelope = {
+  patches?: any[]
+  directives?: any[]
+  committed?: boolean
+  ping?: boolean
+  stream?: string
+  seq?: number
+}
 
 const STATOR_ROUTES = new Set(['/component', '/jsx-and'])
 
@@ -452,7 +459,13 @@ describe('sign-in in another tab, claims only (no rotation)', () => {
       patches: [],
       directives: [{ type: 'reload', reason: 'layout', layout: r.fresh.layout }],
       committed: true,
+      // The answer stands in for the live connection's own message, so it
+      // carries that message's place.
+      stream: r.own.stream,
+      seq: r.own.seq,
     })
+    assert.equal(typeof r.own.stream, 'string')
+    assert.equal(typeof r.own.seq, 'number')
     assert.equal(r.channelReloads, 0)
     assert.equal(r.dom, r.beforeOwnEvent)
     assert.deepEqual(r.warnings, [])
@@ -508,7 +521,13 @@ describe('sign-out in another tab', () => {
       patches: [],
       directives: [{ type: 'reload', reason: 'layout', layout: r.fresh.layout }],
       committed: true,
+      // The answer stands in for the live connection's own message, so it
+      // carries that message's place.
+      stream: r.own.stream,
+      seq: r.own.seq,
     })
+    assert.equal(typeof r.own.stream, 'string')
+    assert.equal(typeof r.own.seq, 'number')
     assert.equal(r.dom, r.beforeOwnEvent)
   })
 

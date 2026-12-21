@@ -21,6 +21,7 @@
 
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
+import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
@@ -166,21 +167,26 @@ function initLiveChannel(): { close(): void } | undefined {
       healthy = true
       clearReloadGuard()
     }
-    if (data.patches) {
-      // SSE is server-pushed — no client round-trip to time — so report the
-      // apply duration (still the useful "how expensive was this update?").
-      const startedAt = performance.now()
-      applyPatches(data.patches)
-      emit('stator:patches-received', {
-        patches: data.patches,
-        source: 'sse',
-        durationMs: Math.round(performance.now() - startedAt),
-        timestamp: Date.now(),
-      })
-    }
-    if (data.directives && data.directives.length > 0) {
-      runDirectives(data.directives)
-    }
+    // A message with a place in the connection's order waits for the ones
+    // before it. The one that can be missing is this page's own dispatch
+    // answer, which travels on another socket.
+    void inOrder(data, true, () => {
+      if (data.patches) {
+        // SSE is server-pushed — no client round-trip to time — so report the
+        // apply duration (still the useful "how expensive was this update?").
+        const startedAt = performance.now()
+        applyPatches(data.patches)
+        emit('stator:patches-received', {
+          patches: data.patches,
+          source: 'sse',
+          durationMs: Math.round(performance.now() - startedAt),
+          timestamp: Date.now(),
+        })
+      }
+      if (data.directives && data.directives.length > 0) {
+        runDirectives(data.directives)
+      }
+    })
   }
 
   // Reconnect = resync, never reload. Every fresh /__sse connection gets the
@@ -203,6 +209,13 @@ function initLiveChannel(): { close(): void } | undefined {
         console.warn('stator: SSE permanently closed')
       }
     })
+  }
+
+  // A message that never gets its turn means the page missed one. A rebuilt
+  // connection resyncs it. A released channel stays released: its page
+  // resyncs when it comes back.
+  orderState().resync = () => {
+    if (sse) connect()
   }
 
   /** Hand the socket back. `es.close()` also stops EventSource's own
@@ -390,8 +403,9 @@ async function dispatchEvent(
     // The outcome events fire from `el` and bubble (see transport.ts).
     const result = await postEvent({ ...descriptor, eventId: newEventId() }, routeKey, el)
     if (!result.ok) return
-    // A 200, or a 422 that carries a refusal: both are envelopes.
-    applyEnvelope(result.envelope)
+    // A 200, or a 422 that carries a refusal: both are envelopes. On a live
+    // page the answer is applied at its place among the stream's messages.
+    await inOrder(result.envelope, false, () => applyEnvelope(result.envelope))
     // An answer that did not commit is reported, not dropped: a template send
     // has no caller, so the window event is how the page learns of it.
     const { committed, refusal } = answerOf(result)

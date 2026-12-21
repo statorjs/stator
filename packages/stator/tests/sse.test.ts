@@ -565,6 +565,8 @@ describe('SSE: fan-out unit behavior', () => {
         }),
         {
           originatorQueued: false,
+          // The response takes the place the skipped message would have had.
+          originator: { stream: conn.stream, seq: 0 },
         },
       )
       assert.equal(hasBacklog(conn), false)
@@ -587,6 +589,17 @@ describe('SSE: fan-out unit behavior', () => {
       release()
       await waitFor(() => assert.equal(sent.length, 2))
       assert.deepStrictEqual(sent.map(value), ['2', '3'])
+      // Queued messages carry the places after it, on the same stream.
+      assert.deepStrictEqual(
+        sent.map((d) => {
+          const { stream, seq } = JSON.parse(d) as { stream: string; seq: number }
+          return [stream, seq]
+        }),
+        [
+          [conn.stream, 1],
+          [conn.stream, 2],
+        ],
+      )
     } finally {
       unregisterConnection(conn.id)
     }
