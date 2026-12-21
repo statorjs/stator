@@ -4,8 +4,6 @@ import Field from '../templates/field.stator'
 import Layout from '../templates/auth-layout.stator'
 
 const [auth] = Stator.machines([AuthMachine])
-const { query } = Stator.request
-const error = query.error
 ---
 <Layout title="Sign in">
   {when(read(auth, (a) => a.isAuthenticated), () => (
@@ -13,34 +11,26 @@ const error = query.error
   ))}
   {when(read(auth, (a) => !a.isAuthenticated), () => (
     <div class="stack">
-      {when(error === 'bad-credentials', () => (
-        <p class="error">That email/password combination didn't check out.</p>
-      ))}
-      {when(error === 'too-many-attempts', () => (
-        <p class="error">Too many wrong passwords for that email. Try again in 15 minutes.</p>
-      ))}
-      {when(error === 'exists', () => (
-        <p class="error">An account with that email already exists — sign in instead.</p>
-      ))}
-      {when(error === 'invalid', () => (
-        <p class="error">Registration needs an email, a name, and a password (8+ characters).</p>
-      ))}
-
       <section class="card">
         <h2>Sign in</h2>
-        <form method="post" action="/auth/login">
+        {/* Each form posts to a route. With data-stator-enhance the page
+            sends it and stays put, so a refusal is shown here, in the form,
+            with what was typed still in it. */}
+        <form method="post" action="/auth/login" data-stator-enhance>
           <Field label="Email" name="email" type="email" required />
           <Field label="Password" name="password" type="password" required />
+          <p class="error" role="alert" error:form></p>
           <button class="btn" type="submit">Sign in</button>
         </form>
       </section>
 
       <section class="card">
         <h2>New to the harbor?</h2>
-        <form method="post" action="/auth/register">
+        <form method="post" action="/auth/register" data-stator-enhance>
           <Field label="Email" name="email" type="email" required />
           <Field label="Display name" name="name" required maxlength="40" />
           <Field label="Password" name="password" type="password" required minlength="8" />
+          <p class="error" role="alert" error:form></p>
           <button class="btn" type="submit">Register</button>
         </form>
       </section>

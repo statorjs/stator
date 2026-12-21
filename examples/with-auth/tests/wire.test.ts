@@ -95,15 +95,58 @@ describe('the auth arc', () => {
     const anon = sidOf(await app.fetch(new Request('http://test/')))!
     const res = await postForm('/auth/login', anon, { email: 'w@quay.test', password: 'nope' })
     assert.equal(sidOf(res), null) // no new cookie — failures don't rotate
-    assert.ok((await res.text()).includes('bad-credentials'))
+    // A refusal, answered 422: the form shows the message and stays put.
+    assert.equal(res.status, 422)
+    const body = (await res.json()) as { committed: boolean; refusal: { code: string; message: string; issues?: unknown } }
+    assert.equal(body.committed, false)
+    assert.equal(body.refusal.code, 'bad-credentials')
+    assert.equal(body.refusal.message, "That email/password combination didn't check out.")
+    // It names no field: which of the two was wrong is not said.
+    assert.equal(body.refusal.issues, undefined)
+  })
+
+  it('a registration the schema rejects is refused field by field, and makes no account', async () => {
+    const anon = sidOf(await app.fetch(new Request('http://test/')))!
+    const res = await postForm('/auth/register', anon, { email: 'nope', name: ' ', password: 'short' })
+    assert.equal(res.status, 422)
+    const body = (await res.json()) as { refusal: { code: string; issues: { path: string[]; message: string }[] } }
+    assert.equal(body.refusal.code, 'invalid')
+    assert.deepStrictEqual(body.refusal.issues, [
+      { path: ['email'], message: 'Enter an email address.' },
+      { path: ['name'], message: 'Choose a display name.' },
+      { path: ['password'], message: 'A password needs at least 8 characters.' },
+    ])
+    assert.equal(sidOf(res), null)
+  })
+
+  it('registering an email that has an account is refused under the email field', async () => {
+    const anon = sidOf(await app.fetch(new Request('http://test/')))!
+    const res = await postForm('/auth/register', anon, {
+      email: 'W@quay.test',
+      name: 'Wendell Again',
+      password: 'password-123',
+    })
+    assert.equal(res.status, 422)
+    const body = (await res.json()) as { refusal: { code: string; issues: { path: string[] }[] } }
+    assert.equal(body.refusal.code, 'exists')
+    assert.deepStrictEqual(body.refusal.issues[0]?.path, ['email'])
+  })
+
+  it('the sign-in page marks where each form shows its answers, and reads no query string', async () => {
+    const html = await (await app.fetch(new Request('http://test/login?error=bad-credentials'))).text()
+    assert.equal(html.match(/data-stator-enhance/g)?.length, 2)
+    assert.equal(html.match(/data-stator-error-form/g)?.length, 2)
+    assert.ok(html.includes('data-stator-error-for="email"'))
+    assert.ok(html.includes('data-stator-error-for="password"'))
+    assert.ok(!html.includes("didn't check out"))
   })
 
   it('refuses an account after five wrong passwords, before checking the sixth', async () => {
     const anon = sidOf(await app.fetch(new Request('http://test/')))!
     const attempt = async () =>
       (await postForm('/auth/login', anon, { email: 'locked@quay.test', password: 'nope' })).text()
-    for (let i = 0; i < 5; i++) assert.ok((await attempt()).includes('bad-credentials'))
-    assert.ok((await attempt()).includes('too-many-attempts'))
+    for (let i = 0; i < 5; i++) assert.ok((await attempt()).includes('"code":"bad-credentials"'))
+    assert.ok((await attempt()).includes('"code":"too-many-attempts"'))
   })
 
   it('posting stamps identity from context; forged events grant nothing', async () => {
