@@ -170,6 +170,12 @@ function errorStringOf(body: unknown): string | undefined {
   return isObject(body) && typeof body.error === 'string' ? body.error : undefined
 }
 
+/** The refusal in a JSON body's text, if it carries one. */
+export function refusalIn(text: string): Refusal | undefined {
+  const body = parseBody(text)
+  return carriesRefusal(body) ? ((body as WireEnvelope).refusal as Refusal) : undefined
+}
+
 /** The `error` string of a JSON error body's text, if it has one. */
 export function errorMessageOf(text: string): string | undefined {
   return errorStringOf(parseBody(text))
