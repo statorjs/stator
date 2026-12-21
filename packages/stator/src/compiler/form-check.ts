@@ -222,8 +222,12 @@ function optionValues(node: ts.Node, sf: ts.SourceFile): string[] | undefined {
   return known && values.length > 0 ? values : undefined
 }
 
+/** The union of a control's literal values. When they are not all written
+ *  out (options from a `.map(...)`, a `value` that is an expression) the
+ *  control could send anything the event accepts, so its type is not
+ *  compared. */
 function union(values: string[] | undefined): string {
-  if (!values || values.length === 0) return 'string'
+  if (!values || values.length === 0) return 'any'
   return [...new Set(values)].map((v) => JSON.stringify(v)).join(' | ')
 }
 

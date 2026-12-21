@@ -90,6 +90,10 @@ const CASES: Record<string, string> = {
   component: page(
     `<form on:submit={desk.submit('RENAME', { id: 'r1' })}><TextField name="name" /></form>`,
   ).replace('---\n<form', 'const TextField = (_props: { name: string }): any => null\n---\n<form'),
+  'mapped-options': page(`<form on:submit={desk.submit('PROFILE')}>
+  <select name="plan">{['free', 'pro'].map((p) => <option value={p}>{p}</option>)}</select>
+  <input name="days[]" /><input name="address.city" />
+</form>`),
   dynamic: page(`<form on:submit={desk.submit('REGISTER')}>
   {['name', 'email'].map((n) => <input name={n} />)}
 </form>`),
@@ -209,6 +213,10 @@ describe('a form checked against its event', () => {
     assert.equal(errors[0]!.at, 'plan')
   })
 
+  it('a select whose options come from data is not compared by type', () => {
+    assert.deepStrictEqual(of('mapped-options'), [])
+  })
+
   it('a component with a literal name counts as a control of unknown type', () => {
     assert.deepStrictEqual(of('component'), [])
   })
@@ -253,7 +261,7 @@ describe('scanForms', () => {
       c: 'boolean',
       r: '"a" | "b"',
       m: 'Array<"x">',
-      s: 'string',
+      s: 'any',
       tags: 'Array<string>',
       u: 'any',
     })
