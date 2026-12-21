@@ -40,17 +40,19 @@ function post(event: object) {
 
 describe('checkout over the wire', () => {
   it('accepts an event the checkout page sends', async () => {
-    const res = await post({ type: 'SET_FIELD', field: 'shippingName', value: 'Demo Customer' })
+    const res = await post({ type: 'SUBMIT_SHIPPING', name: 'Demo Customer', address: '123 Demo St' })
     assert.equal(res.status, 200)
+    assert.equal(((await res.json()) as { committed: boolean }).committed, true)
   })
 
   it('refuses a payload its schema does not admit: a 422 naming the field', async () => {
-    const res = await post({ type: 'SET_FIELD', field: 'shippingName', value: { not: 'a string' } })
+    // The first test left the checkout at the payment step.
+    const res = await post({ type: 'SUBMIT_PAYMENT', card: '12' })
     assert.equal(res.status, 422)
     const body = (await res.json()) as { committed: boolean; refusal: { code: string; issues: { path: string[] }[] } }
     assert.equal(body.committed, false)
     assert.equal(body.refusal.code, 'invalid')
-    assert.deepStrictEqual(body.refusal.issues.map((i) => i.path), [['value']])
+    assert.deepStrictEqual(body.refusal.issues.map((i) => i.path), [['card']])
   })
 
   it('refuses CHARGE_OK from a browser: only the charge effect reports it', async () => {

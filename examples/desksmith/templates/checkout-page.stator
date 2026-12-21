@@ -6,46 +6,60 @@ const { checkout } = Stator.props<{ checkout: InstanceOf<typeof CheckoutMachine>
 ---
 <section>
   <div class="demo-banner">
-    <strong>Demo flow.</strong> The buttons below stand in for real form
-    fields so this demo doesn't collect or store any of your personal data.
-    The state machine driving this flow — its states, guards, and
-    transitions — is exactly what a production checkout would use; only the
-    UI inputs change.
+    <strong>Demo flow.</strong> Nothing is shipped and nothing is charged, so
+    use made-up details. What you type is kept with your session on the server
+    and cleared when you start a new order.
   </div>
 
   <h1>Checkout</h1>
   <p class="state-label">Current state: {read(checkout, c => c.state)}</p>
 
+  {/* Each step is a form bound to the event that leaves it. The form's
+      controls are the event's fields, a refusal is shown beside the field it
+      names, and the next state is what the page shows once it is accepted.
+      A step's inputs start from what the session already holds, so going
+      back, or a declined card, shows the form as it was sent. */}
   {match(read(checkout, c => c.state), {
     shipping: () =>
-      <div class="step">
+      <form class="step" on:submit={checkout.submit('SUBMIT_SHIPPING')}>
         <h2>1. Shipping</h2>
-        <p>Name: {read(checkout, c => c.shippingName)}</p>
-        <p>Address: {read(checkout, c => c.shippingAddress)}</p>
+        <label>
+          Name
+          <input name="name" type="text" required maxlength="80" autocomplete="name" value={read(checkout, c => c.shippingName)} />
+        </label>
+        <p class="error" role="alert" error:for="name"></p>
+        <label>
+          Address
+          <input name="address" type="text" required maxlength="200" autocomplete="street-address" value={read(checkout, c => c.shippingAddress)} />
+        </label>
+        <p class="error" role="alert" error:for="address"></p>
+        <p class="error" role="alert" error:form></p>
         <div class="actions">
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'shippingName', value: 'Demo Customer' })}>Set name</button>
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'shippingAddress', value: '123 Demo St' })}>Set address</button>
-          <button on:click={() => checkout.send({ type: 'SUBMIT_SHIPPING' })}>Continue to payment →</button>
+          <button type="submit">Continue to payment →</button>
         </div>
-        <p class="hint">Both name and address must be set; the guard blocks the transition otherwise.</p>
-      </div>,
+      </form>,
 
     payment: () =>
-      <div class="step">
+      <form class="step" on:submit={checkout.submit('SUBMIT_PAYMENT')}>
         <h2>2. Payment</h2>
-        <p>Card last 4: {read(checkout, c => c.paymentLast4)}</p>
+        <p>Shipping to {read(checkout, c => c.shippingName)}, {read(checkout, c => c.shippingAddress)}</p>
+        {/* A decline is found by the charge, after the form was accepted, so
+            it is machine state and not a refusal. */}
         {when(read(checkout, c => c.error), () => (
-          <p class="error">{read(checkout, c => c.error)}</p>
+          <p class="error" role="alert">{read(checkout, c => c.error)}</p>
         ))}
+        <label>
+          Card, last four digits
+          <input name="card" type="text" inputmode="numeric" required maxlength="4" autocomplete="off" value={read(checkout, c => c.paymentLast4)} />
+        </label>
+        <p class="error" role="alert" error:for="card"></p>
+        <p class="error" role="alert" error:form></p>
         <div class="actions">
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '4242' })}>Set card</button>
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '0000' })}>Set declined card</button>
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '9999' })}>Set silent card</button>
-          <button on:click={() => checkout.send({ type: 'BACK' })}>← Back</button>
-          <button on:click={() => checkout.send({ type: 'SUBMIT_PAYMENT' })}>Place order</button>
+          <button type="button" on:click={() => checkout.send({ type: 'BACK' })}>← Back</button>
+          <button type="submit">Place order</button>
         </div>
-        <p class="hint">4242 succeeds, 0000 declines, 9999 never answers — the four-digit guard blocks anything else.</p>
-      </div>,
+        <p class="hint">4242 succeeds, 0000 declines and 9999 never answers. Anything that is not four digits is refused.</p>
+      </form>,
 
     placing: () =>
       <div class="step">
@@ -57,7 +71,7 @@ const { checkout } = Stator.props<{ checkout: InstanceOf<typeof CheckoutMachine>
     complete: () =>
       <div class="step">
         <h2>3. Complete</h2>
-        <p>Thanks! Order number: <strong>{read(checkout, c => c.orderNumber)}</strong></p>
+        <p>Thanks, {read(checkout, c => c.shippingName)}! Order number: <strong>{read(checkout, c => c.orderNumber)}</strong></p>
         <div class="actions">
           <button on:click={() => checkout.send({ type: 'RESET' })}>Start a new order</button>
         </div>
@@ -85,6 +99,27 @@ const { checkout } = Stator.props<{ checkout: InstanceOf<typeof CheckoutMachine>
   }
   .step p {
     margin: 0.4rem 0;
+  }
+  label {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+  }
+  input {
+    font: inherit;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    max-width: 24rem;
+  }
+  input[aria-invalid='true'] {
+    border-color: #b85b5b;
+  }
+  form[data-stator-pending] button[type='submit'] {
+    opacity: 0.6;
   }
   .actions {
     display: flex;

@@ -10,16 +10,31 @@ type CheckoutContext = {
   error: string
 }
 
-const FIELDS = ['shippingName', 'shippingAddress', 'paymentLast4'] as const
-type Field = (typeof FIELDS)[number]
+// What each step's form sends. The schema is the door: a blank name or a card
+// that is not four digits is refused before the machine sees it, and the form
+// shows the message beside the field.
+const Shipping = v.object({
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, 'Who is this going to?'),
+    v.maxLength(80, 'Names fit in 80 characters.'),
+  ),
+  address: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, 'Where should it go?'),
+    v.maxLength(200, 'Addresses fit in 200 characters.'),
+  ),
+})
 
-const SHIPPING_FIELDS: readonly Field[] = ['shippingName', 'shippingAddress']
-const PAYMENT_FIELDS: readonly Field[] = ['paymentLast4']
+const Payment = v.object({
+  card: v.pipe(v.string(), v.regex(/^\d{4}$/, 'Enter the last four digits of the card.')),
+})
 
 const CheckoutEvents = events({
-  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
-  SUBMIT_SHIPPING: null,
-  SUBMIT_PAYMENT: null,
+  SUBMIT_SHIPPING: Shipping,
+  SUBMIT_PAYMENT: Payment,
   // The charge effect and the timeout report these; a browser may not send
   // them. They are typed and need no validator.
   CHARGE_OK: serverOnly<{ receipt: string }>(),
@@ -30,17 +45,6 @@ const CheckoutEvents = events({
 })
 // Named so the charge effect's return type can say it.
 type CheckoutEvent = typeof CheckoutEvents
-
-// The schema admits any of the three fields; each step accepts only its own.
-const setsOneOf = (fields: readonly Field[]) => (_ctx: CheckoutContext, ev: { field: Field }) =>
-  fields.includes(ev.field)
-
-const setField = (ctx: CheckoutContext, ev: { field: Field; value: string }) => {
-  ctx[ev.field] = ev.value.slice(0, 200)
-}
-
-const shippingValid = (ctx: CheckoutContext) =>
-  ctx.shippingName.trim().length > 0 && ctx.shippingAddress.trim().length > 0
 
 export default defineMachine({
   name: 'CheckoutMachine',
@@ -60,26 +64,30 @@ export default defineMachine({
   states: {
     shipping: {
       on: {
-        SET_FIELD: { when: setsOneOf(SHIPPING_FIELDS), do: setField },
-        SUBMIT_SHIPPING: { to: 'payment', when: shippingValid },
+        SUBMIT_SHIPPING: {
+          to: 'payment',
+          do: (ctx, ev) => {
+            ctx.shippingName = ev.name
+            ctx.shippingAddress = ev.address
+          },
+        },
       },
     },
     payment: {
       on: {
-        SET_FIELD: { when: setsOneOf(PAYMENT_FIELDS), do: setField },
         BACK: { to: 'shipping' },
         SUBMIT_PAYMENT: {
           // Pending state now, completion event later — the one pattern for
           // all async work. The charge is a COMMAND-role transition effect:
           // at-most-once, never re-invoked (see the effects guide).
           to: 'placing',
-          when: (ctx) => /^\d{4}$/.test(ctx.paymentLast4),
-          do: (ctx) => {
+          do: (ctx, ev) => {
+            ctx.paymentLast4 = ev.card
             ctx.error = ''
           },
-          effect: async (ctx, _ev, meta): Promise<CheckoutEvent | null> => {
+          effect: async (_ctx, ev, meta): Promise<CheckoutEvent | null> => {
             try {
-              const res = await chargeCard(ctx.paymentLast4, meta.effectId)
+              const res = await chargeCard(ev.card, meta.effectId)
               return { type: 'CHARGE_OK', receipt: res.receipt }
             } catch {
               return { type: 'CHARGE_FAILED', reason: 'card declined' }
@@ -133,9 +141,9 @@ export default defineMachine({
   },
 
   selectors: {
-    shippingName: (ctx) => ctx.shippingName || '(not set)',
-    shippingAddress: (ctx) => ctx.shippingAddress || '(not set)',
-    paymentLast4: (ctx) => ctx.paymentLast4 || '(not set)',
+    shippingName: (ctx) => ctx.shippingName,
+    shippingAddress: (ctx) => ctx.shippingAddress,
+    paymentLast4: (ctx) => ctx.paymentLast4,
     orderNumber: (ctx) => ctx.orderNumber ?? '',
     error: (ctx) => ctx.error,
   },

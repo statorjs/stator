@@ -80,12 +80,9 @@ describe('examples: effect completions and timer events are server-only', () => 
     const ok = async (event: object): Promise<void> => {
       assert.equal((await send(app, cookie, 'CheckoutMachine', event)).status, 200)
     }
-    await ok({ type: 'SET_FIELD', field: 'shippingName', value: 'A' })
-    await ok({ type: 'SET_FIELD', field: 'shippingAddress', value: 'B' })
-    await ok({ type: 'SUBMIT_SHIPPING' })
+    await ok({ type: 'SUBMIT_SHIPPING', name: 'A', address: 'B' })
     // '0000' is the card the demo processor declines.
-    await ok({ type: 'SET_FIELD', field: 'paymentLast4', value: '0000' })
-    await ok({ type: 'SUBMIT_PAYMENT' })
+    await ok({ type: 'SUBMIT_PAYMENT', card: '0000' })
     const forged = await send(app, cookie, 'CheckoutMachine', {
       type: 'CHARGE_OK',
       receipt: 'FREE',
