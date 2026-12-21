@@ -17,11 +17,13 @@ Two results that are not paper cuts, recorded because the design discussion aske
 
 What is left is documentation. The authentication recipe and `with-auth` verify the password inside the `LOGIN` guard, which only works with a synchronous driver, and the recipe's one named anti-pattern is a bare identity-granting event. The route-verified shape needs exactly such an event (`SIGNED_IN { staffId, name, role }`), made safe by `serverOnly`, and the wire test forges it to prove the 403. **Would help**: the recipe showing the route-verified sign-in as the shape for an async database, with the `serverOnly` grant named as the supported exception.
 
-## 2. `seed` cannot read the row again (2026-12-20, build)
+## 2. `seed` cannot read the row again (2026-12-20, build) — BY DESIGN, but ending another person's session has no API
 
 `with-auth` seeds a fresh machine by reading the user row by the id in the claims, so nothing but the id is trusted from the session. `seed` is synchronous, so here it cannot query, and the claims carry `name` and `role` and are trusted as they stand.
 
-**Cost**: a role changed in the database does not reach a signed-in session until it signs out. The claims became a second copy of the staff row. **Would help**: the persistence guide's entry-effect reload is the documented answer and was not built here. It would mean a `signedIn` state that first renders with the claims' role and corrects itself a moment later, which is a visible flicker for the one fact that gates the page. An async step before a session machine's first render would remove the choice.
+**Adjudicated (Tony, 2026-12-20)**: the claims are the durable fact for the life of a session. A role change ends that person's sessions and they sign in again. A fresh session is safer than correcting the role in place, because a session can hold other state that was built for the old role and an in-place fix relies on the developer scrubbing all of it.
+
+**What is left**: the persistence guide should say this. Then the app needs a way to do it. Claims live in the store under the session id, so deleting the session does revoke them, but an API route can only rotate or clear the session that made the request. Nothing maps a staff id to its session ids, and app code has no handle on `disposeSession`. An admin who demotes someone else cannot end that person's session today without keeping their own index and reaching into the store. Not built here, since the example has no staff editing.
 
 ## 3. Three guards wanted the session's claims (2026-12-20, build)
 
