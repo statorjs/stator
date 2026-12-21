@@ -313,9 +313,9 @@ export function uncheckedForms(source: string): number[] {
   const mappings: VirtualMapping[] = []
   const code = appendTemplateTsx('', mappings, tpl, tplOffset)
   const found: number[] = []
-  for (const form of scanForms(code)) {
-    if (form.dynamic === undefined) continue
-    const at = form.dynamic
+  const dynamic = new Set(scanForms(code).map((form) => form.dynamic))
+  for (const at of dynamic) {
+    if (at === undefined) continue
     const m = mappings.find((m) => at >= m.generatedOffset && at < m.generatedOffset + m.length)
     if (m) found.push(m.sourceOffset + (at - m.generatedOffset))
   }

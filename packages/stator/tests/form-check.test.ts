@@ -94,6 +94,10 @@ const CASES: Record<string, string> = {
   <select name="plan">{['free', 'pro'].map((p) => <option value={p}>{p}</option>)}</select>
   <input name="days[]" /><input name="address.city" />
 </form>`),
+  either:
+    page(`<form on:submit={Math.random() > 2 ? desk.submit('RENAME', { id: 'r1' }) : desk.submit('RENAME')}>
+  <input name="name" />
+</form>`),
   dynamic: page(`<form on:submit={desk.submit('REGISTER')}>
   {['name', 'email'].map((n) => <input name={n} />)}
 </form>`),
@@ -215,6 +219,13 @@ describe('a form checked against its event', () => {
 
   it('a select whose options come from data is not compared by type', () => {
     assert.deepStrictEqual(of('mapped-options'), [])
+  })
+
+  it('a form bound to one of two events is checked against each', () => {
+    const errors = of('either')
+    assert.equal(errors.length, 1)
+    assert.match(errors[0]!.message, /Property 'id' is missing/)
+    assert.equal(errors[0]!.at, 'form')
   })
 
   it('a component with a literal name counts as a control of unknown type', () => {

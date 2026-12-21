@@ -68,8 +68,7 @@ export function scanForms(text: string): ScannedForm[] {
 
   const visit = (node: ts.Node): void => {
     if (ts.isJsxElement(node) && tagName(node.openingElement, sf) === 'form') {
-      const form = readForm(node, sf, at)
-      if (form) forms.push(form)
+      forms.push(...readForm(node, sf, at))
     }
     ts.forEachChild(node, visit)
   }
@@ -104,29 +103,44 @@ function literalOf(attr: ts.JsxAttribute | undefined): ts.StringLiteralLike | un
   return undefined
 }
 
-/** The call in `on:submit={desk.submit(...)}` or `on:submit={() => desk.submit(...)}`. */
-function submitCall(form: ts.JsxElement, sf: ts.SourceFile): ts.Expression | undefined {
+/** The calls in `on:submit={desk.submit(...)}`, `on:submit={() => desk.submit(...)}`
+ *  or a conditional between several (`id ? desk.submit('UPDATE', { id }) :
+ *  desk.submit('REGISTER')`). One form is checked against each. */
+function submitCalls(form: ts.JsxElement, sf: ts.SourceFile): ts.Expression[] {
   const init = attrNamed(form.openingElement, 'on:submit', sf)?.initializer
-  if (!init || !ts.isJsxExpression(init) || !init.expression) return undefined
-  let expr = init.expression
-  while (ts.isParenthesizedExpression(expr)) expr = expr.expression
-  let call: ts.Expression = expr
-  if (ts.isArrowFunction(expr) && !ts.isBlock(expr.body)) call = expr.body
-  while (ts.isParenthesizedExpression(call)) call = call.expression
-  const isSubmit =
-    ts.isCallExpression(call) &&
-    ts.isPropertyAccessExpression(call.expression) &&
-    call.expression.name.text === 'submit'
-  return isSubmit ? call : undefined
+  if (!init || !ts.isJsxExpression(init) || !init.expression) return []
+  const calls: ts.Expression[] = []
+  const read = (node: ts.Expression): void => {
+    let expr = node
+    while (ts.isParenthesizedExpression(expr)) expr = expr.expression
+    if (ts.isArrowFunction(expr) && !ts.isBlock(expr.body)) {
+      read(expr.body)
+      return
+    }
+    if (ts.isConditionalExpression(expr)) {
+      read(expr.whenTrue)
+      read(expr.whenFalse)
+      return
+    }
+    if (
+      ts.isCallExpression(expr) &&
+      ts.isPropertyAccessExpression(expr.expression) &&
+      expr.expression.name.text === 'submit'
+    ) {
+      calls.push(expr)
+    }
+  }
+  read(init.expression)
+  return calls
 }
 
 function readForm(
   form: ts.JsxElement,
   sf: ts.SourceFile,
   at: (pos: number) => Offset,
-): ScannedForm | undefined {
-  const call = submitCall(form, sf)
-  if (!call) return undefined
+): ScannedForm[] {
+  const calls = submitCalls(form, sf)
+  if (calls.length === 0) return []
   const controls: Control[] = []
   let dynamic: Offset | undefined
 
@@ -167,12 +181,12 @@ function readForm(
   })
 
   const tag = form.openingElement.tagName
-  return {
+  return calls.map((call) => ({
     expr: { start: at(call.getStart(sf)), end: at(call.getEnd()) },
     tag: { start: at(tag.getStart(sf)), end: at(tag.getEnd()) },
     fields: dynamic === undefined ? fieldsOf(controls) : new Map(),
     ...(dynamic !== undefined ? { dynamic } : {}),
-  }
+  }))
 }
 
 function readControl(
