@@ -222,9 +222,9 @@ TAKEN: {
 
 ## Implementation Notes
 
-Not started. Order of work:
+Order of work:
 
-1. `submit` and the field reader in the page runtime.
+1. `submit` and the field reader in the page runtime. Built. The schema requirement and the `serverOnly` refusal are render-time errors until step 4 makes them type errors. `on:` takes a descriptor directly, so `on:submit={desk.submit(...)}` needs no arrow function.
 2. `error:for` and `error:form`.
 3. `enhance` on the same path.
 4. The control map and the generated check.

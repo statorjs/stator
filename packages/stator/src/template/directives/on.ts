@@ -2,7 +2,9 @@ import { type EventDescriptor, isEventDescriptor } from '../../server/render-con
 import { TEMPLATE_EVENTS } from '../../wire/template-events.ts'
 import { type DirectiveInvocation, defineDirective, invoke } from './core.ts'
 
-type Handler = () => EventDescriptor | undefined
+/** `on:click={() => cart.send(...)}` is a function that returns the
+ *  descriptor. `on:submit={desk.submit(...)}` is the descriptor itself. */
+type Handler = (() => EventDescriptor | undefined) | EventDescriptor
 
 const onDirective = defineDirective<Handler | null | undefined>({
   name: 'on',
@@ -18,11 +20,17 @@ const onDirective = defineDirective<Handler | null | undefined>({
           `Handle any other event in a client island.`,
       )
     }
-    const result = arg()
+    const result = typeof arg === 'function' ? arg() : arg
     if (!isEventDescriptor(result)) {
       throw new Error(
         `stator: on('${modifier}', ...) handler must be exactly one machine.send(...) call. ` +
           `Multi-statement handlers and arbitrary side effects are not supported in the POC.`,
+      )
+    }
+    if (result.form && modifier !== 'submit') {
+      throw new Error(
+        `stator: on:${modifier} was given ${result.machine}.submit('${result.event.type}'), which describes a form. ` +
+          `Put it on the form's on:submit, or use send() here.`,
       )
     }
     addAttribute(`data-event-${modifier}`, JSON.stringify(result))
