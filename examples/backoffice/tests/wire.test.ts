@@ -92,11 +92,14 @@ describe('the door', () => {
     const res = await app.fetch(
       new Request('http://test/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
         body: new URLSearchParams({ email: 'admin@example.test', password: 'wrong' }),
       }),
     )
-    assert.equal(res.headers.get('location'), '/login?error=bad-credentials')
+    assert.equal(res.status, 422)
+    const answer = (await res.json()) as { committed: boolean; refusal: { code: string; message: string } }
+    assert.equal(answer.committed, false)
+    assert.equal(answer.refusal.code, 'bad-credentials')
     const cookie = `stator_sid=${sidOf(res)}`
     assert.equal((await page(cookie, '/')).status, 302)
   })

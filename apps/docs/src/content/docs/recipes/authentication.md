@@ -153,12 +153,14 @@ export default defineMachine({
 // routes/auth/login.ts
 export const POST = defineApiRoute({
   machines: [StaffMachine],
+  body: v.object({ email: v.string(), password: v.string() }),
   handler: async (request, { dispatch, setClaims, rotateSession }) => {
-    const form = await request.formData()
     // Your async lookup and constant-time verify. Undefined for a wrong
     // password and for an unknown email alike.
-    const person = await authenticate(String(form.get('email') ?? ''), String(form.get('password') ?? ''))
-    if (!person) return { directives: [{ type: 'navigate', to: '/login?error=bad' }] }
+    const person = await authenticate(request.body.email, request.body.password)
+    if (!person) {
+      return { refusal: { code: 'bad-credentials', message: 'That email and password do not match an account.' } }
+    }
 
     const claims: StaffClaims = { staffId: person.id, name: person.name, role: person.role }
     await dispatch(StaffMachine, { type: 'SIGNED_IN', ...claims })

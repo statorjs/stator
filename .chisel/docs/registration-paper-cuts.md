@@ -150,3 +150,19 @@ An unchecked box is not sent. `v.pipe(v.optional(v.string()), v.transform((sent)
 
 The post form sits above the live wall and wants to be empty after each post. The route answers `navigate` to `/`, the page the visitor is already on, and the reload is what clears the form. It is entry 21 again from the route side: the only ways to clear a form are to render it again or to load the page again.
 
+## The admin example, and what the forms cannot reach yet (2026-12-21)
+
+`backoffice` has two forms. The sign-in form moved to a route form with a returned refusal, as `with-auth` did. The customer form stayed an island.
+
+### 27. A form whose answer arrives after the request cannot be bound in the template (design)
+
+Saving a customer starts a database write in an effect. The dispatch is answered "committed" as soon as the guard allows it, and what the database made of it (a taken email, a deleted row, success) arrives later over the live connection. The island waits for that outcome, shows a problem under the email field, and goes back to the list when the write worked. A form bound with `machine.submit` could show the guard's refusal and nothing after it: the later problem is machine state with no way into `error:for`, and the machine cannot send the page to the list. A route form has the same limit, since a handler cannot wait for an effect. This is the case settlement and machine navigation were set aside for, and it is the common shape for any app with an async database.
+
+### 28. A page that accepts its own POST (candidate)
+
+Entries 19, 21, 23 and 26 share a cause: a route form's answer is a directive or a refusal, never the form rendered again. A page that handles a POST to itself and renders again with the refusal would show errors with no client runtime, bring the form back fresh after a success with no reload, and keep the form and its schema in one file where the check can read both. With the runtime present the same answer would arrive as patches. It needs no new way to bind a form: a `machine.submit` form already names its machine, event and control types, so the browser can post it to the page it is on and the framework can dispatch before it renders. That makes it an enhancement a minor release can carry. The spec is "Forms without the runtime".
+
+### 29. Helpers for posted fields, held (decision)
+
+A client-side shim that sends `false` for an unchecked box was considered and turned down: it would make a route's input differ with and without the runtime, and it departs from what HTML sends. The fix belongs where the form is read, as schema helpers for a posted checkbox and a posted number. Two examples have asked for them. They wait for a third.
+

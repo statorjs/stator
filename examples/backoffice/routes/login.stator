@@ -2,13 +2,13 @@
 import { DEMO_PASSWORD } from '../lib/seed.ts'
 import Layout from '../templates/layout.stator'
 
-const failed = Stator.request.query.error === 'bad-credentials'
 ---
 <Layout title="Sign in">
   <section>
     <h1>Sign in</h1>
-    {failed ? <p role="alert">That email and password do not match an account.</p> : null}
-    <form method="post" action="/auth/login">
+    {/* The page sends the form and stays put, so a wrong password is shown
+        here with the email still typed. */}
+    <form method="post" action="/auth/login" data-stator-enhance>
       <label>
         Email
         <input name="email" type="email" required autocomplete="username" autofocus />
@@ -17,6 +17,7 @@ const failed = Stator.request.query.error === 'bad-credentials'
         Password
         <input name="password" type="password" required autocomplete="current-password" />
       </label>
+      <p role="alert" error:form></p>
       <button type="submit">Sign in</button>
     </form>
     <p class="hint">
