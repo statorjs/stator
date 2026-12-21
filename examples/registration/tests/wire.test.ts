@@ -114,13 +114,11 @@ describe('the desk over the wire', () => {
     assert.equal(r.committed, true)
     const html = await page(sid)
     assert.ok(html.includes('Ada Lovelace'))
-    // No server-side confirmation line: the acknowledgement is client-local
-    // (an island flash that correctly dies with the page).
+    // No confirmation line: the roster row is the acknowledgement.
   })
 
-  it("renders the ticket catalog from the form's own fence, not a prop", async () => {
-    // <RegForm /> takes no tickets prop: the options come from the island's
-    // server fence importing TICKETS itself.
+  it("renders the ticket catalog from the form's own imports, not a prop", async () => {
+    // <RegForm /> takes no tickets prop: the component imports TICKETS itself.
     const html = await page(sid)
     for (const t of ['general', 'student', 'vip']) {
       assert.ok(html.includes(`value="${t}"`))
@@ -259,7 +257,18 @@ describe('the desk over the wire', () => {
     assert.ok(editPage.includes('Edit registration'))
     assert.match(editPage, /value="[^"]+"/) // server-rendered pre-fill
     assert.ok(editPage.includes('save changes'))
-    assert.ok(editPage.includes(`rid="${rid}"`))
+    // The form is bound to UPDATE with the id fixed at render.
+    assert.ok(editPage.includes(`&quot;type&quot;:&quot;UPDATE&quot;`))
+    assert.ok(editPage.includes(`&quot;id&quot;:&quot;${rid}&quot;`))
+  })
+
+  it('the register form is bound to REGISTER and marks where its answers go', async () => {
+    const html = await page(sid)
+    assert.ok(html.includes('&quot;type&quot;:&quot;REGISTER&quot;'))
+    assert.ok(html.includes('data-stator-error-for="email"'))
+    assert.ok(html.includes('data-stator-error-form'))
+    // No island: the form needs no client module of its own.
+    assert.ok(!html.includes('<reg-form'))
   })
 
   it('the edit route 404s for an unknown id', async () => {

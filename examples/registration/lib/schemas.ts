@@ -1,15 +1,12 @@
 import * as v from 'valibot'
 
 /**
- * The shape rules, as schemas. One definition, run on both tiers: the desk
- * machine declares its events with them, so Stator checks every payload
- * before a guard sees it, and the reg-form island runs the same field
- * schemas on blur for instant feedback. The server never trusts the
- * browser's copy.
+ * The shape rules, as schemas. The desk machine declares its events with
+ * them, so Stator checks every payload before a guard sees it, and the form
+ * bound to an event is checked against the same schema at build.
  *
  * This module holds schemas and the constants they are built from, and
- * nothing a machine calls at runtime. That keeps the validator out of any
- * island that does not ask for a schema by name.
+ * nothing a machine calls at runtime.
  */
 
 export const TICKETS = ['general', 'student', 'vip'] as const

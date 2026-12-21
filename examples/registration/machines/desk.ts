@@ -5,10 +5,9 @@ import RosterMachine from './roster.ts'
 
 type DeskContext = Record<string, never>
 
-// The desk holds no context: it is guards + emits, a routing layer. The
-// "you're on the list" acknowledgement is view state in the form island's
-// client machine, and which attendee is being edited is an address
-// (/edit/:id), not machine state.
+// The desk holds no context: it is guards + emits, a routing layer. A
+// refusal is the answer to one submit and is shown in the page, and which
+// attendee is being edited is an address (/edit/:id), not machine state.
 
 /** Why a guard refuses: the email is already on the roster, or there are not
  *  enough seats left. A payload that fails its schema is refused before any
@@ -22,7 +21,7 @@ const NOT_ENOUGH_SEATS = 'Not enough seats are left for a party that size.'
  * The front desk — per-session. Client events land here; the shared roster
  * picks them up through its subscriptions. An event commits ONLY when every
  * rule passes, and the rules come in two tiers. The shape rules are the
- * schemas in the `events()` map (the same ones the form ran in the browser):
+ * schemas in the `events()` map:
  * Stator runs them before a guard sees the event, so a guard reads a payload
  * that is already the right shape, trimmed and lowercased. The truth rules
  * the browser can't know — duplicates and capacity — are the guards, read
