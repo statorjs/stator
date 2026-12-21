@@ -62,6 +62,22 @@ describe('a form bound with machine.submit', () => {
     assert.equal(typeof body.eventId, 'string')
   })
 
+  it('sends the pressed button with the fields', async () => {
+    const form = mount(
+      REGISTER,
+      `<input name="name" value="Ada"><button name="intent" value="draft">Draft</button><button name="intent" value="publish">Publish</button>`,
+    )
+    const spy = mock.fn(async () => Response.json({ patches: [] }))
+    stubGlobal('fetch', spy)
+
+    const event = new Event('submit', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'submitter', { value: form.querySelectorAll('button')[1] })
+    form.dispatchEvent(event)
+    await flush()
+
+    assert.deepEqual(sent(spy).event, { name: 'Ada', intent: 'publish', type: 'REGISTER' })
+  })
+
   it('a field the page fixed wins over a control of the same name', async () => {
     const form = mount(
       { machine: 'Desk', event: { type: 'RENAME', id: 'r1' }, form: { reset: true } },

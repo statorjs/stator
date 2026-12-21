@@ -151,11 +151,6 @@ export interface ElementSpecificAttributes {
     method?: 'get' | 'post' | 'GET' | 'POST' | 'dialog'
     enctype?: 'application/x-www-form-urlencoded' | 'multipart/form-data' | 'text/plain'
     novalidate?: boolean
-    /** Post the form to its `action` without a page load. The route's answer
-     *  is applied to the page, a refusal is shown in the form's `error:for`
-     *  and `error:form` elements, and the form is reset once the route has
-     *  answered. Without it the form is a plain HTML form. */
-    enhance?: boolean
     /** Native inline event-handler attribute — a literal JS source string
      *  (`"return confirm(...)"`), distinct from the `on:submit={...}`
      *  Stator directive. Useful for a plain, no-hydration `confirm()`

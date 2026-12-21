@@ -248,11 +248,19 @@ describe('scanForms', () => {
     assert.equal(text.slice(form!.dynamic!, form!.dynamic! + 5), 'input')
   })
 
-  it('skips disabled controls, buttons, file inputs and unnamed controls', () => {
+  it('skips disabled controls, plain buttons, file inputs and unnamed controls', () => {
     const [form] = scanForms(
-      `<form on:submit={d.submit('X')}><input name="a" disabled /><input type="submit" name="b" /><input type="file" name="c" /><input /><button name="e">x</button><input name="kept" /></form>`,
+      `<form on:submit={d.submit('X')}><input name="a" disabled /><input type="button" name="b" /><input type="file" name="c" /><input /><button type="button" name="e">x</button><button>go</button><input name="kept" /></form>`,
     )
     assert.deepStrictEqual([...form!.fields.keys()], ['kept'])
+  })
+
+  it('reads named submit buttons as one field with their values', () => {
+    const [form] = scanForms(
+      `<form on:submit={d.submit('X')}><button name="intent" value="draft">Save</button><button name="intent" value="publish">Publish</button><button name="plain">x</button><input type="submit" name="legacy" /></form>`,
+    )
+    const types = Object.fromEntries([...form!.fields].map(([k, f]) => [k, f.type]))
+    assert.deepStrictEqual(types, { intent: '"draft" | "publish"', plain: '""', legacy: 'any' })
   })
 
   it('types each kind of control', () => {
@@ -305,7 +313,9 @@ describe('what the compiler says about a form', () => {
 
   it('accepts a file input in a form posted to a route', () => {
     compile(
-      page(`<form method="post" action="/upload" enhance><input name="f" type="file" /></form>`),
+      page(
+        `<form method="post" action="/upload" data-stator-enhance><input name="f" type="file" /></form>`,
+      ),
       {
         kind: 'route',
       },

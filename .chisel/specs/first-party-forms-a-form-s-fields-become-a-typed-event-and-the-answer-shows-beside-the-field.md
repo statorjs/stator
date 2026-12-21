@@ -82,6 +82,7 @@ The control decides the value's type, and the page runtime reads it when the for
 - `type="date"`, `datetime-local`, `time` and `month` send the control's string, which is already ISO.
 - Everything else sends a string. An empty optional text field sends an empty string.
 - `name="address.city"` builds an object, and `name="tags[]"` builds a list.
+- The button that submitted the form sends its `name` and `value`, as HTML does. No other button sends anything.
 - A disabled control and a control with no name send nothing. A file input is a compile error (see Files).
 
 ### Checking the form against the event
@@ -170,17 +171,17 @@ A committed form resets, and that alone tells the visitor nothing. The form says
 For a write with no rules beyond its schema, and for any form with a file:
 
 ```
-<form method="post" action="/admin/contacts/save" enhance>
+<form method="post" action="/admin/contacts/save" data-stator-enhance>
   <input name="email" type="email" />
   <p error:for="email"></p>
   <input name="avatar" type="file" />
 </form>
 ```
 
-- `enhance` is today's `data-stator-enhance`, documented and given the same error slots, pending state and reset. The old spelling keeps working until 4.0.
+- `data-stator-enhance` is the attribute that exists today. It is documented and given the same error slots and pending state. The runtime does not reset the form.
 - The route's `body` schema answers 422 in the same envelope, so `error:for` works unchanged.
 - This path posts real FormData, so its schema is form-shaped and does its own coercion.
-- Without `enhance` it is a plain HTML form and works with no JavaScript, as it does today.
+- Without the attribute it is a plain HTML form and works with no JavaScript, as it does today.
 
 ### Files
 
@@ -244,7 +245,7 @@ Order of work:
 
 1. `submit` and the field reader in the page runtime. Built. The schema requirement and the `serverOnly` refusal are render-time errors until step 4 makes them type errors. `on:` takes a descriptor directly, so `on:submit={desk.submit(...)}` needs no arrow function.
 2. `error:for` and `error:form`. Built. An `error:form` element rendered with text keeps that text as its default, so an app can word it. An issue for a field the form has neither a control nor an element for is shown in `error:form`.
-3. `enhance` on the same path. Built. `enhance` renders as `data-stator-enhanced`. Only that spelling resets the form, so a form written `data-stator-enhance` behaves as it did and gains the error display. A refused route form still fires `stator:dispatch-error`, since `stator:dispatch-refused` names a machine and an event and a route form has neither. Open: how an `enhance` form that stays on screen opts out of the reset.
+3. The same path for a form posted to a route. Built, for `data-stator-enhance`: error display, the pending guard and `done:form`. The `enhance` spelling and the reset it did were removed.
 4. The control map and the generated check. Built, in part. The check runs in the editor and `stator check`, with TypeScript's own messages at the control. A missing field lands on the `<form>` tag. An unchecked form is a compiler warning at the control that makes it so. A file input in a `machine.submit` form is a compile error. Not built: the check in the dev overlay and `stator build`, the plain-sentence messages, the control map kept in the build, the dev-overlay report for a schema refusal the form has no control for, and `serverOnly` events and schema-less machines as type errors (both are render-time errors).
 5. `done:form` and `to`, added after the registration rebuild. Built.
 6. Settle and `answer`. This touches the actor host, so it resets every session once.
@@ -263,5 +264,10 @@ The soak has three layers. The retrofits of `registration`, `with-auth`, `indie-
 
 - The missing acknowledgement of a committed form is the finding that matters most. `done:form` and `to` answer it.
 - Validation on blur stays an island's job. An app shares its schemas between the machine and the island.
+- The server decides what a form does once it is accepted: reset, clear, navigate. The page runtime has no policy of its own. The shape of that (a committing transition's `answer`) is to be agreed before 3.4.0, and `{ reset }` and `{ to }` on `submit` stand only until it is.
+- There is no `enhance` attribute. A form posted to a route is marked `data-stator-enhance`, as before, and is never reset by the runtime.
+- The pressed button sends its name and value, to match HTML.
+- An empty text field sends an empty string. A schema that wants something says so (`v.minLength(1)`).
+- Forms go straight to 3.4.0, with no `next` release.
 - A control the event has no field for stays an error. A looser check, where the event's fields are only the minimum a form must supply, is a possible later option and is not built.
 - Forms ship in 3.4, not 4.0.

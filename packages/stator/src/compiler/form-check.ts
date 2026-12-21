@@ -45,7 +45,7 @@ interface Control {
   name: string
   at: Offset
   /** `any` for a control whose type cannot be read. */
-  kind: 'text' | 'number' | 'checkbox' | 'radio' | 'select' | 'any'
+  kind: 'text' | 'number' | 'checkbox' | 'radio' | 'select' | 'button' | 'any'
   /** A radio's or checkbox's `value`, or a select's option values, when
    *  every one is a literal. */
   values?: string[]
@@ -158,7 +158,8 @@ function readForm(
       const tag = tagName(el, sf)
       // A form inside a form is its own form.
       if (tag === 'form' && node !== form) return
-      const isControl = tag === 'input' || tag === 'select' || tag === 'textarea'
+      const isControl =
+        tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button'
       const isComponent = /^[A-Z]/.test(tag)
       if (isControl || isComponent) {
         const nameAttr = attrNamed(el, 'name', sf)
@@ -196,6 +197,13 @@ function readControl(
   sf: ts.SourceFile,
 ): Omit<Control, 'name' | 'at'> | undefined {
   if (tag === 'textarea') return { kind: 'text' }
+  if (tag === 'button') {
+    // Only a submit button can be what submitted the form.
+    const type = attrNamed(el, 'type', sf)
+      ? literalOf(attrNamed(el, 'type', sf))?.text.toLowerCase()
+      : 'submit'
+    return type === 'submit' ? submitButton(el, sf, true) : undefined
+  }
   if (tag === 'select') {
     const multiple = attrNamed(el, 'multiple', sf) !== undefined
     const values = optionValues(node, sf)
@@ -204,6 +212,7 @@ function readControl(
   const typeAttr = attrNamed(el, 'type', sf)
   const type = typeAttr ? literalOf(typeAttr)?.text.toLowerCase() : 'text'
   if (type === undefined) return { kind: 'any' }
+  if (type === 'submit') return submitButton(el, sf, false)
   if (BUTTONS.has(type) || type === 'file') return undefined
   if (NUMERIC.has(type)) return { kind: 'number' }
   if (type === 'checkbox' || type === 'radio') {
@@ -211,6 +220,20 @@ function readControl(
     return { kind: type, ...(value ? { values: [value.text] } : {}) }
   }
   return { kind: 'text' }
+}
+
+/** A named submit button sends its `value` when it is the one pressed. A
+ *  `<button>` with no `value` sends the empty string, and an `<input>` with
+ *  none sends the browser's own label, which cannot be known here. */
+function submitButton(
+  el: ts.JsxOpeningLikeElement,
+  sf: ts.SourceFile,
+  emptyWhenUnset: boolean,
+): Omit<Control, 'name' | 'at'> {
+  const attr = attrNamed(el, 'value', sf)
+  const value = literalOf(attr)
+  if (value) return { kind: 'button', values: [value.text] }
+  return { kind: 'button', ...(!attr && emptyWhenUnset ? { values: [''] } : {}) }
 }
 
 /** A select's option values, when its options are written out with literal
@@ -257,7 +280,7 @@ function typeOf(group: Control[], list: boolean): string {
   if (every('checkbox')) {
     return list || group.length > 1 ? wrap(union(literals())) : 'boolean'
   }
-  if (every('radio')) {
+  if (every('radio') || every('button')) {
     const t = union(literals())
     return list ? wrap(t) : t
   }

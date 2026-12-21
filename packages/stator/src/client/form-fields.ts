@@ -12,8 +12,10 @@
  *   - `<select>` sends a string, and `<select multiple>` a list.
  *   - Every other control sends its string, the empty string included.
  *   - `name="address.city"` builds an object and `name="tags[]"` a list.
- *   - A disabled control, a control with no name, a button and a file input
- *     send nothing.
+ *   - The button that submitted the form sends its `name` and `value`. No
+ *     other button sends anything.
+ *   - A disabled control, a control with no name and a file input send
+ *     nothing.
  */
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -23,7 +25,10 @@ const BUTTON_TYPES = new Set(['submit', 'button', 'reset', 'image'])
 /** Keys that would reach an object's prototype if a name were used as a path. */
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
-export function readFields(form: HTMLFormElement): Record<string, unknown> {
+export function readFields(
+  form: HTMLFormElement,
+  submitter?: HTMLElement | null,
+): Record<string, unknown> {
   const controls = controlsOf(form)
   const checkboxes = new Map<string, number>()
   for (const el of controls) {
@@ -52,6 +57,13 @@ export function readFields(form: HTMLFormElement): Record<string, unknown> {
     if (value === undefined) continue
     if (list) listAt(out, path).push(...(Array.isArray(value) ? value : [value]))
     else put(out, path, value)
+  }
+  // The button that was pressed sends its name and value, as it does in a
+  // form the browser submits. No other button sends anything.
+  const pressed = submitter as HTMLButtonElement | null | undefined
+  if (pressed?.name && !pressed.disabled) {
+    const path = pressed.name.split('.')
+    if (!path.some((key) => key === '' || UNSAFE.has(key))) put(out, path, pressed.value)
   }
   return out
 }

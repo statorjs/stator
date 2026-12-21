@@ -81,6 +81,21 @@ describe('readFields', () => {
     assert.deepEqual(readFields(f), { kept: '4' })
   })
 
+  it('sends the name and value of the button that submitted the form, and no other', () => {
+    const f = form(
+      `<input name="title" value="Hi"><button name="intent" value="draft">Save</button><button name="intent" value="publish">Publish</button>`,
+    )
+    const publish = f.querySelectorAll('button')[1]!
+    assert.deepEqual(readFields(f, publish), { title: 'Hi', intent: 'publish' })
+    assert.deepEqual(readFields(f, null), { title: 'Hi' })
+    assert.deepEqual(readFields(f), { title: 'Hi' })
+  })
+
+  it('a pressed button with no name sends nothing', () => {
+    const f = form(`<input name="title" value="Hi"><button>Go</button>`)
+    assert.deepEqual(readFields(f, f.querySelector('button')), { title: 'Hi' })
+  })
+
   it('ignores a name that would reach an object prototype', () => {
     const f = form(`<input name="__proto__.polluted" value="1"><input name="ok" value="2">`)
     assert.deepEqual(readFields(f), { ok: '2' })

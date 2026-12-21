@@ -978,14 +978,6 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
     }
 
     const name = attr.name.getText(sf)
-    // `<form enhance>`: the page runtime posts the form to its action without
-    // a page load and shows the route's answer in the form.
-    if (name === 'enhance' && tagOf(attr) === 'form') {
-      if (attr.initializer) {
-        throw new CompileError('stator: enhance takes no value (write `<form enhance>`)', loc(attr))
-      }
-      return 'data-stator-enhanced'
-    }
     if (!attr.initializer) return name // boolean attribute
     if (ts.isStringLiteral(attr.initializer)) {
       if (
@@ -995,7 +987,7 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
         inSubmitForm(attr)
       ) {
         throw new CompileError(
-          'stator: a file input cannot be in a form bound with machine.submit(...). A machine event is JSON and cannot carry a file. Post the form to a command route (`<form method="post" action="/upload" enhance>`).',
+          'stator: a file input cannot be in a form bound with machine.submit(...). A machine event is JSON and cannot carry a file. Post the form to a command route (`<form method="post" action="/upload" data-stator-enhance>`).',
           loc(attr),
         )
       }
