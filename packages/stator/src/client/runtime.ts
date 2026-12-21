@@ -27,7 +27,7 @@ import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
-import { clearErrors, showRefusal } from './form-errors.ts'
+import { clearErrors, showDone, showRefusal } from './form-errors.ts'
 import { readFields } from './form-fields.ts'
 import {
   answerOf,
@@ -405,7 +405,7 @@ interface Descriptor {
   machine: string
   event: { type: string; [k: string]: unknown }
   /** Set by `machine.submit(...)`: the form's controls are the event's fields. */
-  form?: { reset: boolean }
+  form?: { reset: boolean; to?: string }
 }
 
 /**
@@ -421,8 +421,14 @@ async function submitFields(descriptor: Descriptor, form: HTMLFormElement): Prom
   const event = { ...readFields(form), ...descriptor.event }
   const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
   if (!answer) return
-  if (!answer.committed) showRefusal(form, answer.refusal)
-  else if (descriptor.form?.reset !== false) form.reset()
+  if (!answer.committed) {
+    showRefusal(form, answer.refusal)
+    return
+  }
+  if (descriptor.form?.reset !== false) form.reset()
+  const to = descriptor.form?.to
+  if (to !== undefined) runDirectives([{ type: 'navigate', to }])
+  else showDone(form)
 }
 
 /** Resolves with the machine's answer, or `undefined` when none arrived. */
@@ -502,6 +508,7 @@ async function submitForm(form: HTMLFormElement): Promise<void> {
     endPending(form)
     if (outcome === 'done') {
       if (form.hasAttribute(ENHANCE)) form.reset()
+      showDone(form)
     } else if (outcome) {
       showRefusal(form, outcome.refusal)
     }

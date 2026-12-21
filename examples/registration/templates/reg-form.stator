@@ -18,7 +18,7 @@ const { desk, id, name, email, seats, ticket, updates } = Stator.props<{
 }>()
 ---
 <form
-  on:submit={id ? desk.submit('UPDATE', { id }, { reset: false }) : desk.submit('REGISTER')}
+  on:submit={id ? desk.submit('UPDATE', { id }, { reset: false, to: '/' }) : desk.submit('REGISTER')}
   aria-label="Registration form"
 >
   <label>
@@ -62,6 +62,7 @@ const { desk, id, name, email, seats, ticket, updates } = Stator.props<{
   </label>
 
   <p role="alert" data-refusal error:form></p>
+  <p role="status" done:form>You're on the list.</p>
   <div>
     <button type="submit">{id ? 'save changes' : 'register'}</button>
     {id ? <a href="/">cancel</a> : null}
@@ -132,6 +133,11 @@ const { desk, id, name, email, seats, ticket, updates } = Stator.props<{
   }
   p[data-refusal] {
     margin-top: 0.4rem;
+  }
+  p[role='status'] {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ok);
   }
   div {
     display: flex;

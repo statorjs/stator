@@ -38,6 +38,10 @@ export interface StatorDirectiveAttributes {
   'error:for'?: string
   /** Where a refused form shows a message about the whole submission. */
   'error:form'?: boolean
+  /** What a form shows once it has been accepted: the element is hidden
+   *  until the form's event commits, or its route answers, and again when
+   *  the form is next submitted. */
+  'done:form'?: boolean
 }
 
 /** ARIA — `role` plus the open-ended `aria-*` family. */
