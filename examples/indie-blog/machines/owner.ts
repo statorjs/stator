@@ -2,15 +2,7 @@ import { defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { verifyOwnerPassword } from '../lib/site.ts'
 
-/** A bounced compose submission, stashed so the re-rendered form pre-fills —
- *  server-canonical draft RECOVERY, not keystroke state (the input still owns
- *  its draft while typing; this exists only across a validation redirect).
- *  The photo file itself can't round-trip — browsers forbid pre-filling file
- *  inputs — so the text survives and the file is re-picked. */
-const Draft = v.object({ title: v.string(), content: v.string(), photoAlt: v.string() })
-export type ComposeDraft = v.InferOutput<typeof Draft>
-
-type OwnerContext = { authed: boolean; draft: ComposeDraft | null }
+type OwnerContext = { authed: boolean }
 
 const ById = v.object({ id: v.string() })
 
@@ -33,8 +25,6 @@ const OwnerMachine = defineMachine({
     REJECT_MENTION: ById,
     RETRY_TARGET: v.object({ key: v.string() }),
     PUBLISH_TARGET: v.object({ postSlug: v.string(), sourceUrl: v.string(), target: v.string() }),
-    STASH_DRAFT: v.object({ draft: Draft }),
-    CLEAR_DRAFT: null,
   }),
 
   emits: {
@@ -55,7 +45,7 @@ const OwnerMachine = defineMachine({
     },
   },
 
-  context: { authed: false, draft: null } as OwnerContext,
+  context: { authed: false } as OwnerContext,
   initial: 'idle',
   states: {
     idle: {
@@ -73,25 +63,12 @@ const OwnerMachine = defineMachine({
         REJECT_MENTION: { when: (ctx) => ctx.authed, emit: 'MENTION_REJECTED' },
         RETRY_TARGET: { when: (ctx) => ctx.authed, emit: 'TARGET_RETRIED' },
         PUBLISH_TARGET: { when: (ctx) => ctx.authed, emit: 'TARGET_QUEUED' },
-        STASH_DRAFT: {
-          when: (ctx) => ctx.authed,
-          do: (ctx, ev) => {
-            ctx.draft = ev.draft
-          },
-        },
-        CLEAR_DRAFT: {
-          when: (ctx) => ctx.authed,
-          do: (ctx) => {
-            ctx.draft = null
-          },
-        },
       },
     },
   },
 
   selectors: {
     authed: (ctx) => ctx.authed,
-    draft: (ctx) => ctx.draft,
   },
 })
 

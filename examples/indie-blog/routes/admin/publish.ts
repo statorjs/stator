@@ -12,7 +12,17 @@ import OwnerMachine from '../../machines/owner.ts'
  * Authorization is the guard: an unauthenticated session's dispatches
  * simply don't commit, so the post is only created after the first target
  * commits — and for a post with no targets, a probe event checks auth.
+ *
+ * A post that cannot be published is answered with a refusal that names the
+ * field at fault. The compose form shows it there and keeps what was typed,
+ * the picked file included.
  */
+const PHOTO_PROBLEMS = {
+  'photo-type': { path: ['photo'], message: 'Photos must be JPEG, PNG, WebP, AVIF, or GIF.' },
+  'photo-size': { path: ['photo'], message: 'Photos fit in 10MB.' },
+  'photo-alt': { path: ['photo_alt'], message: 'A photo needs alt text. Describe what the picture shows.' },
+} as const
+
 export const POST = defineApiRoute({
   // A 10 MiB photo (MAX_PHOTO_BYTES) plus the form around it. Larger bodies
   // are refused with a 413 before the handler sees them.
@@ -27,19 +37,15 @@ export const POST = defineApiRoute({
     const photoEntry = form.get('photo')
     const photo = photoEntry instanceof File && photoEntry.size > 0 ? photoEntry : null
     const photoAlt = String(form.get('photo_alt') ?? '').trim()
-    // A validation bounce stashes the typed fields in the session machine so
-    // the re-rendered form pre-fills — the redirect otherwise lands on a new
-    // document with no memory. (The file can't round-trip; text survives.)
-    const bounce = async (error: string) => {
-      await dispatch(OwnerMachine, {
-        type: 'STASH_DRAFT',
-        draft: { title: titleRaw, content, photoAlt },
-      })
-      return { directives: [{ type: 'navigate' as const, to: `/admin?error=${error}` }] }
+    const contentProblem = contentError(content)
+    if (contentProblem) {
+      return { refusal: { code: 'content', issues: [{ path: ['content'], message: contentProblem }] } }
     }
-    if (contentError(content)) return bounce('content')
     const photoProblem = photo ? photoError(photo, photoAlt) : null
-    if (photoProblem) return bounce(photoProblem)
+    if (photoProblem) {
+      const issue = PHOTO_PROBLEMS[photoProblem as keyof typeof PHOTO_PROBLEMS]
+      return { refusal: { code: photoProblem, issues: [{ path: [...issue.path], message: issue.message }] } }
+    }
 
     // Auth probe: a zero-target publish still must prove the session. The
     // RETRY_TARGET guard requires `authed` and a bogus key commits nothing
@@ -47,7 +53,7 @@ export const POST = defineApiRoute({
     // write — an unauthenticated request must not store bytes.
     const probe = await dispatch(OwnerMachine, { type: 'RETRY_TARGET', key: '@auth-probe' })
     if (!probe.committed) {
-      return { directives: [{ type: 'navigate', to: '/admin?error=not-signed-in' }] }
+      return { refusal: { code: 'not-signed-in', message: 'Sign in first.' } }
     }
 
     const kind = discoverKind(titleRaw, content, photo !== null)
@@ -65,7 +71,6 @@ export const POST = defineApiRoute({
       photo_height: saved?.height ?? null,
     })
 
-    await dispatch(OwnerMachine, { type: 'CLEAR_DRAFT' })
     const targets = [...outboundLinks(content), ...SYNDICATION_TARGETS]
     for (const target of targets) {
       await dispatch(OwnerMachine, {

@@ -166,3 +166,15 @@ Entries 19, 21, 23 and 26 share a cause: a route form's answer is a directive or
 
 A client-side shim that sends `false` for an unchecked box was considered and turned down: it would make a route's input differ with and without the runtime, and it departs from what HTML sends. The fix belongs where the form is read, as schema helpers for a posted checkbox and a posted number. Two examples have asked for them. They wait for a third.
 
+## The blog example on route forms (2026-12-21)
+
+`indie-blog` had a ladder of six query-string errors on its admin page and a session machine event, `STASH_DRAFT`, that kept the compose form's text across the failed redirect. Both forms now post with `data-stator-enhance` and their routes return refusals. The ladder, the two draft events, the draft in the machine's context and its selector are gone.
+
+### 30. A refused form keeps its picked file (note)
+
+The redirect could never give a file input its file back, so the old page told the author to pick the photo again. The page no longer reloads, so the file is still picked when alt text is added and the form is sent again. Nothing was built for this.
+
+### 31. A multipart form cannot use a `body` schema for its file rules (note)
+
+The compose route reads `formData()` itself and builds its refusals by hand, one issue per field, because the photo's rules (type, size, alt text only when there is a photo) are about a `File` and about two fields together. A hand-written refusal was enough and reads plainly. The messages moved from the page's ladder into the route, next to the rule each one states.
+
