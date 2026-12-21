@@ -25,7 +25,7 @@ const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
     </p>
   </header>
 
-  <RegForm />
+  <RegForm desk={desk} />
 
   <section aria-label="Roster">
     <h2>on the roster · {read(roster, (r) => r.count)}</h2>

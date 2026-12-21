@@ -65,3 +65,38 @@ The four error lines and the refusal line are client-machine `read()` slots (Min
 ## GATE ADJUDICATED — 2026-08-09, Stator 2.0 cut
 
 Read in full at the decision gate. Outcome: **no draft primitive** — the pattern held (entries 5, 7, 9-good), both doctrine rules stand (6, 8), three framework seam bugs were found and fixed (4, 5, 9), and the one open gap (entry 1, refused-dispatch reasons) is promoted to the primitive-gap analysis under the origin-trust thread, not to draft sugar. `bind:`/`@set` removed in 2.0 the same day. This log stays as the worked example of the evidence doctrine: content generated the proof, the proof made the call.
+
+---
+
+## Rebuilt on first-party forms (2026-12-21)
+
+The form island is gone. `templates/reg-form.stator` is a server component: one `<form>` bound with `machine.submit`, `error:for` under each field and `error:form` for the sold-out line. 204 lines came out and 63 went in, and the client machine, the `dispatch()` call, the `FormData` reading and the refusal mapping are all deleted. Run in headless Chrome: register, duplicate email, a schema failure, a sold-out party, the browser's own validation, and the edit page, 22 checks, all passing. Entries below are what the rebuild turned up.
+
+### 11. A form's event was refused by the route's event gate (browser) — FIXED IN-STACK
+
+Every `machine.submit` form answered 403, "route offers no event REGISTER". The gate reads a route's offered events from `send({ type })` and `dispatch()` calls in source, and `submit('REGISTER')` was neither. The unit tests posted through a stubbed `fetch`, so only a real page found it. The gate now reads `submit`'s first argument.
+
+### 12. A committed form has nowhere to go and nothing to say (build) — OPEN
+
+The island reset the form, showed "You're on the list, Ada." and, on the edit page, went back to `/`. A `machine.submit` form resets and that is all. On the live desk page the new roster row is the acknowledgement, which is enough. On the edit page nothing visible happens after a save: the values stay, the page stays, and the visitor is not told it worked. This is the flash question the forms spec left for after the retrofits, and the edit page is the case that asks it. What would have helped: a place to go on commit (`submit('UPDATE', { id }, { to: '/' })`), or an element the runtime shows once on commit, the mirror of `error:form`.
+
+### 13. One form for create and update was not checked (build) — FIXED IN-STACK
+
+`on:submit={id ? desk.submit('UPDATE', { id }) : desk.submit('REGISTER')}` is the natural way to share a form, and the check only recognised a bare call, so the form was silently unchecked. The check now follows a conditional and checks the form against each event.
+
+### 14. A select with mapped options failed the check (build) — FIXED IN-STACK
+
+`<select name="ticket">{TICKETS.map(...)}</select>` was typed as sending `string`, which the event's picklist rejects. The options are data, so nothing can be known about them. Such a select is now of unknown type: its name is checked and its values are not.
+
+### 15. A control that is not part of the event must lose its name (build) — NOTE
+
+The terms checkbox is the browser's to enforce and no field of `REGISTER`. With `name="terms"` the check reports a control the event has no field for. The fix is to drop the name: `required` still gates the submit, and a control with no name sends nothing. It reads as a rule worth one sentence in the forms guide.
+
+### 16. Blur validation left with the island (build) — NOTE
+
+The island ran the shared field schemas on blur. A server template cannot, so a short name is now found by the server on submit and shown in the same place. The starter's "one set of schemas on both tiers" point becomes "one set of schemas, at the door". An app that wants the instant check keeps an island, as the forms guide says.
+
+### 17. The form component takes the machine as a prop (build) — NOTE
+
+A component cannot call `Stator.machines`, so the page passes `desk` in and the component types it `InstanceOf<typeof DeskMachine>`. The check works through the prop. It is one more prop at each use, and the type import is easy to get wrong the first time.
+

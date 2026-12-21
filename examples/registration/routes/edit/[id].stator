@@ -1,4 +1,5 @@
 ---
+import DeskMachine from '../../machines/desk.ts'
 import RosterMachine from '../../machines/roster.ts'
 import Layout from '../../templates/layout.stator'
 import RegForm from '../../templates/reg-form.stator'
@@ -6,7 +7,7 @@ import RegForm from '../../templates/reg-form.stator'
 // A plain navigable page: the form arrives pre-filled through a full server
 // render. Pre-fill is an attribute at render, so the page is deliberately not
 // live.
-const [roster] = Stator.machines([RosterMachine])
+const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
 const { params } = Stator.request
 
 const id = String(params.id)
@@ -24,14 +25,13 @@ if (!attendee) Stator.response.status = 404
         </p>
       </header>
       <RegForm
-        mode="update"
-        rid={attendee?.id}
+        desk={desk}
+        id={attendee?.id}
         name={attendee?.name}
         email={attendee?.email}
         seats={attendee?.seats}
         ticket={attendee?.ticket}
         updates={attendee?.updates}
-        done="/"
       />
       <p><a href="/">← back to the desk</a></p>
     </div>

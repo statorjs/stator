@@ -5,8 +5,9 @@ import { after, before, describe, it } from 'node:test'
 import type DeskMachine from '../machines/desk.ts'
 
 /**
- * The form's side of a refusal: the island's own `dispatch()` posting to the
- * real server, and what it resolves with. The browser is reduced to what
+ * An island's side of a refusal: `dispatch()` posting to the real server, and
+ * what it resolves with. The registration form no longer dispatches (it is
+ * bound with `machine.submit`), and the inline seats editor still does. The browser is reduced to what
  * `dispatch()` touches (fetch, location, window events, one meta lookup), so
  * the answer is the server's 422 read by the shipped client transport. The
  * desk def is the `{ name }` stub the compiler hands an island.
@@ -54,7 +55,7 @@ after(async () => {
 
 const ada = { name: 'Ada Lovelace', email: 'ada@lovelace.dev', seats: 2, ticket: 'general' } as const
 
-describe("the form's dispatch() against the real desk", () => {
+describe("an island's dispatch() against the real desk", () => {
   it('a clean registration commits', async () => {
     const result = await dispatch(Desk, { type: 'REGISTER', ...ada })
     assert.equal(result.ok, true)
