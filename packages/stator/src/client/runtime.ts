@@ -38,6 +38,7 @@ import {
   pageLayout,
   pagePattern,
   postEvent,
+  refusalIn,
   TimeoutError,
 } from './transport.ts'
 
@@ -359,14 +360,15 @@ function handleEvent(e: Event): void {
         else void dispatchEvent(descriptor, form)
         return
       }
-      // Opt-in interception via `data-stator-enhance`. Plain forms without
+      // Opt-in interception: `enhance` in a template, which renders as
+      // `data-stator-enhanced`, or the older `data-stator-enhance`. Plain forms without
       // the attribute submit normally — they may legitimately point at
       // third-party endpoints, or want browser-default behavior for SEO,
       // accessibility, or focus management. Auto-intercepting every form
       // would silently change HTML semantics in ways the developer never
       // asked for.
       if (
-        form.hasAttribute('data-stator-enhance') &&
+        (form.hasAttribute(ENHANCE) || form.hasAttribute('data-stator-enhance')) &&
         form.action &&
         form.method.toLowerCase() === 'post'
       ) {
@@ -395,6 +397,9 @@ function handleEvent(e: Event): void {
 
   void dispatchEvent(descriptor, el)
 }
+
+/** What `<form enhance>` renders as. */
+const ENHANCE = 'data-stator-enhanced'
 
 interface Descriptor {
   machine: string
@@ -450,11 +455,19 @@ async function dispatchEvent(
  * Submit a plain HTML form to its action URL with FormData. Signals
  * `Accept: application/json` so the server returns the directives envelope
  * even though the form looks like a normal browser submission.
+ *
+ * A route that refuses the body (its `body` schema, or a handler that answers
+ * with a refusal) is shown in the form's error elements, as a refused machine
+ * event is. A form written `enhance` goes back to its rendered values once the
+ * route has answered. One written `data-stator-enhance` keeps them.
  */
 async function submitForm(form: HTMLFormElement): Promise<void> {
+  if (pendingCounts.has(form)) return
+  clearErrors(form)
   const formData = new FormData(form)
   const startedAt = performance.now()
   beginPending(form)
+  let outcome: { refusal: Refusal } | 'done' | undefined
   try {
     let res: Response
     try {
@@ -472,31 +485,42 @@ async function submitForm(form: HTMLFormElement): Promise<void> {
     if (!res.ok) {
       const text = await res.text().catch(() => '')
       const message = errorMessageOf(text)
-      console.error('stator: form submit failed', res.status, text)
+      const refusal = refusalIn(text)
+      // A refusal is an answer about what was typed, not a fault to log.
+      if (!refusal) console.error('stator: form submit failed', res.status, text)
       emitDispatchError(
         { phase: 'http', status: res.status, ...(message !== undefined ? { message } : {}) },
         {},
         form,
       )
+      if (refusal) outcome = { refusal }
       return
     }
-    await applyEnvelopeFromResponse(res, startedAt, 'post')
+    const data = await applyEnvelopeFromResponse(res, startedAt, 'post')
+    if (data && data.committed !== false) outcome = 'done'
   } finally {
     endPending(form)
+    if (outcome === 'done') {
+      if (form.hasAttribute(ENHANCE)) form.reset()
+    } else if (outcome) {
+      showRefusal(form, outcome.refusal)
+    }
   }
 }
 
+/** Resolves with the envelope it applied, or `undefined` when the body was
+ *  not one. */
 async function applyEnvelopeFromResponse(
   res: Response,
   startedAt: number,
   source: 'post' | 'sse',
-): Promise<void> {
+): Promise<WireEnvelope | undefined> {
   let data: WireEnvelope
   try {
     data = await res.json()
   } catch (err) {
     console.error('stator: malformed response', err)
-    return
+    return undefined
   }
   if (data.patches) {
     emit('stator:patches-received', {
@@ -507,6 +531,7 @@ async function applyEnvelopeFromResponse(
     })
   }
   applyEnvelope(data)
+  return data
 }
 
 function applyEnvelope(data: WireEnvelope): void {

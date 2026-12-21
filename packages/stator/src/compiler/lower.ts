@@ -963,6 +963,14 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
     }
 
     const name = attr.name.getText(sf)
+    // `<form enhance>`: the page runtime posts the form to its action without
+    // a page load and shows the route's answer in the form.
+    if (name === 'enhance' && tagOf(attr) === 'form') {
+      if (attr.initializer) {
+        throw new CompileError('stator: enhance takes no value (write `<form enhance>`)', loc(attr))
+      }
+      return 'data-stator-enhanced'
+    }
     if (!attr.initializer) return name // boolean attribute
     if (ts.isStringLiteral(attr.initializer)) {
       // The value's entities decode as JSX and HTML read them (`&amp;` is `&`);
@@ -973,6 +981,14 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
       return `${name}="${escapeText(escapeAttribute(value))}"`
     }
     return `${name}="\${${attrExpr(attr)}}"`
+  }
+
+  /** The tag of the element an attribute is written on. */
+  const tagOf = (attr: ts.JsxAttribute): string => {
+    const el = attr.parent.parent
+    return ts.isJsxOpeningElement(el) || ts.isJsxSelfClosingElement(el)
+      ? el.tagName.getText(sf)
+      : ''
   }
 
   const attrExpr = (attr: ts.JsxAttribute): string => {
