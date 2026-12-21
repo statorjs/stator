@@ -160,7 +160,7 @@ Saving a customer starts a database write in an effect. The dispatch is answered
 
 ### 28. A page that accepts its own POST (candidate)
 
-Entries 19, 21, 23 and 26 share a cause: a route form's answer is a directive or a refusal, never the form rendered again. A page that handles a POST to itself and renders again with the refusal would show errors with no client runtime, bring the form back fresh after a success with no reload, and keep the form and its schema in one file where the check can read both. With the runtime present the same answer would arrive as patches. The costs are a third way to bind a form, a refusal that is readable at render, and overlap with command routes that navigate. It is design work for a major version, and the forms in a real app should be moved to route forms first to see which of the four entries hurt.
+Entries 19, 21, 23 and 26 share a cause: a route form's answer is a directive or a refusal, never the form rendered again. A page that handles a POST to itself and renders again with the refusal would show errors with no client runtime, bring the form back fresh after a success with no reload, and keep the form and its schema in one file where the check can read both. With the runtime present the same answer would arrive as patches. It needs no new way to bind a form: a `machine.submit` form already names its machine, event and control types, so the browser can post it to the page it is on and the framework can dispatch before it renders. That makes it an enhancement a minor release can carry. The spec is "Forms without the runtime".
 
 ### 29. Helpers for posted fields, held (decision)
 
