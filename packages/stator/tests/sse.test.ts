@@ -336,7 +336,10 @@ describe('SSE: fan-out unit behavior', () => {
       const sync = initialSyncPatches(second.state, second.runtime)
       const resets = sync.filter((p) => p.op === 'html')
       assert.equal(resets.length, 1)
-      assert.partialDeepStrictEqual(resets[0], { op: 'html', value: '<li>row2</li>' })
+      assert.partialDeepStrictEqual(resets[0], {
+        op: 'html',
+        value: '<li data-stator-key="2">row2</li>',
+      })
       // Wholesale, never positional: a positional op assumes a DOM row set the
       // page cannot vouch for.
       const positional = sync.filter(
@@ -903,10 +906,10 @@ describe('double delivery to the dispatching connection', () => {
       tabA.resume()
       const bufA = await tabA.readUntil((t) => (t.match(/"op":"insert"/g) ?? []).length >= 6)
       assert.equal((bufA.match(/"op":"insert"/g) ?? []).length, 6)
-      assert.equal((bufA.match(/<li>a1<\/li>/g) ?? []).length, 1)
-      assert.ok(bufA.indexOf('<li>a1</li>') > bufA.indexOf('<li>b5</li>'))
+      assert.equal((bufA.match(/>a1<\/li>/g) ?? []).length, 1)
+      assert.ok(bufA.indexOf('>a1</li>') > bufA.indexOf('>b5</li>'))
       // Tab B, which did not dispatch it, receives it like any other insert.
-      const bufB = await tabB.readUntil((t) => t.includes('<li>a1</li>'))
+      const bufB = await tabB.readUntil((t) => t.includes('>a1</li>'))
       assert.equal((bufB.match(/"op":"insert"/g) ?? []).length, 1)
     } finally {
       tabA.close()

@@ -161,6 +161,33 @@ describe('keyed each: render', () => {
   })
 })
 
+describe('keyed each: row key marker', () => {
+  it('marks each row root with its key token, past leading whitespace and comments', async () => {
+    const { runtime, state } = await buildRuntime([])
+    try {
+      const out = runInRender(
+        state,
+        () =>
+          html`<ul>${each(
+            [{ id: 'a b' }, { id: 'c' }],
+            (r) => html`
+              <!-- <li> a row -->
+              <li class="row">${r.id}</li>`,
+            { key: (r) => r.id },
+          )}</ul>`,
+      )
+      const marked = [...out.html.matchAll(/<li data-stator-key="([^"]+)" class="row">/g)]
+      assert.deepStrictEqual(
+        marked.map((m) => m[1]),
+        [keyToken('a b'), 'c'],
+      )
+      assert.equal(out.html.match(/data-stator-key/g)?.length, 2)
+    } finally {
+      runtime.dispose()
+    }
+  })
+})
+
 describe('keyed each: diff ops', () => {
   it('appends with a single insert', async () => {
     const { runtime, list, state } = await buildRuntime(rows('a', 'b'))
@@ -172,6 +199,7 @@ describe('keyed each: diff ops', () => {
         target: { kind: 'slot', id: 's0' },
         op: 'insert',
         index: 2,
+        before: null,
       })
       assert.ok(String((patches[0] as { value?: unknown }).value).includes('label-c'))
     } finally {
@@ -185,7 +213,7 @@ describe('keyed each: diff ops', () => {
       renderKeyedList(state, list)
       const patches = update(runtime, state, rows('a', 'c'))
       assert.deepStrictEqual(patches, [
-        { target: { kind: 'slot', id: 's0' }, op: 'remove', index: 1 },
+        { target: { kind: 'slot', id: 's0' }, op: 'remove', index: 1, key: 'b' },
       ])
     } finally {
       runtime.dispose()
@@ -198,7 +226,7 @@ describe('keyed each: diff ops', () => {
       renderKeyedList(state, list)
       const patches = update(runtime, state, rows('c', 'a', 'b'))
       assert.deepStrictEqual(patches, [
-        { target: { kind: 'slot', id: 's0' }, op: 'move', from: 2, to: 0 },
+        { target: { kind: 'slot', id: 's0' }, op: 'move', from: 2, to: 0, key: 'c' },
       ])
       assert.equal(
         patches.some((p) => p.op === 'insert' || p.op === 'html'),
@@ -293,7 +321,7 @@ describe('keyed each: diff ops', () => {
 
       const patches = update(runtime, state, rows('b'))
       assert.deepStrictEqual(patches, [
-        { target: { kind: 'slot', id: 's0' }, op: 'remove', index: 0 },
+        { target: { kind: 'slot', id: 's0' }, op: 'remove', index: 0, key: 'a' },
       ])
       assert.equal(state.bindings.has('s0:ka:s0'), false)
       assert.equal(state.bindings.has('s0:kb:s0'), true)

@@ -27,6 +27,13 @@ export type PatchTarget = SlotTarget | ElementTarget
  * state after every preceding op in the batch has been applied. The server
  * emits them from a replay simulation, so a batch is deterministic.
  *
+ * An index is only right while the page shows the rows the server diffed from,
+ * so each op also names a row by its key token (the row root's
+ * `data-stator-key`): `remove` and `move` name the row they act on, and
+ * `insert` names the row it lands in front of (`null` to append). A client
+ * that finds a different row there has diverged from the server, and reloads
+ * instead of applying the batch.
+ *
  * Reserved future ops (not yet emitted, documented for the wire spec):
  *   - 'attr-add' / 'attr-remove' on element targets (per-class toggles)
  *   - 'prop' on element targets (IDL property writes that have no attr)
@@ -37,9 +44,9 @@ export type Patch =
   /** `value: null` removes the attribute — boolean attributes (disabled,
    *  checked, open, …) toggle by presence, so the wire must express absence. */
   | { target: ElementTarget; op: 'attr'; name: string; value: string | null }
-  | { target: SlotTarget; op: 'insert'; index: number; value: string }
-  | { target: SlotTarget; op: 'remove'; index: number }
-  | { target: SlotTarget; op: 'move'; from: number; to: number }
+  | { target: SlotTarget; op: 'insert'; index: number; before: string | null; value: string }
+  | { target: SlotTarget; op: 'remove'; index: number; key: string }
+  | { target: SlotTarget; op: 'move'; from: number; to: number; key: string }
 
 /** A client directive describing a side effect the client should perform
  *  after applying patches. See the response-directives spec for the full list. */

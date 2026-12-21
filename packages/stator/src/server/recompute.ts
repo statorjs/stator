@@ -178,7 +178,10 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
         for (let i = work.length - 1; i >= 0; i--) {
           const key = work[i]!
           if (newKeySet.has(key)) continue
-          pending.push({ patch: { target, op: 'remove', index: i }, sourceSlot: slotId })
+          pending.push({
+            patch: { target, op: 'remove', index: i, key: keyToken(key) },
+            sourceSlot: slotId,
+          })
           const scope = keyedScopePrefix(slotId, keyToken(key))
           removedScopes.push(`${scope}:`)
           unregisterBindingsForScope(state, scope)
@@ -192,7 +195,10 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
           if (work[i] === key) continue
           const from = work.indexOf(key, i + 1)
           if (from !== -1) {
-            pending.push({ patch: { target, op: 'move', from, to: i }, sourceSlot: slotId })
+            pending.push({
+              patch: { target, op: 'move', from, to: i, key: keyToken(key) },
+              sourceSlot: slotId,
+            })
             work.splice(from, 1)
             work.splice(i, 0, key)
           } else {
@@ -200,8 +206,15 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
               renderKeyedItem(state, slotId, newArray[i], i, key, binding.itemRenderer),
             )
             rowsByKey.set(key, row.bindings)
+            const next = work[i]
             pending.push({
-              patch: { target, op: 'insert', index: i, value: row.html },
+              patch: {
+                target,
+                op: 'insert',
+                index: i,
+                before: next === undefined ? null : keyToken(next),
+                value: row.html,
+              },
               sourceSlot: slotId,
             })
             work.splice(i, 0, key)
