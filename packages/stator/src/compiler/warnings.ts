@@ -3,6 +3,7 @@ import { type DiagnosticLocation, locAt } from './diagnostics.ts'
 import { renderTimeBranches } from './render-time-branch.ts'
 import { scanRegions } from './split.ts'
 import { scanTemplate } from './template-scan.ts'
+import { uncheckedForms } from './virtual-code.ts'
 
 /**
  * Compiler warnings: located findings that don't stop a compile. `stator
@@ -20,6 +21,9 @@ export interface CompileWarning {
 
 export const RAW_SCRIPT_WARNING =
   "<script> built as a string and passed to raw() — it is not processed or bundled, and interpolated values aren't escaped for script content. Use a component (<JsonLd>, or a TS function component like it) for data blocks, or a top-level <script> for client code."
+
+export const UNCHECKED_FORM_WARNING =
+  "This form is not checked against its event: a control's name is an expression, a control takes a spread, or a control is rendered inside a callback. A missing or misspelled field will be refused when the form is submitted, not reported here."
 
 const SCRIPT_OPEN_RE = /<script[\s>/]/i
 
@@ -40,6 +44,7 @@ export function compileWarnings(source: string, file?: string): CompileWarning[]
   return [
     ...offsets.map((offset) => ({ message: RAW_SCRIPT_WARNING, offset })),
     ...renderTimeBranches(regions),
+    ...uncheckedForms(source).map((offset) => ({ message: UNCHECKED_FORM_WARNING, offset })),
   ]
     .sort((a, b) => a.offset - b.offset)
     .map(({ message, offset }) => ({ message, offset, loc: locAt(source, offset, file) }))

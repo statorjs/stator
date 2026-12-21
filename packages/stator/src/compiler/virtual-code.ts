@@ -25,6 +25,7 @@ import { analyzeScriptClasses, pascalToKebab } from './client-script.ts'
 import { parseDiagnosticsOf } from './diagnostics.ts'
 import { extractFrontmatterTypes, statorPropsType } from './dts.ts'
 import { CLIENT_AUTHOR_GLOBALS, TEMPLATE_AUTHOR_GLOBALS } from './emit-names.ts'
+import { type FormField, scanForms } from './form-check.ts'
 import { type ScannedRegions, scanRegions } from './split.ts'
 
 /** A contiguous run mapping generated code back to source, 1:1 over its length. */
@@ -108,6 +109,16 @@ const JSX_GLOBAL = `declare global {
     interface IntrinsicElements extends __SIntrinsics {}
   }
 }
+`
+
+/**
+ * What a form bound with `machine.submit(...)` is checked with. The descriptor
+ * carries the fields the form has to supply as a type (`__form`). A release
+ * whose descriptor has no such type leaves both calls with nothing to check.
+ */
+const FORM_CHECK_HELPERS = `type __SFormPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: __SFormPartial<T[K]> } : T;
+declare function __SFormShape<N>(d: { readonly __form?: N } | undefined): (fields: __SFormPartial<N>) => void;
+declare function __SFormNeeds<N>(d: { readonly __form?: N } | undefined): (fields: N) => void;
 `
 
 /**
@@ -204,13 +215,111 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
   if (needsReadResult) {
     code += "type __SReadResult<T> = import('@statorjs/stator/template').ReadResult<T>\n"
   }
+  // The template is built on its own first, so the forms in it can be read
+  // and checked before the `return` that holds it.
+  const tplMappings: VirtualMapping[] = []
+  const tplCode = appendTemplateTsx('', tplMappings, tpl, tplOffset)
+  const forms = scanForms(tplCode).filter((f) => f.dynamic === undefined)
+  if (forms.length > 0) code += FORM_CHECK_HELPERS
+
   code += `export default function (_props: ${propsT}) {\n`
   for (const seg of body) code = emitSegment(mappings, `${code}  `, seg)
+
+  // Copy a run of the template into the code, mapped as the template is.
+  const copy = (start: number, end: number): void => {
+    for (const m of tplMappings) {
+      const from = Math.max(start, m.generatedOffset)
+      const to = Math.min(end, m.generatedOffset + m.length)
+      if (to <= from) continue
+      push(
+        mappings,
+        m.sourceOffset + (from - m.generatedOffset),
+        code.length + (from - start),
+        to - from,
+      )
+    }
+    code += tplCode.slice(start, end)
+  }
+  const tplSourceOf = (at: number): number => {
+    const m = tplMappings.find((m) => at >= m.generatedOffset && at < m.generatedOffset + m.length)
+    return m ? m.sourceOffset + (at - m.generatedOffset) : tplOffset
+  }
+  // A form's controls as an object literal. `typed` gives each property the
+  // type its control sends. Otherwise every property is `any`, for the call
+  // that only asks whether a field is there.
+  const literal = (fields: Map<string, FormField>, typed: boolean): void => {
+    code += '{ '
+    for (const [key, field] of fields) {
+      if (/^[A-Za-z_$][\w$]*$/.test(key)) {
+        copy(field.at, field.at + key.length)
+      } else {
+        // A name that is not an identifier is a quoted key. TypeScript puts
+        // its error on the quote, so the quote maps to the name's first
+        // character.
+        push(mappings, tplSourceOf(field.at), code.length, 1)
+        code += JSON.stringify(key)
+      }
+      code += ': '
+      if (field.fields) literal(field.fields, typed)
+      else code += `null! as ${typed ? field.type : 'any'}`
+      code += ', '
+    }
+    code += '}'
+  }
+  forms.forEach((form, i) => {
+    const d = `__sform${i}`
+    code += `  const ${d} = `
+    copy(form.expr.start, form.expr.end)
+    // A control the event has no field for, or one of the wrong type, is an
+    // error on that control's name.
+    code += `;\n  __SFormShape(${d})(`
+    literal(form.fields, true)
+    // A field the event needs and no control supplies is an error on the
+    // form's own tag.
+    code += ');\n  { const __sfields = '
+    literal(form.fields, false)
+    code += `; const `
+    copy(form.tag.start, form.tag.end)
+    code += ` = __sfields; __SFormNeeds(${d})(`
+    copy(form.tag.start, form.tag.end)
+    code += '); }\n'
+  })
+
   code += '  return (<>'
-  code = appendTemplateTsx(code, mappings, tpl, tplOffset)
+  for (const m of tplMappings) {
+    push(mappings, m.sourceOffset, code.length + m.generatedOffset, m.length)
+  }
+  code += tplCode
   code += '</>);\n}\n'
 
   return { lang: 'tsx', code, mappings }
+}
+
+/**
+ * The forms of a `.stator` source that are bound with `machine.submit(...)`
+ * and cannot be checked against their event, each as the source offset of the
+ * control that makes it so.
+ */
+export function uncheckedForms(source: string): number[] {
+  const regions = scanRegions(source)
+  if (regions.scripts.length > 0) return []
+  let tplOffset = regions.template.contentOffset
+  let tpl = regions.template.content
+  const doctype = DOCTYPE_RE.exec(tpl)
+  if (doctype) {
+    tplOffset += doctype[0].length
+    tpl = tpl.slice(doctype[0].length)
+  }
+  const mappings: VirtualMapping[] = []
+  const code = appendTemplateTsx('', mappings, tpl, tplOffset)
+  const found: number[] = []
+  for (const form of scanForms(code)) {
+    if (form.dynamic === undefined) continue
+    const at = form.dynamic
+    const m = mappings.find((m) => at >= m.generatedOffset && at < m.generatedOffset + m.length)
+    if (m) found.push(m.sourceOffset + (at - m.generatedOffset))
+  }
+  return found
 }
 
 /**

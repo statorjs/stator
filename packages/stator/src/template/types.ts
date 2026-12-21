@@ -29,16 +29,28 @@ export interface InstanceCommon<
    * page already knows, and a control cannot override one. A committed form
    * is reset to its rendered values unless `reset` is `false`.
    */
-  submit<K extends TypeOf<TEvent>>(
+  submit<
+    K extends TypeOf<TEvent>,
+    // biome-ignore lint/complexity/noBannedTypes: "no fixed fields" is the empty object type
+    F extends Partial<PayloadOf<TEvent, K>> = {},
+  >(
     type: K,
-    fixed?: Partial<Omit<Extract<TEvent, { type: K }>, 'type'>>,
+    fixed?: F & { [X in Exclude<keyof F, keyof PayloadOf<TEvent, K>>]: never },
     options?: SubmitOptions,
-  ): EventDescriptor
+  ): FormDescriptor<Omit<PayloadOf<TEvent, K>, keyof F>>
   readonly state: TStateKey
   readonly snapshot: unknown
 }
 
 type TypeOf<TEvent> = TEvent extends { type: infer K extends string } ? K : never
+
+/** One event's fields as a sender writes them, without its `type`. */
+type PayloadOf<TEvent, K> = Omit<Extract<TEvent, { type: K }>, 'type'>
+
+/** What `machine.submit(...)` returns. `Fields` is what the form's controls
+ *  still have to supply: the event's fields less the ones the page fixed. It
+ *  exists only as a type, for the check of a form against its event. */
+export type FormDescriptor<Fields> = EventDescriptor & { readonly __form?: Fields }
 
 export interface SubmitOptions {
   /** `false` keeps what the visitor typed after the event commits, for an

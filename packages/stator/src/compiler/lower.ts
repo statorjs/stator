@@ -973,6 +973,17 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
     }
     if (!attr.initializer) return name // boolean attribute
     if (ts.isStringLiteral(attr.initializer)) {
+      if (
+        name === 'type' &&
+        attr.initializer.text.toLowerCase() === 'file' &&
+        tagOf(attr) === 'input' &&
+        inSubmitForm(attr)
+      ) {
+        throw new CompileError(
+          'stator: a file input cannot be in a form bound with machine.submit(...). A machine event is JSON and cannot carry a file. Post the form to a command route (`<form method="post" action="/upload" enhance>`).',
+          loc(attr),
+        )
+      }
       // The value's entities decode as JSX and HTML read them (`&amp;` is `&`);
       // the rest is the author's text as typed (JSX attribute strings carry no
       // backslash escapes). HTML-escape that for the markup, then escape it for
@@ -981,6 +992,28 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
       return `${name}="${escapeText(escapeAttribute(value))}"`
     }
     return `${name}="\${${attrExpr(attr)}}"`
+  }
+
+  /** Whether an attribute's element sits in a form whose `on:submit` is a
+   *  `machine.submit(...)` call. */
+  const inSubmitForm = (attr: ts.JsxAttribute): boolean => {
+    for (let node: ts.Node | undefined = attr.parent; node; node = node.parent) {
+      if (!ts.isJsxElement(node) || node.openingElement.tagName.getText(sf) !== 'form') continue
+      return node.openingElement.attributes.properties.some((a) => {
+        if (!ts.isJsxAttribute(a) || a.name.getText(sf) !== 'on:submit') return false
+        const init = a.initializer
+        if (!init || !ts.isJsxExpression(init) || !init.expression) return false
+        let expr: ts.Expression = init.expression
+        if (ts.isArrowFunction(expr) && !ts.isBlock(expr.body)) expr = expr.body
+        while (ts.isParenthesizedExpression(expr)) expr = expr.expression
+        return (
+          ts.isCallExpression(expr) &&
+          ts.isPropertyAccessExpression(expr.expression) &&
+          expr.expression.name.text === 'submit'
+        )
+      })
+    }
+    return false
   }
 
   /** The tag of the element an attribute is written on. */
