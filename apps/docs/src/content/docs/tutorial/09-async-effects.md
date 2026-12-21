@@ -1,11 +1,11 @@
 ---
 title: 9. Checkout with async effects
-description: "Build the checkout flow, then call a payment API from a transition — the pending-state pattern that keeps machines pure, and the after-timer that bounds it."
+description: "Build the checkout as two forms bound to machine events, then call a payment API from a transition — the pending-state pattern that keeps machines pure, and the after-timer that bounds it."
 sidebar:
   order: 9
 ---
 
-Desksmith renders, reacts, persists, and broadcasts — but it can't take an order. This final chapter builds the checkout: a guarded multi-step flow, **synchronous first**, then upgraded with the one pattern Stator uses for *all* async work: **pending state now, completion event later** — plus the timer that keeps a pending state from becoming a trap.
+Desksmith renders, reacts, persists, and broadcasts — but it can't take an order. This final chapter builds the checkout: a multi-step flow where each step is a form, **synchronous first**, then upgraded with the one pattern Stator uses for *all* async work: **pending state now, completion event later** — plus the timer that keeps a pending state from becoming a trap.
 
 ## The checkout machine, synchronous first
 
@@ -23,30 +23,22 @@ type CheckoutContext = {
   error: string
 }
 
-const FIELDS = ['shippingName', 'shippingAddress', 'paymentLast4'] as const
-type Field = (typeof FIELDS)[number]
+// What each step's form sends.
+const Shipping = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Who is this going to?'), v.maxLength(80)),
+  address: v.pipe(v.string(), v.trim(), v.minLength(1, 'Where should it go?'), v.maxLength(200)),
+})
+
+const Payment = v.object({
+  card: v.pipe(v.string(), v.regex(/^\d{4}$/, 'Enter the last four digits of the card.')),
+})
 
 const CheckoutEvents = events({
-  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
-  SUBMIT_SHIPPING: null,
-  SUBMIT_PAYMENT: null,
+  SUBMIT_SHIPPING: Shipping,
+  SUBMIT_PAYMENT: Payment,
   BACK: null,
   RESET: null,
 })
-
-const SHIPPING_FIELDS: readonly Field[] = ['shippingName', 'shippingAddress']
-const PAYMENT_FIELDS: readonly Field[] = ['paymentLast4']
-
-// The schema admits any of the three fields; each step accepts only its own.
-const setsOneOf = (fields: readonly Field[]) => (_ctx: CheckoutContext, ev: { field: Field }) =>
-  fields.includes(ev.field)
-
-const setField = (ctx: CheckoutContext, ev: { field: Field; value: string }) => {
-  ctx[ev.field] = ev.value.slice(0, 200)
-}
-
-const shippingValid = (ctx: CheckoutContext) =>
-  ctx.shippingName.trim().length > 0 && ctx.shippingAddress.trim().length > 0
 
 export default defineMachine({
   name: 'CheckoutMachine',
@@ -66,18 +58,22 @@ export default defineMachine({
   states: {
     shipping: {
       on: {
-        SET_FIELD: { when: setsOneOf(SHIPPING_FIELDS), do: setField },
-        SUBMIT_SHIPPING: { to: 'payment', when: shippingValid },
+        SUBMIT_SHIPPING: {
+          to: 'payment',
+          do: (ctx, ev) => {
+            ctx.shippingName = ev.name
+            ctx.shippingAddress = ev.address
+          },
+        },
       },
     },
     payment: {
       on: {
-        SET_FIELD: { when: setsOneOf(PAYMENT_FIELDS), do: setField },
         BACK: { to: 'shipping' },
         SUBMIT_PAYMENT: {
           to: 'complete',
-          when: (ctx) => /^\d{4}$/.test(ctx.paymentLast4),
-          do: (ctx) => {
+          do: (ctx, ev) => {
+            ctx.paymentLast4 = ev.card
             ctx.orderNumber = 'ORD-DEMO'   // stamped synchronously — for now
           },
           emit: 'ORDER_PLACED',
@@ -101,9 +97,9 @@ export default defineMachine({
   },
 
   selectors: {
-    shippingName: (ctx) => ctx.shippingName || '(not set)',
-    shippingAddress: (ctx) => ctx.shippingAddress || '(not set)',
-    paymentLast4: (ctx) => ctx.paymentLast4 || '(not set)',
+    shippingName: (ctx) => ctx.shippingName,
+    shippingAddress: (ctx) => ctx.shippingAddress,
+    paymentLast4: (ctx) => ctx.paymentLast4,
     orderNumber: (ctx) => ctx.orderNumber ?? '',
     error: (ctx) => ctx.error,
   },
@@ -112,8 +108,8 @@ export default defineMachine({
 
 Three things are new here besides `to:`:
 
-- **`SET_FIELD`'s schema and guard** — the event names which field to set, and it arrives as JSON from a browser. The schema is what makes its type a fact: `v.picklist(FIELDS)` admits only the three form fields and `v.string()` only a string value, so a visitor who posts `field: 'orderNumber'` gets a 422 and can't write any other context key. The guard adds the rule a schema can't know: `setsOneOf` lets each step accept only its own fields. See [Dispatching events](/guides/dispatching-events/#payloads-are-checked-against-the-machines-schemas).
-
+- **Events that carry a form.** `SUBMIT_SHIPPING` and `SUBMIT_PAYMENT` are declared with schemas, and each schema lists what its step's form sends. The schema is the door: a blank name or a card that is not four digits is refused before the machine sees it, so the transitions need no guard and the `do` handlers read fields that are already trimmed and the right shape. The messages in the schema are what the visitor will read. See [Dispatching events](/guides/dispatching-events/#payloads-are-checked-against-the-machines-schemas).
+- **Each step takes only its own event.** `SUBMIT_PAYMENT` has no transition in `shipping`, so sending it there does nothing. Which fields can be written when is the chart, not a check you write.
 - **`emits: ['ORDER_PLACED']` + `emit: 'ORDER_PLACED'`** — the machine *announces a fact* when the order lands. Nothing listens yet; we'll wire the cart to it at the end of this chapter. Declared emits are how machines compose without importing each other's internals — see [Composition](/concepts/composition/).
 - **`error` in context** — empty for now. The async upgrade below is what puts something in it.
 
@@ -136,26 +132,36 @@ const [cart, checkout] = Stator.machines([CartMachine, CheckoutMachine])
 
     {match(read(checkout, c => c.state), {
       shipping: () =>
-        <div>
+        <form on:submit={checkout.submit('SUBMIT_SHIPPING')}>
           <h2>1. Shipping</h2>
-          <p>Name: {read(checkout, c => c.shippingName)}</p>
-          <p>Address: {read(checkout, c => c.shippingAddress)}</p>
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'shippingName', value: 'Demo Customer' })}>Set name</button>
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'shippingAddress', value: '123 Demo St' })}>Set address</button>
-          <button on:click={() => checkout.send({ type: 'SUBMIT_SHIPPING' })}>Continue to payment →</button>
-        </div>,
+          <label>
+            Name
+            <input name="name" required maxlength="80" value={read(checkout, c => c.shippingName)} />
+          </label>
+          <p role="alert" error:for="name"></p>
+          <label>
+            Address
+            <input name="address" required maxlength="200" value={read(checkout, c => c.shippingAddress)} />
+          </label>
+          <p role="alert" error:for="address"></p>
+          <button type="submit">Continue to payment →</button>
+        </form>,
 
       payment: () =>
-        <div>
+        <form on:submit={checkout.submit('SUBMIT_PAYMENT')}>
           <h2>2. Payment</h2>
-          <p>Card last 4: {read(checkout, c => c.paymentLast4)}</p>
+          <p>Shipping to {read(checkout, c => c.shippingName)}, {read(checkout, c => c.shippingAddress)}</p>
           {when(read(checkout, c => c.error), () => (
-            <p class="error">{read(checkout, c => c.error)}</p>
+            <p class="error" role="alert">{read(checkout, c => c.error)}</p>
           ))}
-          <button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '4242' })}>Set card</button>
-          <button on:click={() => checkout.send({ type: 'BACK' })}>← Back</button>
-          <button on:click={() => checkout.send({ type: 'SUBMIT_PAYMENT' })}>Place order</button>
-        </div>,
+          <label>
+            Card, last four digits
+            <input name="card" inputmode="numeric" required maxlength="4" value={read(checkout, c => c.paymentLast4)} />
+          </label>
+          <p role="alert" error:for="card"></p>
+          <button type="button" on:click={() => checkout.send({ type: 'BACK' })}>← Back</button>
+          <button type="submit">Place order</button>
+        </form>,
 
       complete: () =>
         <div>
@@ -168,12 +174,16 @@ const [cart, checkout] = Stator.machines([CartMachine, CheckoutMachine])
 </CustomerLayout>
 ```
 
-Two notes:
+Four notes:
 
 - **`c.state` is built in.** Every instance exposes the current state *name* alongside your selectors — that's what makes match-on-state a one-liner.
-- **The buttons stand in for form fields** so the demo collects no personal data — the finished example does the same, and splits this markup into a `templates/checkout-page.stator` component. The machine wouldn't change with real inputs; capturing them is the [forms guide](/guides/forms-and-inputs/).
+- **`checkout.submit('SUBMIT_SHIPPING')` binds the form to the event.** When the form is submitted, the page runtime reads its controls into the event: the input named `name` is the event's `name`. There is no island and no route. The editor and `stator check` compare the form with the event's schema, so a misspelled control name is an error before you run anything.
+- **`error:for` marks where a refusal goes.** The element renders hidden. When the schema refuses a field, its message is shown there, the input is marked invalid and focused, and what was typed stays put.
+- **The next state is the answer.** An accepted form is not emptied or replaced by the runtime. The machine moved to `payment`, so the `payment` arm is what the page shows. Going back shows the shipping form again, filled from what the session holds.
 
-**Checkpoint**: run the dev server and open `/checkout`. Walk the flow: set name and address, continue, set the card, place the order. The state label walks `shipping → payment → complete` and the order number reads `ORD-DEMO`. Try continuing with an unset address — the guard blocks the transition and nothing changes.
+The finished example splits this markup into a `templates/checkout-page.stator` component. The [forms guide](/guides/forms-and-inputs/) has the rest: what each kind of control sends, refusals from guards, and forms that post to a route.
+
+**Checkpoint**: run the dev server and open `/checkout`. Use made-up details, since this is a demo. Walk the flow: enter a name and address, continue, enter `4242`, place the order. The state label walks `shipping → payment → complete` and the order number reads `ORD-DEMO`. Now try a name of only spaces: it passes the browser's `required` and the schema refuses it, with "Who is this going to?" under the field. Try a card of `12` for the same under the card field.
 
 ## The problem effects solve
 
@@ -201,9 +211,8 @@ Add the three completion events to `CheckoutEvents` (and `serverOnly` to the imp
 
 ```ts title="machines/checkout.ts"
 const CheckoutEvents = events({
-  SET_FIELD: v.object({ field: v.picklist(FIELDS), value: v.string() }),
-  SUBMIT_SHIPPING: null,
-  SUBMIT_PAYMENT: null,
+  SUBMIT_SHIPPING: Shipping,
+  SUBMIT_PAYMENT: Payment,
   CHARGE_OK: serverOnly<{ receipt: string }>(),
   CHARGE_FAILED: serverOnly<{ reason: string }>(),
   CHARGE_TIMEOUT: serverOnly(),
@@ -218,13 +227,13 @@ Then `SUBMIT_PAYMENT` stops jumping straight to `complete`. It enters a new `pla
 ```ts title="machines/checkout.ts"
 SUBMIT_PAYMENT: {
   to: 'placing',
-  when: (ctx) => /^\d{4}$/.test(ctx.paymentLast4),
-  do: (ctx) => {
+  do: (ctx, ev) => {
+    ctx.paymentLast4 = ev.card
     ctx.error = ''
   },
-  effect: async (ctx, _ev, meta): Promise<CheckoutEvent | null> => {
+  effect: async (_ctx, ev, meta): Promise<CheckoutEvent | null> => {
     try {
-      const res = await chargeCard(ctx.paymentLast4, meta.effectId)
+      const res = await chargeCard(ev.card, meta.effectId)
       return { type: 'CHARGE_OK', receipt: res.receipt }
     } catch {
       return { type: 'CHARGE_FAILED', reason: 'card declined' }
@@ -279,7 +288,7 @@ Three details worth internalizing:
 
 ## Rendering the phases
 
-Two additions to `routes/checkout.stator`: a `placing` arm, and a "declined card" button so the failure path is walkable:
+One addition to `routes/checkout.stator`, a `placing` arm:
 
 ```astro title="routes/checkout.stator"
 placing: () =>
@@ -290,12 +299,11 @@ placing: () =>
   </div>,
 ```
 
-```astro title="routes/checkout.stator"
-<button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '0000' })}>Set declined card</button>
-<button on:click={() => checkout.send({ type: 'SET_FIELD', field: 'paymentLast4', value: '9999' })}>Set silent card</button>
-```
+The payment form needs nothing new. The processor decides by the digits you type, so every path is walkable from the input.
 
-**Checkpoint**: place an order with `4242` — the page shows the placing step for ~600ms, then the receipt, with a real `ORD-…` number. Now try `0000`: back to the payment step with "card declined" in the error line you wired up earlier.
+**Checkpoint**: place an order with `4242` — the page shows the placing step for ~600ms, then the receipt, with a real `ORD-…` number. Now try `0000`: back to the payment step with "card declined" in the error line you wired up earlier, and `0000` still in the input.
+
+Notice the two kinds of no. A card of `12` is refused at the door, and the form shows it beside the field through `error:for`. A declined card was accepted, since four digits is a valid form, and the charge found the problem later. That answer arrives after the request is over, so it is machine state (`error`), shown with `read()` like any other.
 
 ## When the completion never comes
 
@@ -323,7 +331,7 @@ When the emit fires, the cart dispatches its own `CLEAR` — the one you built i
 
 ## What you built · where to go
 
-That completes Desksmith — and the tour: typed machines for catalog, cart, and checkout; server rendering with slot patches; layouts via `<children>`; a client-only theme toggle; Redis persistence; live cross-session updates; and async I/O — bounded by a rescue timer — that never leaks into your state logic.
+That completes Desksmith — and the tour: typed machines for catalog, cart, and checkout; forms bound to machine events, with refusals shown beside their fields; server rendering with slot patches; layouts via `<children>`; a client-only theme toggle; Redis persistence; live cross-session updates; and async I/O — bounded by a rescue timer — that never leaks into your state logic.
 
 - [Core Concepts](/concepts/state-machines/) — the "why it works this way" behind each piece.
 - [Guides](/guides/templates/) — task-focused pages, including [effects](/guides/effects/) in more depth, [keyed lists](/guides/keyed-lists/), [app machines](/guides/app-machines/), and [shipping to production](/guides/production/).

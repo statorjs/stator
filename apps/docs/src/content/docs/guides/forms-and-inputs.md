@@ -168,7 +168,7 @@ states: {
 })}
 ```
 
-Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. A form whose event leaves the machine in the same state stays as the visitor typed it.
+Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it, and [the tutorial's last chapter](/tutorial/09-async-effects/) builds it. A form whose event leaves the machine in the same state stays as the visitor typed it.
 
 ## A form that goes somewhere else
 

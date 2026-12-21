@@ -178,3 +178,15 @@ The redirect could never give a file input its file back, so the old page told t
 
 The compose route reads `formData()` itself and builds its refusals by hand, one issue per field, because the photo's rules (type, size, alt text only when there is a photo) are about a `File` and about two fields together. A hand-written refusal was enough and reads plainly. The messages moved from the page's ladder into the route, next to the rule each one states.
 
+## The store example on bound forms (2026-12-21)
+
+`desksmith` checkout used "Set name" and "Set card" buttons and a `SET_FIELD` event with a guard per step. Each step is now a form bound with `machine.submit`, the two submit events carry their fields, and the schemas replaced the guards. Tutorial chapter 9 teaches it that way.
+
+### 32. A pre-filled input in an arm reads stale when written as plain access (bug or doc)
+
+`value={checkout.paymentLast4}` in a `match` arm showed the current value when the arm was rendered by the visitor's own POST and an empty one when the same arm was rendered again over the live connection, after the charge was declined. The arm's closure holds the instance from the page's first render, and only `read()` resolves the current one during a live pass. `value={read(checkout, c => c.paymentLast4)}` is right in both. Nothing warns about the plain access, and it works often enough to pass a first test. What would have helped: a compiler warning for plain machine access inside an arm or list body on a live page, or the same resolution `read()` gets.
+
+### 33. A multi-step form is the model at its best (note)
+
+Step forms need a state per step anyway, so "the next state is the answer" costs nothing here: no reset question, no navigation, and going back refills the form from the session with two `read()`s. A decline arriving after the request sits beside a schema refusal on the same form, one through `read()` and one through `error:for`, and the difference is easy to explain. This is the example to lead with.
+
