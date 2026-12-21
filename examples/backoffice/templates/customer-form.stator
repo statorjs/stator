@@ -138,9 +138,15 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
     static attrs = { cid: Number }
     form = use(Form)
 
-    /** Whether this form sent the write the next outcome answers. An outcome
-     *  left from an earlier page is not this form's to act on. */
-    asked = false
+    /** Where this form's own write stands. An outcome left from an earlier
+     *  page is not this form's to act on, so nothing is acted on at `no`.
+     *  `sending` is the gap between the dispatch and its answer. */
+    asked: 'no' | 'sending' | 'yes' = 'no'
+
+    /** An outcome that arrived while the dispatch was still unanswered. The
+     *  outcome comes over the live connection and the answer over the
+     *  request, and a quick write can finish first. */
+    early: Outcome | null = null
 
     connectedCallback() {
       super.connectedCallback()
@@ -156,8 +162,16 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
     }
 
     heard(outcome: Outcome | null) {
-      if (!this.asked || !outcome || outcome.kind === 'saving') return
-      this.asked = false
+      if (this.asked === 'no' || !outcome) return
+      if (this.asked === 'sending') {
+        // Not known yet whether the dispatch committed. Keep a finished
+        // outcome for `settle`. A `saving` after it means it belonged to a
+        // write before this one.
+        this.early = outcome.kind === 'saving' ? null : outcome
+        return
+      }
+      if (outcome.kind === 'saving') return
+      this.asked = 'no'
       if (outcome.kind === 'done') location.assign('/')
       else if (outcome.kind === 'problem') {
         this.form.send({ type: 'PROBLEM', field: outcome.field, message: outcome.message })
@@ -169,10 +183,15 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
      *  later, through `heard`. */
     async settle(sent: ReturnType<typeof dispatch>) {
       this.form.send('SENT')
+      this.asked = 'sending'
+      this.early = null
       const result = await sent
+      const early = this.early
+      this.early = null
+      this.asked = result.ok && result.committed ? 'yes' : 'no'
       if (!result.ok) this.form.send('UNSENT')
       else if (!result.committed) this.form.send({ type: 'REFUSED', refusal: result.refusal })
-      else this.asked = true
+      else if (early) this.heard(early)
     }
 
     submit(e: Event) {

@@ -41,6 +41,8 @@ A dispatch answers once the guard has passed. The row is written afterwards, in 
 
 **Cost**: this is most of the island. An `asked` flag so the form acts only on the outcome of its own write. The outcome stored in machine context. Both form pages made `live`, which holds an SSE connection open for the length of an edit only to hear one answer. A 15-second `after` on `saving` so a write that never reports does not strand the session. About 60 lines in the island and 25 in the machine exist for this. Without JavaScript the customer form does nothing. **Would help**: the forms spec's "a submit waits for its effect, and the completion can answer the form" covers this case exactly. This app is the test for it: the unique-email path should need no `live`, no stored outcome and no flag.
 
+**Seen in a browser (2026-12-21)**: a delete left the form stuck on "Saving…" once. The row was deleted and the page never left. The outcome travels over the live connection and the dispatch answer over the request, and nothing orders the two. The form only started listening once the answer said `committed`, so an outcome that landed first was dropped. The form now keeps an outcome that arrives while the dispatch is unanswered. The race is read from the code and the one sighting, not reproduced on demand. It is more weight for a submit that waits for its effect: the app should not be joining two channels by hand.
+
 ## 5. A live read cannot go inside a `defer` arm, so neither can an island that takes one (2026-12-20, build)
 
 The edit form needs two things: the row, which is async and so arrives in a `defer` arm, and the write's outcome, which is a live read of `EditorMachine`. Passing `outcome={read(editor, …)}` to the island inside the arm is a compile error.
