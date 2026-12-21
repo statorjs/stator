@@ -186,14 +186,21 @@ Registration is the one place plaintext exists — and it exists in a single han
 // routes/auth/register.ts
 export const POST = defineApiRoute({
   machines: [AuthMachine],
+  // A valibot object: a lowercased email, a name, a password of 8 or more.
+  body: Registration,
   handler: async (request, { dispatch, rotateSession }) => {
-    const form = await request.formData()
-    const email = String(form.get('email')).toLowerCase()
-    const password = String(form.get('password'))
-    if (findUserByEmail(email)) return { directives: [{ type: 'navigate', to: '/login?error=exists' }] }
+    const { email, name, password } = request.body
+    if (findUserByEmail(email)) {
+      return {
+        refusal: {
+          code: 'exists',
+          issues: [{ path: ['email'], message: 'An account with that email already exists. Sign in instead.' }],
+        },
+      }
+    }
 
     const { salt, hash } = hashPassword(password) // plaintext dies here
-    createUser({ id: `u-${randomUUID()}`, email, name: String(form.get('name')), pass_salt: salt, pass_hash: hash })
+    createUser({ id: `u-${randomUUID()}`, email, name, pass_salt: salt, pass_hash: hash })
 
     await dispatch(AuthMachine, { type: 'LOGIN', email, password })
     rotateSession()
@@ -245,9 +252,11 @@ A hostile client can put `authorId: 'someone-else'` in the event; the selector d
 ```ts
 // login handler
 const { committed } = await dispatch(AuthMachine, { type: 'LOGIN', email, password })
-if (!committed) return { directives: [{ type: 'navigate', to: '/login?error=bad' }] }
+if (!committed) return { refusal: { code: 'bad-credentials', message: "That email/password combination didn't check out." } }
 rotateSession()
 ```
+
+The sign-in form posts with `data-stator-enhance`, so a returned refusal is shown in the form, with the email still typed. The message names no field: which of the two was wrong is not the visitor's to know. [Forms and inputs](/guides/forms-and-inputs/#a-form-that-goes-somewhere-else) covers the form's side.
 
 ## CSRF: cookie writes are origin-checked
 
@@ -278,7 +287,7 @@ selectors: {
 None of these teach a Stator-specific pattern, so the example leaves them out — but a real app wants them:
 
 - **Rate limiting** on login (scrypt's cost is a floor, not a strategy; `/__events` is a brute-force channel for the `LOGIN` guard without per-IP limits in front).
-- **Account enumeration**: login is constant-time above, but registration still reveals whether an email is taken (`?error=exists`). Swap it for an email-verification flow if enumeration matters.
+- **Account enumeration**: login is constant-time above, but registration still reveals whether an email is taken (the `exists` refusal). Swap it for an email-verification flow if enumeration matters.
 - **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, revoke server-side. (A first-class token cookie is a roadmap candidate.)
 - **Role revocation lag**: context copies the role at login, so demoting a user in the database doesn't reach their live session. The right response to a role change is to end that person's sessions so they sign in again, because a session can hold other state built for the old role. Stator has no call yet for ending another user's sessions. Until it does, re-read the role in the guard of each privileged action when your driver is synchronous, or keep the session TTL short.
 - **Password reset** via your mailer, and HTTPS (the session cookie is `Secure` under `NODE_ENV=production`).

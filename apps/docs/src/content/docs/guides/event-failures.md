@@ -148,7 +148,7 @@ The island that sends to it. Field errors go under the field, a message goes in 
 </script>
 ```
 
-Inside `if (!result.ok)` the type has narrowed, so `result.error` is defined with no further check. The messages are client-machine state: they belong to this page and this visitor, they die with the page, and the input keeps the visitor's typing because nothing writes to it (see [forms and inputs](/guides/forms-and-inputs/)). The [registration starter](https://github.com/statorjs/stator/tree/main/examples/registration) uses the same `REFUSED` and `UNSENT` pair.
+Inside `if (!result.ok)` the type has narrowed, so `result.error` is defined with no further check. The messages are client-machine state: they belong to this page and this visitor, they die with the page, and the input keeps the visitor's typing because nothing writes to it (see [forms and inputs](/guides/forms-and-inputs/)). A form that needs none of this, because a refusal belongs beside its fields, is bound in the template with no island: see [forms and inputs](/guides/forms-and-inputs/#a-refusal-is-shown-in-the-form).
 
 ## In a server template
 
@@ -159,7 +159,7 @@ A template button has no caller to return a result to. Instead, the page runtime
 | `stator:dispatch-refused` | `{ machine, event, refusal?, timestamp }`. `refusal` is present only when the guard gave a reason. |
 | `stator:dispatch-error` | `{ machine?, event?, phase, status?, message?, timestamp }`, the same `phase`, `status` and `message` as `DispatchError`. `machine` and `event` are absent for an [enhanced form submit](/reference/client/#runtime-signals) to an API route. |
 
-An enhanced submit posts to an API route, not to a machine, so it only ever fires `stator:dispatch-error`. `event.target` is the element that sent. Two sends have no element in the page to fire from, and fire on `window` directly: an island's `dispatch()`, and a send whose element a patch removed while the POST was in flight. A listener on `window` still hears them; a listener on an ancestor does not.
+An enhanced submit posts to an API route, not to a machine, so it only ever fires `stator:dispatch-error`, with `status: 422` when the route refused. A refused form also shows the refusal in its own `error:for` and `error:form` elements, whichever way it is bound. `event.target` is the element that sent. Two sends have no element in the page to fire from, and fire on `window` directly: an island's `dispatch()`, and a send whose element a patch removed while the POST was in flight. A listener on `window` still hears them; a listener on an ancestor does not.
 
 The listener itself is script, and app script lives in an island. The buttons stay in the server template: a small island placed once beside them does the listening.
 
