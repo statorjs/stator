@@ -173,13 +173,6 @@ describe('error: directives compile', () => {
     assert.ok(code.includes('data-stator-error-for="${props.error}" hidden'), code)
   })
 
-  it('done:form renders a hidden marked element that keeps its text', () => {
-    const code = page(`<form><p role="status" done:form>Saved.</p></form>`)
-    assert.ok(code.includes('<p role="status" data-stator-done-form hidden>Saved.</p>'), code)
-    assert.throws(() => page(`<p done:form="x"></p>`), /done:form takes no value/)
-    assert.throws(() => page(`<p done:field></p>`), /done:field is not a directive/)
-  })
-
   it('refuses error:for with no field, error:form with a value, and any other name', () => {
     assert.throws(() => page(`<p error:for></p>`), /error:for names a field/)
     assert.throws(() => page(`<p error:form="x"></p>`), /error:form takes no value/)

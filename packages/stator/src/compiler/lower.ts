@@ -958,21 +958,6 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
           loc(attr),
         )
       }
-      // `done:form` marks what a form shows once it has been accepted. The
-      // element renders hidden with the author's text in it, and the page
-      // runtime shows it until the form is submitted again.
-      if (ns === 'done') {
-        if (name !== 'form') {
-          throw new CompileError(
-            `stator: done:${name} is not a directive. Use done:form.`,
-            loc(attr),
-          )
-        }
-        if (attr.initializer) {
-          throw new CompileError('stator: done:form takes no value', loc(attr))
-        }
-        return 'data-stator-done-form hidden'
-      }
       if (ns === 'bind') throw bindRemoved(name, loc(attr))
       throw new CompileError(`stator: directive "${ns}:${name}" is not supported`, loc(attr))
     }

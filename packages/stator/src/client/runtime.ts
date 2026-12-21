@@ -27,7 +27,7 @@ import { inOrder, orderState } from '../wire/order.ts'
 import { TEMPLATE_EVENTS } from '../wire/template-events.ts'
 import { clearReloadGuard, guardedReload, settleReloadGuard } from './build-reload.ts'
 import { clientId, newEventId } from './client-id.ts'
-import { clearErrors, showDone, showRefusal } from './form-errors.ts'
+import { clearErrors, showRefusal } from './form-errors.ts'
 import { readFields } from './form-fields.ts'
 import {
   answerOf,
@@ -406,15 +406,15 @@ interface Descriptor {
   machine: string
   event: { type: string; [k: string]: unknown }
   /** Set by `machine.submit(...)`: the form's controls are the event's fields. */
-  form?: { reset: boolean; to?: string }
+  form?: true
 }
 
 /**
  * Send a form's controls as the fields of its event. The fields the page
  * fixed at render win over a control of the same name. A submit while one is
- * in flight is ignored, a committed form goes back to its rendered values,
- * and a refused one is left as the visitor typed it, with the refusal shown
- * in its error elements.
+ * in flight is ignored. The form is left as the visitor typed it either way:
+ * a committed event shows in the patches its machine's new state produced,
+ * and a refused one in the form's error elements.
  */
 async function submitFields(
   descriptor: Descriptor,
@@ -425,15 +425,7 @@ async function submitFields(
   clearErrors(form)
   const event = { ...readFields(form, submitter), ...descriptor.event }
   const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
-  if (!answer) return
-  if (!answer.committed) {
-    showRefusal(form, answer.refusal)
-    return
-  }
-  if (descriptor.form?.reset !== false) form.reset()
-  const to = descriptor.form?.to
-  if (to !== undefined) runDirectives([{ type: 'navigate', to }])
-  else showDone(form)
+  if (answer && !answer.committed) showRefusal(form, answer.refusal)
 }
 
 /** Resolves with the machine's answer, or `undefined` when none arrived. */
@@ -481,7 +473,7 @@ async function submitForm(form: HTMLFormElement, submitter: HTMLElement | null):
   if (pressed?.name && !pressed.disabled) formData.append(pressed.name, pressed.value)
   const startedAt = performance.now()
   beginPending(form)
-  let outcome: { refusal: Refusal } | 'done' | undefined
+  let refused: { refusal: Refusal } | undefined
   try {
     let res: Response
     try {
@@ -507,18 +499,13 @@ async function submitForm(form: HTMLFormElement, submitter: HTMLElement | null):
         {},
         form,
       )
-      if (refusal) outcome = { refusal }
+      if (refusal) refused = { refusal }
       return
     }
-    const data = await applyEnvelopeFromResponse(res, startedAt, 'post')
-    if (data && data.committed !== false) outcome = 'done'
+    await applyEnvelopeFromResponse(res, startedAt, 'post')
   } finally {
     endPending(form)
-    if (outcome === 'done') {
-      showDone(form)
-    } else if (outcome) {
-      showRefusal(form, outcome.refusal)
-    }
+    if (refused) showRefusal(form, refused.refusal)
   }
 }
 

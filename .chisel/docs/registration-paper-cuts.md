@@ -104,3 +104,27 @@ The island ran the shared field schemas on blur. A server template cannot, so a 
 
 A component cannot call `Stator.machines`, so the page passes `desk` in and the component types it `InstanceOf<typeof DeskMachine>`. The check works through the prop. It is one more prop at each use, and the type import is easy to get wrong the first time.
 
+## After the forms decisions (2026-12-21)
+
+`done:form`, `{ to }`, `{ reset }` and the reset of a committed form were removed. The page runtime does nothing to an accepted form, and the server says what happens with a state or a route. The starter was rebuilt on that: the desk has a `registered` state the page shows in place of the form, and the edit form posts to a route that saves and goes back to the desk. Entry 12's resolution is replaced by this.
+
+### 18. A route cannot pass a guard's refusal back through its envelope (build)
+
+`dispatch` hands the route `{ committed, refusal }`, and the form shows a refusal it is answered with. The envelope a handler returns carries `patches` and `directives` only, so the save route answers with `Response.json({ committed: false, refusal }, { status: 422 })` by hand. What would have helped: a returned `{ refusal }` answered as a 422.
+
+### 19. A form that leaves the page loses the typed fields and the check (build)
+
+Moving the edit form to a route means its fields arrive as text. The route needs its own schema that reads `seats` from digits and `updates` from a checkbox that is sent or not, next to the event's schema that says the same thing in typed form. Nothing compares the form's controls with the route's `body` schema, so a misspelled control name is found at runtime.
+
+### 20. Two forms cannot share their controls (build)
+
+The register form and the edit form have the same fields and are bound differently. The check reads a form's controls from the template that holds the `<form>`, so moving the fields to a component would leave the register form unchecked. The fields are written twice in `reg-form.stator`.
+
+### 21. A form that stays, clears and keeps its place has no answer (design)
+
+An add form above a growing list wants its fields emptied after each commit, with the form still on the page. A state change that swaps the form out and back does it in two steps, with a click between. The starter takes the two steps ("You're on the list." and a button back). An app that wants the one-step version has no way to ask for it from the server.
+
+### 22. A state that outlives the page (note)
+
+`registered` is session state, so a reload still shows "You're on the list." until the visitor goes back. That is honest, and it is also a state with one reader, which the starter's own README warns against for the edit mode.
+

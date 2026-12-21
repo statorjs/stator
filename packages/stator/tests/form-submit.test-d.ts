@@ -35,6 +35,8 @@ declare const board: InstanceOf<typeof Board>
 
 desk.submit('REGISTER')
 desk.submit('REGISTER', { seats: 2 })
+// What a form does once it is accepted is not an option of the binding.
+// @ts-expect-error submit takes the event and its fixed fields
 desk.submit('REGISTER', {}, { reset: false })
 desk.submit('CLOSE')
 // The fixed fields are the sender's side of a transform.

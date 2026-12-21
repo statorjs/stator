@@ -19,7 +19,7 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 - *Shape rules* (`lib/schemas.ts`) are [Valibot](https://valibot.dev) schemas. The desk machine declares its events with them (`events({ REGISTER: Registration, … })`), so Stator checks every payload before a guard runs, and what the guard reads is already trimmed and lowercased. A field the schema rejects is shown beside that field, the same way a guard's refusal is. The roster's events are `serverOnly<T>()`: they arrive from the desk, already checked, so they are typed and run no validator.
 - *Truth rules* only the server can answer — duplicate emails, the seat budget — live in the desk's guard, read live from the roster (`peers: [RosterMachine]`), and resolve races at the roster itself: two desks can both pass their guards in the same instant; arrival re-checks decide who got the last seat.
 
-**Safe writeback moments.** The register form resets only after its own successful commit, back to its server-rendered defaults, and the edit form keeps its values (`{ reset: false }`). The inline seats editor snaps back only after a refusal, on `change`, never mid-typing.
+**Nothing writes into a form.** A form keeps what was typed, refused or accepted. The register form is emptied by being rendered again: the desk goes to `registered`, the page shows that in its place, and coming back to `open` puts a new form on the page. The inline seats editor snaps back only after a refusal, on `change`, never mid-typing.
 
 **Pre-filled controls.** Pre-fill is an attribute at render, never a live binding. A row's name links to `/edit/:id` — a plain navigable page whose form is server-rendered with the attendee's values. URL-addressable, refresh- and back-button-native, and deliberately not live.
 
@@ -27,18 +27,21 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 
 **Editing is an address, not machine state.** Holding an "editing" mode in the desk machine would let the *mode* survive refresh while the typing (uncontrolled inputs) didn't. A mode earns machine residence only when guards or domain logic act on it (a checkout's states qualify); a mode with one render-region consumer belongs to the URL.
 
-**The desk holds no context.** It is guards and emits, a routing layer. A refusal is the answer to one submit and is shown in the page, never stored. A registration is acknowledged twice: by the roster row, and by the form's `done:form` line, which the page shows once the event commits and hides on the next submit. The edit form goes back to the desk instead (`{ to: '/' }`).
+**The server says what happens once a form is accepted.** The page runtime does nothing to an accepted form. Registering stays on the page, so its answer is a state: `REGISTER` takes the desk to `registered`, and the page renders "You're on the list." where the form was. Saving an edit leaves the page, so that form posts to a route (`routes/edit/[id]/save.ts`) with `data-stator-enhance`. The route sends `UPDATE` to the desk and answers with a `navigate` back to `/`, or with the desk's refusal, which the form shows under the field it names. A posted form sends text, so the route's `body` schema reads `seats` from digits and `updates` from a checkbox.
+
+**The desk holds no context.** It is guards and emits, a routing layer, with one state for a registration just made. A refusal is the answer to one submit and is shown in the page, never stored.
 
 ## Layout
 
 ```
 machines/roster.ts    the shared roster (app machine, live, race-resolving re-checks)
-machines/desk.ts      per-session desk (events declared with schemas, guards, reads the roster)
+machines/desk.ts      per-session desk (events declared with schemas, guards, reads the roster, a `registered` state)
 lib/schemas.ts        the shape rules as schemas — shared by both tiers, tested
-templates/reg-form.stator      the form (a server component: machine.submit, error:for, error:form)
+templates/reg-form.stator      both forms (a server component: machine.submit for register, a route form for edit)
 templates/row-seats.stator     inline seats editor (uncontrolled, commit on change, live attr in)
 routes/index.stator   the live desk page, roster rows inline
 routes/edit/[id].stator  the standalone edit page (full server render, not live)
+routes/edit/[id]/save.ts the route the edit form posts to (body schema, UPDATE, navigate)
 tests/                schemas, roster, and the full wire arc
 stator.config.ts      Redis persistence when REDIS_URL is set
 ```

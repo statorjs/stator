@@ -14,12 +14,10 @@ import type { Refusal } from '../engine/index.ts'
  *   - An element marked `error:form` gets the refusal's message. When nothing
  *     else could be shown it gets a default: the text it was rendered with,
  *     or a plain sentence.
- *   - An element marked `done:form` is shown once the form is accepted.
  */
 
 const FOR = 'data-stator-error-for'
 const FORM = 'data-stator-error-form'
-const DONE = 'data-stator-done-form'
 const DEFAULT_MESSAGE = 'That could not be submitted.'
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -43,7 +41,6 @@ export function clearErrors(form: HTMLFormElement): void {
     slot.textContent = ''
     slot.setAttribute('hidden', '')
   }
-  for (const el of Array.from(form.querySelectorAll(`[${DONE}]`))) el.setAttribute('hidden', '')
   const was = shown.get(form)
   if (!was) return
   shown.delete(form)
@@ -52,12 +49,6 @@ export function clearErrors(form: HTMLFormElement): void {
     if (id !== undefined) describe(control, id, false)
   }
   for (const control of was.native) control.setCustomValidity('')
-}
-
-/** Show the form's `done:form` elements: it was accepted. They hold the
- *  author's text and are hidden again when the form is next submitted. */
-export function showDone(form: HTMLFormElement): void {
-  for (const el of Array.from(form.querySelectorAll(`[${DONE}]`))) el.removeAttribute('hidden')
 }
 
 /** Show why a submit did not commit. `refusal` is absent when the machine

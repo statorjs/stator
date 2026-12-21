@@ -25,7 +25,17 @@ const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
     </p>
   </header>
 
-  <RegForm desk={desk} />
+  {/* The desk's state says which of the two is on the page. Coming back to
+      `open` renders the form again, so it comes back empty. */}
+  {match(read(desk, (d) => d.state), {
+    open: () => <RegForm desk={desk} />,
+    registered: () => (
+      <div data-registered>
+        <p role="status">You're on the list.</p>
+        <button type="button" on:click={() => desk.send({ type: 'ANOTHER' })}>register another party</button>
+      </div>
+    ),
+  })}
 
   <section aria-label="Roster">
     <h2>on the roster · {read(roster, (r) => r.count)}</h2>
@@ -100,6 +110,23 @@ const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
     text-transform: uppercase;
     font-size: 0.7rem;
     letter-spacing: 0.08em;
+  }
+  div[data-registered] {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 1.2rem 1.3rem;
+  }
+  div[data-registered] p {
+    margin: 0;
+    color: var(--ok);
+  }
+  div[data-registered] button {
+    font: inherit;
+    cursor: pointer;
   }
   section {
     margin-top: 2.2rem;

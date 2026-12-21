@@ -38,10 +38,8 @@ describe('scanOffered: one module', () => {
       open: [],
     })
     assert.deepEqual(
-      types(
-        "on('submit', id ? desk.submit('UPDATE', { id }, { reset: false }) : desk.submit('REGISTER'))",
-        'server',
-      ).types,
+      types("on('submit', id ? desk.submit('UPDATE', { id }) : desk.submit('REGISTER'))", 'server')
+        .types,
       ['UPDATE', 'REGISTER'],
     )
   })

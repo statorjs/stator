@@ -39,10 +39,13 @@ function sidOf(res: Response): string | null {
   return res.headers.get('set-cookie')?.match(/stator_sid=([^;]+)/)?.[1] ?? null
 }
 
+/** Register a party the way the page does: the form is only there while the
+ *  desk is `open`, so a desk showing its last registration is sent back first. */
 async function register(
   sid: string,
   fields: { name: string; email: string; seats: number; ticket?: string; updates?: boolean },
 ): Promise<Answer> {
+  await send(sid, { type: 'ANOTHER' })
   const res = await app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
@@ -90,6 +93,23 @@ async function sendForPatches(sid: string, event: object): Promise<Answer & { pa
   return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'> & { patches: unknown[] }) }
 }
 
+/** Post the edit form the way a browser does: text fields, and a checkbox
+ *  that is sent only when it is checked. */
+async function save(
+  sid: string,
+  rid: string,
+  fields: { name: string; email: string; seats: string; ticket: string; updates?: 'on' },
+): Promise<Answer & { directives?: { type: string; to?: string }[] }> {
+  const res = await app.fetch(
+    new Request(`http://test/edit/${rid}/save`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Cookie: `stator_sid=${sid}` },
+      body: new URLSearchParams(fields),
+    }),
+  )
+  return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'>) }
+}
+
 async function page(sid: string): Promise<string> {
   const res = await app.fetch(
     new Request('http://test/', { headers: { Cookie: `stator_sid=${sid}` } }),
@@ -114,11 +134,21 @@ describe('the desk over the wire', () => {
     assert.equal(r.committed, true)
     const html = await page(sid)
     assert.ok(html.includes('Ada Lovelace'))
-    // No confirmation line: the roster row is the acknowledgement.
+    // The desk moved to `registered`, so the page shows that in place of the form.
+    assert.ok(html.includes("You're on the list."))
+    assert.ok(!html.includes('aria-label="Registration form"'))
+  })
+
+  it('going back to open puts an empty form on the page again', async () => {
+    assert.equal((await send(sid, { type: 'ANOTHER' })).committed, true)
+    const html = await page(sid)
+    assert.ok(html.includes('aria-label="Registration form"'))
+    assert.ok(!html.includes("You're on the list."))
   })
 
   it("renders the ticket catalog from the form's own imports, not a prop", async () => {
     // <RegForm /> takes no tickets prop: the component imports TICKETS itself.
+    await send(sid, { type: 'ANOTHER' })
     const html = await page(sid)
     for (const t of ['general', 'student', 'vip']) {
       assert.ok(html.includes(`value="${t}"`))
@@ -190,19 +220,13 @@ describe('the desk over the wire', () => {
     assert.equal(r.committed, true)
   })
 
-  it('UPDATE amends the roster; onto a taken email it refuses', async () => {
+  it('saving an edit amends the roster and goes back to the desk; onto a taken email it refuses', async () => {
     const html = await page(sid)
     const rid = html.match(/rid="([a-z0-9]+)"/)?.[1]!
-    const ok = await send(sid, {
-      type: 'UPDATE',
-      id: rid,
-      name: 'Renamed Party',
-      email: 'renamed@x.dev',
-      seats: 1,
-      ticket: 'vip',
-      updates: true,
-    })
-    assert.equal(ok.committed, true)
+    const renamed = { name: 'Renamed Party', email: 'renamed@x.dev', seats: '1', ticket: 'vip' }
+    const ok = await save(sid, rid, { ...renamed, updates: 'on' })
+    assert.equal(ok.status, 200)
+    assert.deepStrictEqual(ok.directives, [{ type: 'navigate', to: '/' }])
     const after = await page(sid)
     assert.ok(after.includes('Renamed Party'))
     // Checkbox pre-fill is a server-rendered `checked` attribute like any
@@ -213,37 +237,29 @@ describe('the desk over the wire', () => {
       )
     ).text()
     assert.match(editPage, /name="updates"[^>]*checked/)
-    // And the opt-OUT round trip: saving updates:false renders the box
-    // UNCHECKED (boolean-absent attr semantics — the checked attribute must
-    // be able to disappear).
-    await send(sid, {
-      type: 'UPDATE',
-      id: rid,
-      name: 'Renamed Party',
-      email: 'renamed@x.dev',
-      seats: 1,
-      ticket: 'vip',
-      updates: false,
-    })
+    // And the opt-OUT round trip: an unchecked box is not sent, and the box
+    // renders UNCHECKED (the checked attribute must be able to disappear).
+    await save(sid, rid, renamed)
     const optedOut = await (
       await app.fetch(
         new Request(`http://test/edit/${rid}`, { headers: { Cookie: `stator_sid=${sid}` } }),
       )
     ).text()
     assert.doesNotMatch(optedOut, /name="updates"[^>]*checked/)
-    // Amending onto ANOTHER attendee's email refuses.
-    const bad = await send(sid, {
-      type: 'UPDATE',
-      id: rid,
-      name: 'Renamed Party',
-      email: 'win@x.dev', // Waitlist Win's email — taken
-      seats: 1,
-      ticket: 'vip',
-    })
+    // Amending onto ANOTHER attendee's email: the desk's guard refuses, and
+    // the route passes the refusal back as the answer to the form.
+    const bad = await save(sid, rid, { ...renamed, email: 'win@x.dev' }) // Waitlist Win's email
     assert.equal(bad.committed, false)
     assert.equal(bad.status, 422)
     assert.equal(bad.refusal?.code, 'duplicate')
     assert.deepStrictEqual(bad.refusal?.issues?.[0]?.path, ['email'])
+    // A field the schema rejects is refused the same way, before the desk is asked.
+    const short = await save(sid, rid, { ...renamed, name: 'X', seats: '0' })
+    assert.equal(short.status, 422)
+    assert.deepStrictEqual(
+      short.refusal?.issues?.map((i) => i.path),
+      [['name'], ['seats']],
+    )
   })
 
   it('the edit route renders the form pre-filled by a full server render', async () => {
@@ -257,12 +273,13 @@ describe('the desk over the wire', () => {
     assert.ok(editPage.includes('Edit registration'))
     assert.match(editPage, /value="[^"]+"/) // server-rendered pre-fill
     assert.ok(editPage.includes('save changes'))
-    // The form is bound to UPDATE with the id fixed at render.
-    assert.ok(editPage.includes(`&quot;type&quot;:&quot;UPDATE&quot;`))
-    assert.ok(editPage.includes(`&quot;id&quot;:&quot;${rid}&quot;`))
+    // The form posts to its save route, and the page runtime sends it.
+    assert.ok(editPage.includes(`action="/edit/${rid}/save"`))
+    assert.ok(editPage.includes('data-stator-enhance'))
   })
 
   it('the register form is bound to REGISTER and marks where its answers go', async () => {
+    await send(sid, { type: 'ANOTHER' })
     const html = await page(sid)
     assert.ok(html.includes('&quot;type&quot;:&quot;REGISTER&quot;'))
     assert.ok(html.includes('data-stator-error-for="email"'))
@@ -279,53 +296,23 @@ describe('the desk over the wire', () => {
     assert.ok((await res.text()).includes('No such registration'))
   })
 
-  it('UPDATE dispatched from the edit route commits', async () => {
+  it('an edit shows in the row itself: name, email, ticket and seats', async () => {
     const html = await page(sid)
     const rid = html.match(/rid="([a-z0-9]+)"/)?.[1]!
-    const res = await app.fetch(
-      new Request('http://test/__events', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Stator-Route': `GET /edit/${rid}`,
-          Cookie: `stator_sid=${sid}`,
-        },
-        body: JSON.stringify({
-          machine: 'DeskMachine',
-          event: {
-            type: 'UPDATE',
-            id: rid,
-            name: 'Edited By Route',
-            email: 'edited-by-route@x.dev',
-            seats: 1,
-            ticket: 'student',
-          },
-        }),
-      }),
-    )
-    assert.equal(((await res.json()) as { committed: boolean }).committed, true)
-    assert.ok((await page(sid)).includes('Edited By Route'))
+    const r = await save(sid, rid, { name: 'Live Row', email: 'live-row@x.dev', seats: '2', ticket: 'vip' })
+    assert.equal(r.status, 200)
+    const after = await page(sid)
+    assert.ok(after.includes('Live Row'))
+    assert.ok(after.includes('Edit Live Row'))
+    assert.ok(after.includes('live-row@x.dev'))
+    assert.ok(after.includes('data-ticket="vip"'))
   })
 
-  it('an UPDATE patches the row itself: name, ticket and seats', async () => {
+  it('a page cannot send UPDATE as an event: no form on it offers one', async () => {
     const html = await page(sid)
     const rid = html.match(/rid="([a-z0-9]+)"/)?.[1]!
-    const r = await sendForPatches(sid, {
-      type: 'UPDATE',
-      id: rid,
-      name: 'Live Row',
-      email: 'live-row@x.dev',
-      seats: 2,
-      ticket: 'vip',
-    })
-    assert.equal(r.status, 200)
-    assert.equal(r.committed, true)
-    const wire = JSON.stringify(r.patches)
-    assert.ok(wire.includes('Live Row'), wire)
-    assert.ok(wire.includes('Edit Live Row'), wire)
-    assert.ok(wire.includes('live-row@x.dev'), wire)
-    assert.ok(wire.includes('vip'), wire)
-    assert.match(wire, /"seats"[^}]*"2"|"2"[^}]*"seats"/, wire)
+    const r = await send(sid, { type: 'UPDATE', id: rid, name: 'Forged', email: 'f@x.dev', seats: 1, ticket: 'vip' })
+    assert.equal(r.status, 403)
   })
 
   it('refuses fields of the wrong type without an error: a 422 naming the field', async () => {
