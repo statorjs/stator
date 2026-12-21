@@ -33,6 +33,11 @@ export interface StatorDirectiveAttributes {
   'style:list'?: unknown
   [key: `on:${string}`]: unknown
   [key: `ref:${string}`]: unknown
+  /** Where a refused form shows the message for one field: the field's
+   *  name, as a control's `name` writes it (`"email"`, `"address.city"`). */
+  'error:for'?: string
+  /** Where a refused form shows a message about the whole submission. */
+  'error:form'?: boolean
 }
 
 /** ARIA — `role` plus the open-ended `aria-*` family. */
