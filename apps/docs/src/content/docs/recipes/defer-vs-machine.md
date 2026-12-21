@@ -30,6 +30,35 @@ const { id } = Stator.request.params
 
 The thunk runs *outside* the synchronous render, in parallel with every other `defer` on the page; the framework awaits them (bounded by the slowest, not the sum) and renders complete HTML. Already-resolved or synchronous data fills with no added latency and no placeholder.
 
+## A missing row is a 404
+
+The response is not sent until every `defer` on the page has resolved, so the function a `defer` calls can still set the status. That is how a detail page on an async database answers 404 for an id that has no row.
+
+```jsx
+---
+const id = Number(Stator.request.params.id)
+const response = Stator.response
+
+const load = async () => {
+  const product = Number.isInteger(id) ? await db.getProduct(id) : undefined
+  if (!product) response.status = 404
+  return product
+}
+---
+<main>
+  {defer(load, {
+    ready: (product) => product ? <ProductView product={product} /> : <p>No product has that id.</p>,
+    error: () => <p role="alert">This product could not be loaded.</p>,
+  })}
+</main>
+```
+
+Three things to know:
+
+- **Read `Stator.response` into a `const` in the frontmatter**, as above, and let the function close over it. Write it as a member read. `const { response } = Stator` is not supported.
+- **It is a route 404 like any other.** The [not-found cascade](/guides/routing/#not-found-the-cascade-and-routes404stator) applies, so with a `routes/404.stator` the visitor gets that page, and without one they get this route's own "No product has that id."
+- **Only the response changes, not the page around the `defer`.** The frontmatter has already run by the time the row arrives, so a `<title>` or anything else outside the arm cannot use the row.
+
 ## The three-question test
 
 When you're unsure, ask three things about the value:

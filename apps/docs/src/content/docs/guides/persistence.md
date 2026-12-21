@@ -142,6 +142,17 @@ export default defineMachine({
 
 `seed` runs under the same rules as a guard: synchronous and quick (a local lookup is fine; a network call is not). A seeded state is entered for real — its entry effect fires and its `after` timers arm, exactly as for any fresh start.
 
+When the database is async, `seed` cannot read the row, so the claims have to carry what the first render needs, such as the name and role. `seed` then returns them as they stand:
+
+```ts
+seed: (session) => {
+  const me = session.claims<StaffClaims>()
+  return me ? { state: 'signedIn', context: { ...me } } : undefined
+},
+```
+
+That makes the claims the durable fact for the life of the session, and a copy of the row. Claims are kept on the server under the session id and are never in the cookie, so a visitor cannot edit them. What can go stale is the copy: a role changed in the database does not reach a session that is already signed in. Treat a role change as the end of that person's sessions, so they sign in again and get fresh claims. Correcting the role inside a running session is the riskier fix, because the session can hold other state that was built for the old role and all of it would have to be found and cleared. The [authentication recipe](/recipes/authentication/#with-an-async-database-the-route-verifies) has the sign-in route that sets these claims.
+
 Facts that need I/O belong in an **entry effect**, which runs after the commit and reloads them by identity. It knows *whose* data to load from `meta.session`: the session id and its claims, the same claims middleware reads with [`stator(c).claims()`](/guides/middleware/):
 
 ```ts

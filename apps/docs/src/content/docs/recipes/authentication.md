@@ -109,8 +109,74 @@ export default defineMachine({
 The password only ever transits one event into one guard — events aren't persisted (only context snapshots are), and context stores *identity*, not the credential.
 
 :::danger[The one anti-pattern]
-Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything dispatchable is dispatchable from browser devtools via `/__events` — that would be instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework blocks its *own* generic writes — reserved `@`-prefixed events (a framework-internal namespace) are rejected at `/__events` — but it can't stop you from *authoring* a forgeable event, so this rule is yours to keep.
+Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything dispatchable is dispatchable from browser devtools via `/__events` — that would be instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework blocks its *own* generic writes — reserved `@`-prefixed events (a framework-internal namespace) are rejected at `/__events` — but it can't stop you from *authoring* a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The next section uses one.
 :::
+
+## With an async database, the route verifies
+
+A guard is synchronous, so the guarded `LOGIN` above needs a driver that answers without `await`. Postgres and most hosted databases are async. With one of those, the check moves to the sign-in route, which can await, and the machine is told the result.
+
+```ts
+// machines/staff.ts
+export type StaffClaims = { staffId: number; name: string; role: 'admin' | 'viewer' }
+
+export default defineMachine({
+  name: 'StaffMachine',
+  lifecycle: 'session',
+  events: events({
+    // Grants identity, so no browser may send it.
+    SIGNED_IN: serverOnly<StaffClaims>(),
+    SIGN_OUT: null,
+  }),
+  context: { staffId: 0, name: '', role: '' },
+  initial: 'anonymous',
+  // The claims put a fresh start back where the session was.
+  seed: (session) => {
+    const me = session.claims<StaffClaims>()
+    return me ? { state: 'signedIn', context: { ...me } } : undefined
+  },
+  states: {
+    anonymous: {
+      on: {
+        SIGNED_IN: {
+          to: 'signedIn',
+          do: (ctx, ev) => { ctx.staffId = ev.staffId; ctx.name = ev.name; ctx.role = ev.role },
+        },
+      },
+    },
+    signedIn: { on: { SIGN_OUT: { to: 'anonymous', do: (ctx) => { ctx.staffId = 0; ctx.name = ''; ctx.role = '' } } } },
+  },
+})
+```
+
+```ts
+// routes/auth/login.ts
+export const POST = defineApiRoute({
+  machines: [StaffMachine],
+  handler: async (request, { dispatch, setClaims, rotateSession }) => {
+    const form = await request.formData()
+    // Your async lookup and constant-time verify. Undefined for a wrong
+    // password and for an unknown email alike.
+    const person = await authenticate(String(form.get('email') ?? ''), String(form.get('password') ?? ''))
+    if (!person) return { directives: [{ type: 'navigate', to: '/login?error=bad' }] }
+
+    const claims: StaffClaims = { staffId: person.id, name: person.name, role: person.role }
+    await dispatch(StaffMachine, { type: 'SIGNED_IN', ...claims })
+    setClaims(claims)
+    rotateSession()
+    return { directives: [{ type: 'navigate', to: '/' }] }
+  },
+})
+```
+
+What keeps this safe:
+
+- **`SIGNED_IN` is [`serverOnly`](/recipes/server-only-events/).** It is the bare identity-granting event the warning above describes, and the mark is what makes it allowed. A browser that posts it to `/__events` gets a 403 before the chart sees it. Only the route's own `dispatch` can send it.
+- **A wrong password dispatches nothing.** The session never leaves `anonymous`, so it still fails closed.
+- **The password stays in the handler.** It never becomes an event, so it never reaches a machine at all.
+- **The claims carry what the first render needs.** `seed` is synchronous too, so it cannot read the row again. The claims hold the name and role and are trusted for the life of the session. [What survives a deploy](/guides/persistence/#what-survives-a-deploy) covers what that means when the row changes.
+
+A visitor who is not signed in is sent to the sign-in page by middleware, and that request may create a session. That is the intended flow. [Gated routes and redirects](/recipes/gated-routes-and-redirects/) covers the gate. The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs this version against Postgres.
 
 ## Register: hash at the edge
 
@@ -214,5 +280,5 @@ None of these teach a Stator-specific pattern, so the example leaves them out �
 - **Rate limiting** on login (scrypt's cost is a floor, not a strategy; `/__events` is a brute-force channel for the `LOGIN` guard without per-IP limits in front).
 - **Account enumeration**: login is constant-time above, but registration still reveals whether an email is taken (`?error=exists`). Swap it for an email-verification flow if enumeration matters.
 - **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, revoke server-side. (A first-class token cookie is a roadmap candidate.)
-- **Role revocation lag**: context copies the role at login, so demoting a user in the database doesn't kick their live session — re-read the role per privileged action, or keep sessions short.
+- **Role revocation lag**: context copies the role at login, so demoting a user in the database doesn't reach their live session. The right response to a role change is to end that person's sessions so they sign in again, because a session can hold other state built for the old role. Stator has no call yet for ending another user's sessions. Until it does, re-read the role in the guard of each privileged action when your driver is synchronous, or keep the session TTL short.
 - **Password reset** via your mailer, and HTTPS (the session cookie is `Secure` under `NODE_ENV=production`).
