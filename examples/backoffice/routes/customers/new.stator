@@ -1,0 +1,20 @@
+---
+// @stator live
+import EditorMachine from '../../machines/editor.ts'
+import StaffMachine from '../../machines/staff.ts'
+import CustomerForm from '../../templates/customer-form.stator'
+import Layout from '../../templates/layout.stator'
+
+// Live, because the answer to a save arrives after the request that asked for
+// it: the write runs in an effect, and its outcome is patched in when it lands.
+const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
+if (!staff.canEdit) Stator.response.status = 403
+---
+<Layout title="New customer" staff={staff}>
+  <h1>New customer</h1>
+  <CustomerForm canEdit={staff.canEdit} />
+  {/* What the last write came to, kept current by the server. The form reads
+      it from here because a live read cannot be placed inside a `defer` arm,
+      which is where an edit form is rendered. */}
+  <output id="save-outcome" hidden data-outcome={read(editor, (e) => JSON.stringify(e.outcome))}></output>
+</Layout>

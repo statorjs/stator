@@ -1,0 +1,175 @@
+---
+import { type ListQuery, listCustomers, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
+import EditorMachine from '../machines/editor.ts'
+import StaffMachine from '../machines/staff.ts'
+import Layout from '../templates/layout.stator'
+
+const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
+
+// The whole view is in the URL: the search, the order and the page. A link or
+// the search form changes the URL and the page is rendered again.
+const query = parseListQuery(Stator.request.query)
+
+const COLUMNS: { sort: Sort; label: string }[] = [
+  { sort: 'name', label: 'Name' },
+  { sort: 'email', label: 'Email' },
+  { sort: 'plan', label: 'Plan' },
+  { sort: 'seats', label: 'Seats' },
+  { sort: 'created_at', label: 'Customer since' },
+]
+
+/** A column heading's link: order by it, or flip the order it already has. */
+const sortHref = (q: ListQuery, sort: Sort) =>
+  listHref(q, { sort, dir: q.sort === sort && q.dir === 'asc' ? 'desc' : 'asc', page: 1 })
+
+const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+---
+<Layout title="Customers" staff={staff}>
+  <header>
+    <h1>Customers</h1>
+    {when(read(staff, (s) => s.canEdit), () => (
+      <a class="button" href="/customers/new">New customer</a>
+    ))}
+  </header>
+
+  {/* What the last write on this session came to. It is the editor machine's
+      state, so it stays until it is dismissed or the next write starts. */}
+  {when(read(editor, (e) => e.done !== null), () => (
+    <p role="status">
+      <span>{read(editor, (e) => (e.done ? `${e.done.name} was ${e.done.did}.` : ''))}</span>
+      <button type="button" class="quiet" on:click={() => editor.send({ type: 'CLEAR' })}>Dismiss</button>
+    </p>
+  ))}
+
+  <form method="get" action="/" role="search">
+    <input name="q" type="search" value={query.q} placeholder="Search name or email" aria-label="Search customers" />
+    {query.sort !== 'name' ? <input type="hidden" name="sort" value={query.sort} /> : null}
+    {query.dir !== 'asc' ? <input type="hidden" name="dir" value={query.dir} /> : null}
+    <button type="submit">Search</button>
+    {query.q ? <a href={listHref(query, { q: '', page: 1 })}>Clear</a> : null}
+  </form>
+
+  {/* The query is async, so it cannot run in the frontmatter. `defer` runs it
+      beside the render and fills this region in before the page is sent. */}
+  {defer(() => listCustomers(query), {
+    ready: (found) => (
+      <section>
+        <table>
+          <thead>
+            <tr>
+              {COLUMNS.map((column) => (
+                <th aria-sort={query.sort === column.sort ? (query.dir === 'asc' ? 'ascending' : 'descending') : null}>
+                  <a href={sortHref(query, column.sort)}>{column.label}</a>
+                </th>
+              ))}
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {found.rows.map((customer) => (
+              <tr>
+                <td><a href={`/customers/${customer.id}`}>{customer.name}</a></td>
+                <td>{customer.email}</td>
+                <td>{customer.plan}</td>
+                <td class="number">{customer.seats}</td>
+                <td>{since.format(customer.created_at)}</td>
+                <td>{customer.active ? 'Active' : <em>Paused</em>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {found.total === 0 ? <p class="empty">No customers match that search.</p> : null}
+        <nav aria-label="Pages">
+          <span>
+            {found.total} {found.total === 1 ? 'customer' : 'customers'} · page {found.page} of {found.pages}
+          </span>
+          {found.page > 1 ? <a href={listHref(query, { page: found.page - 1 })} rel="prev">Previous</a> : null}
+          {found.page < found.pages ? <a href={listHref(query, { page: found.page + 1 })} rel="next">Next</a> : null}
+        </nav>
+      </section>
+    ),
+    error: () => <p role="alert">The customer list could not be loaded. Reload to try again.</p>,
+  })}
+</Layout>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+  h1 {
+    margin: 0;
+  }
+  form[role='search'] {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  form[role='search'] input[type='search'] {
+    flex: 1;
+    max-width: 22rem;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--rule);
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  th a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  th[aria-sort='ascending'] a::after {
+    content: ' ↑';
+  }
+  th[aria-sort='descending'] a::after {
+    content: ' ↓';
+  }
+  th[aria-sort] a {
+    color: var(--ink);
+  }
+  .number {
+    font-variant-numeric: tabular-nums;
+  }
+  td em {
+    color: var(--muted);
+  }
+  .empty {
+    color: var(--muted);
+    padding: 1.5rem 0;
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.9rem;
+    font-size: 0.9rem;
+  }
+  nav span {
+    color: var(--muted);
+    margin-right: auto;
+  }
+  [role='status'] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: var(--ok-soft);
+    border: 1px solid var(--ok);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    margin: 0 0 1rem;
+  }
+</style>

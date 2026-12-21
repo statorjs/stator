@@ -1,0 +1,44 @@
+---
+import { DEMO_PASSWORD } from '../lib/seed.ts'
+import Layout from '../templates/layout.stator'
+
+const failed = Stator.request.query.error === 'bad-credentials'
+---
+<Layout title="Sign in">
+  <section>
+    <h1>Sign in</h1>
+    {failed ? <p role="alert">That email and password do not match an account.</p> : null}
+    <form method="post" action="/auth/login">
+      <label>
+        Email
+        <input name="email" type="email" required autocomplete="username" autofocus />
+      </label>
+      <label>
+        Password
+        <input name="password" type="password" required autocomplete="current-password" />
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="hint">
+      Two demo accounts, both with the password <code>{DEMO_PASSWORD}</code>:
+      <code>admin@example.test</code> can change customers, and
+      <code>viewer@example.test</code> can only look.
+    </p>
+  </section>
+</Layout>
+
+<style>
+  section {
+    max-width: 24rem;
+    margin: 3rem auto;
+  }
+  form {
+    display: grid;
+    gap: 0.9rem;
+    margin: 1.25rem 0;
+  }
+  .hint {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+</style>

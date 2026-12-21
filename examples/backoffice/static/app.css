@@ -1,0 +1,99 @@
+:root {
+  --paper: #f6f6f4;
+  --card: #ffffff;
+  --ink: #1c1d1f;
+  --muted: #6a6d73;
+  --rule: #dedfe2;
+  --accent: #2b59c3;
+  --ok: #2e7d4f;
+  --ok-soft: #e9f5ee;
+  --err: #b3261e;
+  --err-soft: #fbeceb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+a {
+  color: var(--accent);
+}
+
+h1 {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+input,
+select,
+button,
+a.button {
+  font: inherit;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+}
+
+input,
+select {
+  color: var(--ink);
+  background: var(--card);
+}
+
+input[type='checkbox'] {
+  width: auto;
+}
+
+button,
+a.button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 550;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+button.quiet {
+  background: none;
+  border-color: var(--rule);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+button.danger {
+  background: var(--err);
+  border-color: var(--err);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+[role='alert'] {
+  color: var(--err);
+}
+
+code {
+  font-size: 0.9em;
+}

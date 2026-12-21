@@ -156,6 +156,7 @@ examples/registration    # the forms pattern
 examples/guestbook       # one shared page, signed with a plain form post
 examples/indie-blog      # a content site: posts, feeds, webmentions, SQLite
 examples/stockroom       # an editable inventory admin with per-row saves
+examples/backoffice      # customer admin on Postgres: search, sort, pages, guarded writes
 apps/store               # Plimsoll, the reference storefront behind the public demo
 apps/landing             # the project landing page
 apps/docs                # developer docs (Astro Starlight)
