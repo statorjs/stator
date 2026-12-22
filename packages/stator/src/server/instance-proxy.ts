@@ -56,11 +56,24 @@ export function createInstanceProxy<TDef extends MachineDef>(
   })
   const helpers: ActionHelpers = { peers, reads: peers }
 
+  // A live connection keeps its render closures for as long as it is open,
+  // and a fan-out pass replaces a touched machine's actor and proxy. A
+  // template that wrote `value={cart.total}` in an arm still holds the proxy
+  // it was first rendered with, so a property read during such a pass is
+  // answered by the proxy the pass is running against, as a `read()` is.
+  const current = (): Record<string, unknown> | undefined => {
+    const live = getCurrentRenderState()?.currentRuntime?.proxyFor(def.name)
+    return live && live !== proxy ? (live as Record<string, unknown>) : undefined
+  }
+
   for (const [name, selector] of Object.entries(def.selectors)) {
     Object.defineProperty(proxy, name, {
       enumerable: true,
       configurable: false,
-      get: () => selector(actor.getSnapshot().context, helpers),
+      get: () => {
+        const live = current()
+        return live ? live[name] : selector(actor.getSnapshot().context, helpers)
+      },
     })
   }
 
@@ -112,6 +125,8 @@ export function createInstanceProxy<TDef extends MachineDef>(
     // Engine state value is a path array (`['idle']`); expose the leaf name as
     // a string so templates/selectors see the current state key as before.
     get: () => {
+      const live = current()
+      if (live) return live.state
       const v = actor.getSnapshot().value
       return v[v.length - 1]
     },
@@ -120,7 +135,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
   Object.defineProperty(proxy, 'snapshot', {
     enumerable: true,
     configurable: false,
-    get: () => actor.getSnapshot(),
+    get: () => current()?.snapshot ?? actor.getSnapshot(),
   })
 
   proxyToDef.set(proxy, def)

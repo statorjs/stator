@@ -182,9 +182,9 @@ The compose route reads `formData()` itself and builds its refusals by hand, one
 
 `desksmith` checkout used "Set name" and "Set card" buttons and a `SET_FIELD` event with a guard per step. Each step is now a form bound with `machine.submit`, the two submit events carry their fields, and the schemas replaced the guards. Tutorial chapter 9 teaches it that way.
 
-### 32. A pre-filled input in an arm reads stale when written as plain access (bug or doc)
+### 32. A pre-filled input in an arm reads stale when written as plain access (bug, fixed)
 
-`value={checkout.paymentLast4}` in a `match` arm showed the current value when the arm was rendered by the visitor's own POST and an empty one when the same arm was rendered again over the live connection, after the charge was declined. The arm's closure holds the instance from the page's first render, and only `read()` resolves the current one during a live pass. `value={read(checkout, c => c.paymentLast4)}` is right in both. Nothing warns about the plain access, and it works often enough to pass a first test. What would have helped: a compiler warning for plain machine access inside an arm or list body on a live page, or the same resolution `read()` gets.
+`value={checkout.paymentLast4}` in a `match` arm showed the current value when the arm was rendered by the visitor's own POST and an empty one when the same arm was rendered again over the live connection, after the charge was declined. The arm's closure holds the instance from the page's first render, and only `read()` resolves the current one during a live pass. `value={read(checkout, c => c.paymentLast4)}` is right in both. Nothing warns about the plain access, and it works often enough to pass a first test. A compiler warning was considered and set aside, because it would also flag reads that are fine and the cause could be removed. A property read during a live pass is now answered by the machine the pass is running against, as a `read()` is, so both spellings show the same value.
 
 ### 33. A multi-step form is the model at its best (note)
 

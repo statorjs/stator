@@ -90,4 +90,52 @@ describe('read() inside a re-rendered arm is fresh on fan-out (FINDINGS #3)', ()
     assert.ok(String(branch!.value).includes('>28</span>'))
     assert.ok(!String(branch!.value).includes('>0</span>'))
   })
+
+  it('a plain property read inside the arm is as fresh as a read()', async () => {
+    const M = makeM()
+    const store = new MachineStore([M], new InMemoryStore())
+    await store.bootAppMachines()
+    const sid = 's2'
+
+    const conn = new SessionRuntime(sid, store)
+    await conn.loadGraph([M])
+    const m = conn.proxyFor('M') as InstanceOf<ReturnType<typeof makeM>>
+    const state = createRenderState(sid, 'GET /')
+    runInRender(
+      state,
+      () =>
+        html`${match(
+          read(m, (s) => s.status),
+          {
+            loading: () => html`loading`,
+            // What a pre-filled input does: value={m.temp}, with no read().
+            ready: () => html`<input value="${m.temp}" data-state="${m.state}" />`,
+          },
+        )}`,
+    )
+
+    const worker = new SessionRuntime(sid, store)
+    await worker.loadGraph([M])
+    const touched = worker.processEvent('M', { type: 'LOADED', temp: 28 })
+    await worker.persistTouched(touched)
+
+    await conn.rehydrate('M')
+    const patches = recompute(state, 'M', conn)
+
+    const branch = patches.find((p) => p.op === 'html')
+    assert.notEqual(branch, undefined)
+    assert.ok(String(branch!.value).includes('value="28"'), String(branch!.value))
+    assert.ok(String(branch!.value).includes('data-state="ready"'), String(branch!.value))
+  })
+
+  it('outside a render, a replaced proxy still reads its own actor', async () => {
+    const M = makeM()
+    const store = new MachineStore([M], new InMemoryStore())
+    await store.bootAppMachines()
+    const conn = new SessionRuntime('s3', store)
+    await conn.loadGraph([M])
+    const m = conn.proxyFor('M') as InstanceOf<ReturnType<typeof makeM>>
+    assert.equal(m.temp, '0')
+    assert.equal(m.state, 'loading')
+  })
 })
