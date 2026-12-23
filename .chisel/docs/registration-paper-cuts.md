@@ -166,6 +166,8 @@ Entries 19, 21, 23 and 26 share a cause: a route form's answer is a directive or
 
 A client-side shim that sends `false` for an unchecked box was considered and turned down: it would make a route's input differ with and without the runtime, and it departs from what HTML sends. The fix belongs where the form is read, as schema helpers for a posted checkbox and a posted number. Two examples have asked for them. They wait for a third.
 
+**Built (2026-12-23)**: `formBody(schema, { seats: formNumber(), updates: formBoolean() })` on `@statorjs/stator/server`, with `formList()` for a name posted any number of times. The readers wrap any Standard Schema, so the route uses the schema its event already has. The edit route here and the notice route in `with-auth` use them.
+
 ## The blog example on route forms (2026-12-21)
 
 `indie-blog` had a ladder of six query-string errors on its admin page and a session machine event, `STASH_DRAFT`, that kept the compose form's text across the failed redirect. Both forms now post with `data-stator-enhance` and their routes return refusals. The ladder, the two draft events, the draft in the machine's context and its selector are gone.

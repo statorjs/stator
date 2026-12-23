@@ -40,6 +40,8 @@ export type {
   SubscribeEntry,
   SubscribeEvent,
 } from './define-machine.ts'
+export type { FormField } from './form-body.ts'
+export { formBody, formBoolean, formList, formNumber } from './form-body.ts'
 export type { ImageTransformer } from './images.ts'
 export { probeImage, servedWidth, sharpTransformer } from './images.ts'
 export { logger, scopedLogger, setLogLevel } from './logger.ts'

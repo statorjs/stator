@@ -65,7 +65,7 @@ export const POST = defineApiRoute({
 })
 ```
 
-The body is read as JSON, or as a form whose fields become an object. A field name sent once is its value, and a name sent more than once is a list of its values. A file field is a `File`. Form values are strings, so coerce in the schema where you want a number or a date.
+The body is read as JSON, or as a form whose fields become an object. A field name sent once is its value, and a name sent more than once is a list of its values. A file field is a `File`. Form values are strings. [`formBody`](/guides/forms-and-inputs/#reading-what-a-form-posts) reads a number, a checkbox or a list out of them for the schema you already have, and anything else, such as a date, you coerce in the schema.
 
 What the caller gets when the body is not right:
 

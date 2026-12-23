@@ -1,23 +1,13 @@
-import { defineApiRoute } from '@statorjs/stator/server'
-import * as v from 'valibot'
-import { Email, Name, Seats, TICKETS } from '../../../lib/schemas.ts'
+import { defineApiRoute, formBody, formBoolean, formNumber } from '@statorjs/stator/server'
+import { Registration } from '../../../lib/schemas.ts'
 import DeskMachine from '../../../machines/desk.ts'
 
 /**
  * A posted form sends text: a number arrives as its digits and a checked box
- * as `on`, and an unchecked box is not sent at all. This schema reads those
- * into the fields UPDATE takes, with the same rules and the same messages.
+ * as `on`, and an unchecked box is not sent at all. `formBody` reads those two
+ * fields, and the schema UPDATE's fields are declared with checks the rest.
  */
-const EditForm = v.object({
-  name: Name,
-  email: Email,
-  seats: v.pipe(v.string(), v.transform(Number), Seats),
-  ticket: v.picklist(TICKETS, 'Pick a ticket type.'),
-  updates: v.pipe(
-    v.optional(v.string()),
-    v.transform((sent) => sent !== undefined),
-  ),
-})
+const EditForm = formBody(Registration, { seats: formNumber(), updates: formBoolean() })
 
 /**
  * Save an edit, then go back to the desk. The desk's guard still decides: a
