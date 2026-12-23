@@ -97,7 +97,16 @@ A session machine is private because only its own cookie addresses it. A key suc
 - A browser cannot send an event to a keyed machine. A route or the visitor's own session machine does it, after checking what it must. This is the rule app machines have today.
 - A page may read any key it names. Whether this visitor may see account 42 is the route's check against the session's claims, as it is for any page that takes an id.
 
-A rule declared on the machine (which claims may send to or read which key) is more convenient and is the identity and access work the roadmap left unscheduled. It is not in this spec.
+**Later stage: the request's claims decide, with the plumbing sign-in already uses.**
+
+A request already carries who it is. A sign-in route sets the session's claims, and middleware, routes, effects and `seed` read them. Reach from a browser to a keyed machine would use the same claims in two places:
+
+- **At the edge, a rule on the machine.** `allow: (claims, key) => boolean | Promise<boolean>` answers whether this request may touch this key at all. It runs before the instance is loaded, for a page read, a live connection and an event alike, and it may await, so it can ask the database whether this user belongs to this account. A no is a 403.
+- **In guards, the caller's claims.** An event sent to a keyed instance carries the claims of the request that sent it, and none when server code sent it. A guard reads them for the finer rules: the owner may start the setup, staff may approve it. This is where "claims readable in guards" has its real use, since the instance is not the caller's own machine and cannot know who is asking any other way.
+
+Two things this has to settle. Claims are what was true at sign-in, so a user removed from an account keeps reach until their claims change, which is why `allow` may check the database. And a live connection that was allowed must stop receiving patches when it no longer is, which ties to ending a user's sessions when their role changes.
+
+This is stage 4 and is not built with the first stage.
 
 ### Where an instance lives
 
@@ -140,14 +149,14 @@ load: async (key) => {
 1. **In memory, reached by the server, read by pages.** `lifecycle: 'keyed'`, `Machine.at(key)` in `dispatch` and `Stator.machines`, fan-out by key, per-instance effects and `after`, `final` and `idle`, and the inspector listing instances under their machine. This is the provisioning case, and it is what the `backoffice` spike would be rebuilt on.
 2. **Saved and rebuilt.** `persist` through the session store, and `load`. This is the payment onboarding case.
 3. **Machines that talk to keyed machines.** `subscribes` and `peers` with a key, if a real app asks.
-4. **Reach from the browser**, with an access rule, as part of identity and access.
+4. **Reach from the browser**, with `allow` and the caller's claims in guards. See *Who may reach an instance*.
 
 ## Out of scope
 
 - **Live state in a row that came from a `defer`.** A table from a database query cannot contain a `read()`, so a row cannot show its own instance. A keyed machine does not change that. It is a separate gap, and for a database-backed list it is the larger one.
 - **A keyed machine as the source of a list.** Instances exist for the records with a flow in flight, not for every row of a table. Listing, searching and paging stay with the database or a keyed collection.
 - **Durable timers.**
-- **An access rule on the machine.**
+- **An access rule on the machine**, until stage 4.
 - **Sharing in-memory instances across replicas.**
 - From the earlier spec, held until a real case asks: sending one event to several keys, a retain window after `final`, a concurrency limit, and settlement across a group of instances.
 
