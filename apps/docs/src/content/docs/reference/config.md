@@ -27,7 +27,7 @@ interface StatorConfig {
   port?: number       // dev/start listen port. Precedence: --port flag > $PORT > this > 3000
   host?: string       // bind address. start: all interfaces; dev: 127.0.0.1. --host overrides
   origin?: string     // canonical app URL (https://example.com) — absolute-URL generation + same-origin anchor
-  secret?: string     // signing key for signed cookies. Falls back to STATOR_SECRET
+  secret?: string     // signing key for the session cookie and signed cookies. Falls back to STATOR_SECRET
 
   persistence?: {
     session?: Store   // session-machine state. Default: InMemoryStore (restart-wipe)

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { closeSessionConnections } from './sse.ts'
@@ -40,6 +40,9 @@ declare module 'hono' {
   interface ContextVariableMap {
     statorSession: SessionState
     statorSessionUse: SessionUse
+    /** A well-formed session id that arrived with no signature while the app
+     *  signs its session cookie. Held for `adoptUnsignedSession` to decide. */
+    statorUnsignedSid: string
   }
 }
 
@@ -77,15 +80,81 @@ export function peekSessionId(c: Context): string | null {
 /** The shape of an id the server issues (`randomUUID()`). */
 const ISSUED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
+/** The signature a session id carries in its cookie. */
+function signatureOf(sid: string, secret: string): string {
+  return createHmac('sha256', secret).update(sid).digest('base64url')
+}
+
+/** The cookie value for a session id: the id alone, or the id and its
+ *  signature when the app has a secret. */
+function cookieValueOf(c: Context, sid: string): string {
+  const secret = c.get('statorSecret')
+  return secret === undefined ? sid : `${sid}.${signatureOf(sid, secret)}`
+}
+
+function signatureMatches(sid: string, signature: string, secret: string): boolean {
+  const expected = Buffer.from(signatureOf(sid, secret))
+  const given = Buffer.from(signature)
+  return given.length === expected.length && timingSafeEqual(given, expected)
+}
+
 /**
  * The session id the request's cookie presents, or undefined when it presents
- * none the server could have issued. Anything else (an id a client chose, or
- * one naming the framework's own scopes, `@anonymous` and `@app`) is treated
- * as no cookie, so the visitor is issued a fresh id instead.
+ * none the server issued. Anything else is treated as no cookie, so the
+ * visitor is issued a fresh id instead.
+ *
+ * With a secret configured the cookie is `<id>.<signature>`, and only an id
+ * whose signature verifies is the server's. A client can then neither choose
+ * an id nor keep one it was handed by someone else's server. An id that
+ * arrives with no signature is not accepted here. It is noted for
+ * `adoptUnsignedSession`, which takes it only if the store already holds
+ * that session.
+ *
+ * With no secret the id is checked for shape alone: a client that sends a
+ * well-formed id it made up is given an empty session under it. The shape
+ * check also keeps a cookie from naming the framework's own scopes
+ * (`@anonymous` and `@app`).
  */
 function cookieSessionId(c: Context): string | undefined {
-  const sid = getCookie(c, SESSION_COOKIE)
-  return sid && ISSUED_ID.test(sid) ? sid : undefined
+  const value = getCookie(c, SESSION_COOKIE)
+  if (!value) return undefined
+  const dot = value.indexOf('.')
+  const sid = dot === -1 ? value : value.slice(0, dot)
+  if (!ISSUED_ID.test(sid)) return undefined
+  const secret = c.get('statorSecret')
+  // No secret: a cookie signed under an earlier configuration still names
+  // its session.
+  if (secret === undefined) return sid
+  if (dot === -1) {
+    c.set('statorUnsignedSid', sid)
+    return undefined
+  }
+  return signatureMatches(sid, value.slice(dot + 1), secret) ? sid : undefined
+}
+
+/**
+ * Take over a session whose cookie has no signature, when the app signs its
+ * session cookie and the store already holds that session. This is how a
+ * visitor who was signed in before the app had a secret stays signed in: the
+ * id is one the server issued, so it is kept, and the response sets the
+ * cookie again with its signature. An id the store has never seen is not
+ * adopted, so a client cannot mint one.
+ *
+ * `known` answers whether the store holds anything for the id.
+ */
+export async function adoptUnsignedSession(
+  c: Context,
+  known: (sid: string) => Promise<boolean>,
+): Promise<SessionState | null> {
+  const sid = c.get('statorUnsignedSid')
+  if (sid === undefined || getSessionState(c)) return null
+  if (!(await known(sid))) return null
+  const state: SessionState = { sid, isNew: false, claims: undefined, claimsDirty: false }
+  c.set('statorSession', state)
+  // The response now carries a Set-Cookie, so it is this visitor's alone.
+  sessionUse(c).used = true
+  setSessionCookie(c, sid)
+  return state
 }
 
 /** Resume an EXISTING session from the arriving cookie (populate the shared
@@ -129,7 +198,7 @@ export function setSessionSameSite(value: 'Lax' | 'Strict'): void {
 /** Write the session cookie — shared by session creation and rotation so
  *  the flags can never drift apart. */
 export function setSessionCookie(c: Context, sessionId: string): void {
-  setCookie(c, SESSION_COOKIE, sessionId, {
+  setCookie(c, SESSION_COOKIE, cookieValueOf(c, sessionId), {
     httpOnly: true,
     sameSite: cookieSameSite,
     path: '/',

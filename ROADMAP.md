@@ -147,6 +147,7 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 | `zod` removed from the framework's dependencies | hand-written envelope check | 3.2 |
 | `Refusal.source` required in the type | optional in the type, set on every refusal Stator produces | 3.2 |
 | Root `media/` convention dir | held back from the images release | 2.11 |
+| A secret is required, and an unsigned session cookie is no longer taken | the session cookie is signed when `secret` is set, a warning in production when it is not, and an unsigned id the store already holds is kept and signed | 3.5 |
 
 **Candidates.** Breaking, not yet designed; each needs a spec before it is committed.
 
