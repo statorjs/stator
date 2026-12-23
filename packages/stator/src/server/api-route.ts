@@ -23,7 +23,7 @@ import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } f
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
-import { schemaRefusal, validateEvent } from './validate-event.ts'
+import { issuesWithAbsentFields, schemaRefusal, validateEvent } from './validate-event.ts'
 
 /** Exported for tests, which watch its `warn`. */
 export const apiLog = scopedLogger('api')
@@ -250,11 +250,12 @@ async function readBody(
 
   const result = await schema['~standard'].validate(value)
   if (result.issues) {
+    const issues = await issuesWithAbsentFields(schema, value, result.issues)
     const refused: WireEnvelope = {
       patches: [],
       directives: [],
       committed: false,
-      refusal: schemaRefusal(result.issues),
+      refusal: schemaRefusal(issues),
     }
     refusedRequests.add(c.req.raw)
     return { response: c.json(refused, 422) }
