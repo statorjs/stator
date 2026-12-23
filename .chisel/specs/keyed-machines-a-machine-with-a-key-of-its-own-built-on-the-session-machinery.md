@@ -108,6 +108,13 @@ Two things this has to settle. Claims are what was true at sign-in, so a user re
 
 This is stage 4 and is not built with the first stage.
 
+**A direction to think through: the key comes from the claims.** A session machine is private because its key comes from the cookie and the browser cannot choose another. A keyed machine could be private the same way if its key is read from the session's claims and not from the request: `key: (claims) => claims.accountId`. A session then reaches the one instance its claims name, with no check to write, and a browser could send to it directly as it sends to a session machine. That covers a machine per user across devices and a machine per account for its members. The cases it leaves are the ones where the request chooses the key:
+
+- **One of several.** A user with three accounts names one in the URL, and the check is that the key is in a list the claims hold. This is still a generic check the framework can make.
+- **Any of them.** Staff open any account. The check is a role in the claims, or the `allow` rule above.
+
+So reach could be one mechanism in three strengths: the key is a claim, the key is in a claim, or a rule decides. Open: how large a list claims may hold, what happens to live connections when a session's claims change, and whether the first strength is simple enough to ship with an early stage.
+
 ### Where an instance lives
 
 The developer decides, per machine, because only they know the flow:
