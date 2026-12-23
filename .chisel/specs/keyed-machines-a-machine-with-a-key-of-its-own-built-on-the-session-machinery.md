@@ -194,9 +194,35 @@ A model: instances alive is the rate they are created at times how long each is 
 - **The in-memory store has to sweep.** It drops an expired entry only when that entry is read again, so an instance nobody touches is never freed. That is true of abandoned sessions today. An in-memory keyed machine with an idle limit needs a sweep for the limit to mean anything.
 - **Timers at scale want a second look.** An armed `after` doubles an instance's memory and is what slowed events at a million instances.
 
+## Threats (2026-12-23, on paper)
+
+A session id is a random UUID the server issued, held in a cookie the browser cannot usefully forge. A key is an account id: guessable, sequential or printed in a URL. Each row is a way that difference can hurt, and the rule that closes it. "Checked" means the behaviour it rests on was read in the code. Nothing here has been attacked in a prototype yet.
+
+| # | Threat | How | Rule |
+| --- | --- | --- | --- |
+| 1 | **Reading another account's instance** | A page takes the key from the URL and reads it. Change the number. | Reach is decided before the instance is loaded: the key is a claim, the key is in a claim, or `allow`. A machine with none of the three is reachable by the server only, and a page that names a key from the request without one is a build error, not a default. |
+| 2 | **A key that is also a session id** | Keys that are UUIDs are common. The cookie accepts any string shaped like a UUID (checked), and the store files everything under that string (checked: one Redis hash per id). A visitor who sets the cookie to an account's UUID would share that account's storage. Signing out deletes the whole hash, so they could erase the instance. | Keyed instances live in their own namespace, with a scope the cookie's shape check rejects. Never the bare key. |
+| 3 | **Instances created without limit** | A client walks keys. The model put 1,000 requests a second at 600 thousand instances. | A read never creates. Only a committed event creates, and only from the server or a session whose claims name the key. A per-machine cap refuses creation past it and logs. |
+| 4 | **Sending to another key** | The event gate accepts an event when some page offers its type, whichever machine it targets (checked: it is by type). A page that offers `APPROVE` for one key would let a client send it to another. | For a keyed machine the gate is by machine and key as rendered, or the browser cannot send at all (the first stage). This is the existing gate weakness made sharper, and the tightening is already a 4.0 candidate. |
+| 5 | **Patches after permission is gone** | A live connection was allowed to watch an account. The user is removed. Fan-out is by key, so patches keep arriving. | Reach is checked again when claims change, and a session whose claims change has its connections closed, as rotation does today (checked: rotation closes them). A removal made elsewhere needs "end every session for a user", which is unscheduled. Until then `allow` is rechecked on an interval or on each fan-out for keys the request chose. |
+| 6 | **Holding the lock** | Everyone acting on a key shares its lock, and a hung holder is abandoned only after 30 seconds (checked). A requester who is refused could still queue on it. | The reach check runs before the lock is taken. A route that awaits a slow call does so outside the lock, in an effect. |
+| 7 | **Learning that an instance exists** | A read of a missing instance and of a forbidden one answer differently, or take measurably different time. | A request that may not reach a key gets the same answer whether or not an instance exists. |
+| 8 | **Stale claims** | Claims are what was true at sign-in. A user removed from an account keeps the claim until it is rewritten. | Said in the docs. `allow` may check the database for the cases that matter. Keys held in claims are for membership that changes rarely. |
+| 9 | **A large claims list** | Claims are loaded on every request. A user in three thousand accounts carries three thousand ids. | A documented size limit for a claims list, and `allow` past it. |
+| 10 | **Keeping an instance alive** | A session machine's expiry is refreshed by its user's requests (checked). If any read refreshed a keyed instance's idle limit, anyone allowed to read could hold it in memory forever. | Only a committed event refreshes the idle limit. |
+| 11 | **Whose claims an effect sees** | An effect gets the session's claims today. For a keyed instance the caller may be a browser, a webhook or a timer, and a retry may run long after the caller left. | An effect sees the caller's claims as they were when the event was sent, or none, and the docs say they are a record of who asked and not a live permission. |
+| 12 | **Keys in logs and the inspector** | Session ids are shortened in logs (checked). A key may be an email or an account number. | Keys are shortened in logs the same way, and the inspector lists instances in development only. |
+| 13 | **A cached page** | A page that reads a keyed machine is specific to who may see it. The derived `Cache-Control` treats a page as shareable when what it reads is the same for every anonymous visitor. | A page that names a keyed machine is never shareable. |
+
+### What the table decides
+
+- **The first stage stays server-only for sending**, and a page reads only a key that comes from the session's claims. That closes rows 1, 3 and 4 without `allow`, without the gate change and without a recheck on fan-out.
+- **Row 2 is a rule for the implementation from day one.** It needs no API and would be invisible until an app used UUID keys.
+- **The request-chosen key (in a claim, or `allow`) is the stage that carries the cost**: rows 5, 7, 8 and 9 all belong to it.
+
 ## Stages
 
-1. **In memory, reached by the server, read by pages.** `lifecycle: 'keyed'`, `Machine.at(key)` in `dispatch` and `Stator.machines`, fan-out by key, per-instance effects and `after`, `final` and `idle`, and the inspector listing instances under their machine. This is the provisioning case, and it is what the `backoffice` spike would be rebuilt on.
+1. **In memory, reached by the server, read by pages whose key is a claim.** `lifecycle: 'keyed'`, `Machine.at(key)` in `dispatch`, a key read from the session's claims in `Stator.machines`, fan-out by key, per-instance effects and `after`, `final` and `idle`, and the inspector listing instances under their machine. This is the provisioning case, and it is what the `backoffice` spike would be rebuilt on.
 2. **Saved and rebuilt.** `persist` through the session store, and `load`. This is the payment onboarding case.
 3. **Machines that talk to keyed machines.** `subscribes` and `peers` with a key, if a real app asks.
 4. **Reach from the browser**, with `allow` and the caller's claims in guards. See *Who may reach an instance*.
