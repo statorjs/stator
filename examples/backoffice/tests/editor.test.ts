@@ -4,12 +4,7 @@ import { createActor } from '@statorjs/stator/machine'
 import EditorMachine from '../machines/editor.ts'
 import StaffMachine from '../machines/staff.ts'
 
-// A bare actor does not run effects, so these tests deliver the write's
-// completion by hand and never open the database.
-
-const fields = { name: 'Ada Lovelace', email: 'ada@example.test', plan: 'team', seats: 3, active: true } as const
-
-// The guards ask StaffMachine one thing, so the test answers it directly.
+// The guard asks StaffMachine one thing, so the test answers it directly.
 function editorFor(role: 'admin' | 'viewer' | null) {
   return createActor(EditorMachine, {
     resolveHelpers: () => ({ peers: { StaffMachine: { canEdit: role === 'admin' } } }),
@@ -17,19 +12,15 @@ function editorFor(role: 'admin' | 'viewer' | null) {
 }
 
 describe('who may write', () => {
-  it('an admin starts a write', () => {
-    const editor = editorFor('admin')
-    editor.send({ type: 'CREATE', ...fields })
-    assert.deepStrictEqual(editor.getSnapshot().value, ['saving'])
+  it('an admin may', () => {
+    assert.equal(editorFor('admin').send({ type: 'CHANGE' }).committed, true)
   })
 
-  it('a viewer, or nobody, is refused before anything is written', () => {
+  it('a viewer, or nobody, may not', () => {
     for (const role of ['viewer', null] as const) {
-      const editor = editorFor(role)
-      editor.send({ type: 'CREATE', ...fields })
-      editor.send({ type: 'UPDATE', id: 1, ...fields })
-      editor.send({ type: 'DELETE', id: 1 })
-      assert.deepStrictEqual(editor.getSnapshot().value, ['idle'])
+      const answer = editorFor(role).send({ type: 'CHANGE' })
+      assert.equal(answer.committed, false)
+      assert.equal(answer.refusal?.code, 'forbidden')
     }
   })
 })
@@ -46,43 +37,15 @@ describe('signing in', () => {
   })
 })
 
-describe('what the write came to', () => {
-  it('a finished write is the outcome, until the page clears it', () => {
+describe('the last write', () => {
+  it('is kept for the list page until it is cleared or replaced', () => {
     const editor = editorFor('admin')
-    editor.send({ type: 'UPDATE', id: 7, ...fields })
-    editor.send({ type: 'WROTE', did: 'updated', id: 7, name: fields.name })
-    assert.deepStrictEqual(editor.getSnapshot().value, ['idle'])
-    assert.deepStrictEqual(editor.getSnapshot().context.outcome, {
-      kind: 'done',
-      did: 'updated',
-      id: 7,
-      name: fields.name,
-    })
+    assert.equal(editor.getSnapshot().context.saved, null)
+    editor.send({ type: 'WROTE', did: 'updated', id: 7, name: 'Ada Lovelace' })
+    assert.deepStrictEqual(editor.getSnapshot().context.saved, { did: 'updated', id: 7, name: 'Ada Lovelace' })
+    editor.send({ type: 'WROTE', did: 'deleted', id: 8, name: 'Grace Hopper' })
+    assert.equal(editor.getSnapshot().context.saved?.did, 'deleted')
     editor.send({ type: 'CLEAR' })
-    assert.deepStrictEqual(editor.getSnapshot().context.outcome, { kind: 'none' })
-  })
-
-  it('an email the database refused is a problem on the email field', () => {
-    const editor = editorFor('admin')
-    editor.send({ type: 'CREATE', ...fields })
-    editor.send({ type: 'FAILED', field: 'email', message: 'taken' })
-    assert.deepStrictEqual(editor.getSnapshot().value, ['idle'])
-    assert.deepStrictEqual(editor.getSnapshot().context.outcome, {
-      kind: 'problem',
-      field: 'email',
-      message: 'taken',
-    })
-  })
-
-  it('a second write waits for the first: one session has one write in flight', () => {
-    const editor = editorFor('admin')
-    editor.send({ type: 'UPDATE', id: 1, ...fields })
-    editor.send({ type: 'DELETE', id: 2 })
-    assert.deepStrictEqual(editor.getSnapshot().value, ['saving'])
-    // The completion of a write that is no longer awaited changes nothing.
-    editor.send({ type: 'WROTE', did: 'updated', id: 1, name: fields.name })
-    editor.send({ type: 'WROTE', did: 'deleted', id: 2, name: 'x' })
-    assert.equal(editor.getSnapshot().context.outcome.kind, 'done')
-    assert.equal((editor.getSnapshot().context.outcome as { did: string }).did, 'updated')
+    assert.equal(editor.getSnapshot().context.saved, null)
   })
 })

@@ -53,33 +53,27 @@ async function signIn(email: string): Promise<string> {
 const page = (cookie: string, path: string) =>
   app.fetch(new Request(`http://test${path}`, { headers: { Cookie: cookie, Accept: 'text/html' } }))
 
-async function send(cookie: string, event: object) {
+type Answer = {
+  status: number
+  committed?: boolean
+  refusal?: { code: string; message?: string; issues?: { path: string[]; message: string }[] }
+  directives?: { type: string; to?: string }[]
+}
+
+/** Post a form the way the page runtime does, and read its answer. */
+async function post(cookie: string, path: string, fields: Record<string, string>): Promise<Answer> {
   const res = await app.fetch(
-    new Request('http://test/__events', {
+    new Request(`http://test${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /customers/new', Cookie: cookie },
-      body: JSON.stringify({ machine: 'EditorMachine', event }),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', Cookie: cookie },
+      body: new URLSearchParams(fields),
     }),
   )
-  const body = (await res.json()) as { committed?: boolean; refusal?: { code: string; message?: string } }
-  return { status: res.status, ...body }
+  return { status: res.status, ...((await res.json()) as object) }
 }
 
-/** The editor's outcome as the new-customer page shows it, once the write in
- *  flight has reported. */
-async function outcome(cookie: string): Promise<{ kind: string; field?: string; did?: string }> {
-  for (let i = 0; i < 100; i++) {
-    const html = await (await page(cookie, '/customers/new')).text()
-    const raw = html.match(/data-outcome="([^"]*)"/)?.[1]
-    assert.ok(raw, 'the page carries the outcome')
-    const value = JSON.parse(raw.replaceAll('&quot;', '"'))
-    if (value.kind !== 'saving') return value
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  throw new Error('the write never reported')
-}
-
-const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: 3, active: true }
+// What the customer form posts: every value is text, and a ticked box is `on`.
+const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: '3', active: 'on' }
 
 describe('the door', () => {
   it('sends anyone who is not signed in to the sign-in page', async () => {
@@ -154,7 +148,8 @@ describe('an edit page', () => {
   it('starts the form from the row, and says so when the id has no customer', async () => {
     const cookie = await signIn('admin@example.test')
     const found = await (await page(cookie, '/customers/3')).text()
-    assert.match(found, /<customer-form cid="3"/)
+    assert.match(found, /<form[^>]* action="\/customers\/update"/)
+    assert.match(found, /name="id"[^>]*value="3"/)
     assert.match(found, /name="email"[^>]*value="alan\.knuth\.3@fable\.example"/)
 
     const missing = await page(cookie, '/customers/99999')
@@ -166,39 +161,82 @@ describe('an edit page', () => {
 describe('a write', () => {
   it('is refused for a viewer, with the reason', async () => {
     const cookie = await signIn('viewer@example.test')
-    const answer = await send(cookie, { type: 'CREATE', ...fields })
+    const answer = await post(cookie, '/customers/create', fields)
     assert.equal(answer.status, 422)
-    assert.equal(answer.committed, false)
     assert.equal(answer.refusal?.code, 'forbidden')
-  })
-
-  it('creates a customer, reports an email the database refused, and deletes', async () => {
-    const cookie = await signIn('admin@example.test')
-
-    const created = await send(cookie, { type: 'CREATE', ...fields })
-    assert.equal(created.committed, true)
-    assert.deepStrictEqual(await outcome(cookie), { kind: 'done', did: 'created', id: 241, name: 'Wire Test' })
-    assert.match(await (await page(cookie, '/?q=wire@test')).text(), /Wire Test was created\./)
-
-    // The same email again passes the guard, which cannot know, and is
-    // refused by the unique index when the effect writes.
-    const again = await send(cookie, { type: 'CREATE', ...fields })
-    assert.equal(again.committed, true)
-    assert.deepStrictEqual(await outcome(cookie), {
-      kind: 'problem',
-      field: 'email',
-      message: 'Another customer already has that email.',
-    })
-
-    assert.equal((await send(cookie, { type: 'DELETE', id: 241 })).committed, true)
-    assert.equal((await outcome(cookie)).did, 'deleted')
     assert.match(await (await page(cookie, '/?q=wire@test')).text(), /No customers match that search\./)
   })
 
-  it('refuses a payload that is the wrong shape before any guard runs', async () => {
+  it('creates, edits and deletes a customer, and the list says so each time', async () => {
     const cookie = await signIn('admin@example.test')
-    const answer = await send(cookie, { type: 'CREATE', ...fields, seats: 0, email: 'nope' })
+
+    const created = await post(cookie, '/customers/create', fields)
+    assert.equal(created.status, 200)
+    assert.deepStrictEqual(created.directives, [{ type: 'navigate', to: '/' }])
+    assert.match(await (await page(cookie, '/?q=wire@test')).text(), /Wire Test was created\./)
+
+    // A box left clear is not sent at all, and that reads as inactive.
+    const { active: _active, ...unticked } = fields
+    const edited = await post(cookie, '/customers/update', { ...unticked, id: '241', name: 'Wire Edited', seats: '9' })
+    assert.equal(edited.status, 200)
+    const row = await (await page(cookie, '/customers/241')).text()
+    assert.match(row, /name="name"[^>]*value="Wire Edited"/)
+    assert.match(row, /name="seats"[^>]*value="9"/)
+    assert.doesNotMatch(row, /name="active"[^>]*checked/)
+
+    assert.equal((await post(cookie, '/customers/delete', { id: '241' })).status, 200)
+    const list = await (await page(cookie, '/?q=wire@test')).text()
+    assert.match(list, /Wire Edited was deleted\./)
+    assert.match(list, /No customers match that search\./)
+  })
+
+  it('answers an email the database already holds under the email field', async () => {
+    const cookie = await signIn('admin@example.test')
+    const taken = await post(cookie, '/customers/create', { ...fields, email: 'alan.knuth.3@fable.example' })
+    assert.equal(taken.status, 422)
+    assert.equal(taken.refusal?.code, 'email-taken')
+    assert.deepStrictEqual(taken.refusal?.issues, [
+      { path: ['email'], message: 'Another customer already has that email.' },
+    ])
+  })
+
+  it('answers an edit to a customer that has been deleted', async () => {
+    const cookie = await signIn('admin@example.test')
+    const gone = await post(cookie, '/customers/update', { ...fields, id: '99999' })
+    assert.equal(gone.status, 422)
+    assert.equal(gone.refusal?.code, 'gone')
+  })
+
+  it('refuses a form that is the wrong shape, field by field, before anything runs', async () => {
+    const cookie = await signIn('admin@example.test')
+    const answer = await post(cookie, '/customers/create', { ...fields, seats: '', email: 'nope' })
     assert.equal(answer.status, 422)
     assert.equal(answer.refusal?.code, 'invalid')
+    assert.deepStrictEqual(answer.refusal?.issues?.map((issue) => issue.path[0]).sort(), ['email', 'seats'])
+  })
+
+  it('redirects a form posted with no script to the list', async () => {
+    const cookie = await signIn('admin@example.test')
+    const res = await app.fetch(
+      new Request('http://test/customers/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html', Cookie: cookie },
+        body: new URLSearchParams({ ...fields, email: 'noscript@test.example' }),
+      }),
+    )
+    assert.equal(res.status, 303)
+    assert.equal(res.headers.get('location'), '/')
+  })
+
+  it('refuses a browser that says a write happened', async () => {
+    const cookie = await signIn('admin@example.test')
+    const res = await app.fetch(
+      new Request('http://test/__events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /', Cookie: cookie },
+        body: JSON.stringify({ machine: 'EditorMachine', event: { type: 'WROTE', did: 'created', id: 1, name: 'x' } }),
+      }),
+    )
+    assert.equal(res.status, 403)
   })
 })

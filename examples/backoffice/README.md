@@ -20,30 +20,30 @@ To use a Postgres server instead, change `lib/db.ts` and nothing else. The [`pos
 ## Where things are
 
 - `lib/db.ts` opens the database and exports `sql`. `lib/customers.ts` and `lib/staff.ts` hold every query against their table, so pages and machines never write SQL.
-- `machines/staff.ts` is who the session is. `machines/editor.ts` is the one write a session has in flight.
+- `machines/staff.ts` is who the session is. `machines/editor.ts` says whether this person may write and remembers the last write for the list page.
 - `routes/index.stator` is the list. The search, the order and the page are all in the URL, and the query runs in a `defer`.
-- `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around the `templates/customer-form.stator` island.
+- `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around `templates/customer-form.stator`. The form posts to `routes/customers/create.ts`, `update.ts` and `delete.ts`.
 - `middleware.ts` sends anyone who is not signed in to `/login`.
 
 ## How a write happens
 
-Every change to a customer goes through `EditorMachine`, in three steps.
+The customer form posts to a command route and carries `data-stator-enhance`, so the page sends it and stays put. The route answers in three steps, and a no at any of them comes back to the form in one response.
 
-1. **A guard decides.** `CREATE`, `UPDATE` and `DELETE` each ask whether this person may edit. A guard is synchronous, so it uses what the session already knows, which is the role in `StaffMachine`. A viewer is refused with a reason and nothing is written.
-2. **An effect writes.** The transition moves to `saving` and its effect runs the query after the event has been answered.
-3. **A completion reports.** The effect returns `WROTE` or `FAILED`, and the machine keeps that outcome. An email another customer already has is found here, by the table's unique index, because no guard could have known.
+1. **The schema checks the form.** The route's `body` schema reads what the form posted, which is all text, into a customer. A field that fails is refused with a message under that field before the handler runs.
+2. **A guard decides.** The handler asks `EditorMachine` with `CHANGE`, and its guard answers from what the session already knows, which is the role in `StaffMachine`. A viewer is refused with a reason and nothing is written.
+3. **The route writes.** The handler awaits the query. An email another customer already has is found here, by the table's unique index, and is returned as an issue on the email field. When the write works the route records it with `WROTE` and sends the page to the list, which says what was saved.
 
-The form pages are `live` so the outcome reaches the page when it lands. The form shows a database-found problem under its field and goes back to the list after a write that worked.
+The form pages hold no live connection and run no script of their own. With JavaScript off a save still works, since the form is a plain post that is answered with a redirect. A refusal is not shown in that case.
 
 ## Where data lives
 
-No customer is ever held in a machine. The list page queries for the rows it shows on each request, and the edit page reads its one row to fill the form. The machines hold only what the session is doing: who signed in, and what the last write came to.
+No customer is ever held in a machine. The list page queries for the rows it shows on each request, and the edit page reads its one row to fill the form. The machines hold only what belongs to the session: who signed in, and what the last write was.
 
 Nothing here is a keyed collection either. A collection is for records every visitor shares and watches change. A page of search results belongs to one request.
 
 ## What this example is and is not
 
-It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also the app Stator's forms and per-record machines are being designed against, so some of what it does by hand is expected to get shorter. The form island, the hidden element that carries a write's outcome to it, and the one-write-per-session limit are the three places to watch.
+It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The two places to watch are the schema lines that turn posted text into a number and a checkbox into a boolean, and the list, which has no actions on its rows yet.
 
 For a real deployment you would add rate limiting on sign-in, a way to manage staff accounts, and a database with backups.
 
@@ -52,4 +52,4 @@ For a real deployment you would add rate limiting on sign-in, a way to manage st
 - Docs: https://docs.statorjs.dev
 - [Where data lives](https://docs.statorjs.dev/recipes/where-data-lives/)
 - [Fetching data: defer vs a machine](https://docs.statorjs.dev/recipes/defer-vs-machine/)
-- [Async effects](https://docs.statorjs.dev/guides/effects/)
+- [Forms and inputs](https://docs.statorjs.dev/guides/forms-and-inputs/)

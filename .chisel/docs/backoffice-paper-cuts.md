@@ -109,7 +109,49 @@ Saving `lib/db.ts` logged "machine code changed — their sessions start fresh" 
 
 ---
 
+## The customer form on a route form (2026-12-23)
+
+The customer form was the one form left as an island after 3.4. It now posts to three command routes (`create`, `update`, `delete`) with `data-stator-enhance`, and each route awaits its write and returns a refusal. Nothing in the framework changed. The island, its client machine, the hidden element that relayed the outcome, the `saving` state and its 15-second timeout are gone, and the two form pages are no longer `live`. The example lost about 110 lines net while its tests grew.
+
+### 14. A route that awaits the write answers everything in one response (result)
+
+Entry 4 asked for a submit that waits for its effect. This form did not need it. The handler awaits the insert, so a taken email is in the same answer as a failed schema and a refused guard, and it lands under the email field through `error:for`. The out-of-order patches of entry 4 cannot happen, because there is one channel.
+
+**What it means**: "a form answered by the effect its event started" has no evidence left in this app. What remains is a form bound with `machine.submit` whose write is an effect (registration log, entry 27). An app with a database can always choose a route form. The cost of that choice is entry 15.
+
+### 15. With the write in a route, the guard is a question asked as an event (design)
+
+The three guarded events of entry 3 were each the start of a write. Now the route writes, so the machine is only asked whether this person may: `CHANGE` has a guard and no target, no action and no payload. The handler dispatches it and returns its refusal.
+
+**Cost**: it reads oddly. An event is something that happened, and this one is a permission check. A route also has `claims()`, so the handler could check the role itself in one line and the guard would not exist. The guard was kept because the rule then lives in the chart, is tested with a bare actor and is the same rule the page reads through `StaffMachine.canEdit`. **What it means for claims in guards**: the count of guards that wanted claims in this app is now one, not three, and that one is there by choice. The stronger form of the question is whether a route form should authorize in the route or in a machine, and the docs do not say.
+
+### 16. The third app wrote the posted-number and posted-checkbox lines by hand (trigger)
+
+`lib/schemas.ts` has a second version of the customer schema for what a form posts: `seats` is text turned into a number, `active` is a checkbox turned into a boolean, and the `id` of an edit is text turned into a number. Entry 29 of the registration log holds the helpers until a third app asks. This is the third.
+
+**Found while writing it**: `v.pipe(v.optional(v.string(), ''), v.transform((sent) => sent !== ''))` types the field as a boolean that is always present. The form `v.optional(v.string())` with `sent !== undefined`, which the forms guide and two examples use, types the key as optional, and every reader then writes `=== true`. The default is the better recipe until there is a helper. A checkbox with `value=""` would defeat it.
+
+### 17. The "saved" notice is now most of the machine (note)
+
+Entry 8 stands. With the write lifecycle gone, `EditorMachine` is a permission guard and the last write's name, kept so the list page can say "Ada was updated" after the redirect. That is a flash message held as session state, and it is still there on the next visit until it is dismissed.
+
+### 18. A write holds the session for as long as the database takes (note)
+
+A route handler runs under the session's lock, and this one awaits the database inside it. A second save from the same session now waits for the first. Under the island it was refused (entry 7). Waiting is the better behaviour for a form-at-a-time admin, and it means a slow write delays that session's other requests. Not measured.
+
+### 19. What the form gave up (note)
+
+- **Checks before sending.** The island ran the schema in the browser. The form now relies on `required`, `min` and `max` and on the server's answer, which arrives in one round trip.
+- **"Saving…" on the button.** The label no longer changes. The form carries `data-stator-pending` and the stylesheet dims the button.
+- **Nothing checks the form against the route.** A control whose name is not in the `body` schema, or a field with no control, is found by running it. The form check covers `machine.submit` forms only.
+
+### 20. Three routes that differ in one line (note)
+
+`create.ts`, `update.ts` and `delete.ts` are the same handler around a different query: ask the machine, attempt the write, record it, navigate. The shared part is in `lib/write.ts`, and each route is still 20 lines. A list with row-level actions would add a route for each action.
+
+---
+
 ## Not yet exercised
 
-- **The form island in a browser.** The browser extension was not connected during the build. The machines, the data modules and the whole flow over HTTP are tested, including the outcome the island reads. The island's own behaviour (field errors, the wait for the outcome, the navigation after a save, the delete disclosure) has been typechecked and not run.
+- **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.
 - **A Postgres server.** Only PGlite has been run. The README's `postgres` driver notes are from that package's documented API.
