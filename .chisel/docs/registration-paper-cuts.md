@@ -170,6 +170,8 @@ A client-side shim that sends `false` for an unchecked box was considered and tu
 
 **The third asked (2026-12-23)**: `backoffice` wrote both by hand for its customer form. See the backoffice log, entry 16.
 
+**Built (2026-12-23)**: `formBody(schema, { seats: formNumber(), updates: formBoolean() })` on `@statorjs/stator/server`, with `formList()` for a name posted any number of times. The readers wrap any Standard Schema, so the route uses the schema its event already has. The edit route here, the notice route in `with-auth` and the three customer routes in `backoffice` use them.
+
 ## The blog example on route forms (2026-12-21)
 
 `indie-blog` had a ladder of six query-string errors on its admin page and a session machine event, `STASH_DRAFT`, that kept the compose form's text across the failed redirect. Both forms now post with `data-stator-enhance` and their routes return refusals. The ladder, the two draft events, the draft in the machine's context and its selector are gone.

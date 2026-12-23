@@ -107,6 +107,27 @@ Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is 
 
 `body` takes a Standard Schema. The request body is read as JSON or as a form and checked against it before the handler runs, and the handler reads the schema's output as `request.body`. A body that fails is answered `422` with `{ patches: [], directives: [], committed: false, refusal }`, where `refusal` is `{ code: 'invalid', source: 'schema', issues }`. A body that is JSON or a form and cannot be read is answered `400`, and any other content type is answered `415`. A `body` that is not a Standard Schema throws when the route is defined. See [checking the body](/guides/api-routes/#checking-the-body).
 
+### formBody
+
+```ts
+function formBody<S extends StandardSchemaV1>(
+  schema: S,
+  fields: { [K in keyof Input<S>]?: FormField<NonNullable<Input<S>[K]>> },
+): StandardSchemaV1<unknown, Output<S>>
+
+function formNumber(): FormField<number>
+function formBoolean(): FormField<boolean>
+function formList<T extends string = string>(): FormField<T[]>
+```
+
+`formBody` returns a route `body` that reads the named fields of a posted form before `schema` checks the result. Its output is `schema`'s output.
+
+- `formNumber()` turns a string that is a plain decimal number (an optional minus, digits, an optional fraction, an optional exponent) into that number, after trimming. An empty string becomes `undefined`. Any other string, or a result that is not finite, is left unchanged.
+- `formBoolean()` turns a field that was not posted into `false`, the strings `false`, `0`, `off` and `no` into `false`, and `true`, `1`, `on` and `yes` into `true`, in any case and after trimming. Any other string is left unchanged.
+- `formList()` turns a field that was not posted into `[]` and a single value into a list of one, and leaves a list as it is.
+
+A value that is not a string is passed through by `formNumber()` and `formBoolean()`, so a JSON body with real numbers and booleans checks against the same route. A field that a reader leaves with no value is handed to the schema as `undefined`. A body that is not an object goes to the schema as it is. See [reading what a form posts](/guides/forms-and-inputs/#reading-what-a-form-posts).
+
 **Deprecated:** `defineApiRoute({ method: 'GET', … })` builds a data route, the same definition `defineDataRoute` builds from the same fields. It keeps working through 3.x and is removed in 4.0; write `defineDataRoute` instead.
 
 Command helpers also carry **`rotateSession(opts?: { clear?: boolean })`** — the session-fixation defense for privilege changes. Call it on login (state moves to a fresh session id; a captured old id becomes worthless) and on logout with `{ clear: true }` (the old session's state is deleted and the browser starts anonymous). It applies after the handler returns: state persists under the new id and the response carries the new cookie. Requires a store with `renameSession` — all built-in stores have it. See the [authentication recipe](/recipes/authentication/).

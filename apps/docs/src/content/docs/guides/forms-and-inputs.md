@@ -189,11 +189,10 @@ A form that ends on another page posts to a [command route](/guides/api-routes/)
 
 ```ts
 // routes/edit/[id]/save.ts
-const EditForm = v.object({
-  name: Name,
-  seats: v.pipe(v.string(), v.transform(Number), Seats),
-  updates: v.pipe(v.optional(v.string()), v.transform((sent) => sent !== undefined)),
-})
+import { defineApiRoute, formBody, formBoolean, formNumber } from '@statorjs/stator/server'
+import { Registration } from '../../../lib/schemas.ts' // the schema the UPDATE event uses
+
+const EditForm = formBody(Registration, { seats: formNumber(), updates: formBoolean() })
 
 export const POST = defineApiRoute({
   machines: [DeskMachine],
@@ -206,6 +205,23 @@ export const POST = defineApiRoute({
   },
 })
 ```
+
+### Reading what a form posts
+
+A posted form is text. A number arrives as its digits, a ticked checkbox as `on`, an unticked one not at all, and a `<select multiple>` as one value, several or none. `formBody` wraps the schema you already have and says how to read the fields that are not text:
+
+| Reader | A posted field becomes |
+| --- | --- |
+| `formNumber()` | a number when it is a plain decimal one (`3`, `-2.5`, `1e3`), and no value when it is empty |
+| `formBoolean()` | `false` when it was not posted, or is `false`, `0`, `off` or `no`. `true` when it is `true`, `1`, `on` or `yes` |
+| `formList()` | a list, whether the name was posted once, several times or not at all |
+
+- A reader only turns text into a value. Anything it does not recognise (`0x10`, `Infinity`, `12abc`, a boolean of `maybe`) is left as the text it was, and the schema refuses it with the message you wrote for that field.
+- Rules stay in the schema: a minimum, a whole number, how many decimal places. So `Registration` above is the same schema the machine's event uses.
+- The schema is any [Standard Schema](https://standardschema.dev), and a reader named for a field of the wrong type is a type error.
+- A value that already has its type passes through, so the same route takes a JSON body.
+- A checkbox with a `value` of its own (`value="agree"`) is not a yes or no. Its field is that string, optional.
+- On a route the list is named `tags`, with no `[]`. A field name with a dot in it is not read as an object here.
 
 Three things answer the form:
 
