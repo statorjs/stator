@@ -153,6 +153,61 @@ A route handler runs under the session's lock, and this one awaits the database 
 
 ---
 
+## The row-level edit spike (2026-12-23)
+
+A spike on the branch `spike/backoffice-row-edits`, not merged. It asks what a list with actions on its rows costs on today's surface, and whether the cost points at families. Two kinds of action were built. Pause, resume and seat buttons finish within their request. A push to a billing provider is slow, can fail, and retries with a longer wait each time, so each customer's push has a workflow of its own. All of it was run in headless Chrome.
+
+### 21. An action that finishes in its request needs no machine per row (counterexample)
+
+Each row has a small form posted to a route with `data-stator-enhance`, and the route awaits the write and answers `reload`. That is the whole feature: two 21-line routes and the forms.
+
+- The row's form carries `data-stator-pending`, so each row shows its own wait with no code.
+- Two rows clicked together both land.
+- The reload keeps the search, the order, the page number and the scroll position, and took 21 to 37 ms from click to ready against the in-process database.
+- A row deleted by someone else answers with a refusal, shown in that row.
+
+**Cost**: the whole page loads again for one changed cell, and keyboard focus goes back to the top of the page, so pressing `+` three times means finding the button three times. **For families**: nothing here wants them. The row has no state that outlives the request.
+
+### 22. A row from a query cannot show live state, whatever holds that state (design, the main finding)
+
+The list comes from an async query, so it is rendered in a `defer`. A `read()` inside a `defer` arm is a compile error. So a row cannot show that its push is running, cannot disable its own button while it runs, and cannot show its own failure. The pushes are listed in a panel beside the table, which is the sibling slot the compile error recommends.
+
+**For families**: a family would not change this. An instance is read with `read()` too, so `row.of(customer.id)` inside the deferred table is the same compile error. And the family cannot be the table's source, because the table is searched, sorted and paged by the database across 240 rows, while instances exist only for the few rows with a workflow in flight. What a database-backed list needs is a way to join the two at render: rows from the query, live state from a machine, by key. That is a change to `defer`, or a list form that takes both, and it is needed with or without families.
+
+### 23. A workflow per record, with retries, on today's surface (result, and the real pain)
+
+`machines/jobs.ts` is the collections-of-workflows recipe: one app machine, a map of jobs by customer id, a `phase` on each, and every handler at machine level. Three pushes ran at once, one succeeded, one failed and succeeded on its second try after 1.5 s, and one failed three times with waits of 1.5 s and 3 s. Every admin's page showed each step live. It is 108 lines.
+
+What it cost, which is the evidence for families:
+
+- **The chart says nothing.** The machine has one state, `open`. The workflow that matters (push, wait, push again, done or failed) is in a string field and five handlers, so the inspector and `describeMachine` show a machine that never moves.
+- **The wait between tries is an effect that sleeps.** A state's `after` belongs to the machine and not to an entry. So the timer cannot be seen, cannot be cancelled when the job is dismissed, and is lost if the process restarts, leaving the job `waiting` forever.
+- **Every handler starts by finding its record.** `const job = ctx.jobs[ev.id]` and a check that it is there, five times, and each guard reads the phase back out of the map.
+
+A family would give each push a real chart, a per-instance `after` and no lookups. Instances would be created by the first push and completed on dismiss, a handful at a time, which is the size and lifecycle the families spec describes.
+
+### 24. Reaching an app machine from a row takes three names for one intent, and loses the refusal (design)
+
+A browser cannot send to an app machine, and neither can a route. So "push this customer" is `PUSH` on the session machine, an emit `PUSH_ASKED`, and a subscription that dispatches `START`. "Dismiss" is the same three again. The compile error that says so is clear.
+
+**Cost**: the app machine's guard refuses a second push for a customer whose push is running, and that refusal reaches nobody. The session machine's event committed, so the route answers 200 and the form shows nothing. **For families**: unchanged unless a route can dispatch to an instance and get its answer.
+
+### 25. The guard that was a question is an event again (note)
+
+Entry 15 called the editor's `CHANGE` a permission check dressed as an event. `PUSH` has the same guard and is a real event: it emits. The oddness of entry 15 belongs to writes a route performs itself, not to routes in general.
+
+### 26. `formNumber()` refused a field narrowed to two values (bug, fixed)
+
+The seat buttons send `by` as `1` or `-1`, and the route's schema is `v.picklist([1, -1])`. `formNumber()` was typed for `number` exactly, so naming it for that field was a type error. Both readers now follow the field's type. Fixed on its own branch.
+
+### What the spike says about families
+
+- **Not needed** for actions that finish in their request (21). This is most of what a CRUD admin does.
+- **Needed for one thing it showed**: a slow per-record job with retries (23). Today's version works and is honest about its limits, and its two real defects are the invisible chart and the timer that cannot be cancelled or restored.
+- **Not sufficient**: the larger obstacle to live state in a row is the `defer` (22), and the gateway hop loses refusals (24). Families fix neither.
+
+---
+
 ## Not yet exercised
 
 - **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.
