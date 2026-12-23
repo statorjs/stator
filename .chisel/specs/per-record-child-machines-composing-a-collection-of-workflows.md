@@ -8,6 +8,8 @@ area: runtime
 
 ## What and Why
 
+**Superseded in approach (2026-12-23).** [`keyed-machines`](./keyed-machines-a-machine-with-a-key-of-its-own-built-on-the-session-machinery.md) proposes the same idea, a machine with a key, built on the session machinery and with where an instance lives left to the developer. This spec stays as the record of the evidence, the prior art and the races, and its engine plan is not the one to build.
+
 The recurring hard shape is a **collection of per-record workflows** — an admin table, a queue, a dashboard: N records, each with its own little state machine
 (idle → committing → settled | conflict | failed, with retries), sitting under a
 machine-wide axis (loading / ready). Building the `stockroom` example (an editable inventory admin) the natural, flat way surfaced **three independent frictions that all point at the same missing primitive: a per-record workflow should be its own machine, and a machine should be able to own a keyed collection of them.**
