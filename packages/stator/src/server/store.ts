@@ -35,14 +35,34 @@ export interface Store {
   renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
 }
 
+/** How often a write looks for expired sessions nobody came back to. */
+const SWEEP_INTERVAL_MS = 60_000
+
 /**
- * In-memory implementation. Lazy-expiry: nothing is swept proactively, but
- * any read of an expired session returns null and drops the session's data.
+ * In-memory implementation. A read of an expired session returns null and
+ * drops the session's data. A session nobody reads again is dropped by a
+ * sweep, which a write runs at most once a minute, so a visitor who never
+ * returns does not hold memory for the life of the process. The sweep rides
+ * on writes and needs no timer: a store with no traffic is not growing.
  * Per-session expiry is tracked separately from the data map.
  */
 export class InMemoryStore implements Store {
   private data = new Map<string, Map<string, unknown>>()
   private expiryAt = new Map<string, number>() // sessionId → epoch ms
+  private sweepDueAt = Date.now() + SWEEP_INTERVAL_MS
+
+  /** How many sessions hold data. */
+  get size(): number {
+    return this.data.size
+  }
+
+  private sweep(now: number): void {
+    if (now < this.sweepDueAt) return
+    this.sweepDueAt = now + SWEEP_INTERVAL_MS
+    for (const [sid, at] of this.expiryAt) {
+      if (at <= now) this.dropSession(sid)
+    }
+  }
 
   private isExpired(sid: string): boolean {
     const at = this.expiryAt.get(sid)
@@ -71,6 +91,7 @@ export class InMemoryStore implements Store {
     // Drop any stale data before writing — set() against an expired session
     // is effectively a fresh session.
     if (this.isExpired(sid)) this.dropSession(sid)
+    this.sweep(Date.now())
 
     let session = this.data.get(sid)
     if (!session) {
