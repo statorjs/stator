@@ -131,6 +131,16 @@ describe('formBody', () => {
     assert.deepEqual(result, { value: { n: 4 } })
   })
 
+  it('reads a field the schema narrows to a few values', () => {
+    const Step = v.object({ by: v.picklist([1, -1]), agreed: v.literal(true) })
+    const step = formBody(Step, { by: formNumber(), agreed: formBoolean() })
+    assert.deepEqual(step['~standard'].validate({ by: '-1', agreed: 'on' }), {
+      typed: true,
+      value: { by: -1, agreed: true },
+    })
+    assert.ok((step['~standard'].validate({ by: '2' }) as StandardSchemaV1.Result<unknown>).issues)
+  })
+
   it('types a reader against the field it reads', () => {
     // @ts-expect-error `name` is a string in the schema, not a number.
     formBody(Customer, { name: formNumber() })

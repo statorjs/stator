@@ -25,8 +25,11 @@ const FALSE = new Set(['false', '0', 'off', 'no'])
  * says whether the field is required. Any other string is left as it is, and
  * the schema's own number check refuses it. Hex, `Infinity` and a number
  * followed by other text are all "any other string".
+ *
+ * `T` follows the field, so a field the schema narrows to a few numbers
+ * (`v.picklist([1, -1])`) takes this reader as a plain number field does.
  */
-export function formNumber(): FormField<number> {
+export function formNumber<T extends number = number>(): FormField<T> {
   return {
     read(sent) {
       if (typeof sent !== 'string') return sent
@@ -46,7 +49,7 @@ export function formNumber(): FormField<number> {
  * Any other string is left as it is, and the schema's boolean check refuses
  * it.
  */
-export function formBoolean(): FormField<boolean> {
+export function formBoolean<T extends boolean = boolean>(): FormField<T> {
   return {
     read(sent) {
       if (sent === undefined) return false
