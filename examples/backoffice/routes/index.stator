@@ -32,11 +32,11 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
     ))}
   </header>
 
-  {/* What the last write on this session came to. It is the editor machine's
-      state, so it stays until it is dismissed or the next write starts. */}
-  {when(read(editor, (e) => e.done !== null), () => (
+  {/* The last write this session made. It is the editor machine's state, so
+      it stays until it is dismissed or the next write replaces it. */}
+  {when(read(editor, (e) => e.saved !== null), () => (
     <p role="status">
-      <span>{read(editor, (e) => (e.done ? `${e.done.name} was ${e.done.did}.` : ''))}</span>
+      <span>{read(editor, (e) => (e.saved ? `${e.saved.name} was ${e.saved.did}.` : ''))}</span>
       <button type="button" class="quiet" on:click={() => editor.send({ type: 'CLEAR' })}>Dismiss</button>
     </p>
   ))}
