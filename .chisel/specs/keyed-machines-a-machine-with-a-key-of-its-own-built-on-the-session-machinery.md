@@ -151,6 +151,49 @@ load: async (key) => {
 - `after` works per instance while the instance is in memory. A timer on an instance that has been released fires when the instance is next loaded, with the time already waited counted, as a session machine's does on hydrate.
 - A timer that must fire on its own, days later, with nothing loading the instance, needs a durable schedule. That is a separate roadmap item and is out of scope here.
 
+## Measurements (2026-12-23)
+
+Two spikes, run before any of this is built. The scripts are `packages/stator/scripts/spike-keyed-machines.ts` and `spike-keyed-population.ts`.
+
+### What one instance costs
+
+Measured on the code that exists, on one laptop, with the in-memory store and a billing-setup machine whose snapshot is 179 bytes of JSON. A distinct session id stands in for each key. Each design ran alone in its own process at 10 thousand, 100 thousand and 1 million instances, and the figures are the range across those three sizes.
+
+| Design | Memory per instance | One event | How it grows |
+| --- | --- | --- | --- |
+| A stored snapshot, rebuilt for each event (the session path) | 650 to 740 bytes | 8 to 12 µs | flat |
+| The same, resting in a state with an `after` timer | 1.4 to 1.5 KB | 8 to 40 µs | the timer adds about 730 bytes, and at 1 million an event slows to 40 µs |
+| A live actor per instance, kept in memory | 1.7 to 1.8 KB | 2 to 4 µs | flat |
+| One machine holding every record in a map (today's recipe) | 270 to 290 bytes | 8 ms, 104 ms, 2.1 s | one event copies the whole map |
+
+- **The map is the cheapest to hold and the only one that does not scale.** At 100 thousand records one event takes a tenth of a second and its saved snapshot is 11 MB, rewritten on every commit. At a thousand records it is 0.7 ms, which is why the recipe is fine for small apps.
+- **The session path is flat.** A million instances is about 650 MB of memory and an event still costs about 12 µs.
+- **A live actor costs two to three times the memory** of a stored snapshot and saves about 6 µs an event. It is not worth holding one per instance. This is the measured case against the earlier plan's always-resident instances.
+- **Not measured:** a networked store. With Redis each event is a read and a write over the network, which will be far larger than any figure here, and it is where an in-memory cache earns its place. Also not measured: machines with peers or subscriptions, and larger contexts.
+
+### How many instances are alive
+
+A model: instances alive is the rate they are created at times how long each is kept. Bytes are from the table above.
+
+| Scenario | Alive at once | Memory |
+| --- | --- | --- |
+| Provisioning, 600 a minute, released when done | 300 | 0.4 MB |
+| Provisioning, 600 a minute, kept 10 minutes after | 6,300 | 9 MB |
+| Payment onboarding, 10,000 new accounts a day, released when approved | 30,000 | 21 MB |
+| Payment onboarding, 1 million accounts, never released | 1,000,000 | 700 MB |
+| One per user by a claim, 1 million users a day, idle limit 1 hour | 62,500 | 44 MB |
+| A list page whose read creates an instance per row, 1,000 views a minute | 200,000 | 140 MB |
+| A client walking keys at 1,000 requests a second, idle limit 10 minutes | 600,000 | 420 MB |
+
+### What the numbers decide
+
+- **In memory is a safe default** for flows that end. Every legitimate scenario that releases its instances stays under 50 MB.
+- **An instance must be released.** The one legitimate scenario that reaches hundreds of megabytes is the flow that is never completed. A keyed machine needs a `final` state or an idle limit, and one with neither should be a warning.
+- **Reading must not create an instance.** A list page did nothing and produced 200 thousand instances. A page that reads a key with no instance sees the machine's initial state, and nothing is stored until an event commits.
+- **Creation must not be open.** The largest figures come from a client choosing keys. Only an event that commits creates an instance, only the server or a session whose claims name the key can send one, and a cap on instances per machine is worth having as a backstop.
+- **The in-memory store has to sweep.** It drops an expired entry only when that entry is read again, so an instance nobody touches is never freed. That is true of abandoned sessions today. An in-memory keyed machine with an idle limit needs a sweep for the limit to mean anything.
+- **Timers at scale want a second look.** An armed `after` doubles an instance's memory and is what slowed events at a million instances.
+
 ## Stages
 
 1. **In memory, reached by the server, read by pages.** `lifecycle: 'keyed'`, `Machine.at(key)` in `dispatch` and `Stator.machines`, fan-out by key, per-instance effects and `after`, `final` and `idle`, and the inspector listing instances under their machine. This is the provisioning case, and it is what the `backoffice` spike would be rebuilt on.
@@ -178,8 +221,7 @@ load: async (key) => {
 
 - **The names**: `lifecycle: 'keyed'`, `Machine.at(key)`, `load`, `idle`. And whether "family" and "instance" from the earlier spec are still the words the docs use.
 - **The key's type.** A string always, or a schema on the machine so a numeric id stays a number.
-- **What a page reads when no instance exists.** The machine's initial state without creating an instance, or `load` and create.
-- **Whether reading creates.** A page view of 240 accounts should not create 240 instances.
+- **What a page reads when no instance exists.** Settled by the measurements for the stored case: the machine's initial state, and nothing is created. Open for a machine with `load`: whether a read may call it.
 - **`subscribes` and `peers`.** A session machine reading "its" account's instance needs a key from somewhere. Probably its claims.
 - **The lock.** A session's lock serializes that browser's requests. A key's lock serializes everyone acting on that account, and a route that awaits a slow call while holding it delays them all.
 - **One store or two.** Whether keyed instances share the session store and its TTL, or get their own.
