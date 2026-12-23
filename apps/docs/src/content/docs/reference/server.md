@@ -115,8 +115,8 @@ function formBody<S extends StandardSchemaV1>(
   fields: { [K in keyof Input<S>]?: FormField<NonNullable<Input<S>[K]>> },
 ): StandardSchemaV1<unknown, Output<S>>
 
-function formNumber(): FormField<number>
-function formBoolean(): FormField<boolean>
+function formNumber<T extends number = number>(): FormField<T>
+function formBoolean<T extends boolean = boolean>(): FormField<T>
 function formList<T extends string = string>(): FormField<T[]>
 ```
 
