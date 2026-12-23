@@ -1,13 +1,14 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineApiRoute, formBody, formNumber } from '@statorjs/stator/server'
+import * as v from 'valibot'
 import { deleteCustomer } from '../../lib/customers.ts'
-import { PostedDelete } from '../../lib/schemas.ts'
+import { CustomerId } from '../../lib/schemas.ts'
 import { attempt } from '../../lib/write.ts'
 import EditorMachine from '../../machines/editor.ts'
 
 /** Delete a customer. The id is the form's one field. */
 export const POST = defineApiRoute({
   machines: [EditorMachine],
-  body: PostedDelete,
+  body: formBody(v.object({ id: CustomerId }), { id: formNumber() }),
   handler: async (request, { dispatch }) => {
     const asked = await dispatch(EditorMachine, { type: 'CHANGE' })
     if (!asked.committed) return { refusal: asked.refusal }

@@ -1,6 +1,6 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineApiRoute, formBody, formBoolean, formNumber } from '@statorjs/stator/server'
 import { updateCustomer } from '../../lib/customers.ts'
-import { PostedEdit } from '../../lib/schemas.ts'
+import { CustomerEdit } from '../../lib/schemas.ts'
 import { attempt } from '../../lib/write.ts'
 import EditorMachine from '../../machines/editor.ts'
 
@@ -11,7 +11,7 @@ import EditorMachine from '../../machines/editor.ts'
  */
 export const POST = defineApiRoute({
   machines: [EditorMachine],
-  body: PostedEdit,
+  body: formBody(CustomerEdit, { id: formNumber(), seats: formNumber(), active: formBoolean() }),
   handler: async (request, { dispatch }) => {
     const asked = await dispatch(EditorMachine, { type: 'CHANGE' })
     if (!asked.committed) return { refusal: asked.refusal }

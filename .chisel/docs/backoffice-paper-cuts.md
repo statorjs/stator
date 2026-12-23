@@ -131,6 +131,8 @@ The three guarded events of entry 3 were each the start of a write. Now the rout
 
 **Found while writing it**: `v.pipe(v.optional(v.string(), ''), v.transform((sent) => sent !== ''))` types the field as a boolean that is always present. The form `v.optional(v.string())` with `sent !== undefined`, which the forms guide and two examples use, types the key as optional, and every reader then writes `=== true`. The default is the better recipe until there is a helper. A checkbox with `value=""` would defeat it.
 
+**Built (2026-12-23)**: `formBody` with `formNumber()` and `formBoolean()`. The three routes read `seats`, `active` and `id` with them, and the second customer schema is gone.
+
 ### 17. The "saved" notice is now most of the machine (note)
 
 Entry 8 stands. With the write lifecycle gone, `EditorMachine` is a permission guard and the last write's name, kept so the list page can say "Ada was updated" after the redirect. That is a flash message held as session state, and it is still there on the next visit until it is dismissed.
