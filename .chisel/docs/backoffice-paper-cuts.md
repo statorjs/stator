@@ -226,6 +226,94 @@ Styles are scoped to the file that declares them. The cells are in the row compo
 
 A `reload` directive on this page loads the document again. The browser keeps the scroll position, and keyboard focus goes back to the top, as entry 21 said. Pressing `+` three times from the keyboard means finding the button three times. This is the cost a database-backed list pays for every action on a row, and it is the first thing a fix for such lists should answer.
 
+## The keyed row spike (2026-12-24)
+
+A spike on the branch `spike/keyed-row`, not merged. It asks what it takes to change one row of a list that came from a query without loading the page again. It was built with nothing new in the framework and run in headless Chrome.
+
+### 30. One row replaced in place, with three small parts (result)
+
+- The row's root carries its key: `<tr data-row={customer.id}>`.
+- The route answers with an `event` directive that names the row, in place of `reload`.
+- A 25-line script, `static/row-refresh.js`, hears the event, fetches the page again at its current URL, and swaps in the one row with that key.
+
+Three presses of `+` from the keyboard added three seats, in the same document, with focus still on that button and the scroll position kept. Two rows sent together were both replaced. A refusal still shows in its row. Each swap took 5 to 6 ms against the in-process database.
+
+**What the route and the template say to each other**: one key. The route never renders anything and does not know the row's markup. The page stays the only place that says what a row looks like, for the first load and for every change.
+
+### 31. What the cheap version costs (measured)
+
+- **The whole page is rendered for one row.** The server runs the list query and sends 32 KB to replace a row of 1.5 KB.
+- **The wait shows a gap.** The form's `data-stator-pending` is taken off when the route answers, and the row is swapped when the second request returns, 4 ms later here. On a slow connection the row would look finished, with its old value, for the length of that request.
+- **A change can move the row.** With the list ordered by seats, adding a seat put the row on another page. The script found no such row in the fresh page and loaded the document again, which is right. A row that moves within the page is replaced where it stood, so the order on screen is wrong until the next load.
+- **Nothing else on the page hears about it.** The count under the table, or a total, is not replaced.
+
+### 32. The unit is the list, not the row (design)
+
+The last two costs go away if the fresh page's list is compared with the one on screen by key: rows that are the same are left alone, so focus and scroll hold, and a row that moved, left or arrived is handled. The wire already has keyed `insert`, `remove` and `move` for a live list. So the shape that fits is "render this part of the page again and bring the screen in step by key", with the row's key as what makes that cheap, not as the address a route replies to.
+
+**Not built**: the route answering with the row's markup. No API renders a component from a route, the route would have to know which template draws the row, and it could not tell that the row had moved.
+
+**Set aside.** Rendering the list again to find what changed is the comparison Stator avoids. The route knows which row it wrote, so the change should be sent for that row alone. The shared list spike below does that with a machine.
+
+## The shared list spike (2026-12-24)
+
+A spike on the branch `spike/backoffice-shared-list`, not merged. It asks what the list costs when one machine holds every customer and everyone looking shares it. An app machine stands in for a machine keyed by organisation: it is that machine with one key. `machines/customers.ts` reads the table when it starts, takes `SEATS` and `ACTIVE` as events and writes each through with an effect. The page is live, with a keyed `each` over a selector that searches, orders and pages the rows by the URL. Run in headless Chrome with two admins and a viewer in separate sessions. The example's own tests were not updated and the routes and row component of entries 27 to 29 are left unused.
+
+### 33. Fine-grained updates and fan-out with nothing new (result)
+
+- One press of `+` sent the pressing page one text patch of 70 bytes, in the same document with focus kept. Click to patch applied took 10 to 19 ms.
+- A second admin with the list ordered by seats got two patches, the text and a `move`, 146 bytes, and the row took its new place. This is the sort order the keyed row spike could not handle, and it needed no code.
+- A page that was not showing the row was sent nothing.
+- Pause and resume from one admin showed for the other, and each write was in the table afterwards.
+- A viewer's event was refused by the guard with its message.
+
+The whole feature is a 95-line machine, two events on the session machine to pass the change on, and the table. No route, no form, no `defer`.
+
+### 34. What the shared machine cost (measured)
+
+Every event clones the rows, and every live page runs its own search and order again on each commit.
+
+| rows | one event | one page's view | rows as JSON |
+|---|---|---|---|
+| 240 | 0.35 ms | 0.06 ms | 0.03 MB |
+| 2,400 | 3.1 ms | 0.2 ms | 0.34 MB |
+| 24,000 | 30 ms | 2 ms | 3.5 MB |
+| 240,000 | 350 ms | 34 ms | 36 MB |
+
+So a list of a few thousand rows is comfortable and tens of thousands is not. The view cost is per open page: at 2,400 rows, a hundred open pages add 20 ms to each event.
+
+### 35. The shared machine's refusal reaches nobody (design, the same as entry 24)
+
+A browser cannot send to an app machine, so the page sends `SEATS` to the session machine, which emits, and the shared machine subscribes. Removing a seat from a customer with one seat, and a change to a customer that does not exist, are both refused by the shared machine's guard. Both came back `200` with `committed: true`, because the session machine's event committed. The rule that matters lives in the machine that cannot answer.
+
+**Would help**: a page or a route sending to the shared machine and getting its answer.
+
+### 36. The permission check sits one machine away from the data (design)
+
+The guard that asks "may this person change a customer" is on the session machine, because that is where the role can be read, through `peers`. The shared machine trusts whatever arrives. With a machine per organisation the question becomes "may this person change a customer of this organisation", and its natural home is the shared machine's guard, which is handed no claims.
+
+**Would help**: claims readable in a guard, which the roadmap left waiting for a case like this.
+
+### 37. A live row in a component passes the check and fails at render (bug in the check, and the case for one `each`)
+
+Moving the row into a component with `read(row, …)` inside it passed `stator check`. The page then answered 500: `read() must be called with a machine instance produced by the framework`. The message does not say that a row's read cannot cross a component, and the check said nothing. The row stayed inline in the page, as `stockroom`'s does.
+
+### 38. A value read when the page rendered goes stale in a handler (note)
+
+The first pause button sent `active: !row.active`. That value is fixed at render, so after one patch the button would have sent the same thing again. The event became a toggle with no value. `stockroom` says the same of its stepper. Nothing warns about a handler that closes over a row's field.
+
+### 39. A branch on who is signed in, inside a live row (note)
+
+`staff.canEdit ? <button> : null` inside the row gets a warning that the branch is chosen once. That is what is wanted here, since a role does not change while the page is open. Written as `when(read(…))` it would be a live branch in each of twenty rows.
+
+### 40. A write that goes round the machine leaves the list stale (found by the tests)
+
+The customer form still writes through its routes, straight to the table. The shared machine is not told, so a customer created, edited or deleted there does not show in the list until the process restarts. Four of the example's tests fail on this branch for that reason and for the forms the page no longer has. Once a machine holds a copy of the rows, every write in the app has to go through it or tell it, and nothing checks that they do.
+
+### What the spike says
+
+For a list small enough to hold, a shared machine gives everything the row actions wanted and that a reload could not: one cell patched, the order kept right, and every viewer in step. The four gaps are the ones named before it ran: a key for the machine (one per organisation), loading on first use and release when idle, a send that gets the shared machine's answer, and claims in its guard. A fifth turned up: a row cannot be a component, which is what one `each` is for.
+
 ## Not yet exercised
 
 - **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.

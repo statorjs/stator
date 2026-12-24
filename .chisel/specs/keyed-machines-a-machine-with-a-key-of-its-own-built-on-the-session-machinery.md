@@ -6,6 +6,8 @@ updated: 2026-12-23
 area: engine
 ---
 
+**Superseded in approach (2026-12-24).** [`generic-machines`](./generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md) proposes one kind of machine in place of a third kind beside `session` and `app`, with reach from a browser decided by an access rule from the start. This spec stays as the record of the measurements and the threat table, which that one relies on.
+
 ## What and Why
 
 A session machine is already a machine with a key. One instance per key, kept in a store, loaded when an event arrives, saved after, with effects that finish on their own and report back. The key is always the browser's session id, because nothing else can be passed.
