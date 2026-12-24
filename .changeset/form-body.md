@@ -1,5 +1,0 @@
----
-"@statorjs/stator": minor
----
-
-A command route can read a posted form into the types its schema expects. A form sends text, so a number arrives as its digits, a ticked checkbox as `on`, an unticked one not at all, and a `<select multiple>` as one value, several or none. `formBody(schema, { seats: formNumber(), active: formBoolean(), tags: formList() })`, from `@statorjs/stator/server`, wraps any Standard Schema and reads the named fields before the schema checks them, so a route uses the same schema a machine event does. `formNumber()` reads a plain decimal number and treats an empty field as having no value. `formBoolean()` reads a field that was not posted, `false`, `0`, `off` and `no` as `false`, and `true`, `1`, `on` and `yes` as `true`. `formList()` makes a name posted once, several times or not at all a list. Anything a reader does not recognise is left as it was, so the schema refuses it with its own message. A value that already has its type passes through, so the route takes a JSON body too.
