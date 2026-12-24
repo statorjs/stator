@@ -298,6 +298,8 @@ The guard that asks "may this person change a customer" is on the session machin
 
 Moving the row into a component with `read(row, …)` inside it passed `stator check`. The page then answered 500: `read() must be called with a machine instance produced by the framework`. The message does not say that a row's read cannot cross a component, and the check said nothing. The row stayed inline in the page, as `stockroom`'s does.
 
+**Since**: `stator check` reports the read at its line in the component, and the render error says what a row's read needs. A row still cannot be a component.
+
 ### 38. A value read when the page rendered goes stale in a handler (note)
 
 The first pause button sent `active: !row.active`. That value is fixed at render, so after one patch the button would have sent the same thing again. The event became a toggle with no value. `stockroom` says the same of its stepper. Nothing warns about a handler that closes over a row's field.

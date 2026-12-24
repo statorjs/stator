@@ -110,6 +110,8 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   })
   const schemaErrors = typeOnlyMachines(program, root, machineFiles)
   if (schemaErrors.length > 0) process.stderr.write(`${schemaErrors.join('\n\n')}\n\n`)
+  const rowReadErrors = rowReadsOutsideEach(program, root, origins)
+  if (rowReadErrors.length > 0) process.stderr.write(`${rowReadErrors.join('\n\n')}\n\n`)
   const deprecations = deprecatedUses(program, root, origins)
   if (deprecations.length > 0) process.stderr.write(`${deprecations.join('\n\n')}\n\n`)
   warnings.push(...deprecations)
@@ -140,6 +142,7 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
     machineErrors.length +
     stampErrors.length +
     schemaErrors.length +
+    rowReadErrors.length +
     diagnostics.length
   if (n > 0) {
     throw new Error(`typecheck failed with ${n} error${n === 1 ? '' : 's'}`)
@@ -352,6 +355,78 @@ export function deprecatedUses(
         }
       }
       ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return out
+}
+
+/** Whether `arg` names the row of an `each(list, (row) => <markup>)` callback:
+ *  the one first argument the compiler turns a `read()` of into a row's own
+ *  binding. */
+function isEachRow(checker: ts.TypeChecker, arg: ts.Expression): boolean {
+  if (!ts.isIdentifier(arg)) return false
+  const param = checker.getSymbolAtLocation(arg)?.declarations?.[0]
+  if (!param || !ts.isParameter(param)) return false
+  const fn = param.parent
+  if (!ts.isArrowFunction(fn) || fn.parameters[0] !== param || ts.isBlock(fn.body)) return false
+  const call = fn.parent
+  return (
+    ts.isCallExpression(call) &&
+    ts.isIdentifier(call.expression) &&
+    call.expression.text === 'each' &&
+    call.arguments[1] === fn
+  )
+}
+
+/**
+ * Every `read()` in a `.stator` template that is typed as a row's read and
+ * is not one, as located errors. `read(row, …)` has a signature that takes
+ * any value, because a row can be anything, and the compiler gives it a
+ * meaning only when `row` is the parameter of the `each()` callback the read
+ * sits in. Anywhere else the call reaches the runtime with a plain value and
+ * throws on render: a row handed to a component as a prop and read there, a
+ * row read through a block-bodied callback, or a plain object.
+ *
+ * Read from the program's types: a machine, an entry, a collection and a
+ * list of sources each resolve to their own signature, so a machine passed as
+ * a prop is not reported. Neither is a machine an island runs with `use()`.
+ */
+export function rowReadsOutsideEach(
+  program: ts.Program,
+  root: string,
+  origins: Map<string, Origin>,
+): string[] {
+  const checker = program.getTypeChecker()
+  const out: string[] = []
+  for (const sf of program.getSourceFiles()) {
+    const origin = origins.get(sf.fileName.replace(/\\/g, '/'))
+    if (!origin) continue
+    const seen = new Set<number>()
+    const visit = (n: ts.Node): void => {
+      ts.forEachChild(n, visit)
+      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return
+      if (n.expression.text !== 'read' || n.arguments.length !== 2) return
+      const decl = checker.getResolvedSignature(n)?.declaration
+      if (!decl || ts.isJSDocSignature(decl) || !declaredByStator(decl)) return
+      // The row signature is the one whose first parameter is `item`.
+      const first = decl.parameters[0]?.name
+      if (!first || !ts.isIdentifier(first) || first.text !== 'item') return
+      const arg = n.arguments[0]!
+      if (isEachRow(checker, arg)) return
+      // An island's own machine, read with no fallback, has this signature too.
+      if (checker.getPropertyOfType(checker.getTypeAtLocation(arg), '__actor')) return
+      const mapped = origin.locate(arg.getStart(sf), arg.getWidth(sf), sf.text)
+      if (!mapped || seen.has(mapped[0])) return
+      seen.add(mapped[0])
+      const loc = locAt(origin.text, mapped[0])
+      out.push(
+        `${relPath(root, origin.file)}:${loc.line}:${loc.column} - error: read() is given ` +
+          `'${arg.getText(sf)}', which is not a machine, an entry or a collection, and is not ` +
+          'the row of an each() callback this read sits in. A row is read live only inside ' +
+          'its own each(list, (row) => …), and that does not carry into a component the row ' +
+          `is passed to. Render the value as it is, or keep the read in the each().\n\n${loc.frame}`,
+      )
     }
     visit(sf)
   }

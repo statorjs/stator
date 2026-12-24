@@ -156,6 +156,14 @@ describe('stator check: an island template is typechecked', () => {
     await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config))
   }
 
+  it('passes a read of its own machine with no fallback', async () => {
+    await app('1')
+    const file = join(root, 'templates/qty-badge.stator')
+    await writeFile(file, island('1').replace(', 1)}', ')}'))
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
+  })
+
   it('passes a client read whose selector takes no argument', async () => {
     await app('1')
     const file = join(root, 'templates/qty-badge.stator')
@@ -585,5 +593,77 @@ describe('stator check: events.schemas "require"', () => {
     assert.equal(await checkStack(root, { eventSchemas: 'warn' }), undefined)
     assert.equal(await checkStack(root, { eventSchemas: 'off' }), undefined)
     assert.doesNotMatch(stderr.mock.calls.map((c) => String(c.arguments[0])).join(''), /schema/)
+  })
+})
+
+describe('stator check: a read of a row outside its each()', () => {
+  const MACHINE =
+    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "export default defineMachine({\n  name: 'Rows',\n  lifecycle: 'session',\n" +
+    "  events: {} as { type: 'BUMP' },\n" +
+    "  context: { rows: [{ id: 1, seats: 2 }] },\n  initial: 'idle',\n" +
+    '  states: { idle: { on: { BUMP: (ctx) => { ctx.rows[0]!.seats += 1 } } } },\n' +
+    '  selectors: { rows: (ctx) => ctx.rows },\n})\n'
+  const HEAD =
+    "---\nimport Rows from '../machines/rows.ts'\nimport Row from '../templates/row.stator'\n" +
+    'const [rows] = Stator.machines([Rows])\n---\n'
+  const ROW = (body: string) =>
+    "---\nimport type Rows from '../machines/rows.ts'\nimport type { InstanceOf } from '@statorjs/stator/template'\n" +
+    'const { row, rows } = Stator.props<{ row: { id: number; seats: number }; rows: InstanceOf<typeof Rows> }>()\n' +
+    `---\n<li>${body}</li>\n`
+
+  const APP_TSCONFIG = JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      noEmit: true,
+      target: 'ES2022',
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      rootDirs: ['.', '.stator/types', '.stator/check'],
+      jsx: 'preserve',
+      types: [],
+    },
+    include: ['**/*.ts', '**/*.stator', '.stator/check/**/*.tsx'],
+  })
+
+  async function app(route: string, row: string): Promise<void> {
+    await scaffold(HEAD + route)
+    await writeFile(join(root, 'tsconfig.json'), APP_TSCONFIG)
+    await mkdir(join(root, 'machines'), { recursive: true })
+    await mkdir(join(root, 'templates'), { recursive: true })
+    await writeFile(join(root, 'machines/rows.ts'), MACHINE)
+    await writeFile(join(root, 'templates/row.stator'), row)
+  }
+  const errorsOf = async (): Promise<string> => {
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+  }
+  const LIST = (item: string) =>
+    `<ul>{each(read(rows, (r) => r.rows), (row) => (${item}), { key: (row) => row.id })}</ul>\n`
+
+  it('fails a row read inside the component the row is passed to, located', async () => {
+    await app(LIST('<Row row={row} rows={rows} />'), ROW('{read(row, (r) => r.seats)}'))
+    const out = await errorsOf()
+    assert.match(out, /templates\/row\.stator:6:\d+ - error: read\(\) is given 'row'/)
+    assert.match(out, /does not carry into a component/)
+  })
+
+  it('fails a read of a plain value in a page', async () => {
+    await app('<p>{read({ seats: 1 }, (r) => r.seats)}</p>\n', ROW('{row.seats}'))
+    assert.match(await errorsOf(), /routes\/index\.stator:6:\d+ - error: read\(\) is given/)
+  })
+
+  it('passes a row read in its each(), and a machine read in a component', async () => {
+    await app(
+      LIST('<li>{read(row, (r) => r.seats)}<Row row={row} rows={rows} /></li>'),
+      ROW('{row.seats} of {read(rows, (r) => r.rows.length)}'),
+    )
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
   })
 })

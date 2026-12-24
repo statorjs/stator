@@ -69,6 +69,7 @@ An item read is **owned by its row** — the row render supplies the item, and t
 - **Reading an *outer* each's item inside a nested each's row** — error. The inner row would evaluate the selector against the wrong item. Derive the field onto the inner item, or use a machine read.
 - **Inside a `class:list`/`style:list` spec** — error for now. The compound directive recomposes per machine, not per row.
 - **As a component's prop** — error. A component receives its props once, so the read would never be bound. Pass a machine read instead (an island takes it as a live attribute), or render the field inline in the row.
+- **Inside a component the row is passed to** — error, reported by `stator check`. `<Row row={row} />` hands the component a plain value, and a `read(row, …)` in the component's own template has no `each()` around it. Keep the live fields in the row's markup, or pass the component a machine read.
 
 The same ownership rule is why a machine read can't appear inside a `defer()` arm — see [Every read has an owner](/concepts/reactivity-and-reads/).
 
