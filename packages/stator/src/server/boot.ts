@@ -4,6 +4,7 @@ import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engi
 import type { StatorConfigData } from './context.ts'
 import type { ModuleLoader } from './discovery.ts'
 import type { Presence } from './presence.ts'
+import type { Sessions } from './sessions.ts'
 
 // A global-registry symbol so the brand survives two module instances of the
 // framework (an app's copy and a linked checkout's): `Symbol.for` resolves to the
@@ -34,6 +35,8 @@ export interface BootContext {
   /** Which sessions have a live page open right now, and on which route. The
    *  read a poll loop uses to work only for what someone is watching. */
   readonly presence: Presence
+  /** End a session by its id, from the server. */
+  readonly sessions: Sessions
 }
 
 /** Cleanup run on graceful shutdown — clear a poll interval, unsubscribe a

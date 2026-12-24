@@ -13,6 +13,7 @@ import { buildDispatchEvent, MAX_CASCADE_DEPTH, type MachineStore } from './mach
 import { serverReadsResolver } from './reads-helpers.ts'
 import { CLAIMS_KEY } from './session.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
+import { sessionExtended } from './sse.ts'
 import { armAfterTimers, cancelAfterTimers } from './timers.ts'
 
 const runtimeLog = scopedLogger('runtime')
@@ -358,6 +359,7 @@ export class SessionRuntime {
         snapshot,
         refreshTtl ? { ttlSeconds } : undefined,
       )
+      if (refreshTtl) sessionExtended(this.sessionId, ttlSeconds)
     }
   }
 

@@ -22,6 +22,7 @@ import { type Presence, presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { setSessionSameSite } from './session.ts'
+import { revokeSession, type Sessions } from './sessions.ts'
 import { drainAndClose } from './shutdown.ts'
 import { InMemoryStore, type Store } from './store.ts'
 import { persistencePosture } from './store-intent.ts'
@@ -202,6 +203,9 @@ export interface StatorApp {
   /** Which sessions have a live page open right now, and on which route: the
    *  same read `boot.ts` gets. */
   presence: Presence
+  /** End a session by its id, from the server: the same handle `boot.ts`
+   *  gets. */
+  sessions: Sessions
   /** Break-glass: the raw Hono app. The unsupported paved-road exit — for
    *  sub-app mounts / protocol upgrades the framework surface doesn't cover.
    *  Mutate before `listen`. */
@@ -244,6 +248,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     sessionTtlSeconds: resolved.sessionTtlSeconds,
     appStore: resolved.app,
   })
+  const sessions: Sessions = { revoke: (sessionId) => revokeSession(store, sessionId) }
   // Wire the effect scheduler BEFORE booting: a fresh app machine fires its
   // initial-state entry effect during boot, and that must have somewhere to go.
   wireAppEffects(store)
@@ -327,6 +332,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
             const teardown: BootTeardown | undefined = await runBoot(bootDef, {
               dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
               presence,
+              sessions,
               config: {
                 origin: resolved.origin,
                 trustedOrigins: resolved.trustedOrigins ?? [],
@@ -367,6 +373,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     store,
     dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
     presence,
+    sessions,
     hono: app,
   }
 }

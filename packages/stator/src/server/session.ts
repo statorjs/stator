@@ -242,11 +242,11 @@ export function getOrCreateSessionId(c: Context): {
 export async function rotateSessionNow(
   c: Context,
   store: { persistence: Pick<Store, 'deleteSession' | 'renameSession'> },
-  opts?: { clear?: boolean },
+  opts?: { clear?: boolean; to?: string },
 ): Promise<string> {
   const { sessionId } = getOrCreateSessionId(c)
   const clear = opts?.clear === true
-  const newSessionId = randomUUID()
+  const newSessionId = opts?.to ?? randomUUID()
   if (clear) {
     await store.persistence.deleteSession(sessionId)
   } else {

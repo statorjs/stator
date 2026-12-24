@@ -201,6 +201,12 @@ export type ApiRouteResult = Response | ApiRouteEnvelope
 /** Helpers available inside an API route handler. The framework provides
  *  these; user handlers ignore the ones they don't need. */
 export interface ApiRouteHelpers {
+  /** This request's session id, as it arrived. It is the session's
+   *  credential: use it in server code, to record a session against an
+   *  account or to revoke one later, and never render it, log it or send it
+   *  to the browser. After `rotateSession()` the session has a new id, which
+   *  that call returns. */
+  readonly sid: string
   /** Dispatch an event to a machine, addressed by the imported machine def
    *  (not a magic string). The target name is read from `machine.name`; the
    *  event is type-checked against that machine's declared event union.
@@ -221,8 +227,9 @@ export interface ApiRouteHelpers {
    *  old session's state is DELETED and the browser starts anonymous).
    *  Applied after the handler returns: state persists under the new id and
    *  the response carries the new cookie. Requires a store with
-   *  `renameSession` (all built-in stores have it). */
-  rotateSession: (opts?: { clear?: boolean }) => void
+   *  `renameSession` (all built-in stores have it). Returns the id the
+   *  session will have, so a login can record it against the account. */
+  rotateSession: (opts?: { clear?: boolean }) => string
   /** Read this session's app-defined claims (identity/data). `undefined` if none. */
   claims: <T = unknown>() => T | undefined
   /** Replace this session's claims — persisted at request end. */
@@ -233,6 +240,10 @@ export interface ApiRouteHelpers {
    *  anonymous. Sugar for `rotateSession({ clear: true })`; applied after the
    *  handler returns. */
   clearSession: () => void
+  /** End another session by its id: its stored state and claims are deleted
+   *  and its live pages are disconnected. Given this request's own session id
+   *  it is `clearSession`. See `Sessions.revoke`. */
+  revokeSession: (sessionId: string) => Promise<void>
   /** Read/write app-owned cookies (e.g. a login `returnTo`). Distinct from the
    *  framework-managed session cookie; writes take effect on this response. */
   readonly cookies: CookieJar

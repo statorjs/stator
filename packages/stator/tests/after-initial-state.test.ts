@@ -47,6 +47,16 @@ describe('an `after` timer on a fresh machine’s initial state', () => {
     assert.equal(statusOf(await (await get(app, '/session', cookie)).text()), 'elapsed')
   })
 
+  it('does not fire into a session that was revoked', async () => {
+    const app = await boot()
+    const sid = cookieOf(await get(app, '/session')).split('=')[1]!
+    await app.sessions.revoke(sid)
+
+    await pastTheDelay()
+    // The timer finds no session and writes nothing back.
+    assert.equal(await app.store.persistence.has(sid, 'SessionCountdownMachine'), false)
+  })
+
   it('fires while the page is being reloaded more often than the delay', async () => {
     const app = await boot()
     const cookie = cookieOf(await get(app, '/session'))

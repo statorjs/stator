@@ -39,6 +39,9 @@ export class CachedStore implements Store {
   private cache = new Map<string, CacheEntry>()
   private readonly maxEntries: number
   private readonly memoryTtlMs: number
+  /** Answered by the backing store, which owns expiry. Absent when the
+   *  backing store cannot say. */
+  readonly expiresAt?: (sid: string) => Promise<number | null>
 
   constructor(
     private readonly backing: Store,
@@ -46,6 +49,7 @@ export class CachedStore implements Store {
   ) {
     this.maxEntries = opts.maxEntries ?? 10_000
     this.memoryTtlMs = (opts.memoryTtlSeconds ?? 300) * 1000
+    if (backing.expiresAt) this.expiresAt = (sid) => backing.expiresAt!(sid)
   }
 
   private key(sid: string, name: string): string {
