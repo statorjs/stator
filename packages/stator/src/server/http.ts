@@ -40,6 +40,7 @@ import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
 import { isStatorQueryRoute, type RouteDefinition } from './routing.ts'
 import {
+  adoptUnsignedSession,
   CLAIMS_KEY,
   getOrCreateSessionId,
   getSessionState,
@@ -51,6 +52,17 @@ import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { enqueue, enqueueOrdered, fanOut, registerConnection, unregisterConnection } from './sse.ts'
 import { validateEvent } from './validate-event.ts'
+
+/** Whether the store holds anything for a session id: its claims, or the
+ *  snapshot of any session machine. One read per machine, made only for a
+ *  cookie that arrived unsigned while the app signs its session cookie. */
+async function sessionIsKnown(store: MachineStore, sid: string): Promise<boolean> {
+  if (await store.persistence.has(sid, CLAIMS_KEY)) return true
+  for (const def of store.allDefs()) {
+    if (def.lifecycle === 'session' && (await store.persistence.has(sid, def.name))) return true
+  }
+  return false
+}
 
 /** Every event type a machine's chart handles anywhere (any state's `on`, or
  *  machine-level `on`), computed once per definition. */
@@ -414,7 +426,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     // Stash the signing key so the cookie jar's signed methods can reach it.
     if (config.secret !== undefined) c.set('statorSecret', config.secret)
     sessionUse(c)
-    const resumed = resumeSession(c)
+    const resumed =
+      resumeSession(c) ??
+      (await adoptUnsignedSession(c, (sid) => sessionIsKnown(config.store, sid)))
     if (resumed) {
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
     }
