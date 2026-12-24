@@ -68,6 +68,7 @@ Everything below is a sketch. Names are proposals.
 export default defineMachine({
   name: 'OrgCustomers',
   lifecycle: 'shared',
+  key: OrgId,
   access: (claims, key) => claims?.orgId === key,
   events: events({
     SEATS: v.object({ id: CustomerId, by: v.picklist([1, -1]) }),
@@ -92,6 +93,7 @@ export default defineMachine({
 
 - **`lifecycle`** says what an instance's life is tied to. `'session'` is today's session machine: one instance per session, reached by its owner, gone when the session ends. `'shared'` is everything else, and it takes the place of `'app'`.
 - **`access`** is required on a shared machine. It is given the session's claims, or `undefined` for a visitor with none, and the key. A machine anyone may reach says so: `access: () => true`.
+- **`key`** is a schema, as an event's payload is. A key that does not fit it is refused before anything else runs, and a numeric id stays a number.
 - **A machine with one instance** has no key. It is named by its definition alone, as an app machine is today, and `access` is given no key.
 
 ### Naming an instance
@@ -106,7 +108,7 @@ const [customers] = Stator.machines([OrgCustomers.at(Stator.request.claims().org
 await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 ```
 
-The key may come from the claims, the URL or the database. `access` is what makes a key from the URL safe.
+The key may come from the claims, the URL or the database. `access` is what makes a key from the URL safe: a page at `/orgs/:org/customers` or `/docs/:id` names its instance from the URL, and `access` checks the session against that organisation or document. A machine with a key that anyone may reach is the unusual case, and the rule for it is under *Where an instance lives*.
 
 ### Who may reach an instance
 
@@ -142,12 +144,16 @@ The developer decides, per machine. These carry over from the keyed machines spe
 
 - **In memory** is the default.
 - **`persist`** saves the snapshot to the store after each commit.
-- **`load`** rebuilds an instance from the app's own storage when there is none in memory and no usable snapshot. An entry effect that fetches, as in the sketch above, is the other way to do it.
+- **`load`** rebuilds an instance from the app's own storage when there is none in memory and no usable snapshot. An entry effect that fetches, as in the sketch above, is the other way to do it. `load` may also answer that there is no such instance. Then nothing is held, a page that names it answers 404 and an event sent to it is refused.
 - **`idle`** releases an instance nobody has touched, and a `final` state completes one.
 
 An instance stays in memory until its `idle` limit, a `final` state or a restart. One with no `idle` limit stays for the life of the process, which is what a machine with one instance wants and what an app machine does today. A machine with a key and neither `idle` nor `final` gets a warning, since its instances would only ever be added.
 
-One decision of the earlier spec changes. It said a read must never create an instance, because a list page made 200 thousand of them. A shared list has to load when its first reader arrives. So a read may load an instance once `access` has said yes, and `access` is what stops a client walking keys. A cap on instances per machine stays as the backstop. One case is left exposed: a machine whose `access` is open and whose key comes from the URL lets anyone load an instance per key they can think of. `stator check` warns on that pair.
+One decision of the earlier spec changes. It said a read must never create an instance, because a list page made 200 thousand of them. A shared list has to load when its first reader arrives. So a read may load an instance once `access` has said yes, and `access` is what stops a client walking keys. A cap on instances per machine stays as the backstop.
+
+One case `access` cannot cover: a machine with a key whose `access` is open. Anyone could then bring an instance into being for every key they can think of. Such a machine must have a `load`, and it is a build error without one. `load` decides which keys exist, so an invented key costs one lookup and holds nothing, the same as a page for a record that is not there. The rule reads the definition alone and does not need to know where a key came from.
+
+It catches only `access` written as open. An `access` that ignores the key, such as one that asks only whether the visitor is signed in, has the same shape and nothing can tell. The cap is what bounds it, and the guide says that an `access` which does not narrow by key leaves that job to `load`.
 
 ### Boot
 
@@ -244,7 +250,6 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 - **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
 - **Whether an open connection keeps a session alive.** Today it does not, so a watched page expires after the idle limit. See *When a session ends or loses access*.
 - **The server's claim in a guard.** Its shape, and whether a route may pass a person's claims with it. A spike.
-- **The key's type.** A string always, or a schema so a numeric id stays a number.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
 - **Whether `access` is also asked for a `'session'` machine**, as a fixed rule the framework supplies, or the two only share an implementation.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
