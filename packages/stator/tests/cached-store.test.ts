@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { CachedStore } from '../src/server/cached-store.ts'
-import type { Store } from '../src/server/store.ts'
+import { InMemoryStore, type Store } from '../src/server/store.ts'
 
 /**
  * Spy backing store: same surface as InMemoryStore but counts calls so
@@ -96,6 +96,14 @@ describe('CachedStore', () => {
     spy.resetCounters()
     assert.deepStrictEqual(await cache.get('s2', 'M'), { z: 3 })
     assert.equal(spy.getCalls, 0)
+  })
+
+  it('answers expiresAt from the backing store, and has none when the backing has none', async () => {
+    const backing = new InMemoryStore()
+    const cached = new CachedStore(backing)
+    await cached.set('s1', 'M', {}, { ttlSeconds: 60 })
+    assert.equal(await cached.expiresAt?.('s1'), await backing.expiresAt('s1'))
+    assert.equal(new CachedStore(new SpyStore()).expiresAt, undefined)
   })
 
   it('evicts the oldest entry when maxEntries is exceeded', async () => {

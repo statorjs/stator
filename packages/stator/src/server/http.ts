@@ -50,7 +50,17 @@ import {
 } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
-import { enqueue, enqueueOrdered, fanOut, registerConnection, unregisterConnection } from './sse.ts'
+import {
+  closeIfSessionExpired,
+  closeSessionConnections,
+  enqueue,
+  enqueueOrdered,
+  fanOut,
+  registerConnection,
+  sessionDueAt,
+  sessionExtended,
+  unregisterConnection,
+} from './sse.ts'
 import { validateEvent } from './validate-event.ts'
 
 /** Whether the store holds anything for a session id: its claims, or the
@@ -432,6 +442,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (resumed) {
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
     }
+    const claimsBefore = JSON.stringify(resumed?.claims)
     await next()
     // Re-read: the session may have been established mid-request. Rotation
     // mutates `.sid` in place, so this persists to the current id.
@@ -440,6 +451,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       await config.store.persistence.set(session.sid, CLAIMS_KEY, session.claims, {
         ttlSeconds: config.store.sessionTtlSeconds,
       })
+      // A live connection renders with the claims it was opened with. When
+      // they change, its pages reconnect and are authorised afresh. A write
+      // of the same claims, as a middleware that refreshes them on every
+      // request makes, leaves the connections alone.
+      if (JSON.stringify(session.claims) !== claimsBefore) closeSessionConnections(session.sid)
+      sessionExtended(session.sid, config.store.sessionTtlSeconds)
     }
   })
 
@@ -726,6 +743,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         request,
         runtime,
         renderState,
+        sessionDueAt: await sessionDueAt(config.store.persistence, sessionId),
         send: async (data: string) => {
           await stream.writeSSE({ data })
         },
@@ -762,6 +780,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // is what reaps it when the app is otherwise idle and no dispatch would
         // ever notice.
         enqueue(conn, '{"ping":true}')
+        // The same tick notices a session that expired with no request to
+        // notice it.
+        void closeIfSessionExpired(conn, config.store.persistence)
       }, config.ssePingMs ?? 25_000)
 
       try {

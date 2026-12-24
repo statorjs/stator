@@ -6,6 +6,7 @@ import { recompute } from './recompute.ts'
 import { type RenderState, setCollectionBoundHook, sourceId } from './render-context.ts'
 import type { RouteDefinition, RouteRequest } from './routing.ts'
 import type { SessionRuntime } from './session-runtime.ts'
+import type { Store } from './store.ts'
 
 const sseLog = scopedLogger('sse')
 
@@ -53,6 +54,9 @@ export interface Connection {
    *  transport; absent in tests that register a bare connection. */
   close?: () => void
   closed: boolean
+  /** When this connection's session is due to expire, in epoch ms. Unset
+   *  while the session has nothing stored that could expire. */
+  sessionDueAt?: number
   /** Outbound writes waiting for the drain loop, oldest first. */
   queue: string[]
   /** Bytes waiting in `queue`. The item being written is not counted. */
@@ -142,10 +146,10 @@ export function broadcastEnvelope(payload: unknown): void {
 }
 
 /**
- * Hang up every live connection opened under `sessionId`. A rotated or
- * cleared session's connections would otherwise keep receiving its page's
- * updates under the old identity; each browser reconnects with its new cookie
- * and is authorised afresh.
+ * Hang up every live connection opened under `sessionId`. A session that was
+ * rotated, cleared or deleted, or whose claims changed, would otherwise keep
+ * receiving its page's updates under the identity it connected with. Each
+ * browser reconnects and is authorised afresh.
  */
 export function closeSessionConnections(sessionId: string): void {
   for (const conn of [...connections.values()]) {
@@ -153,6 +157,64 @@ export function closeSessionConnections(sessionId: string): void {
     unregisterConnection(conn.id)
     conn.close?.()
   }
+}
+
+/**
+ * The session's stored data was just given `ttlSeconds` more to live, so its
+ * live connections are due that much later.
+ */
+export function sessionExtended(sessionId: string, ttlSeconds: number): void {
+  const dueAt = Date.now() + ttlSeconds * 1000
+  for (const conn of connections.values()) {
+    if (conn.sessionId === sessionId) conn.sessionDueAt = dueAt
+  }
+}
+
+/** When the store says a session's data expires, as a connection holds it:
+ *  unset when nothing is stored or what is stored never expires. */
+export async function sessionDueAt(
+  store: Pick<Store, 'expiresAt'>,
+  sessionId: string,
+): Promise<number | undefined> {
+  const at = await store.expiresAt?.(sessionId)
+  return at == null || at === Number.POSITIVE_INFINITY ? undefined : at
+}
+
+/**
+ * Hang up a connection whose session has expired in the store. The connection
+ * renders with the claims and session state it was opened with, so without
+ * this it would go on receiving a signed-in page's updates after the session
+ * ended. The browser reconnects and is authorised afresh.
+ *
+ * The store is asked only once the due time has passed, so a session in use
+ * costs no reads. It is asked rather than trusted because another process may
+ * have extended the session. A store that cannot say is taken at the due time
+ * this process knows.
+ */
+export async function closeIfSessionExpired(
+  conn: Connection,
+  store: Pick<Store, 'expiresAt'>,
+): Promise<void> {
+  if (conn.closed || conn.sessionDueAt === undefined || Date.now() < conn.sessionDueAt) return
+  const dueAt = conn.sessionDueAt
+  let at: number | null = null
+  if (store.expiresAt) {
+    try {
+      at = await store.expiresAt(conn.sessionId)
+    } catch {
+      // The store could not answer. The next tick asks again.
+      return
+    }
+  }
+  // Extended while the store was being asked.
+  if (conn.closed || conn.sessionDueAt !== dueAt) return
+  if (at !== null) {
+    conn.sessionDueAt = at === Number.POSITIVE_INFINITY ? undefined : at
+    return
+  }
+  sseLog.debug({ id: conn.id, sid: logSid(conn.sessionId) }, 'session expired: closing connection')
+  unregisterConnection(conn.id)
+  conn.close?.()
 }
 
 export function unregisterConnection(id: string): void {

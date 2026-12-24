@@ -40,6 +40,13 @@ describe('RedisStore (session)', { skip: !REDIS_URL }, () => {
     assert.ok((await store.raw.ttl(`${prefix}:s1`)) > 120)
   })
 
+  it('reports when the session expires', async () => {
+    assert.equal(await store.expiresAt('nobody'), null)
+    await store.set('s1', 'CartMachine', { value: ['idle'], context: {} }, { ttlSeconds: 120 })
+    const at = await store.expiresAt('s1')
+    assert.ok(at !== null && at > Date.now() + 60_000 && at <= Date.now() + 120_000)
+  })
+
   it('treats corrupted entries as missing instead of crashing', async () => {
     await store.raw.hset(`${prefix}:s1`, 'BrokenMachine', '{not json')
     assert.equal(await store.get('s1', 'BrokenMachine'), null)
