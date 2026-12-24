@@ -204,6 +204,27 @@ describe('revoking a session from outside it', () => {
     assert.equal(await memberMarkup(admin), true)
   })
 
+  it('a handler reads its session id, and rotateSession() answers the new one', async () => {
+    await start(3600)
+    const before = await signIn('anon')
+    const res = await req('/login', {
+      method: 'POST',
+      headers: { ...form, Cookie: before },
+      body: '',
+    })
+    const ids = (await res.json()) as { sid: string; next: string; again: string }
+    const after = cookieOf(res)!
+
+    assert.equal(ids.sid, sidOf(before))
+    assert.equal(ids.next, sidOf(after))
+    assert.equal(ids.again, ids.next, 'asking twice handed out a second id')
+    assert.equal(await memberMarkup(after), true)
+
+    // The id a login recorded is the one that revokes the session later.
+    await app!.sessions.revoke(ids.next)
+    assert.equal(await memberMarkup(after), false)
+  })
+
   it('a route given its own session id clears it and replaces the cookie', async () => {
     await start(3600)
     const cookie = await signIn()

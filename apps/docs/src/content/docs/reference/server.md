@@ -314,7 +314,8 @@ Ends a session by its id, from the server. `boot.ts` receives it on its context 
 Everything stored for the session is deleted, its machines' state and its claims, and its live pages are disconnected. The browser keeps its cookie, which now names a session with nothing behind it, so its next request is an anonymous visitor's.
 
 - It is for ending a session from outside it: a "sign out everywhere" button, an account that was disabled, a credential that leaked. A session ends itself with `clearSession()`, which also gives the browser a new cookie. `revokeSession` given the request's own session id does exactly that.
-- Stator keeps no list of whose session is whose. Record the session id against the account when it signs in, from `stator(c).sid` in a middleware, and revoke from that record.
+- Stator keeps no list of whose session is whose. Record the session id against the account when it signs in, and revoke from that record. A command route has the id as `sid`, and `rotateSession()` returns the id the session moves to, which is the one to record at a login. A middleware has it as `stator(c).sid`.
+- A session id is the session's credential. Keep it in server code and your own storage, and never render it, log it or send it to the browser.
 - A request already being handled for the session finishes with the claims it started with. A timer or an effect of its machines that settles afterwards is dropped.
 - It closes this process's connections only, like fan-out.
 
