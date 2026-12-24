@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { type CookieJar, cookieJar } from './cookies.ts'
 import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } from './session.ts'
+import { revokeSession } from './sessions.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -50,6 +51,10 @@ export interface StatorContext {
   /** Destroy this session *now* — its state is deleted and the browser starts
    *  anonymous. Sugar for `rotateSession({ clear: true })`. */
   clearSession(): Promise<void>
+  /** End another session by its id: its stored state and claims are deleted
+   *  and its live pages are disconnected. Given this request's own id it is
+   *  `clearSession`. See `Sessions.revoke`. */
+  revokeSession(sessionId: string): Promise<void>
   /** Read/write app-owned cookies (e.g. a login `returnTo`). Distinct from the
    *  framework-managed session cookie. */
   readonly cookies: CookieJar
@@ -102,6 +107,12 @@ export function stator(c: Context): StatorContext {
       const store = c.get('statorStore')
       if (!store) return
       await rotateSessionNow(c, store, { clear: true })
+    },
+    async revokeSession(sessionId: string): Promise<void> {
+      const store = c.get('statorStore')
+      if (!store) return
+      if (sessionId === getSessionState(c)?.sid) await rotateSessionNow(c, store, { clear: true })
+      else await revokeSession(store, sessionId)
     },
     cookies: cookieJar(c),
   }

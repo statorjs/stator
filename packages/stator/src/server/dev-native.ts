@@ -46,6 +46,7 @@ import { resolveAppConfig } from './resolve-config.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { isStatorQueryRoute } from './routing.ts'
+import { revokeSession, type Sessions } from './sessions.ts'
 import { drainAndClose } from './shutdown.ts'
 import { broadcastEnvelope } from './sse.ts'
 import { InMemoryStore } from './store.ts'
@@ -78,6 +79,7 @@ export interface NativeDevApp {
     machine: D,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
+  readonly sessions: Sessions
   listen: (port: number) => Promise<{ port: number }>
   close: () => Promise<void>
 }
@@ -644,6 +646,8 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
       return app
     },
     dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+    // Reads `store` at call time: a machine edit rebuilds it.
+    sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
     listen(port: number): Promise<{ port: number }> {
       const listener = getRequestListener(handle)
       const server = createHttpServer(listener)
@@ -666,6 +670,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
               const teardown: BootTeardown | undefined = await runBoot(bootDef, {
                 dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
                 presence,
+                sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
                 config: {
                   origin: resolved.origin,
                   trustedOrigins: resolved.trustedOrigins ?? [],

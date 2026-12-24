@@ -233,6 +233,10 @@ export interface ApiRouteHelpers {
    *  anonymous. Sugar for `rotateSession({ clear: true })`; applied after the
    *  handler returns. */
   clearSession: () => void
+  /** End another session by its id: its stored state and claims are deleted
+   *  and its live pages are disconnected. Given this request's own session id
+   *  it is `clearSession`. See `Sessions.revoke`. */
+  revokeSession: (sessionId: string) => Promise<void>
   /** Read/write app-owned cookies (e.g. a login `returnTo`). Distinct from the
    *  framework-managed session cookie; writes take effect on this response. */
   readonly cookies: CookieJar

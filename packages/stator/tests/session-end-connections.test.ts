@@ -159,6 +159,67 @@ describe('a live connection whose session ends', () => {
   })
 })
 
+describe('revoking a session from outside it', () => {
+  const sidOf = (cookie: string) => cookie.split('=')[1]!
+  const memberMarkup = async (cookie: string) =>
+    (await (await req('/member', { headers: { Cookie: cookie } })).text()).includes('id="member"')
+
+  it('app.sessions.revoke ends the session and closes its live pages', async () => {
+    await start(3600)
+    const cookie = await signIn()
+    const other = await signIn('u2')
+    const conn = await connect('/member', cookie)
+    const bystander = await connect('/member', other)
+    assert.equal(await memberMarkup(cookie), true)
+
+    await app!.sessions.revoke(sidOf(cookie))
+
+    assert.ok(await until(() => conn.closed, 500))
+    assert.equal(await memberMarkup(cookie), false)
+    assert.equal(await app!.store.persistence.expiresAt?.(sidOf(cookie)), null)
+    // Another session is untouched.
+    assert.equal(bystander.closed, false)
+    assert.equal(await memberMarkup(other), true)
+  })
+
+  it('answers quietly for an id nothing is stored for', async () => {
+    await start(3600)
+    await app!.sessions.revoke(crypto.randomUUID())
+  })
+
+  it('a route revokes another session', async () => {
+    await start(3600)
+    const admin = await signIn('admin')
+    const target = await signIn('u2')
+    const conn = await connect('/member', target)
+
+    const res = await req(`/revoke?sid=${sidOf(target)}`, {
+      method: 'POST',
+      headers: { ...form, Cookie: admin },
+      body: '',
+    })
+    assert.equal(res.status, 200)
+    assert.ok(await until(() => conn.closed, 500))
+    assert.equal(await memberMarkup(target), false)
+    assert.equal(await memberMarkup(admin), true)
+  })
+
+  it('a route given its own session id clears it and replaces the cookie', async () => {
+    await start(3600)
+    const cookie = await signIn()
+    const res = await req(`/revoke?sid=${sidOf(cookie)}`, {
+      method: 'POST',
+      headers: { ...form, Cookie: cookie },
+      body: '',
+    })
+    assert.equal(res.status, 200)
+    const next = cookieOf(res)
+    assert.ok(next && next !== cookie, 'no new cookie was set')
+    assert.equal(await memberMarkup(cookie), false)
+    assert.equal(await memberMarkup(next), false)
+  })
+})
+
 describe('InMemoryStore.expiresAt', () => {
   it('answers null for a session it holds nothing for', async () => {
     assert.equal(await new InMemoryStore().expiresAt('nobody'), null)

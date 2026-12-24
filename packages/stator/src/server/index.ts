@@ -73,6 +73,7 @@ export type {
 export { defineApiRoute, defineDataRoute, defineRoute } from './routing.ts'
 export type { SecurityHeadersOptions } from './security-headers.ts'
 export { securityHeaders } from './security-headers.ts'
+export type { Sessions } from './sessions.ts'
 export { activeConnectionCount } from './sse.ts'
 export type { Store } from './store.ts'
 export { InMemoryStore } from './store.ts'

@@ -22,6 +22,7 @@ import type {
 import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
+import { revokeSession } from './sessions.ts'
 import { fanOut } from './sse.ts'
 import { issuesWithAbsentFields, schemaRefusal, validateEvent } from './validate-event.ts'
 
@@ -104,6 +105,12 @@ export async function runApiRoute(
         },
         clearSession: () => {
           rotation = { clear: true }
+        },
+        revokeSession: async (target) => {
+          // This handler holds its own session's lock, and its own session
+          // ends by the deferred clear, which also replaces the cookie.
+          if (target === sessionId) rotation = { clear: true }
+          else await revokeSession(store, target)
         },
         claims: <T = unknown>() => readClaims<T>(c),
         setClaims: (claims) => {

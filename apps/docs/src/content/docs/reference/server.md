@@ -301,6 +301,23 @@ Which sessions have a live page open right now. `boot.ts` receives it on its con
 
 See [Startup & background work](/recipes/startup-and-background-work/#work-only-for-what-someone-is-watching) for the poll that uses it.
 
+## sessions
+
+```ts
+interface Sessions {
+  revoke(sessionId: string): Promise<void>
+}
+```
+
+Ends a session by its id, from the server. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.sessions`. A command route and a middleware reach the same thing as `revokeSession(sessionId)`, on the handler's helpers and on `stator(c)`.
+
+Everything stored for the session is deleted, its machines' state and its claims, and its live pages are disconnected. The browser keeps its cookie, which now names a session with nothing behind it, so its next request is an anonymous visitor's.
+
+- It is for ending a session from outside it: a "sign out everywhere" button, an account that was disabled, a credential that leaked. A session ends itself with `clearSession()`, which also gives the browser a new cookie. `revokeSession` given the request's own session id does exactly that.
+- Stator keeps no list of whose session is whose. Record the session id against the account when it signs in, from `stator(c).sid` in a middleware, and revoke from that record.
+- A request already being handled for the session finishes with the claims it started with. A timer or an effect of its machines that settles afterwards is dropped.
+- It closes this process's connections only, like fan-out.
+
 ## Runtime subpath
 
 `@statorjs/stator/server/runtime` carries the plumbing the framework itself runs on — exported because compiled `.stator` output, the dev server and the build import it across the package boundary, not because your app should need it. It is the **Toolchain** tier of the [stability policy](/reference/overview/#stability-policy): these may change in a minor, and the import path says so. Since 3.0 they are reachable only here; `/server` carries the Stable surface alone.
