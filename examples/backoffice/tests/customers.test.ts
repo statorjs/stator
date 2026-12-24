@@ -59,6 +59,13 @@ describe('the customers table', () => {
       { ok: false, reason: 'email-taken' },
     )
 
+    assert.ok((await customers.setActive(made.id, false)).ok)
+    assert.equal((await customers.getCustomer(made.id))?.active, false)
+    assert.ok((await customers.adjustSeats(made.id, 1, 10)).ok)
+    assert.equal((await customers.getCustomer(made.id))?.seats, 10)
+    assert.ok((await customers.adjustSeats(made.id, 1, 10)).ok)
+    assert.equal((await customers.getCustomer(made.id))?.seats, 10, 'seats stop at the most a customer may hold')
+
     assert.ok((await customers.deleteCustomer(made.id)).ok)
     assert.deepStrictEqual(await customers.deleteCustomer(made.id), { ok: false, reason: 'gone' })
     assert.deepStrictEqual(await customers.updateCustomer(made.id, fields), { ok: false, reason: 'gone' })

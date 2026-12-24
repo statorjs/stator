@@ -22,6 +22,7 @@ To use a Postgres server instead, change `lib/db.ts` and nothing else. The [`pos
 - `lib/db.ts` opens the database and exports `sql`. `lib/customers.ts` and `lib/staff.ts` hold every query against their table, so pages and machines never write SQL.
 - `machines/staff.ts` is who the session is. `machines/editor.ts` says whether this person may write and remembers the last write for the list page.
 - `routes/index.stator` is the list. The search, the order and the page are all in the URL, and the query runs in a `defer`.
+- `templates/customer-row.stator` is one row of the list, with its actions. They post to `routes/customers/seats.ts` and `active.ts`.
 - `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around `templates/customer-form.stator`. The form posts to `routes/customers/create.ts`, `update.ts` and `delete.ts`.
 - `middleware.ts` sends anyone who is not signed in to `/login`.
 
@@ -35,6 +36,16 @@ The customer form posts to a command route and carries `data-stator-enhance`, so
 
 The form pages hold no live connection and run no script of their own. With JavaScript off a save still works, since the form is a plain post that is answered with a redirect. A refusal is not shown in that case.
 
+## Actions on a row
+
+An admin can add or remove a seat, and pause or resume a customer, from the list. Each action is a small form in the row, posted to its own route with `data-stator-enhance`. The route takes the same three steps as a save and then answers `reload`, so the page is loaded again with the same search, order and page number.
+
+- The form that was sent carries `data-stator-pending` until its answer arrives, so a row shows its own wait and the rest of the table stays in use.
+- A refusal is shown in the row. Pausing a customer someone else has just deleted says so there.
+- The seat buttons are two submit buttons in one form. A submit button sends its own name and value, so the route reads which was pressed from the `by` field.
+
+The row is a component that takes a customer as a prop. It reads no machine, because nothing about a row outlives the request that changed it.
+
 ## Where data lives
 
 No customer is ever held in a machine. The list page queries for the rows it shows on each request, and the edit page reads its one row to fill the form. The machines hold only what belongs to the session: who signed in, and what the last write was.
@@ -43,7 +54,7 @@ Nothing here is a keyed collection either. A collection is for records every vis
 
 ## What this example is and is not
 
-It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the list, which has no actions on its rows yet.
+It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the list: an action loads the whole page again to change one cell.
 
 For a real deployment you would add rate limiting on sign-in, a way to manage staff accounts, and a database with backups.
 
