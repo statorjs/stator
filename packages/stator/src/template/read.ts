@@ -119,10 +119,13 @@ export function read(
   }
   const def = defForProxy(instance as unknown as object)
   if (!def) {
-    // The item-read overload exists only for typing — the compiler rewrites
-    // read(item, …) to itemBind before runtime, so a non-machine here is a bug.
+    // The row signature exists only for typing. The compiler rewrites a read
+    // of an each() callback's row to itemBind, so any other value that gets
+    // here was never a row the compiler could see.
     throw new Error(
-      'stator: read() must be called with a machine instance produced by the framework',
+      'stator: read() was given a value that is not a machine, an entry or a collection. ' +
+        'A row is read live only inside its own each(list, (row) => …) callback, and that ' +
+        'does not carry into a component the row is passed to. `stator check` reports the line.',
     )
   }
   const slotId = allocSlotId(state)
