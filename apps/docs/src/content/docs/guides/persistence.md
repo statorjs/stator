@@ -9,7 +9,7 @@ Session-lifecycle state is persisted to a **store** between requests. Swapping s
 
 ## The Store interface
 
-Any store implements four required methods over opaque JSON snapshots, plus one optional method that session rotation depends on:
+Any store implements four required methods over opaque JSON snapshots, plus two optional methods:
 
 ```ts
 interface Store {
@@ -18,12 +18,15 @@ interface Store {
   has(sessionId: string, machineName: string): Promise<boolean>
   deleteSession(sessionId: string): Promise<void>
   renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
+  expiresAt?(sessionId: string): Promise<number | null>
 }
 ```
 
 TTL is **per session**, not per machine — a whole session expires together, so a cart never loses individual lines mid-checkout.
 
 `renameSession` moves every snapshot from one session id to another. It's optional for a custom adapter, but [`rotateSession`](/recipes/authentication/) — the login/logout session-fixation defense — **fails loudly without it**, so a custom store that will ever sit under authentication should implement it. The built-in stores all do.
+
+`expiresAt` answers when a session's data expires, in epoch milliseconds: `Infinity` for data held with no expiry and `null` when the store holds nothing for the session. A live page's connection reads it to close when its session expires. Without it the connection still closes on time when this process made every write that extended the session. The built-in stores all implement it.
 
 ## In-memory (default)
 

@@ -445,27 +445,19 @@ describe('sign-in in another tab, with rotateSession()', () => {
 })
 
 describe('sign-in in another tab, claims only (no rotation)', () => {
-  it("plain conditional on claims (live): fan-out is right, the tab's own event reloads it", async () => {
+  it("plain conditional on claims (live): the connection is closed, the tab's own event reloads it", async () => {
     const r = await ownEventAfter('/shift', { change: '/login-norotate', live: true })
-    assert.equal(r.connectionStayedUp, true)
+    // The connection was opened as an anonymous visitor. It is hung up when
+    // the claims change, so nothing is fanned out to it under the old ones.
+    assert.equal(r.connectionStayedUp, false)
     assert.equal(r.cookieChanged, false)
-    // Fan-out diffs against the connect-time (anonymous) layout the page holds.
-    assert.deepEqual(r.fanOut, [
-      { target: { kind: 'element', id: 'e0' }, op: 'attr', name: 'title', value: 'total:8' },
-      { target: { kind: 'slot', id: 's1' }, op: 'text', value: '8' },
-    ])
+    assert.equal(r.fanOut, null)
     // The event commits, and its response is the reload alone.
     assert.deepEqual(r.own, {
       patches: [],
       directives: [{ type: 'reload', reason: 'layout', layout: r.fresh.layout }],
       committed: true,
-      // The answer stands in for the live connection's own message, so it
-      // carries that message's place.
-      stream: r.own.stream,
-      seq: r.own.seq,
     })
-    assert.equal(typeof r.own.stream, 'string')
-    assert.equal(typeof r.own.seq, 'number')
     assert.equal(r.channelReloads, 0)
     assert.equal(r.dom, r.beforeOwnEvent)
     assert.deepEqual(r.warnings, [])
@@ -510,24 +502,21 @@ describe('sign-out in another tab', () => {
     assert.match(r.freshBody, /id="anon"/)
   })
 
-  it("clearClaims() without rotation (plain conditional): the tab's own event reloads it", async () => {
+  it("clearClaims() without rotation (plain conditional): the connection is closed, the tab's own event reloads it", async () => {
     const r = await ownEventAfter('/shift', {
       before: '/login',
       change: '/logout-norotate',
       live: true,
     })
-    assert.equal(r.connectionStayedUp, true)
+    // Hung up with the claims it was opened under, so the signed-in markup
+    // takes no further update.
+    assert.equal(r.connectionStayedUp, false)
+    assert.equal(r.fanOut, null)
     assert.deepEqual(r.own, {
       patches: [],
       directives: [{ type: 'reload', reason: 'layout', layout: r.fresh.layout }],
       committed: true,
-      // The answer stands in for the live connection's own message, so it
-      // carries that message's place.
-      stream: r.own.stream,
-      seq: r.own.seq,
     })
-    assert.equal(typeof r.own.stream, 'string')
-    assert.equal(typeof r.own.seq, 'number')
     assert.equal(r.dom, r.beforeOwnEvent)
   })
 

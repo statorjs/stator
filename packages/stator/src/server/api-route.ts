@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Context } from 'hono'
 import { setCookie } from 'hono/cookie'
 import type { RefusalOf, SendResult } from '../engine/index.ts'
@@ -22,6 +23,7 @@ import type {
 import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
+import { revokeSession } from './sessions.ts'
 import { fanOut } from './sse.ts'
 import { issuesWithAbsentFields, schemaRefusal, validateEvent } from './validate-event.ts'
 
@@ -50,7 +52,7 @@ export async function runApiRoute(
   params?: Record<string, string>,
 ): Promise<Response> {
   const { sessionId } = getOrCreateSessionId(c)
-  let rotation: { clear: boolean } | null = null
+  let rotation: { clear: boolean; to: string } | null = null
   let request: RouteRequest = params
     ? { ...buildRouteRequest(c, discovered.paramNames), params }
     : buildRouteRequest(c, discovered.paramNames)
@@ -73,6 +75,7 @@ export async function runApiRoute(
       const touched = new Set<string>()
 
       const helpers: ApiRouteHelpers = {
+        sid: sessionId,
         dispatch: async (machine, event) => {
           // API routes have no render target to diff against, so dispatches
           // here don't produce patches. (Patches from API-route dispatches
@@ -100,10 +103,19 @@ export async function runApiRoute(
           ) as SendResult<RefusalOf<typeof machine>>
         },
         rotateSession: (opts) => {
-          rotation = { clear: opts?.clear === true }
+          // The id is chosen here so the handler can record it. Asking twice
+          // keeps the one already handed out.
+          rotation = { clear: opts?.clear === true, to: rotation?.to ?? randomUUID() }
+          return rotation.to
         },
         clearSession: () => {
-          rotation = { clear: true }
+          rotation = { clear: true, to: rotation?.to ?? randomUUID() }
+        },
+        revokeSession: async (target) => {
+          // This handler holds its own session's lock, and its own session
+          // ends by the deferred clear, which also replaces the cookie.
+          if (target === sessionId) rotation = { clear: true, to: rotation?.to ?? randomUUID() }
+          else await revokeSession(store, target)
         },
         claims: <T = unknown>() => readClaims<T>(c),
         setClaims: (claims) => {

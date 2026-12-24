@@ -10,6 +10,7 @@ import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { RESERVED_KEY_PREFIX } from './session.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
+import { closeSessionConnections } from './sse.ts'
 import type { Store } from './store.ts'
 import { APP_SCOPE, armAfterTimers, cancelAfterTimers } from './timers.ts'
 
@@ -544,5 +545,6 @@ export class MachineStore {
 
   async disposeSession(sessionId: string): Promise<void> {
     await this.persistence.deleteSession(sessionId)
+    closeSessionConnections(sessionId)
   }
 }

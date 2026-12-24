@@ -83,6 +83,13 @@ export class RedisStore implements Store {
     await this.client.del(this.key(sid))
   }
 
+  async expiresAt(sid: string): Promise<number | null> {
+    // PTTL answers -2 for a missing key and -1 for one with no expiry.
+    const ms = await this.client.pttl(this.key(sid))
+    if (ms === -2) return null
+    return ms === -1 ? Number.POSITIVE_INFINITY : Date.now() + ms
+  }
+
   async renameSession(oldSid: string, newSid: string): Promise<void> {
     // RENAME is atomic and carries the hash's TTL; it throws when the source
     // is missing (an empty session has nothing to move — fine).

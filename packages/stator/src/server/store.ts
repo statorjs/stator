@@ -33,6 +33,12 @@ export interface Store {
    *  session rotation on privilege change). Optional for custom adapters;
    *  rotation fails loudly when the configured store lacks it. */
   renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
+  /** When a session's data expires, in epoch ms: `Infinity` when it is held
+   *  with no expiry, null when the store holds nothing for the session.
+   *  Optional for custom adapters. A live connection reads it to learn when
+   *  its session is due to end; without it the connection knows only about
+   *  the extensions this process made. */
+  expiresAt?(sessionId: string): Promise<number | null>
 }
 
 /** How often a write looks for expired sessions nobody came back to. */
@@ -116,6 +122,15 @@ export class InMemoryStore implements Store {
 
   async deleteSession(sid: string): Promise<void> {
     this.dropSession(sid)
+  }
+
+  async expiresAt(sid: string): Promise<number | null> {
+    if (this.isExpired(sid)) {
+      this.dropSession(sid)
+      return null
+    }
+    if (!this.data.has(sid)) return null
+    return this.expiryAt.get(sid) ?? Number.POSITIVE_INFINITY
   }
 
   async renameSession(oldSid: string, newSid: string): Promise<void> {

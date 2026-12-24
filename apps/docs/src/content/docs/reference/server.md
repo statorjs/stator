@@ -192,10 +192,11 @@ interface Store {
   has(sessionId: string, machineName: string): Promise<boolean>
   deleteSession(sessionId: string): Promise<void>
   renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
+  expiresAt?(sessionId: string): Promise<number | null>
 }
 ```
 
-The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. `renameSession` is optional on custom adapters, but `rotateSession` throws without it (and `CachedStore` requires it on its backing store to expose it). Implementations:
+The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. `renameSession` is optional on custom adapters, but `rotateSession` throws without it (and `CachedStore` requires it on its backing store to expose it). `expiresAt` is optional too: it answers when a session's data expires in epoch milliseconds, `Infinity` for no expiry and `null` for a session the store holds nothing for, and a live connection reads it to close when its session expires. Implementations:
 
 - **`InMemoryStore`** — the default. Lazy expiry, gone on restart. Fine for dev.
 - **`RedisStore`** — one Redis hash per session, machine names as fields; `HSET` + `EXPIRE` pipelined so the session TTL refreshes atomically. Takes a `redis://`/`rediss://` URL or ioredis options. Exposes `close()` and the raw client.
@@ -299,6 +300,24 @@ Which sessions have a live page open right now. `boot.ts` receives it on its con
 - It reads this process's connections only, like fan-out.
 
 See [Startup & background work](/recipes/startup-and-background-work/#work-only-for-what-someone-is-watching) for the poll that uses it.
+
+## sessions
+
+```ts
+interface Sessions {
+  revoke(sessionId: string): Promise<void>
+}
+```
+
+Ends a session by its id, from the server. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.sessions`. A command route and a middleware reach the same thing as `revokeSession(sessionId)`, on the handler's helpers and on `stator(c)`.
+
+Everything stored for the session is deleted, its machines' state and its claims, and its live pages are disconnected. The browser keeps its cookie, which now names a session with nothing behind it, so its next request is an anonymous visitor's.
+
+- It is for ending a session from outside it: a "sign out everywhere" button, an account that was disabled, a credential that leaked. A session ends itself with `clearSession()`, which also gives the browser a new cookie. `revokeSession` given the request's own session id does exactly that.
+- Stator keeps no list of whose session is whose. Record the session id against the account when it signs in, and revoke from that record. A command route has the id as `sid`, and `rotateSession()` returns the id the session moves to, which is the one to record at a login. A middleware has it as `stator(c).sid`.
+- A session id is the session's credential. Keep it in server code and your own storage, and never render it, log it or send it to the browser.
+- A request already being handled for the session finishes with the claims it started with. A timer or an effect of its machines that settles afterwards is dropped.
+- It closes this process's connections only, like fan-out.
 
 ## Runtime subpath
 
