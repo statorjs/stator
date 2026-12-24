@@ -117,6 +117,7 @@ For most schemas the two are the same type.
 ```ts
 interface GuardHelpers extends ActionHelpers {
   refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false
+  claims<T = unknown>(): T | undefined   // the session's claims, as they stand at this send
 }
 
 interface Refusal {
@@ -149,6 +150,20 @@ REGISTER: {
 }
 ```
 
+### Reading the session's claims in a guard
+
+A guard on a session machine reads the claims of its session with `claims<T>()` from its helpers. They are the claims [`stator(c).claims<T>()`](/guides/middleware/) reads, so a check on who is signed in needs no copy of the role held in a machine:
+
+```ts
+ARCHIVE: {
+  when: (_ctx, _ev, { claims, refuse }) =>
+    claims<Staff>()?.role === 'admin' || refuse('forbidden'),
+  do: (ctx) => { /* … */ },
+}
+```
+
+The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for an app machine and for a machine in an island, which belong to no session. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
+
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 
 **A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
@@ -178,6 +193,7 @@ function createActor(def: MachineDef, opts?: CreateActorOptions): Actor
 interface CreateActorOptions {
   snapshot?: Snapshot           // restore from persisted state or a client seed
   resolveHelpers?: () => { peers } | { reads }  // host-provided peers resolver; either key
+  claims?: () => unknown        // what a guard's claims() returns; the server wires the session's
   onEffect?: (invocation: EffectInvocation) => void  // host effect scheduler
 }
 

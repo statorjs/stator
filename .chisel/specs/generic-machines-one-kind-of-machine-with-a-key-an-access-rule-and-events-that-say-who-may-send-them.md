@@ -81,7 +81,7 @@ export default defineMachine({
     ready: {
       on: {
         SEATS: {
-          when: (ctx, ev, { claims, refuse }) => claims?.role === 'admin' || refuse('forbidden'),
+          when: (ctx, ev, { claims, refuse }) => claims<Staff>()?.role === 'admin' || refuse('forbidden'),
           do: adjust,
           effect: (_ctx, ev, meta) => writeSeats(meta.key, ev),
         },

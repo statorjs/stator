@@ -1,5 +1,5 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-import StaffMachine from './staff.ts'
+import type { StaffClaims } from './staff.ts'
 
 type Did = 'created' | 'updated' | 'deleted'
 
@@ -13,7 +13,7 @@ const NOT_ALLOWED = 'Your account can view customers but not change them.'
  * database: whether this person may make one, and what the last one was.
  *
  * A route that writes a customer asks first, with `CHANGE`. The guard answers
- * from what the session already knows, the person's role, and a refusal goes
+ * from the session's claims, which hold the person's role, and a refusal goes
  * back to the form as it stands. The route then awaits the database itself,
  * so anything only the database can find, such as an email that is already
  * taken, is in the same answer. When the write has worked the route records
@@ -33,15 +33,15 @@ export default defineMachine({
     CLEAR: null,
   }),
   refusals: {} as 'forbidden',
-  peers: [StaffMachine],
   context: { saved: null as Saved | null },
   initial: 'ready',
   states: {
     ready: {
       on: {
         CHANGE: {
-          when: (_ctx, _ev, { peers, refuse }) =>
-            peers.StaffMachine.canEdit || refuse('forbidden', { message: NOT_ALLOWED }),
+          when: (_ctx, _ev, { claims, refuse }) =>
+            claims<StaffClaims>()?.role === 'admin' ||
+            refuse('forbidden', { message: NOT_ALLOWED }),
         },
         WROTE: (ctx, { did, id, name }) => {
           ctx.saved = { did, id, name }

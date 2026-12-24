@@ -51,6 +51,13 @@ export function getSessionState(c: Context): SessionState | undefined {
   return c.get('statorSession')
 }
 
+/** The request's claims as they stand now, for a session runtime's guards:
+ *  what was stored when the request arrived, or what the request has set
+ *  since. Reading them here does not count as the page reading its claims. */
+export function claimsNow(c: Context): () => unknown {
+  return () => getSessionState(c)?.claims
+}
+
 /** The request's session-use flags (created on first access). */
 export function sessionUse(c: Context): SessionUse {
   let use = c.get('statorSessionUse')

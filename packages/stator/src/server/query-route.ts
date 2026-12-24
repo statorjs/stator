@@ -18,7 +18,7 @@ import type {
   QueryRouteResult,
   RouteContext,
 } from './routing.ts'
-import { getOrCreateSessionId, peekSessionId } from './session.ts'
+import { claimsNow, getOrCreateSessionId, peekSessionId } from './session.ts'
 import { SessionRuntime } from './session-runtime.ts'
 
 const queryLog = scopedLogger('query')
@@ -90,7 +90,7 @@ export async function runQueryRoute(
     ? { ...buildRouteRequest(c, discovered.paramNames), params }
     : buildRouteRequest(c, discovered.paramNames)
 
-  const runtime = new SessionRuntime(sessionId, store)
+  const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
     // A fresh machine whose hydrate fired a load entry effect or armed a timer
     // is saved here, so the next request restores it. The common query is a

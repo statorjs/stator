@@ -78,6 +78,11 @@ export interface CreateActorOptions<C> {
    *  same map to the machine under both keys, so a stub written with either
    *  name works with a machine that uses the other. */
   resolveHelpers?: () => ResolvedHelpers
+  /** Host-provided source of the claims a guard reads with `helpers.claims()`.
+   *  The server wires it to the session the actor belongs to. Left out, a
+   *  guard reads `undefined`. A test passes its own: `claims: () => ({ role:
+   *  'admin' })`. */
+  claims?: () => unknown
   /** Host-provided effect scheduler. When set, the actor hands each pending
    *  effect to the host instead of running it (the server queues effects and
    *  runs them after the session lock releases, dispatching completions
@@ -309,6 +314,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       let refusal: Refusal | undefined
       const gh: GuardHelpers = {
         ...h,
+        claims: <T>() => (opts.claims?.() ?? undefined) as T | undefined,
         refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false {
           if (refusal === undefined) {
             refusal = {
