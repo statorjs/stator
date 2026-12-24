@@ -157,7 +157,7 @@ One decision of the earlier spec changes. It said a read must never create an in
 - A machine with a key starts an instance when something first reaches it.
 - A poller is `boot` sending an event on an interval to a machine with no `idle` limit.
 
-An earlier draft had `boot` name the instances to keep in memory. The `idle` rule above makes that unnecessary for every case found so far, and keeping `boot` out of residence leaves the machine definition as the one place that says how long an instance lives. Not settled: whether some case needs `boot` to start a keyed instance ahead of its first reader, for example to warm a large organisation's list. Sending it an event from `boot` already does that.
+An earlier draft had `boot` name the instances to keep in memory. The `idle` rule above makes that unnecessary for every case found so far, and keeping `boot` out of residence leaves the machine definition as the one place that says how long an instance lives. Warming a keyed instance ahead of its first reader, for example a large organisation's list, is `boot` sending it an event.
 
 ### When a session ends or loses access
 
@@ -232,7 +232,6 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 - **The key's type.** A string always, or a schema so a numeric id stays a number.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
 - **Whether `access` is also asked for a `'session'` machine**, as a fixed rule the framework supplies, or the two only share an implementation.
-- **Boot.** Whether any case needs more from it than sending events.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
 
 ## Implementation Notes
