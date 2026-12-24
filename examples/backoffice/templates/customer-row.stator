@@ -1,0 +1,71 @@
+---
+import type { Customer } from '../lib/customers.ts'
+import { MAX_SEATS } from '../lib/schemas.ts'
+
+const { customer, canEdit } = Stator.props<{ customer: Customer; canEdit: boolean }>()
+
+const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+---
+{/* One customer in the list. Each action is a form of its own that posts to
+    a route, so the row waits alone while the rest of the table stays in use.
+    The route answers by loading the page again where it stands, and a
+    refusal is shown in the form that was sent. */}
+<tr>
+  <td><a href={`/customers/${customer.id}`}>{customer.name}</a></td>
+  <td>{customer.email}</td>
+  <td>{customer.plan}</td>
+  <td class="number">
+    {canEdit ? (
+      <form method="post" action="/customers/seats" data-stator-enhance aria-label={`Seats for ${customer.name}`}>
+        <input type="hidden" name="id" value={customer.id} />
+        {/* A submit button sends its own name and value, so the button that
+            was pressed is the `by` field. */}
+        <button type="submit" name="by" value="-1" class="quiet" aria-label="Remove a seat" disabled={customer.seats <= 1}>−</button>
+        <span>{customer.seats}</span>
+        <button type="submit" name="by" value="1" class="quiet" aria-label="Add a seat" disabled={customer.seats >= MAX_SEATS}>+</button>
+        <small role="alert" error:form></small>
+      </form>
+    ) : customer.seats}
+  </td>
+  <td>{since.format(customer.created_at)}</td>
+  <td>
+    {customer.active ? 'Active' : <em>Paused</em>}
+    {canEdit ? (
+      <form method="post" action="/customers/active" data-stator-enhance aria-label={`Status of ${customer.name}`}>
+        <input type="hidden" name="id" value={customer.id} />
+        <input type="hidden" name="active" value={customer.active ? 'false' : 'true'} />
+        <button type="submit" class="quiet">{customer.active ? 'Pause' : 'Resume'}</button>
+        <small role="alert" error:form></small>
+      </form>
+    ) : null}
+  </td>
+</tr>
+
+<style>
+  td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .number {
+    font-variant-numeric: tabular-nums;
+  }
+  td em {
+    color: var(--muted);
+  }
+  form {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  td em + form,
+  td form:not(:first-child) {
+    margin-left: 0.5rem;
+  }
+  form[data-stator-pending] {
+    opacity: 0.5;
+  }
+  small[role='alert']:empty {
+    display: none;
+  }
+</style>

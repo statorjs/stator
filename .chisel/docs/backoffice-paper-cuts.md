@@ -208,6 +208,24 @@ The seat buttons send `by` as `1` or `-1`, and the route's schema is `v.picklist
 
 ---
 
+## The row actions in the example (2026-12-24)
+
+The actions of entry 21 were built into the example, with the row as a component, `templates/customer-row.stator`. The billing push was left in the spike.
+
+### 27. A row from a query is a component with no help needed (counterexample)
+
+`<CustomerRow customer={customer} canEdit={staff.canEdit} />` inside the `map` of the deferred table worked the first time. The row's forms, their `error:form` slots and `data-stator-pending` all work from inside the component, and `stator check` passed with no change. The row takes plain data as a prop and reads no machine.
+
+**What it means for one `each`**: nothing in this list would use it. A row as a handle is for a live list held in a machine. This list is rendered from a query on each request, so its rows have nothing to stay in step with. An app whose lists live in a database meets entries 21 and 22 and never meets the limit one `each` lifts.
+
+### 28. A row component splits the table's styles in two (note)
+
+Styles are scoped to the file that declares them. The cells are in the row component and the headings are in the page, so the padding and the rule under each line are written twice, once for `td` and once for `th`. A change to the table's spacing is two edits.
+
+### 29. The reload is a new document (measured)
+
+A `reload` directive on this page loads the document again. The browser keeps the scroll position, and keyboard focus goes back to the top, as entry 21 said. Pressing `+` three times from the keyboard means finding the button three times. This is the cost a database-backed list pays for every action on a row, and it is the first thing a fix for such lists should answer.
+
 ## Not yet exercised
 
 - **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.

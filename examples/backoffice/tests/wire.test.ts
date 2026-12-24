@@ -158,6 +158,50 @@ describe('an edit page', () => {
   })
 })
 
+describe('an action on a row', () => {
+  const seatsOf = async (cookie: string, id: number) =>
+    Number(/name="seats"[^>]*value="(\d+)"/.exec(await (await page(cookie, `/customers/${id}`)).text())?.[1])
+  const pausedOf = async (cookie: string, id: number) =>
+    !/name="active"[^>]*checked/.test(await (await page(cookie, `/customers/${id}`)).text())
+
+  it('is offered to an admin and not to a viewer', async () => {
+    const admin = await (await page(await signIn('admin@example.test'), '/')).text()
+    assert.match(admin, /action="\/customers\/seats"/)
+    assert.match(admin, /action="\/customers\/active"/)
+
+    const viewer = await signIn('viewer@example.test')
+    assert.doesNotMatch(await (await page(viewer, '/')).text(), /action="\/customers\/(seats|active)"/)
+    const answer = await post(viewer, '/customers/active', { id: '1', active: 'false' })
+    assert.equal(answer.status, 422)
+    assert.equal(answer.refusal?.code, 'forbidden')
+  })
+
+  it('changes the row and loads the page again where it stands', async () => {
+    const cookie = await signIn('admin@example.test')
+    const before = await seatsOf(cookie, 1)
+
+    const added = await post(cookie, '/customers/seats', { id: '1', by: '1' })
+    assert.equal(added.status, 200)
+    assert.deepStrictEqual(added.directives, [{ type: 'reload' }])
+    assert.equal(await seatsOf(cookie, 1), before + 1)
+    assert.equal((await post(cookie, '/customers/seats', { id: '1', by: '-1' })).status, 200)
+    assert.equal(await seatsOf(cookie, 1), before)
+
+    const was = await pausedOf(cookie, 1)
+    assert.equal((await post(cookie, '/customers/active', { id: '1', active: was ? 'true' : 'false' })).status, 200)
+    assert.equal(await pausedOf(cookie, 1), !was)
+  })
+
+  it('refuses a step it does not offer, and a customer that has gone', async () => {
+    const cookie = await signIn('admin@example.test')
+    assert.equal((await post(cookie, '/customers/seats', { id: '1', by: '50' })).status, 422)
+
+    const gone = await post(cookie, '/customers/active', { id: '99999', active: 'true' })
+    assert.equal(gone.status, 422)
+    assert.equal(gone.refusal?.code, 'gone')
+  })
+})
+
 describe('a write', () => {
   it('is refused for a viewer, with the reason', async () => {
     const cookie = await signIn('viewer@example.test')

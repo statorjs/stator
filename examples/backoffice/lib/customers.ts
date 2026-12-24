@@ -122,3 +122,17 @@ export async function deleteCustomer(id: number): Promise<WriteResult> {
   const rows = await sql<{ name: string }>`delete from customers where id = ${id} returning name`
   return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
 }
+
+/** Pause or resume one customer. */
+export async function setActive(id: number, active: boolean): Promise<WriteResult> {
+  const rows = await sql<{ name: string }>`
+    update customers set active = ${active} where id = ${id} returning name`
+  return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+}
+
+/** Add or remove seats, kept within what a customer may hold. */
+export async function adjustSeats(id: number, by: number, max: number): Promise<WriteResult> {
+  const rows = await sql<{ name: string }>`
+    update customers set seats = greatest(1, least(${max}, seats + ${by})) where id = ${id} returning name`
+  return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+}

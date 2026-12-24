@@ -2,6 +2,7 @@
 import { type ListQuery, listCustomers, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
 import EditorMachine from '../machines/editor.ts'
 import StaffMachine from '../machines/staff.ts'
+import CustomerRow from '../templates/customer-row.stator'
 import Layout from '../templates/layout.stator'
 
 const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
@@ -21,8 +22,6 @@ const COLUMNS: { sort: Sort; label: string }[] = [
 /** A column heading's link: order by it, or flip the order it already has. */
 const sortHref = (q: ListQuery, sort: Sort) =>
   listHref(q, { sort, dir: q.sort === sort && q.dir === 'asc' ? 'desc' : 'asc', page: 1 })
-
-const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 ---
 <Layout title="Customers" staff={staff}>
   <header>
@@ -67,14 +66,7 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
           </thead>
           <tbody>
             {found.rows.map((customer) => (
-              <tr>
-                <td><a href={`/customers/${customer.id}`}>{customer.name}</a></td>
-                <td>{customer.email}</td>
-                <td>{customer.plan}</td>
-                <td class="number">{customer.seats}</td>
-                <td>{since.format(customer.created_at)}</td>
-                <td>{customer.active ? 'Active' : <em>Paused</em>}</td>
-              </tr>
+              <CustomerRow customer={customer} canEdit={staff.canEdit} />
             ))}
           </tbody>
         </table>
@@ -118,8 +110,7 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
     background: var(--card);
     border: 1px solid var(--rule);
   }
-  th,
-  td {
+  th {
     text-align: left;
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--rule);
@@ -139,12 +130,6 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
   }
   th[aria-sort] a {
     color: var(--ink);
-  }
-  .number {
-    font-variant-numeric: tabular-nums;
-  }
-  td em {
-    color: var(--muted);
   }
   .empty {
     color: var(--muted);
