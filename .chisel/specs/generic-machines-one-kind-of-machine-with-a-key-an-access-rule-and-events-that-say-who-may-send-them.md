@@ -166,7 +166,22 @@ A live connection is tied to a session. Two things can end what it may see:
 - **The session ends**: it expires, is revoked or signs out. The app can send a last directive as the session machine is destroyed, such as a redirect to the sign-in page. If it sends none, the page's live connection is closed. The page runtime raises an event in the browser when that happens, so a page can tell the visitor.
 - **The session goes on but `access` now says no**: its claims changed and it is no longer a member. The connection stops receiving that instance's patches. Proposed: the page is told to load again, so the route's own check decides what the visitor sees next.
 
-Not read in the code yet: what a live connection does today when its session expires in the store with no request to notice it.
+What the server does today, checked against a running app with a page that shows one value only to a signed-in visitor:
+
+| How the session ends | The live connection |
+| --- | --- |
+| Rotated or cleared by its own request | Closed. The browser connects again and is checked afresh. |
+| Expires in the store | Stays open. It went on receiving the signed-in value, while a new request with the same cookie was served the signed-out page. |
+| Its claims are set or cleared with no rotation | Stays open, with the same result. |
+| Deleted from the store by other code | Stays open. Nothing calls the one function that deletes a session by id, and it closes no connection. |
+
+A connection renders with the claims it was opened with and nothing asks again. Only a tab left open and visible is exposed, since a hidden tab's connection is released and the next one is checked. Opening a connection does not extend the session, so a page that is watched and never clicked expires in the store while it is still receiving.
+
+These are gaps in 3.x and do not wait for this spec. Proposed, as a fix of its own:
+
+- Writing claims closes the session's connections, as rotation does.
+- Deleting a session by id closes them too, and becomes the documented way to revoke one.
+- Each connection knows when its session is due to expire, moved forward whenever this process extends it. When that time passes the server asks the store once, and closes the connection if the session is gone. A session in use costs no extra reads.
 
 ### Machines that talk to each other
 
@@ -227,7 +242,7 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 ## Open Questions
 
 - **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
-- **Noticing an expiry.** See *When a session ends or loses access*.
+- **Whether an open connection keeps a session alive.** Today it does not, so a watched page expires after the idle limit. See *When a session ends or loses access*.
 - **The server's claim in a guard.** Its shape, and whether a route may pass a person's claims with it. A spike.
 - **The key's type.** A string always, or a schema so a numeric id stays a number.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
