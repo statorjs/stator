@@ -122,19 +122,19 @@ Two questions, asked in two places:
 - on each event a browser sends to it,
 - and again for a session's live connections when that session changes: its claims are set, it is rotated, it is revoked or it expires.
 
-`access` reads claims and the key and nothing else, and it does not await. A fact that decides access, such as a role, belongs in the claims, and the app updates the claims when the fact changes. Nothing rechecks access because some other data changed.
+`access` is synchronous. It reads claims and the key and nothing else. A fact that decides access, such as a role, belongs in the claims, and the app updates the claims when the fact changes. Nothing rechecks access because some other data changed.
 
 ### Who may send an event
 
 `serverOnly` on the event is the whole rule. A browser may send any event that is not `serverOnly` to any instance its session may reach. The rule that a browser cannot send to an app machine goes.
 
-- This reverses a rule made firm in 3.0.3, where a direct send from a browser to an app machine became a 403 and a type error. The reason for that rule was that shared state had no way to say who may change it. `access` and claims in guards are that way.
+- This restates a rule made firm in 3.0.3, where a direct send from a browser to an app machine became a 403 and a type error. That rule protected shared state that had no way to say who may change it. There is no longer a special app machine. What a browser may send is limited by the machine's `access`, by `serverOnly` and by the event's guard.
 - The event gate is tightened with it. Today it accepts an event when some page offers its type. For a shared machine it accepts an event for the machine and key the page was rendered with.
-- **Migration.** Every event of an app machine is closed to browsers today. A machine moved to `'shared'` with its events unmarked would open them. The deprecation in 3.x warns on each event of an app machine that is not `serverOnly`, so the move to 4.0 changes nothing by accident.
+- **Migration.** Every event of an app machine is closed to browsers today. A machine moved to `'shared'` with its events unmarked would open them. In 4.0 `lifecycle: 'app'` is a build error that says what changed and links to the migration guide, and the guide's first step is marking those events `serverOnly`. A warning in 3.x on each such event gives the same notice earlier.
 
 ### The server is trusted
 
-A route, a webhook, `boot`, an effect, a timer and a subscription send as the server. `access` is not asked. Guards run, and `claims` in a guard is whatever the sender passed: a route passes its request's claims, and the rest pass none. Open: how a guard tells "sent by the server" from "sent by a visitor with no claims".
+A route, a webhook, `boot`, an effect, a timer and a subscription send as the server. `access` is not asked. Guards run, and a guard has to be able to tell an event the server sent from one sent by a visitor with no claims. The likely form is a claim the framework sets for the server and no browser can carry. Its shape is not settled and wants a spike. A route acting for a signed-in person may also want to pass that person's claims, so the guard's rule for them still applies.
 
 ### Where an instance lives
 
@@ -145,22 +145,28 @@ The developer decides, per machine. These carry over from the keyed machines spe
 - **`load`** rebuilds an instance from the app's own storage when there is none in memory and no usable snapshot. An entry effect that fetches, as in the sketch above, is the other way to do it.
 - **`idle`** releases an instance nobody has touched, and a `final` state completes one.
 
-An instance stays in memory while something holds it: a live page reading it, or `boot`. See *Boot*.
+An instance stays in memory until its `idle` limit, a `final` state or a restart. One with no `idle` limit stays for the life of the process, which is what a machine with one instance wants and what an app machine does today. A machine with a key and neither `idle` nor `final` gets a warning, since its instances would only ever be added.
 
-One decision of the earlier spec changes. It said a read must never create an instance, because a list page made 200 thousand of them. A shared list has to load when its first reader arrives. So a read may load an instance once `access` has said yes, and `access` is what stops a client walking keys. A cap on instances per machine stays as the backstop.
+One decision of the earlier spec changes. It said a read must never create an instance, because a list page made 200 thousand of them. A shared list has to load when its first reader arrives. So a read may load an instance once `access` has said yes, and `access` is what stops a client walking keys. A cap on instances per machine stays as the backstop. One case is left exposed: a machine whose `access` is open and whose key comes from the URL lets anyone load an instance per key they can think of. `stator check` warns on that pair.
 
 ### Boot
 
-`boot` sends events to app machines today and is how a poller starts. Proposed: `boot` names the instances that exist with nobody asking, and holds them for the life of the process.
+`boot` stays what it is: a source of events. It sends to an instance as any server code does, and it holds nothing.
 
-```ts
-export default async function boot({ hold, dispatch }) {
-  hold(ForecastCache)
-  setInterval(() => dispatch(ForecastCache, { type: 'REFRESH' }), 60_000)
-}
-```
+- A shared machine with one instance starts when the app does, as an app machine does today, so its entry effect has run before the first request.
+- A machine with a key starts an instance when something first reaches it.
+- A poller is `boot` sending an event on an interval to a machine with no `idle` limit.
 
-That keeps "always in memory" out of the machine definition. An app machine today is then a shared machine with no key that `boot` holds. This needs more thought than it has had, and is the least settled part of the spec.
+An earlier draft had `boot` name the instances to keep in memory. The `idle` rule above makes that unnecessary for every case found so far, and keeping `boot` out of residence leaves the machine definition as the one place that says how long an instance lives. Not settled: whether some case needs `boot` to start a keyed instance ahead of its first reader, for example to warm a large organisation's list. Sending it an event from `boot` already does that.
+
+### When a session ends or loses access
+
+A live connection is tied to a session. Two things can end what it may see:
+
+- **The session ends**: it expires, is revoked or signs out. The app can send a last directive as the session machine is destroyed, such as a redirect to the sign-in page. If it sends none, the page's live connection is closed. The page runtime raises an event in the browser when that happens, so a page can tell the visitor.
+- **The session goes on but `access` now says no**: its claims changed and it is no longer a member. The connection stops receiving that instance's patches. Proposed: the page is told to load again, so the route's own check decides what the visitor sees next.
+
+Not read in the code yet: what a live connection does today when its session expires in the store with no request to notice it.
 
 ### Machines that talk to each other
 
@@ -192,12 +198,12 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 1. Claims readable in a guard.
 2. `stator check` catching a row's `read` inside a component, which passes today and fails at render (entry 37). Then one `each`, which lets it work.
-3. The deprecation warnings: an app machine's event that is not `serverOnly`, and `lifecycle: 'app'`.
+3. The warnings: an app machine's event that is not `serverOnly`, and `lifecycle: 'app'`, which becomes a build error in 4.0.
 
 **In 4.0:**
 
 4. `lifecycle: 'shared'` with `access`, `Machine.at(key)`, sending from a page and a route with the answer, the tightened event gate, and fan-out by key.
-5. `access` checked again when a session changes.
+5. `access` checked again when a session changes, with the last directive and the browser event for a connection that is closed.
 6. `persist`, `load`, `idle` and `final` for shared instances.
 7. `subscribes` and `peers` with a key.
 
@@ -220,13 +226,13 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 ## Open Questions
 
-- **The names**: `'shared'`, `access`, `Machine.at`, `hold`.
-- **What a live connection does when its session expires.** Not read in the code yet. The recheck on expiry depends on it.
-- **How a guard tells the server from a visitor with no claims.**
+- **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
+- **Noticing an expiry.** See *When a session ends or loses access*.
+- **The server's claim in a guard.** Its shape, and whether a route may pass a person's claims with it. A spike.
 - **The key's type.** A string always, or a schema so a numeric id stays a number.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
 - **Whether `access` is also asked for a `'session'` machine**, as a fixed rule the framework supplies, or the two only share an implementation.
-- **Boot.** Whether holding instances is the right job for it.
+- **Boot.** Whether any case needs more from it than sending events.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
 
 ## Implementation Notes
