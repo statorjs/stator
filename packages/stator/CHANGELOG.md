@@ -1,5 +1,25 @@
 # @statorjs/stator
 
+## 3.5.0
+
+### Minor Changes
+
+- A command route can read a posted form into the types its schema expects. A form sends text, so a number arrives as its digits, a ticked checkbox as `on`, an unticked one not at all, and a `<select multiple>` as one value, several or none. `formBody(schema, { seats: formNumber(), active: formBoolean(), tags: formList() })`, from `@statorjs/stator/server`, wraps any Standard Schema and reads the named fields before the schema checks them, so a route uses the same schema a machine event does. `formNumber()` reads a plain decimal number and treats an empty field as having no value. `formBoolean()` reads a field that was not posted, `false`, `0`, `off` and `no` as `false`, and `true`, `1`, `on` and `yes` as `true`. `formList()` makes a name posted once, several times or not at all a list. Anything a reader does not recognise is left as it was, so the schema refuses it with its own message. A value that already has its type passes through, so the route takes a JSON body too. (2de0e37)
+- A live page's connection is closed when its session ends or its claims change, and a session can be ended from outside it.
+
+  A connection renders with the claims and session state it was opened with, and only `rotateSession` and `clearSession` closed it. A session that expired in the store, or whose claims were set or cleared with no rotation, left the connection open, so a signed-in page left on screen went on receiving its updates. The connection is now closed in both cases and the browser reconnects to be checked afresh, as it does after a rotation. Writing the same claims again closes nothing. A session with nothing stored has nothing to expire and is left alone.
+
+  `sessions.revoke(sessionId)` ends a session by its id: everything stored for it is deleted and its live pages are disconnected. It is on `app.sessions` and on the `boot.ts` context, and a command route and a middleware have it as `revokeSession(sessionId)`. It is for a "sign out everywhere" button, a disabled account or a leaked credential. To have an id to revoke, a command route now has its session id as `sid`, and `rotateSession()` returns the id the session moves to, so a login can record it against the account.
+
+  `Store` gains an optional `expiresAt(sessionId)`, which the built-in stores implement. A custom store without it still has its connections closed on time when one process makes every write that extends a session. ([#390](https://github.com/statorjs/stator/pull/390))
+
+- The session cookie is signed when the app has a secret. With `secret` set in `stator.config.ts`, or `STATOR_SECRET` in the environment, Stator signs every session id it issues and takes back only an id whose signature verifies. A client can no longer send a well-formed session id of its own making and be given a session under it. A visitor who was signed in before the secret was set stays signed in: an unsigned id is kept when the store already holds that session, and its cookie is set again with a signature. Without a secret the cookie is unsigned, as before, and `stator start` logs a warning in production. Changing the secret ends every session. A secret is required in 4.0. (72bb8fa)
+
+### Patch Changes
+
+- The in-memory session store kept the snapshots of a session that expired and was never read again, for the life of the process. An app running on one process with no Redis grew by every visitor who did not come back. The store now drops expired sessions on a sweep, which a write runs at most once a minute. Sessions in Redis were never affected, since Redis expires them itself. (2e40725)
+- A field a form did not send is refused with the message the app wrote for it. An empty number input and a radio group with nothing picked send nothing, and Valibot answers a key that is absent with a message of its own, so the form showed `Invalid key: Expected "seats" but received undefined` under the field. When a schema's issue names a field that was not sent, the value is now checked once more with that field present and `undefined`, and those are the messages reported. This holds for an event's payload and for a command route's `body`. It changes which message is shown and nothing about what is refused. (6b53698)
+
 ## 3.4.0
 
 ### Minor Changes
