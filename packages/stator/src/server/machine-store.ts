@@ -400,7 +400,8 @@ export class MachineStore {
               )
             }
             const before = target.actor.getCommitCount()
-            const result = target.actor.send(delivered as never)
+            // A collection is written by server code, with no person behind it.
+            const result = target.actor.send(delivered as never, { server: true })
             if (target.actor.getCommitCount() !== before) recordTouch(targetName)
             else if (result?.refusal) {
               storeLog.debug(
@@ -485,7 +486,7 @@ export class MachineStore {
         const sourceName = sub.from.name
         const sourceHandle = this.appInstances.get(sourceName)
         if (!sourceHandle) continue
-        sourceHandle.actor.on(sub.event as never, (emitted) => {
+        sourceHandle.actor.on(sub.event as never, (emitted, sender) => {
           this.appCascadeDepth += 1
           this.appCascadeTrail.push(`${sourceName} —${sub.event}→ ${targetName}`)
           try {
@@ -497,7 +498,7 @@ export class MachineStore {
             }
             const before = targetHandle.actor.getCommitCount()
             const delivered = buildDispatchEvent(emitted, sub.dispatch)
-            const result = targetHandle.actor.send(delivered as never)
+            const result = targetHandle.actor.send(delivered as never, sender)
             // A subscriber that refused did not change: marking it touched
             // would persist and fan out a snapshot nobody altered.
             if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)

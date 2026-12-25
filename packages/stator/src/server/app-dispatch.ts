@@ -4,6 +4,7 @@ import type {
   EventObject,
   Refusal,
   RefusalOf,
+  Sender,
   SendResult,
 } from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
@@ -33,13 +34,32 @@ export async function dispatchToApp<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventInputOf<D>,
+  opts?: SendAs,
 ): Promise<SendResult<RefusalOf<D>>> {
   appHandle(store, machine.name)
   const checked = await validateEvent(machine, event as { type: string })
   if (checked.refusal) {
     return { committed: false, refusal: checked.refusal } as SendResult<RefusalOf<D>>
   }
-  return sendToApp(store, machine, checked.event)
+  return sendToApp(store, machine, checked.event, senderOf(opts, { server: true }))
+}
+
+/** Passed as `{ as: server }` to a route's `dispatch`: the event is the
+ *  server's own, whoever's request it is sent in. */
+export const server: unique symbol = Symbol('stator.server')
+
+/** Who a send is from, as its caller may say. */
+export interface SendAs {
+  /** `server` for the server's own authority, or the claims of the person
+   *  the event is sent for (`undefined` for a visitor with none). */
+  as?: unknown
+}
+
+/** `{ as: server }` is the server, `{ as: claims }` is that person, and with
+ *  neither it is `fallback`. */
+export function senderOf(opts: SendAs | undefined, fallback: Sender): Sender {
+  if (!opts || !('as' in opts)) return fallback
+  return opts.as === server ? { server: true } : { server: false, claims: opts.as }
 }
 
 function appHandle(store: MachineStore, name: string) {
@@ -63,6 +83,7 @@ export async function sendToApp<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventObject,
+  sender: Sender = { server: true },
 ): Promise<SendResult<RefusalOf<D>>> {
   const name = machine.name
   const handle = appHandle(store, name)
@@ -76,7 +97,7 @@ export async function sendToApp<D extends AnyMachineDef>(
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
     withDispatchContext({ runtime, touched }, () => {
-      refusal = handle.actor.send(event as never)?.refusal
+      refusal = handle.actor.send(event as never, sender)?.refusal
     })
     if (handle.actor.getCommitCount() === before) touched.delete(name)
     for (const touchedName of touched) {

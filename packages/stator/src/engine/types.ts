@@ -99,7 +99,16 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
    *  `undefined` for a session with none. An app machine and a machine in an
    *  island belong to no session and always get `undefined`. */
   claims<T = unknown>(): T | undefined
+  /** Who sent this event: the server, or a person with their claims. A
+   *  browser's event and a route's `dispatch` are a person's. A timer, an
+   *  effect's completion, `boot`, `app.dispatchToApp` and a route that passes
+   *  `{ as: server }` are the server's. What a machine emits reaches its
+   *  subscribers with the sender of the event that caused it. */
+  sender<T = unknown>(): Sender<T>
 }
+
+/** Who sent one event. `claims` is `undefined` for a visitor with none. */
+export type Sender<T = unknown> = { server: true } | { server: false; claims: T | undefined }
 
 /** A guard decides whether a transition may fire. Pure of (ctx, ev). A guard
  *  that says why it refuses calls `helpers.refuse(code, …)`, which returns

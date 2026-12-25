@@ -294,6 +294,8 @@ The guard that asks "may this person change a customer" is on the session machin
 
 **Would help**: claims readable in a guard, which the roadmap left waiting for a case like this.
 
+**Since**: a guard reads `sender()`, the server or a person with claims, and an event a session machine passes on keeps the sender of the first one. The shared machine's guard can ask the question itself.
+
 ### 37. A live row in a component passes the check and fails at render (bug in the check, and the case for one `each`)
 
 Moving the row into a component with `read(row, …)` inside it passed `stator check`. The page then answered 500: `read() must be called with a machine instance produced by the framework`. The message does not say that a row's read cannot cross a component, and the check said nothing. The row stayed inline in the page, as `stockroom`'s does.

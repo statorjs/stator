@@ -14,7 +14,7 @@ export type {
   WireEnvelope,
 } from '../wire/index.ts'
 export { safeLocalPath } from '../wire/safe-url.ts'
-export { dispatchToApp } from './app-dispatch.ts'
+export { dispatchToApp, type SendAs, server } from './app-dispatch.ts'
 export type { AppStore } from './app-store.ts'
 export { InMemoryAppStore } from './app-store.ts'
 export { BodyTooLargeError } from './body-limit.ts'

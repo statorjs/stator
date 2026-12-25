@@ -248,7 +248,7 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 **In 3.x, valid under today's model and under this one:**
 
-1. Claims readable in a guard, which is built for session machines. Then the sender, which is additive: every event today is sent by the server or by a browser, and no guard reads which.
+1. Claims readable in a guard, and the sender. Both are built.
 2. `stator check` catching a row's `read` inside a component, which passes today and fails at render (entry 37). Then one `each`, which lets it work.
 3. The warnings: an app machine's event that is not `serverOnly`, and `lifecycle: 'app'`, which becomes a build error in 4.0.
 
@@ -280,7 +280,6 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 - **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
 - **Whether an open connection keeps a session alive.** Today it does not, so a watched page expires after the idle limit. See *When a session ends or loses access*.
-- **The name of the server marker**, `{ as: server }`, and where it is imported from.
 - **`claims()` on a shared machine.** Whether it is a type error there or returns `undefined`.
 - **An effect's completion.** It is sent by the server. A guard on the completion that needs the person who started the effect has to find them in the context or the event.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
@@ -289,4 +288,4 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 ## Implementation Notes
 
-Stage 1's `claims()` and stage 2's check are built. The sender is a spike that passes its tests on the 3.x engine: `send` takes a sender, the session runtime carries it through a cascade of subscriptions, and the event endpoint is the one place that sends as a person. Nothing else is built. The session path already takes its scope as a string in the store, the lock, effect scheduling and the timer table, which is why a key fits there. The threat table in the keyed machines spec was written for reach from a browser as a late stage. Here it is the first stage of 4.0, so rows 1, 4, 5 and 7 of that table are requirements of stage 4 and 5, and row 2 (keyed instances stored apart from session ids) is a rule from the first line of code.
+Stage 1's `claims()` and stage 2's check are built. The sender is built on the 3.x engine: `send` takes a sender, an emit's listener is handed the sender of the event that caused it, and the event endpoint and a route's `dispatch` are the two places that send as a person. A send with no sender named is a person's, so a path that is missed fails closed. Nothing else is built. The session path already takes its scope as a string in the store, the lock, effect scheduling and the timer table, which is why a key fits there. The threat table in the keyed machines spec was written for reach from a browser as a late stage. Here it is the first stage of 4.0, so rows 1, 4, 5 and 7 of that table are requirements of stage 4 and 5, and row 2 (keyed instances stored apart from session ids) is a rule from the first line of code.

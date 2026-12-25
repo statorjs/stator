@@ -970,7 +970,10 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // the response reloads the page instead of patching it.
         const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
-        const { touched, refusal } = runtime.dispatchEvent(body.machine, event)
+        const { touched, refusal } = runtime.dispatchEvent(body.machine, event, {
+          server: false,
+          claims: claimsNow(c)(),
+        })
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —

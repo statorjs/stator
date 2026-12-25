@@ -7,6 +7,7 @@ import type {
   MachineDef,
   Refusal,
   RefusalIssue,
+  Sender,
   Snapshot,
   TransitionConfig,
 } from './types.ts'
@@ -28,7 +29,7 @@ export interface Actor<C, E extends EventObject> {
   stop(): void
   /** Deliver an event. The result says whether a transition fired, and, when
    *  none did, why a guard refused (if one called `refuse`). */
-  send(event: E): SendResult
+  send(event: E, sender?: Sender): SendResult
   /** Merge into the initial context before `start()`, and optionally pick the
    *  state to start in instead of `initial` (entered for real on `start()`:
    *  entry effect, `after` timers). Used for the deferred client seed
@@ -43,10 +44,11 @@ export interface Actor<C, E extends EventObject> {
   getCommitCount(): number
   subscribe(listener: (snapshot: Snapshot<C>) => void): { unsubscribe(): void }
   /** Listen for a declared emit. Returns a remover. Used by cross-machine
-   *  subscription wiring. */
+   *  subscription wiring. The listener is also given the sender of the event
+   *  that caused the emit, to pass on with what it delivers. */
   on(
     emitName: string,
-    listener: (event: { type: string; [k: string]: unknown }) => void,
+    listener: (event: { type: string; [k: string]: unknown }, sender: Sender) => void,
   ): () => void
   /** Compact snapshot for the Store / client hydration seed. */
   getPersistedSnapshot(): Snapshot<C>
@@ -174,7 +176,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
   let pendingEntry: { effectId: string } | undefined = opts.snapshot?.pendingEntry
 
   const subscribers = new Set<(s: Snapshot<C>) => void>()
-  const emitListeners = new Map<string, Set<(e: EmittedEvent) => void>>()
+  const emitListeners = new Map<string, Set<(e: EmittedEvent, sender: Sender) => void>>()
   let started = false
 
   const helpers = (): ActionHelpers => {
@@ -224,7 +226,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
         .run()
         .then((completion) => {
           actor.settleEntry(effectId)
-          if (completion) actor.send(completion as E)
+          if (completion) actor.send(completion as E, { server: true })
         })
         .catch((err) => {
           console.error(
@@ -281,7 +283,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       emitListeners.clear()
     },
 
-    send(event: E): SendResult {
+    send(event: E, sender?: Sender): SendResult {
       // Resolve the current leaf state (depth-1 today: value[0]).
       const stateKey = value[value.length - 1]!
       const node = own(def.states, stateKey)
@@ -312,9 +314,13 @@ export function createActor<C extends object, E extends EventObject, S extends s
       // One recorder per send. Guards get `refuse` on top of the action
       // helpers; the first refusal recorded is kept, later ones only refuse.
       let refusal: Refusal | undefined
+      // With no sender given, the event is from a person with this actor's
+      // claims: the restrictive reading, and what a browser's event is.
+      const from: Sender = sender ?? { server: false, claims: opts.claims?.() ?? undefined }
       const gh: GuardHelpers = {
         ...h,
         claims: <T>() => (opts.claims?.() ?? undefined) as T | undefined,
+        sender: <T>() => from as Sender<T>,
         refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false {
           if (refusal === undefined) {
             refusal = {
@@ -396,7 +402,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
           void invocation
             .run()
             .then((completion) => {
-              if (completion) actor.send(completion as E)
+              if (completion) actor.send(completion as E, { server: true })
             })
             .catch((err) => {
               console.error(
@@ -427,7 +433,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       // the transition half done.
       for (const out of emitted) {
         const listeners = emitListeners.get(out.type)
-        if (listeners) for (const fn of listeners) fn(out)
+        if (listeners) for (const fn of listeners) fn(out, from)
       }
 
       return { committed: true }
@@ -453,7 +459,8 @@ export function createActor<C extends object, E extends EventObject, S extends s
     },
 
     on(emitName, listener) {
-      const set = emitListeners.get(emitName) ?? new Set<(e: EmittedEvent) => void>()
+      const set =
+        emitListeners.get(emitName) ?? new Set<(e: EmittedEvent, sender: Sender) => void>()
       emitListeners.set(emitName, set)
       set.add(listener)
       return () => {
