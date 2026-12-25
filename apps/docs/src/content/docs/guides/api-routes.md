@@ -129,12 +129,12 @@ The `422` goes to a caller that accepts JSON, which the page runtime does. A bro
 if (refusal?.code === 'duplicate') return Response.json({ error: 'already registered' }, { status: 422 })
 ```
 
-A guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) sees the person whose request this is, as it would for the same event sent from the page. When the event is the server's own, as for a webhook whose signature the handler has checked, say so:
+A guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) sees the person whose request this is, as it would for the same event sent from the page. When the event is the app's own, as for a webhook whose signature the handler has checked, say so:
 
 ```ts
-import { server } from '@statorjs/stator/server'
+import { system } from '@statorjs/stator/server'
 
-await dispatch(OrdersMachine, { type: 'PAID', id }, { as: server })
+await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 ```
 
 ## Commands don't read, queries don't dispatch

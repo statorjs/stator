@@ -21,11 +21,11 @@ export default defineMachine({
     open: {
       after: [{ delay: 30, send: { type: 'SWEEP' } }],
       on: {
-        // The server may, and so may an admin.
+        // The system may, and so may an admin.
         RENAME: {
           when: (_ctx, _ev, { sender }) => {
             const who = sender<Staff>()
-            return who.server || who.claims?.role === 'admin'
+            return who.system || who.claims?.role === 'admin'
           },
           do: (ctx, ev) => {
             ctx.name = ev.name
@@ -42,7 +42,7 @@ export default defineMachine({
         },
         // The machine's own timer.
         SWEEP: {
-          when: (_ctx, _ev, { sender }) => sender().server,
+          when: (_ctx, _ev, { sender }) => sender().system,
           do: (ctx) => {
             ctx.swept += 1
           },

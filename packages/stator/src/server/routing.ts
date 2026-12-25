@@ -220,8 +220,8 @@ export interface ApiRouteHelpers {
    *  refusal's `code` is typed by the machine's `refusals:` vocabulary.
    *
    *  A guard that reads `sender()` sees the person whose request this is,
-   *  with the claims as they stand at the send. Pass `{ as: server }` when
-   *  the event is the server's own, as for a verified webhook, or
+   *  with the claims as they stand at the send. Pass `{ as: system }` when
+   *  the event is the app's own, as for a verified webhook, or
    *  `{ as: claims }` to send for someone else. */
   dispatch: <D extends AnyMachineDef>(
     machine: D,

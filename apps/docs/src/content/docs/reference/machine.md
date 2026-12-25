@@ -121,7 +121,7 @@ interface GuardHelpers extends ActionHelpers {
   sender<T = unknown>(): Sender<T>       // who sent this event (see below)
 }
 
-type Sender<T = unknown> = { server: true } | { server: false; claims: T | undefined }
+type Sender<T = unknown> = { system: true } | { system: false; claims: T | undefined }
 
 interface Refusal {
   code: string                  // the machine's own vocabulary: 'duplicate', 'full'
@@ -169,46 +169,46 @@ The read is of the claims as they stand when the event is sent. A handler that c
 
 ### Reading who sent the event
 
-`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: an app machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases:
+`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: an app machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
 
 ```ts
 RENAME: {
   when: (_ctx, _ev, { sender, refuse }) => {
     const who = sender<Staff>()
-    return who.server || who.claims?.role === 'admin' || refuse('forbidden')
+    return who.system || who.claims?.role === 'admin' || refuse('forbidden')
   },
 }
 ```
 
-`who.claims` exists only once `who.server` is ruled out, so a rule written for people cannot be applied to the server by accident, and the server is let through only where the guard says so.
+`who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident, and the system is let through only where the guard says so.
 
 | The event came from | `sender()` |
 | --- | --- |
-| a browser, through `/__events` | the person: `{ server: false, claims }` with the session's claims |
+| a browser, through `/__events` | the person: `{ system: false, claims }` with the session's claims |
 | a route's `dispatch(Machine, event)` | the person whose request it is, with the claims as they stand at the send |
-| a route's `dispatch(Machine, event, { as: server })` | the server |
+| a route's `dispatch(Machine, event, { as: system })` | the system |
 | `dispatch` or `dispatchToApp` with `{ as: claims }` | the person those claims describe |
-| `app.dispatchToApp(Machine, event)`, `boot` | the server |
-| an `after` timer, an effect's completion | the server |
-| a subscription to a collection | the server |
+| `app.dispatchToApp(Machine, event)`, `boot` | the system |
+| an `after` timer, an effect's completion | the system |
+| a subscription to a collection | the system |
 | a subscription to another machine's emit | whoever sent the event that caused the emit |
 
-**A route sends for its request's person.** A route that passes on what a person asked for runs on the server, and the server did not decide it. So `dispatch` inside a request is that person's, and a guard treats a form posted to a route as it treats the same event sent from the page. A route takes the server's authority by saying so, with `server` from `@statorjs/stator/server`:
+**A route sends for its request's person.** A route that passes on what a person asked for runs on the server, and the app did not decide it. So `dispatch` inside a request is that person's, and a guard treats a form posted to a route as it treats the same event sent from the page. A route takes the system's authority by saying so, with `system` from `@statorjs/stator/server`:
 
 ```ts
-import { server } from '@statorjs/stator/server'
+import { system } from '@statorjs/stator/server'
 
 // the signature was checked above, and no session is behind this request
-await dispatch(OrdersMachine, { type: 'PAID', id }, { as: server })
+await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 ```
 
 Use it where the authority comes from what the request carries and not from who is signed in: a verified webhook, a reset or invite token, a sign-in for a visitor with no claims yet. A route that forgets it is refused the first time it runs. `{ as: claims }` sends for someone else, and `{ as: undefined }` is a visitor with no claims, which is not the server.
 
 **A subscription keeps the sender.** When a session machine passes a browser's event on to an app machine with `emit` and `subscribes`, the app machine's guard reads the person who sent the first event, across any number of subscriptions. The permission check can sit in the machine that holds the data.
 
-**An effect's completion is the server's.** A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
+**An effect's completion is the system's.** A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
 
-In a test, `actor.send(event)` with no sender is a person with the claims `createActor` was given, or with none. Pass the sender to say otherwise: `actor.send(event, { server: true })`. A machine in an island runs in the browser, where a guard protects nothing: its events are a person's with no claims, and its own completions are the server's.
+In a test, `actor.send(event)` with no sender is a person with the claims `createActor` was given, or with none. Pass the sender to say otherwise: `actor.send(event, { system: true })`. A machine in an island runs in the browser, where a guard protects nothing: its events are a person's with no claims, and its own completions are the system's.
 
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 

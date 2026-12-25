@@ -9,9 +9,9 @@ type Events =
   | { type: 'FETCHED' }
 type Ctx = { touchedBy: string; fetchedBy: string }
 
-const labels = ['server', 'admin', 'viewer', 'nobody'] as const
+const labels = ['system', 'admin', 'viewer', 'nobody'] as const
 const who = (sender: Sender<Staff>): string =>
-  sender.server ? 'server' : (sender.claims?.role ?? 'nobody')
+  sender.system ? 'system' : (sender.claims?.role ?? 'nobody')
 
 // A session machine. It passes ASK on to the hall, and records who sent
 // TOUCH and who sent an effect's completion: one guarded transition for each

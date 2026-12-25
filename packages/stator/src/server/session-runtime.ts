@@ -304,10 +304,10 @@ export class SessionRuntime {
    * any subscriber targets that fired via cross-machine listeners).
    *
    * Throws if the origin machine isn't loaded — call `loadGraph` first. The
-   * event is sent as the server.
+   * event is sent as the system.
    */
   processEvent(machineName: string, event: { type: string; [k: string]: unknown }): Set<string> {
-    return this.dispatchEvent(machineName, event, { server: true }).touched
+    return this.dispatchEvent(machineName, event, { system: true }).touched
   }
 
   /**

@@ -17,10 +17,10 @@ export default defineMachine({
   states: {
     open: {
       on: {
-        NOTE: (['server', 'admin'] as const).map((label) => ({
+        NOTE: (['system', 'admin'] as const).map((label) => ({
           when: (_ctx: Ctx, _ev: unknown, { sender }: { sender: <T>() => Sender<T> }) => {
             const who = sender<Staff>()
-            return (who.server ? 'server' : who.claims?.role) === label
+            return (who.system ? 'system' : who.claims?.role) === label
           },
           do: (ctx: Ctx) => {
             ctx.by = label

@@ -196,7 +196,7 @@ export interface StatorApp {
   /** Server-originated dispatch to an APP-lifecycle machine — the entry
    *  point for webhooks and cron. Same contract as the standalone
    *  `dispatchToApp(store, …)`, bound to this app's store. The event is the
-   *  server's to a guard that reads `sender()`, unless `{ as: claims }` names
+   *  system's to a guard that reads `sender()`, unless `{ as: claims }` names
    *  the person it is sent for. */
   dispatchToApp<D extends AnyMachineDef>(
     machine: D,

@@ -83,7 +83,7 @@ export default defineMachine({
         SEATS: {
           when: (ctx, ev, { sender, refuse }) => {
             const who = sender<Staff>()
-            return who.server || who.claims?.role === 'admin' || refuse('forbidden')
+            return who.system || who.claims?.role === 'admin' || refuse('forbidden')
           },
           do: adjust,
           effect: (_ctx, ev, meta) => writeSeats(meta.key, ev),
@@ -139,27 +139,29 @@ Two questions, asked in two places:
 
 ### The server is trusted
 
-`boot`, an effect, a timer and code with no request behind it send as the server. `access` is not asked. Guards run, and a guard has to be able to tell an event the server sent from one sent by a visitor with no claims. It reads one value, the sender:
+`boot`, an effect, a timer and code with no request behind it send as the system, which is the app's own code acting with no person asking. `access` is not asked. Guards run, and a guard has to be able to tell an event the system sent from one sent by a visitor with no claims. It reads one value, the sender:
 
 ```ts
-type Sender<T> = { server: true } | { server: false; claims: T | undefined }
+type Sender<T> = { system: true } | { system: false; claims: T | undefined }
 
 when: (ctx, ev, { sender }) => {
   const who = sender<Staff>()
-  return who.server || who.claims?.role === 'admin'
+  return who.system || who.claims?.role === 'admin'
 }
 ```
 
-- **A browser's event** is sent by a person: `{ server: false, claims }`, with the claims of its session, or `undefined` for a visitor with none.
-- **Server code with no request** sends as `{ server: true }`. That covers `boot`, an effect's completion, a timer and `app.dispatchToApp`.
+- **A browser's event** is sent by a person: `{ system: false, claims }`, with the claims of its session, or `undefined` for a visitor with none.
+- **Server code with no request** sends as `{ system: true }`. That covers `boot`, an effect's completion, a timer and `app.dispatchToApp`.
 - **A send inside a request is its person's.** A route's `dispatch(machine, event)` is sent by whoever made the request, with the claims as they stand at the send, and `access` is asked as it is for a browser. Nothing tells the guard a route was in between.
-- **A route takes the server's authority by saying so**: `dispatch(machine, event, { as: server })`. A signed webhook, a reset or invite token and a sign-in for a visitor with no claims are the cases, where the authority comes from what the request carries and not from its session.
-- **Acting for someone else** is `{ as: claims }`, in or out of a request. `{ as: undefined }` is a visitor with no claims, which is not the server.
+- **A route takes the system's authority by saying so**: `dispatch(machine, event, { as: system })`. A signed webhook, a reset or invite token and a sign-in for a visitor with no claims are the cases, where the authority comes from what the request carries and not from its session.
+- **Acting for someone else** is `{ as: claims }`, in or out of a request. `{ as: undefined }` is a visitor with no claims, which is not the system.
 - **A subscription keeps the sender.** What a machine emits because of an event reaches its subscribers as sent by whoever sent that event. A browser's event passed on by a session machine is still the browser's, with its claims.
 
-The union makes a guard handle both cases. Reading `who.claims` before ruling out the server is a type error, so a rule written for people cannot refuse a timer by accident, and a rule cannot let the server through without saying so.
+The union makes a guard handle both cases. Reading `who.claims` before ruling out the system is a type error, so a rule written for people cannot refuse a timer by accident, and a rule cannot let the system through without saying so.
 
-The default is the restrictive one on purpose. A route that passes on a person's request runs on the server and is not the server deciding. If such a send were the server's, a form moved from `machine.submit` to a route would lose its guard's rule for people and the `access` check on a key from the URL, with no error. With this default a route that forgets `{ as: server }` is refused the first time it runs, and every place an app takes the server's authority inside a request is a line that can be searched for.
+The word is `system` and not `server` for two reasons. `serverOnly` is about the wire, an event a browser cannot send, and a route may send such an event for a person. And a machine in an island has no server: its own completions are the system's there too.
+
+The default is the restrictive one on purpose. A route that passes on a person's request runs on the server and is not the server deciding. If such a send were the server's, a form moved from `machine.submit` to a route would lose its guard's rule for people and the `access` check on a key from the URL, with no error. With this default a route that forgets `{ as: system }` is refused the first time it runs, and every place an app takes the server's authority inside a request is a line that can be searched for.
 
 What the spike behind this found:
 

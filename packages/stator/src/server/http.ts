@@ -971,7 +971,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
         const { touched, refusal } = runtime.dispatchEvent(body.machine, event, {
-          server: false,
+          system: false,
           claims: claimsNow(c)(),
         })
 

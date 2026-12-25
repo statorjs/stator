@@ -124,7 +124,7 @@ if (variant === 'stored' || variant === 'timer') {
       const runtime = new SessionRuntime(k, store)
       try {
         await runtime.loadGraph([def])
-        const { touched } = runtime.dispatchEvent(def.name, event, { server: true })
+        const { touched } = runtime.dispatchEvent(def.name, event, { system: true })
         await runtime.persistTouched(touched)
       } finally {
         runtime.dispose()

@@ -7,7 +7,7 @@ import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { defineMachine } from '../src/server/define-machine.ts'
 import Hall from './fixtures/guard-sender/machines/hall.ts'
 
-/** A guard reads who sent the event: the server, or a person. */
+/** A guard reads who sent the event: the system, or a person. */
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/guard-sender')
 const form = { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'http://localhost' }
@@ -80,7 +80,7 @@ describe('the sender in a guard: the engine', () => {
           KNOCK: {
             when: (_ctx, _ev, { sender }) => {
               const who = sender<{ name: string }>()
-              return who.server || who.claims?.name === 'ada'
+              return who.system || who.claims?.name === 'ada'
             },
             do: (ctx) => {
               ctx.seen.push('knock')
@@ -89,7 +89,7 @@ describe('the sender in a guard: the engine', () => {
           },
           RING: { effect: async () => ({ type: 'RUNG' }) as const },
           RUNG: {
-            when: (_ctx, _ev, { sender }) => sender().server,
+            when: (_ctx, _ev, { sender }) => sender().system,
             do: (ctx) => {
               ctx.seen.push('rung')
             },
@@ -114,13 +114,13 @@ describe('the sender in a guard: the engine', () => {
   it('reads the sender the host names, over the claims of the actor', () => {
     const actor = createActor(Door, { claims: () => ({ name: 'ada' }) })
     actor.start()
-    assert.equal(actor.send({ type: 'KNOCK' }, { server: true }).committed, true)
+    assert.equal(actor.send({ type: 'KNOCK' }, { system: true }).committed, true)
     assert.equal(
-      actor.send({ type: 'KNOCK' }, { server: false, claims: { name: 'bob' } }).committed,
+      actor.send({ type: 'KNOCK' }, { system: false, claims: { name: 'bob' } }).committed,
       false,
     )
     assert.equal(
-      actor.send({ type: 'KNOCK' }, { server: false, claims: undefined }).committed,
+      actor.send({ type: 'KNOCK' }, { system: false, claims: undefined }).committed,
       false,
     )
   })
@@ -130,12 +130,12 @@ describe('the sender in a guard: the engine', () => {
     actor.start()
     const heard: Sender[] = []
     actor.on('knocked', (_event, sender) => heard.push(sender))
-    actor.send({ type: 'KNOCK' }, { server: true })
-    actor.send({ type: 'KNOCK' }, { server: false, claims: { name: 'ada' } })
-    assert.deepEqual(heard, [{ server: true }, { server: false, claims: { name: 'ada' } }])
+    actor.send({ type: 'KNOCK' }, { system: true })
+    actor.send({ type: 'KNOCK' }, { system: false, claims: { name: 'ada' } })
+    assert.deepEqual(heard, [{ system: true }, { system: false, claims: { name: 'ada' } }])
   })
 
-  it("sends an effect's completion as the server", async () => {
+  it("sends an effect's completion as the system", async () => {
     const actor = createActor(Door)
     actor.start()
     actor.send({ type: 'RING' })
@@ -172,14 +172,14 @@ describe('the sender in a guard: a session machine', () => {
     assert.equal(await shown(viewer, 'touched'), 'admin')
   })
 
-  it('reads the server when the route says the event is its own', async () => {
+  it('reads the system when the route says the event is its own', async () => {
     await start()
     const viewer = await signIn('viewer')
-    await post('/touch?as=server', viewer)
-    assert.equal(await shown(viewer, 'touched'), 'server')
+    await post('/touch?as=system', viewer)
+    assert.equal(await shown(viewer, 'touched'), 'system')
   })
 
-  it('reads the person a route names, and a visitor with no claims is not the server', async () => {
+  it('reads the person a route names, and a visitor with no claims is not the system', async () => {
     await start()
     const viewer = await signIn('viewer')
     await post('/touch?as=admin', viewer)
@@ -188,12 +188,12 @@ describe('the sender in a guard: a session machine', () => {
     assert.equal(await shown(viewer, 'touched'), 'nobody')
   })
 
-  it("reads the server for an effect's completion, whoever started the effect", async () => {
+  it("reads the system for an effect's completion, whoever started the effect", async () => {
     await start()
     const viewer = await signIn('viewer')
     await browser(viewer, { type: 'FETCH' })
     await sleep(50)
-    assert.equal(await shown(viewer, 'fetched'), 'server')
+    assert.equal(await shown(viewer, 'fetched'), 'system')
   })
 })
 
@@ -221,10 +221,10 @@ describe('the sender in a guard: an app machine behind a subscription', () => {
     assert.equal(await shown(admin, 'name'), 'for-admin')
   })
 
-  it("takes a route's send for anyone when the route says it is the server's", async () => {
+  it("takes a route's send for anyone when the route says it is the system's", async () => {
     await start()
     const viewer = await signIn('viewer')
-    await post('/touch?ask=webhook&as=server', viewer)
+    await post('/touch?ask=webhook&as=system', viewer)
     assert.equal(await shown(viewer, 'name'), 'webhook')
   })
 
@@ -233,13 +233,13 @@ describe('the sender in a guard: an app machine behind a subscription', () => {
     const admin = await signIn('admin')
     await browser(admin, { type: 'ASK', name: 'first' })
     assert.equal(await shown(admin, 'noted'), 'admin')
-    await post('/touch?ask=second&as=server', admin)
-    assert.equal(await shown(admin, 'noted'), 'server')
+    await post('/touch?ask=second&as=system', admin)
+    assert.equal(await shown(admin, 'noted'), 'system')
   })
 })
 
-describe('the sender in a guard: an app machine sent to by the server', () => {
-  it('reads the server for dispatchToApp, and a person when one is named', async () => {
+describe('the sender in a guard: an app machine sent to by the system', () => {
+  it('reads the system for dispatchToApp, and a person when one is named', async () => {
     await start()
     const rename = (name: string, opts?: { as?: unknown }) =>
       app!.dispatchToApp(Hall, { type: 'RENAME', name }, opts)
@@ -249,7 +249,7 @@ describe('the sender in a guard: an app machine sent to by the server', () => {
     assert.equal((await rename('as-admin', { as: { role: 'admin' } })).committed, true)
   })
 
-  it("reads the server for the machine's own timer", async () => {
+  it("reads the system for the machine's own timer", async () => {
     await start()
     const cookie = cookieOf(await req('/'))
     await sleep(60)

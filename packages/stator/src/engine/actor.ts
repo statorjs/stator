@@ -226,7 +226,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
         .run()
         .then((completion) => {
           actor.settleEntry(effectId)
-          if (completion) actor.send(completion as E, { server: true })
+          if (completion) actor.send(completion as E, { system: true })
         })
         .catch((err) => {
           console.error(
@@ -316,7 +316,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       let refusal: Refusal | undefined
       // With no sender given, the event is from a person with this actor's
       // claims: the restrictive reading, and what a browser's event is.
-      const from: Sender = sender ?? { server: false, claims: opts.claims?.() ?? undefined }
+      const from: Sender = sender ?? { system: false, claims: opts.claims?.() ?? undefined }
       const gh: GuardHelpers = {
         ...h,
         claims: <T>() => (opts.claims?.() ?? undefined) as T | undefined,
@@ -402,7 +402,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
           void invocation
             .run()
             .then((completion) => {
-              if (completion) actor.send(completion as E, { server: true })
+              if (completion) actor.send(completion as E, { system: true })
             })
             .catch((err) => {
               console.error(

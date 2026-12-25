@@ -401,7 +401,7 @@ export class MachineStore {
             }
             const before = target.actor.getCommitCount()
             // A collection is written by server code, with no person behind it.
-            const result = target.actor.send(delivered as never, { server: true })
+            const result = target.actor.send(delivered as never, { system: true })
             if (target.actor.getCommitCount() !== before) recordTouch(targetName)
             else if (result?.refusal) {
               storeLog.debug(

@@ -99,7 +99,7 @@ export async function runApiRoute(
           const dispatched = runtime.dispatchEvent(
             machine.name,
             checked.event,
-            senderOf(opts, { server: false, claims: claimsNow(c)() }),
+            senderOf(opts, { system: false, claims: claimsNow(c)() }),
           )
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
