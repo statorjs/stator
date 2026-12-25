@@ -94,6 +94,11 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
    *  The first refusal recorded during one `send` is the one reported; it is
    *  dropped if a later candidate's guard passes. */
   refuse(code: Code, detail?: { message?: string; issues?: RefusalIssue[] }): false
+  /** The claims of the session this machine belongs to, as they stand when
+   *  the event is sent: the same claims `stator(c).claims<T>()` reads, or
+   *  `undefined` for a session with none. An app machine and a machine in an
+   *  island belong to no session and always get `undefined`. */
+  claims<T = unknown>(): T | undefined
 }
 
 /** A guard decides whether a transition may fire. Pure of (ctx, ev). A guard

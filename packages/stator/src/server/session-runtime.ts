@@ -52,11 +52,25 @@ export class SessionRuntime {
   /** The session as a def's `seed` sees it — loaded once per runtime, and
    *  only when a seeding machine starts fresh. */
   private sessionMeta: Promise<EffectSession> | undefined
+  /** The claims as stored, for a runtime given no `claimsNow`. Read before
+   *  the first actor is created, since a guard cannot wait for them. */
+  private storedClaims: unknown
 
+  /**
+   * @param claimsNow The session's claims as the request holds them, which
+   *  includes claims the request has set and not yet saved. A runtime that
+   *  serves no request (an effect's completion, a timer) leaves it out and
+   *  reads the stored claims.
+   */
   constructor(
     readonly sessionId: string,
     readonly store: MachineStore,
+    private readonly claimsNow?: () => unknown,
   ) {}
+
+  /** What a guard's `claims()` returns for this session. */
+  private readonly guardClaims = (): unknown =>
+    this.claimsNow ? this.claimsNow() : this.storedClaims
 
   /**
    * Ensure the given machines (and everything reachable via their `reads:`
@@ -108,9 +122,11 @@ export class SessionRuntime {
     // format, or naming a vanished state) is discarded — fresh start, logged.
     const snapshot = reconcileSnapshot(def, persisted, this.sessionId)
     const seed = await this.seedFor(def, snapshot)
+    if (!this.claimsNow) this.storedClaims = (await this.session()).claims()
     const actor = createActor(def, {
       snapshot,
       resolveHelpers: serverReadsResolver(def),
+      claims: this.guardClaims,
       // Server plane: never run effects inline — queue them for the entry
       // point to schedule after persist + lock release.
       onEffect: (invocation) => this.pendingEffects.push(invocation),
@@ -167,6 +183,7 @@ export class SessionRuntime {
     const actor = createActor(def, {
       snapshot,
       resolveHelpers: serverReadsResolver(def),
+      claims: this.guardClaims,
       onEffect: (invocation) => this.pendingEffects.push(invocation),
     })
     if (seed) actor.seed(seed.context ?? {}, seed.state)

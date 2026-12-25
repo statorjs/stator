@@ -31,7 +31,7 @@ To use a Postgres server instead, change `lib/db.ts` and nothing else. The [`pos
 The customer form posts to a command route and carries `data-stator-enhance`, so the page sends it and stays put. The route answers in three steps, and a no at any of them comes back to the form in one response.
 
 1. **The schema checks the form.** A form posts text, so the route's `body` names the fields to read as a number or a yes or no with `formBody`, and the customer schema checks the result. A field that fails is refused with a message under that field before the handler runs.
-2. **A guard decides.** The handler asks `EditorMachine` with `CHANGE`, and its guard answers from what the session already knows, which is the role in `StaffMachine`. A viewer is refused with a reason and nothing is written.
+2. **A guard decides.** The handler asks `EditorMachine` with `CHANGE`, and its guard answers from the session's claims, which hold the role. A viewer is refused with a reason and nothing is written.
 3. **The route writes.** The handler awaits the query. An email another customer already has is found here, by the table's unique index, and is returned as an issue on the email field. When the write works the route records it with `WROTE` and sends the page to the list, which says what was saved.
 
 The form pages hold no live connection and run no script of their own. With JavaScript off a save still works, since the form is a plain post that is answered with a redirect. A refusal is not shown in that case.

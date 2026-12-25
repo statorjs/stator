@@ -42,6 +42,7 @@ import { isStatorQueryRoute, type RouteDefinition } from './routing.ts'
 import {
   adoptUnsignedSession,
   CLAIMS_KEY,
+  claimsNow,
   getOrCreateSessionId,
   getSessionState,
   peekSessionId,
@@ -697,7 +698,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         return
       }
 
-      const runtime = new SessionRuntime(sessionId, config.store)
+      const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       await runtime.loadGraph(route.machines)
       const rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images: imagesInfo,
@@ -951,7 +952,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           })
         }
       }
-      const runtime = new SessionRuntime(sessionId, config.store)
+      const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       try {
         await runtime.loadGraph([...route.machines, originDef])
         runtime.wireSubscriptions()
@@ -1266,7 +1267,7 @@ async function renderGetCandidate(
   const routeKey = `GET ${literalPath}`
   const request = { ...buildRouteRequest(c, discovered.paramNames), params }
 
-  const runtime = new SessionRuntime(sessionId, store)
+  const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
     // A machine this GET is the first to load is saved here, before the
     // render, whether or not this candidate ends up winning: that it was

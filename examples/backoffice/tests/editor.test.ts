@@ -4,10 +4,11 @@ import { createActor } from '@statorjs/stator/machine'
 import EditorMachine from '../machines/editor.ts'
 import StaffMachine from '../machines/staff.ts'
 
-// The guard asks StaffMachine one thing, so the test answers it directly.
+// The guard reads the role from the session's claims, so the test gives the
+// claims directly. Nobody signed in is a session with none.
 function editorFor(role: 'admin' | 'viewer' | null) {
   return createActor(EditorMachine, {
-    resolveHelpers: () => ({ peers: { StaffMachine: { canEdit: role === 'admin' } } }),
+    claims: () => (role ? { staffId: 1, name: 'Ada', role } : undefined),
   }).start()
 }
 

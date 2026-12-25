@@ -75,6 +75,8 @@ A gate that reads something else, such as a raw cookie or a request header, is i
 
 Claims are a **projection**, not a second source of truth. Your machine still owns identity; claims carry only what the machine-unaware edge needs to gate. Keep them minimal and they can't meaningfully drift.
 
+A session machine's guard reads the same claims, with [`claims<T>()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
+
 **Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). `clearSession()` deletes the session outright (logout on a shared machine). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
 
 ```ts title="middleware.ts"

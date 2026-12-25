@@ -20,7 +20,13 @@ import type {
   Directive,
   RouteRequest,
 } from './routing.ts'
-import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } from './session.ts'
+import {
+  claimsNow,
+  getOrCreateSessionId,
+  getSessionState,
+  readClaims,
+  rotateSessionNow,
+} from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { revokeSession } from './sessions.ts'
@@ -66,7 +72,7 @@ export async function runApiRoute(
   }
 
   return withSessionLock(sessionId, async () => {
-    const runtime = new SessionRuntime(sessionId, store)
+    const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
     try {
       await runtime.loadGraph(route.machines)
       runtime.wireSubscriptions()
