@@ -81,7 +81,10 @@ export default defineMachine({
     ready: {
       on: {
         SEATS: {
-          when: (ctx, ev, { claims, refuse }) => claims<Staff>()?.role === 'admin' || refuse('forbidden'),
+          when: (ctx, ev, { sender, refuse }) => {
+            const who = sender<Staff>()
+            return who.server || who.claims?.role === 'admin' || refuse('forbidden')
+          },
           do: adjust,
           effect: (_ctx, ev, meta) => writeSeats(meta.key, ev),
         },
@@ -115,7 +118,7 @@ The key may come from the claims, the URL or the database. `access` is what make
 Two questions, asked in two places:
 
 - **May this session touch this instance at all?** `access` answers. It gates reading it on a page, holding a live connection to it and sending it any event. A no is a 403, and it is the same answer whether or not the instance exists.
-- **May it send this event?** A guard answers, as guards do today, and it can now read `claims`.
+- **May it send this event?** A guard answers, as guards do today, and it reads who sent the event. See *The server is trusted*.
 
 `access` is checked:
 
@@ -136,7 +139,35 @@ Two questions, asked in two places:
 
 ### The server is trusted
 
-A route, a webhook, `boot`, an effect, a timer and a subscription send as the server. `access` is not asked. Guards run, and a guard has to be able to tell an event the server sent from one sent by a visitor with no claims. The likely form is a claim the framework sets for the server and no browser can carry. Its shape is not settled and wants a spike. A route acting for a signed-in person may also want to pass that person's claims, so the guard's rule for them still applies.
+`boot`, an effect, a timer and code with no request behind it send as the server. `access` is not asked. Guards run, and a guard has to be able to tell an event the server sent from one sent by a visitor with no claims. It reads one value, the sender:
+
+```ts
+type Sender<T> = { server: true } | { server: false; claims: T | undefined }
+
+when: (ctx, ev, { sender }) => {
+  const who = sender<Staff>()
+  return who.server || who.claims?.role === 'admin'
+}
+```
+
+- **A browser's event** is sent by a person: `{ server: false, claims }`, with the claims of its session, or `undefined` for a visitor with none.
+- **Server code with no request** sends as `{ server: true }`. That covers `boot`, an effect's completion, a timer and `app.dispatchToApp`.
+- **A send inside a request is its person's.** A route's `dispatch(machine, event)` is sent by whoever made the request, with the claims as they stand at the send, and `access` is asked as it is for a browser. Nothing tells the guard a route was in between.
+- **A route takes the server's authority by saying so**: `dispatch(machine, event, { as: server })`. A signed webhook, a reset or invite token and a sign-in for a visitor with no claims are the cases, where the authority comes from what the request carries and not from its session.
+- **Acting for someone else** is `{ as: claims }`, in or out of a request. `{ as: undefined }` is a visitor with no claims, which is not the server.
+- **A subscription keeps the sender.** What a machine emits because of an event reaches its subscribers as sent by whoever sent that event. A browser's event passed on by a session machine is still the browser's, with its claims.
+
+The union makes a guard handle both cases. Reading `who.claims` before ruling out the server is a type error, so a rule written for people cannot refuse a timer by accident, and a rule cannot let the server through without saying so.
+
+The default is the restrictive one on purpose. A route that passes on a person's request runs on the server and is not the server deciding. If such a send were the server's, a form moved from `machine.submit` to a route would lose its guard's rule for people and the `access` check on a key from the URL, with no error. With this default a route that forgets `{ as: server }` is refused the first time it runs, and every place an app takes the server's authority inside a request is a line that can be searched for.
+
+What the spike behind this found:
+
+- **A server value inside `claims()` does not work.** On a session machine `claims()` already means the claims of the session the machine belongs to, whoever sends. A route sending to it in a viewer's request would read as the viewer and as the server at once.
+- **A flag beside the claims is too loose.** With `server` and `claims()` as two reads, the natural rule is `server || claims()?.role === 'admin'`, and it passes a route acting in a viewer's request. One value with two cases has no such state.
+- **A guard that reads only claims refuses the server.** Moved unchanged to a shared machine, a session machine's guard refuses every webhook and every timer of its own, with no error.
+- **`claims()` has nothing to return on a shared machine.** It has no session. The read is `sender()` there, and `claims()` stays what it is on a session machine: whose machine this is.
+- **The sender on a subscription closes a gap in 3.x.** A session machine that passes an event to an app machine cannot say who asked ([paper-cut log](../docs/backoffice-paper-cuts.md), entry 36). With the sender kept, the app machine's guard reads the person.
 
 ### Where an instance lives
 
@@ -217,7 +248,7 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 **In 3.x, valid under today's model and under this one:**
 
-1. Claims readable in a guard.
+1. Claims readable in a guard, which is built for session machines. Then the sender, which is additive: every event today is sent by the server or by a browser, and no guard reads which.
 2. `stator check` catching a row's `read` inside a component, which passes today and fails at render (entry 37). Then one `each`, which lets it work.
 3. The warnings: an app machine's event that is not `serverOnly`, and `lifecycle: 'app'`, which becomes a build error in 4.0.
 
@@ -249,11 +280,13 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 - **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
 - **Whether an open connection keeps a session alive.** Today it does not, so a watched page expires after the idle limit. See *When a session ends or loses access*.
-- **The server's claim in a guard.** Its shape, and whether a route may pass a person's claims with it. A spike.
+- **The name of the server marker**, `{ as: server }`, and where it is imported from.
+- **`claims()` on a shared machine.** Whether it is a type error there or returns `undefined`.
+- **An effect's completion.** It is sent by the server. A guard on the completion that needs the person who started the effect has to find them in the context or the event.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
 - **Whether `access` is also asked for a `'session'` machine**, as a fixed rule the framework supplies, or the two only share an implementation.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
 
 ## Implementation Notes
 
-Nothing is built. The session path already takes its scope as a string in the store, the lock, effect scheduling and the timer table, which is why a key fits there. The threat table in the keyed machines spec was written for reach from a browser as a late stage. Here it is the first stage of 4.0, so rows 1, 4, 5 and 7 of that table are requirements of stage 4 and 5, and row 2 (keyed instances stored apart from session ids) is a rule from the first line of code.
+Stage 1's `claims()` and stage 2's check are built. The sender is a spike that passes its tests on the 3.x engine: `send` takes a sender, the session runtime carries it through a cascade of subscriptions, and the event endpoint is the one place that sends as a person. Nothing else is built. The session path already takes its scope as a string in the store, the lock, effect scheduling and the timer table, which is why a key fits there. The threat table in the keyed machines spec was written for reach from a browser as a late stage. Here it is the first stage of 4.0, so rows 1, 4, 5 and 7 of that table are requirements of stage 4 and 5, and row 2 (keyed instances stored apart from session ids) is a rule from the first line of code.
