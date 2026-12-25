@@ -4,6 +4,7 @@ import {
   type EffectSession,
   type Refusal,
 } from '../engine/index.ts'
+import type { Sender } from '../engine/types.ts'
 import type { AnyMachineDef } from './define-machine.ts'
 import { type DispatchContext, recordTouch, withDispatchContext } from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
@@ -248,7 +249,7 @@ export class SessionRuntime {
         const sid = this.sessionId
         const targetName = sub.targetName
 
-        sourceHandle.actor.on(sub.event as never, (emitted) => {
+        sourceHandle.actor.on(sub.event as never, (emitted, sender) => {
           this.cascadeDepth += 1
           this.cascadeTrail.push(`${sourceName} —${sub.event}→ ${targetName}`)
           try {
@@ -264,7 +265,7 @@ export class SessionRuntime {
               sub.dispatch,
               crossLifecycle ? sid : undefined,
             )
-            const result = targetHandle.actor.send(delivered as never)
+            const result = targetHandle.actor.send(delivered as never, sender)
             if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)
             // A subscriber's reason is not the caller's: the origin committed,
             // and the subscriber may hold other sessions' state. The code
@@ -302,21 +303,24 @@ export class SessionRuntime {
    * whose actors received any event during the dispatch (the origin plus
    * any subscriber targets that fired via cross-machine listeners).
    *
-   * Throws if the origin machine isn't loaded — call `loadGraph` first.
+   * Throws if the origin machine isn't loaded — call `loadGraph` first. The
+   * event is sent as the system.
    */
   processEvent(machineName: string, event: { type: string; [k: string]: unknown }): Set<string> {
-    return this.dispatchEvent(machineName, event).touched
+    return this.dispatchEvent(machineName, event, { system: true }).touched
   }
 
   /**
    * `processEvent`, plus the origin machine's refusal when its guard gave a
    * reason. Only the origin's: a subscriber that refuses a delivered emit is
    * logged at debug and not reported. `refusal` is present only when the
-   * origin committed nothing.
+   * origin committed nothing. `sender` is who the event is from, and every
+   * subscriber the event reaches is sent to as the same sender.
    */
   dispatchEvent(
     machineName: string,
     event: { type: string; [k: string]: unknown },
+    sender: Sender,
   ): { touched: Set<string>; refusal?: Refusal } {
     const handle = this.actors.get(machineName)
     if (!handle) {
@@ -333,7 +337,7 @@ export class SessionRuntime {
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
     withDispatchContext(ctx, () => {
-      refusal = handle.actor.send(event as never)?.refusal
+      refusal = handle.actor.send(event as never, sender)?.refusal
     })
     // A guard-dropped / unhandled event committed nothing: it must not count
     // as touched (no persist, no fan-out, and `committed: false` on the wire).

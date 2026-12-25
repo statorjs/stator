@@ -130,7 +130,7 @@ export function armAfterTimers(
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
         def.lifecycle === 'app'
-          ? sendToApp(store, def, entry.send).then((result) => {
+          ? sendToApp(store, def, entry.send, { system: true }).then((result) => {
               if (result.refusal) {
                 logRefusal(timerLog, def.name, entry.send.type, result.refusal.code)
               }

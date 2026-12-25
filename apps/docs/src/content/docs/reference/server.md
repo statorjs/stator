@@ -46,7 +46,7 @@ interface StatorApp {
   hono: Hono                            // break-glass: the raw Hono app
   fetch(request: Request): Response | Promise<Response>
   store: MachineStore
-  dispatchToApp(machine: MachineDef, event: EventOf<typeof machine>): Promise<SendResult<RefusalOf<typeof machine>>>
+  dispatchToApp(machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
 }
 ```
 
@@ -101,7 +101,7 @@ interface DefineQueryRouteConfig extends DefineDataRouteConfig {
 }
 ```
 
-Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives?, refusal? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `machines` graph. It resolves `{ committed, refusal? }`, with `refusal` present when the machine's guard refused with `refuse()`; the handler decides what the reason becomes. An envelope with a `refusal` is answered `422` with `{ patches, directives, committed: false, refusal }` to a caller that accepts JSON, the shape `/__events` refuses with, so a form posted with `data-stator-enhance` shows it. The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, `string` when it declares none.
+Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives?, refusal? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `machines` graph. The event is sent for the person whose request it is, and a third argument `{ as: system }` or `{ as: claims }` [says otherwise](/reference/machine/#reading-who-sent-the-event). It resolves `{ committed, refusal? }`, with `refusal` present when the machine's guard refused with `refuse()`; the handler decides what the reason becomes. An envelope with a `refusal` is answered `422` with `{ patches, directives, committed: false, refusal }` to a caller that accepts JSON, the shape `/__events` refuses with, so a form posted with `data-stator-enhance` shows it. The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, `string` when it declares none.
 
 `maxBodyBytes` caps this route's request body for its method, overriding `requests.maxBodyBytes` in [config](/reference/config/) up or down; `Infinity` accepts any size, and anything else that is not a positive number throws when the route is defined. A body over the limit is answered `413` whatever the handler does: a declared `Content-Length` over it is refused before the handler runs, and a chunked body makes the handler's read (`request.formData()`, `json()`, `text()`, `arrayBuffer()`, or `request.raw`) reject with a **`BodyTooLargeError`** (`name: 'BodyTooLargeError'`, `limit: number`, exported from `@statorjs/stator/server`). The handler can let it throw. A data route has no `maxBodyBytes`: a GET has no body.
 
@@ -175,13 +175,15 @@ Related exports: `QueryRouteDefinition`, `QueryRouteHelpers`, `QueryRouteResult`
 ## dispatchToApp
 
 ```ts
-function dispatchToApp(store: MachineStore, machine: MachineDef, event: EventOf<typeof machine>): Promise<SendResult<RefusalOf<typeof machine>>>
+function dispatchToApp(store: MachineStore, machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
 // SendResult<Code>: { committed: boolean; refusal?: { code: Code; message?: string; issues?: RefusalIssue[] } }
 ```
 
 Server-originated dispatch to an **app-lifecycle** machine — the entry point for webhooks, cron jobs, and out-of-band work. No HTTP request, no session: it sends the event, persists any touched `persist: true` app machines, and fans the change out to every live SSE connection whose route reads a touched machine. Typed like client dispatch (imported def, checked event union). Returns `{ committed, refusal? }` — a guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate, and `refusal` is present when the guard gave a reason with `refuse()`. Its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none). Throws if the machine is session-lifecycle or unknown.
 
 Prefer the bound method `app.dispatchToApp(machine, event)` — on both `StatorApp` and [`DevApp`](/reference/dev-and-build/) — over the standalone form: the standalone form needs the `store`, which the dev server doesn't expose (and in dev the method also runs in the right module instance, so SSE fan-out reaches live connections).
+
+To a guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) the event is the system's. `{ as: claims }` sends it for the person those claims describe, so the guard's rule for people applies.
 
 ## Session stores
 

@@ -118,7 +118,10 @@ For most schemas the two are the same type.
 interface GuardHelpers extends ActionHelpers {
   refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false
   claims<T = unknown>(): T | undefined   // the session's claims, as they stand at this send
+  sender<T = unknown>(): Sender<T>       // who sent this event (see below)
 }
+
+type Sender<T = unknown> = { system: true } | { system: false; claims: T | undefined }
 
 interface Refusal {
   code: string                  // the machine's own vocabulary: 'duplicate', 'full'
@@ -164,6 +167,49 @@ ARCHIVE: {
 
 The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for an app machine and for a machine in an island, which belong to no session. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
 
+### Reading who sent the event
+
+`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: an app machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
+
+```ts
+RENAME: {
+  when: (_ctx, _ev, { sender, refuse }) => {
+    const who = sender<Staff>()
+    return who.system || who.claims?.role === 'admin' || refuse('forbidden')
+  },
+}
+```
+
+`who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident, and the system is let through only where the guard says so.
+
+| The event came from | `sender()` |
+| --- | --- |
+| a browser, through `/__events` | the person: `{ system: false, claims }` with the session's claims |
+| a route's `dispatch(Machine, event)` | the person whose request it is, with the claims as they stand at the send |
+| a route's `dispatch(Machine, event, { as: system })` | the system |
+| `dispatch` or `dispatchToApp` with `{ as: claims }` | the person those claims describe |
+| `app.dispatchToApp(Machine, event)`, `boot` | the system |
+| an `after` timer, an effect's completion | the system |
+| a subscription to a collection | the system |
+| a subscription to another machine's emit | whoever sent the event that caused the emit |
+
+**A route sends for its request's person.** A route that passes on what a person asked for runs on the server, and the app did not decide it. So `dispatch` inside a request is that person's, and a guard treats a form posted to a route as it treats the same event sent from the page. A route takes the system's authority by saying so, with `system` from `@statorjs/stator/server`:
+
+```ts
+import { system } from '@statorjs/stator/server'
+
+// the signature was checked above, and no session is behind this request
+await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
+```
+
+Use it where the authority comes from what the request carries and not from who is signed in: a verified webhook, a reset or invite token, a sign-in for a visitor with no claims yet. A route that forgets it is refused the first time it runs. `{ as: claims }` sends for someone else, and `{ as: undefined }` is a visitor with no claims, which is not the server.
+
+**A subscription keeps the sender.** When a session machine passes a browser's event on to an app machine with `emit` and `subscribes`, the app machine's guard reads the person who sent the first event, across any number of subscriptions. The permission check can sit in the machine that holds the data.
+
+**An effect's completion is the system's.** A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
+
+In a test, `actor.send(event)` with no sender is a person with the claims `createActor` was given, or with none. Pass the sender to say otherwise: `actor.send(event, { system: true })`. A machine in an island runs in the browser, where a guard protects nothing: its events are a person's with no claims, and its own completions are the system's.
+
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 
 **A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
@@ -200,12 +246,12 @@ interface CreateActorOptions {
 interface Actor<C, E> {
   start(): Actor<C, E>
   stop(): void
-  send(event: E): SendResult
+  send(event: E, sender?: Sender): SendResult
   seed(partial: Partial<C>): void   // merge into context before start(); no-op after
   getSnapshot(): Snapshot<C>
   getPersistedSnapshot(): Snapshot<C>
   subscribe(listener: (snapshot: Snapshot<C>) => void): { unsubscribe(): void }
-  on(emitName: string, listener: (event) => void): () => void
+  on(emitName: string, listener: (event, sender: Sender) => void): () => void
 }
 
 interface SendResult<Code extends string = string> {

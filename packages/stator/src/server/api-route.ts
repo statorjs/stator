@@ -4,6 +4,7 @@ import { setCookie } from 'hono/cookie'
 import type { RefusalOf, SendResult } from '../engine/index.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
+import { senderOf } from './app-dispatch.ts'
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
 import { scheduleSessionEffects } from './effects.ts'
@@ -82,7 +83,7 @@ export async function runApiRoute(
 
       const helpers: ApiRouteHelpers = {
         sid: sessionId,
-        dispatch: async (machine, event) => {
+        dispatch: async (machine, event, opts) => {
           // API routes have no render target to diff against, so dispatches
           // here don't produce patches. (Patches from API-route dispatches
           // would need a target page; that's a future spec.)
@@ -95,7 +96,11 @@ export async function runApiRoute(
               RefusalOf<typeof machine>
             >
           }
-          const dispatched = runtime.dispatchEvent(machine.name, checked.event)
+          const dispatched = runtime.dispatchEvent(
+            machine.name,
+            checked.event,
+            senderOf(opts, { system: false, claims: claimsNow(c)() }),
+          )
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.

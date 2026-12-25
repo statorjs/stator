@@ -73,6 +73,7 @@ export type {
   RefusalIssue,
   RefusalOf,
   SelectorMap,
+  Sender,
   Snapshot,
   StateNameOf,
   StateNode,

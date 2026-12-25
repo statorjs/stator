@@ -126,7 +126,7 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
-      const result = await sendToApp(store, def as AnyMachineDef, completion)
+      const result = await sendToApp(store, def as AnyMachineDef, completion, { system: true })
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {
@@ -293,7 +293,7 @@ export async function reenterSessionEvent(
       // cross-machine listeners like any other event.
       await runtime.loadGraph([def])
       runtime.wireSubscriptions()
-      const { touched, refusal } = runtime.dispatchEvent(machineName, event)
+      const { touched, refusal } = runtime.dispatchEvent(machineName, event, { system: true })
       // A timer or a completion has no caller to tell: the log only.
       if (refusal) logRefusal(effectLog, machineName, event.type, refusal.code)
       // Settle the entry-effect marker this completion belongs to (no-op if

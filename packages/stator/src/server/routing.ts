@@ -1,6 +1,7 @@
 import type { RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
+import type { SendAs } from './app-dispatch.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
 import type { AnyMachineDef, EventInputOf, PeersMap } from './define-machine.ts'
@@ -216,10 +217,16 @@ export interface ApiRouteHelpers {
    *  `refusal` when the machine's guard refused with a reason. Returning
    *  `{ refusal }` answers 422 with it, which a form posted with
    *  `data-stator-enhance` shows beside its fields. The
-   *  refusal's `code` is typed by the machine's `refusals:` vocabulary. */
+   *  refusal's `code` is typed by the machine's `refusals:` vocabulary.
+   *
+   *  A guard that reads `sender()` sees the person whose request this is,
+   *  with the claims as they stand at the send. Pass `{ as: system }` when
+   *  the event is the app's own, as for a verified webhook, or
+   *  `{ as: claims }` to send for someone else. */
   dispatch: <D extends AnyMachineDef>(
     machine: D,
     event: EventInputOf<D>,
+    opts?: SendAs,
   ) => Promise<SendResult<RefusalOf<D>>>
   /** Rotate the session id — the fixation defense for privilege changes.
    *  Call on login (state moves to a fresh id; the old id becomes worthless

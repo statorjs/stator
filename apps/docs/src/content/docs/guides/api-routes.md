@@ -129,6 +129,14 @@ The `422` goes to a caller that accepts JSON, which the page runtime does. A bro
 if (refusal?.code === 'duplicate') return Response.json({ error: 'already registered' }, { status: 422 })
 ```
 
+A guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) sees the person whose request this is, as it would for the same event sent from the page. When the event is the app's own, as for a webhook whose signature the handler has checked, say so:
+
+```ts
+import { system } from '@statorjs/stator/server'
+
+await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
+```
+
 ## Commands don't read, queries don't dispatch
 
 A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read machine state; a data GET handler can **read** but not dispatch. The split is structural, not policy: a handler that cannot dispatch has nothing to interleave with effect completions or other sessions' commits, which is exactly what makes its reads safe. Command handlers that need state-dependent *responses* (redirect-to-created-id) remain a deferred design; the safe shape is settled (a read atomic with the dispatch), but a general "read anywhere in an async handler" can deadlock against effect completions and race shared state, so it will not exist in any version. Today's idioms: dispatch + navigate (the machine's guards decide; the page renders whichever state is true), put the data on a page and let `read()` do its job, or serve it from a data GET route.

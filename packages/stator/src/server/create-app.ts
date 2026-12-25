@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import { reportCollectionErrorsWith } from '../collection/collection.ts'
 import type { LogLevel } from '../config.ts'
 import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
-import { dispatchToApp } from './app-dispatch.ts'
+import { dispatchToApp, type SendAs } from './app-dispatch.ts'
 import type { AppStore } from './app-store.ts'
 import { installGracefulShutdown, printStartupNotice } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
@@ -195,10 +195,13 @@ export interface StatorApp {
   store: MachineStore
   /** Server-originated dispatch to an APP-lifecycle machine — the entry
    *  point for webhooks and cron. Same contract as the standalone
-   *  `dispatchToApp(store, …)`, bound to this app's store. */
+   *  `dispatchToApp(store, …)`, bound to this app's store. The event is the
+   *  system's to a guard that reads `sender()`, unless `{ as: claims }` names
+   *  the person it is sent for. */
   dispatchToApp<D extends AnyMachineDef>(
     machine: D,
     event: EventInputOf<D>,
+    opts?: SendAs,
   ): Promise<SendResult<RefusalOf<D>>>
   /** Which sessions have a live page open right now, and on which route: the
    *  same read `boot.ts` gets. */
@@ -371,7 +374,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     },
     fetch: (request: Request) => app.fetch(request),
     store,
-    dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+    dispatchToApp: (machine, event, opts) => dispatchToApp(store, machine, event, opts),
     presence,
     sessions,
     hono: app,
