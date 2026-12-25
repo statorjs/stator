@@ -1,5 +1,26 @@
 # @statorjs/stator
 
+## 3.6.0
+
+### Minor Changes
+
+- A guard can read its session's claims.
+
+  A guard's helpers gain `claims<T>()`, which returns the claims of the session the machine belongs to, the same ones `stator(c).claims<T>()` reads. A check on who is signed in no longer needs the role copied into a session machine for `peers` to read:
+
+  ```ts
+  when: (_ctx, _ev, { claims, refuse }) =>
+    claims<Staff>()?.role === 'admin' || refuse('forbidden'),
+  ```
+
+  The claims are read as they stand when the event is sent. A handler that sets claims and then sends has its guard read the new ones, and an effect's completion or a timer reads what the session has stored. An app machine and a machine in an island belong to no session and get `undefined`. `createActor` takes a `claims` option for tests. (8d2253e)
+
+### Patch Changes
+
+- `stator check` reports a `read()` of a row that is not inside the row's own `each()`.
+
+  `read(row, …)` is live only where `row` is the parameter of the `each()` callback the read sits in. A row passed to a component and read there, or a read of any other plain value, passed the check and then failed the page with a 500 when it rendered. The check now reports each one at its line in the `.stator` file, and the error at render says what a row's read needs. A machine passed to a component as a prop is read as before. (ada72f5)
+
 ## 3.5.0
 
 ### Minor Changes
