@@ -7,9 +7,11 @@
 # "Read and write" + "Allow GitHub Actions to create and approve pull requests".
 name: Release PR
 
+# `next` is the preview line of a major, kept in changesets pre mode. A push to
+# it maintains its own Version PR, against `next`, that bumps to X.0.0-next.N.
 on:
   push:
-    branches: [main]
+    branches: [main, next]
 
 concurrency: release-${{ github.ref }}
 

@@ -49,6 +49,8 @@ That writes `.changeset/<name>.md`. Changesets accumulate on `main`; the version
 
 ## Preview releases (`next`)
 
+This is the short form, on `main`, for a preview that lasts days. Nothing else can be released from `main` while it is on. For a major, see *A major on a `next` branch* below.
+
 For a minor that changes something you want to *use* before it is permanent — a build-pipeline change, the shape of the deploy artifact — cut previews to npm under the `next` tag first, then finish as one minor.
 
 ```sh
@@ -78,6 +80,61 @@ Notes:
 - **create-stator's scaffold range deliberately trails during a preview.** A caret range cannot install a prerelease — `^2.10.0` is not satisfied by `2.10.0-next.0` — so advancing it mid-train would make `pnpm create stator` scaffold an app that cannot install at all. `sync-scaffold-range.mjs` leaves it on the last stable line while `pre.json` exists and advances it when the final ships; `check-scaffold-range.mjs` tolerates the gap for the same reason.
 - Don't hand-edit versions or delete `pre.json` before exiting — it is what makes the final changelog complete.
 - Prereleases are real published versions. A bad `next.N` is unpublishable-in-practice like any other; cut `next.N+1`.
+
+## A major on a `next` branch
+
+A major that takes weeks is built on a branch named `next`, so that `main` keeps releasing patches and minors of the current line. Pre mode lives on `next` alone: `.changeset/pre.json` is never merged into `main` until the major is done.
+
+Start the line, once, from an up-to-date `main`:
+
+```sh
+git switch -c next
+pnpm changeset pre enter next     # writes .changeset/pre.json
+git add .changeset/pre.json && git commit -m "Enter pre mode for the next major"
+git push -u origin next
+```
+
+Then the two branches run the same flow side by side:
+
+| | `main` | `next` |
+| --- | --- | --- |
+| A PR targets | `main` | `next` |
+| The Version PR bumps to | `X.Y.Z` | `(X+1).0.0-next.N` |
+| `pnpm release` publishes under | `latest` | `next` |
+
+Cut a preview from `next` exactly as a release is cut from `main`: merge its Version PR, then
+
+```sh
+git switch next && git pull
+pnpm release                      # publishes X.0.0-next.N under the next tag
+git push --follow-tags
+```
+
+Bring `main` into `next` after each release on `main`, and whenever a fix is wanted there:
+
+```sh
+git switch next && git pull
+git merge origin/main             # a merge commit, never a squash
+```
+
+A release on `main` conflicts with `next` in the same two places each time. In every `package.json`, keep the version `next` has. In every `CHANGELOG.md`, keep both sets of entries. Run `pnpm install --lockfile-only` if the lockfile conflicts. A changeset that `main` has already consumed arrives as code with no changeset, which is right: it shipped in the current line and is not news in the major.
+
+Finish the major:
+
+```sh
+git switch next && git pull
+git merge origin/main
+pnpm changeset pre exit           # commit the pre.json change, push
+```
+
+Then open a PR from `next` into `main` and merge it with a merge commit. The Version PR that follows on `main` produces `X.0.0`, with a changelog of every changeset the previews consumed. Delete `next` after it.
+
+Notes:
+
+- Do not publish the editor extension from `next`. Pre mode gives it a version the marketplaces refuse, and one install base means it would ship the major's compiler to everyone on the current line. It is released from `main` as usual, and once more when the major is final.
+- The pull request gates compare a PR with its own base branch, so they work for a PR into `next` as they do for one into `main`.
+- Examples are fetched from `main` by `create-stator`. An example moved to the major's API stays on `next` until the major ships.
+- The notes under *Preview releases* above hold here too.
 
 ## How the extension fits changesets
 
