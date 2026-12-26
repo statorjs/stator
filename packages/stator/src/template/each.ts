@@ -1,6 +1,7 @@
 import {
   type Collection,
   type Entry,
+  entryOf,
   entryOfMember,
   isCollection,
   isEntry,
@@ -19,8 +20,10 @@ import {
   pushKeyedScope,
   pushListScope,
   type RenderState,
+  type RowRef,
   registerBinding,
   requireCurrentRenderState,
+  rowId,
   type SlotId,
   unregisterBindingsForScope,
 } from '../server/render-context.ts'
@@ -113,10 +116,28 @@ export function each<V>(
   items: ReadResult<readonly Member<V>[]>,
   fn: (entry: Entry<V>, index: number) => HtmlFragment,
 ): EachResult
+/**
+ * A row per item of a list a machine holds, by key:
+ * `each(read(cart, (c) => c.lines), (line) => <Line line={line} />, { key: (l) => l.id })`.
+ * The row is an entry. It has the key and nothing else, and its fields are
+ * read with `read(line, selector)`, wherever the entry is passed. The list is
+ * compared by key on each change to what it reads: a row that stays keeps its
+ * DOM, and the reads of a row are run again when that row's item changed.
+ */
+export function each<T, K extends string | number = string>(
+  items: ReadResult<readonly T[]>,
+  fn: (row: Entry<T, K>, index: number) => HtmlFragment,
+  opts: { key: (item: T) => K },
+): EachResult
 export function each<T>(
-  items: readonly T[] | ReadResult<readonly T[]>,
+  items: readonly T[],
   fn: (item: T, index: number) => HtmlFragment,
   opts?: EachOptions<T>,
+): EachResult
+/** @deprecated A list read from a machine needs a `key`. */
+export function each<T>(
+  items: ReadResult<readonly T[]>,
+  fn: (item: T, index: number) => HtmlFragment,
 ): EachResult
 export function each<T>(
   source: readonly T[] | ReadResult<readonly T[]> | Collection<unknown>,
@@ -126,11 +147,13 @@ export function each<T>(
   const state = requireCurrentRenderState()
   let items = source as readonly T[] | ReadResult<readonly T[]>
   let opts = options
+  let rowsAreEntries = false
   if (isCollection(source)) {
     // The list binds the collection as a whole, for membership and order. Each
     // row's fields bind their own key.
     items = readSource(state, { collection: source }, entriesOf) as ReadResult<readonly T[]>
     opts = { key: (entry) => (entry as Entry<unknown>).key }
+    rowsAreEntries = true
   } else if (isReadResult(source) && !opts?.key && isWholeCollection(state, source)) {
     // A selector over a collection, with no `key`: its rows are members of the
     // collection, and each becomes that record's entry. The selector is
@@ -143,6 +166,7 @@ export function each<T>(
       value: memberEntries(source.value),
     } as unknown as ReadResult<readonly T[]>
     opts = { key: (entry) => (entry as Entry<unknown>).key }
+    rowsAreEntries = true
   }
 
   let array: T[]
@@ -166,7 +190,30 @@ export function each<T>(
   let innerHtml: string
   if (keyFn) {
     const keys = coerceKeys(array, keyFn as ErasedKeyFn, slotId)
-    const body = renderKeyedListBody(state, slotId, array, keys, fn)
+    // A live list of the page's own items gives its callback an entry for
+    // each row. The row's reads are bound to the row, and the list runs them
+    // again when the row's item changes.
+    let render = fn as ErasedItemRenderer
+    let rowRefs: Map<string, RowRef> | undefined
+    if (machineName && selector && !rowsAreEntries) {
+      const refs = new Map<string, RowRef>()
+      rowRefs = refs
+      render = (item, index) => {
+        const raw = (keyFn as ErasedKeyFn)(item) as string | number
+        const key = String(raw)
+        let ref = refs.get(key)
+        if (!ref) {
+          ref = { id: rowId(slotId, keyToken(key)), item }
+          refs.set(key, ref)
+        }
+        ref.item = item
+        const entry = entryOf(raw, ref)
+        // A read the compiler bound to the row is a read of the entry too.
+        state.currentItem = entry
+        return (fn as ErasedItemRenderer)(entry, index)
+      }
+    }
+    const body = renderKeyedListBody(state, slotId, array, keys, render)
     innerHtml = body.html
     if (machineName && selector) {
       registerBinding(state, {
@@ -176,10 +223,11 @@ export function each<T>(
         selector,
         lastValue: array,
         kind: 'list-keyed',
-        itemRenderer: fn as ErasedItemRenderer,
+        itemRenderer: render,
         keyFn: keyFn as ErasedKeyFn,
         lastKeys: keys,
         rowsByKey: body.rowsByKey,
+        rowRefs,
       })
     }
   } else {
@@ -267,7 +315,7 @@ export function renderListBody<T>(
 function isWholeCollection(state: RenderState, r: ReadResult): boolean {
   return (r.dependsOn ?? [r.machineName]).some((id) => {
     const source = state.sources.get(id)
-    return source !== undefined && source.key === undefined
+    return source !== undefined && 'collection' in source && source.key === undefined
   })
 }
 

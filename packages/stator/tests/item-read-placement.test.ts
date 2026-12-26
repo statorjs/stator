@@ -22,8 +22,23 @@ import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 
 describe('lower: item-read placement gate', () => {
-  const row = (inner: string) =>
+  const row = (inner: string) => `<ul>{each(read(m, s => s.rows), (r) => <li>${inner}</li>)}</ul>`
+  const keyed = (inner: string) =>
     `<ul>{each(read(m, s => s.rows), (r) => <li>${inner}</li>, { key: (r) => r.id })}</ul>`
+
+  it("places no rule on a read of a keyed list's row, which is an entry", () => {
+    for (const inner of [
+      '{when(read(m, s => s.editing), () => <b>{read(r, (x) => x.label)}</b>)}',
+      '{when(read(r, (x) => x.open), () => <b>open</b>)}',
+      '{match(read(r, (x) => x.status), { a: () => <b>{read(r, (x) => x.label)}</b> })}',
+      '{each(read(r, (x) => x.items), (it) => <span>{read(r, (x) => x.label)}</span>, { key: (it) => it.id })}',
+      '<span class:list={{ done: read(r, (x) => x.done) }}>x</span>',
+      '<RowSeats seats={read(r, (x) => x.seats)} />',
+    ]) {
+      const out = lowerTemplate(keyed(inner))
+      assert.ok(!out.includes('itemBind'), inner)
+    }
+  })
 
   it('rejects an item read inside a when() arm', () => {
     assert.throws(
@@ -155,11 +170,11 @@ describe('runtime: item reads beside (not inside) arms', () => {
       () =>
         html`<ul>${each(
           read(m, (s) => s.rows),
-          (r: Row) =>
+          (r) =>
             html`<li>${itemBind((x: Row) => x.label)}${when(
-              read(m, (s) => s.editingId === r.id),
+              read(m, (s) => s.editingId === r.key),
               () =>
-                html`<em>${read(m, (s) => s.rows.find((x) => x.id === r.id)?.label ?? '')}</em>`,
+                html`<em>${read(m, (s) => s.rows.find((x) => x.id === r.key)?.label ?? '')}</em>`,
             )}</li>`,
           { key: (r: Row) => r.id },
         )}</ul>`,
@@ -186,9 +201,9 @@ describe('runtime: item reads beside (not inside) arms', () => {
       () =>
         html`<ul>${each(
           read(m, (s) => s.rows),
-          (r: Row) =>
+          (r) =>
             html`<li>${when(
-              read(m, (s) => s.editingId !== r.id),
+              read(m, (s) => s.editingId !== r.key),
               () => html`<b>${itemBind((x: Row) => x.label)}</b>`,
             )}</li>`,
           { key: (r: Row) => r.id },
@@ -201,21 +216,28 @@ describe('runtime: item reads beside (not inside) arms', () => {
     assert.throws(() => recompute(state, 'ArmListMachine', runtime), /owned by its row/)
   })
 
-  it('rejects an item read inside a class:list/style:list spec at render time', async () => {
-    const { m, state } = await buildRuntime([{ id: 'a', label: 'label-a' }])
-    assert.throws(
+  it('a row read inside a class:list spec binds to the row', async () => {
+    const { runtime, m, state } = await buildRuntime([{ id: 'a', label: 'label-a' }])
+    const out = runInRender(
+      state,
       () =>
-        runInRender(
-          state,
-          () =>
-            html`<ul>${each(
-              read(m, (s) => s.rows),
-              (_r: Row) =>
-                html`<li ${classList({ done: itemBind((x: Row) => x.label) as unknown as boolean })}>x</li>`,
-              { key: (r: Row) => r.id },
-            )}</ul>`,
-        ),
-      /class:list\/style:list spec/,
+        html`<ul>${each(
+          read(m, (s) => s.rows),
+          (r) => html`<li ${classList({ long: read(r, (x) => x.label.length > 7) })}>x</li>`,
+          { key: (r: Row) => r.id },
+        )}</ul>`,
+    )
+    assert.doesNotMatch(out.html, /class="long"/)
+    runtime.processEvent('ArmListMachine', {
+      type: 'SET',
+      rows: [{ id: 'a', label: 'a longer label' }],
+    })
+    assert.deepEqual(
+      recompute(state, 'ArmListMachine', runtime).map((p) => [
+        p.op,
+        (p as { value: unknown }).value,
+      ]),
+      [['attr', 'long']],
     )
   })
 })

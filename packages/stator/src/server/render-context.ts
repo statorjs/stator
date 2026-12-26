@@ -92,6 +92,9 @@ export interface KeyedListBinding extends BindingBase {
    *  of relying on nested read()s. Kept for every keyed list, so a row inserted
    *  by a later recompute is tracked even when the first render had none. */
   rowsByKey: Map<string, ItemBinding[]>
+  /** The rows of a list whose callback is given entries, by key. Absent on a
+   *  list of a collection's own entries, which read their collection. */
+  rowRefs?: Map<string, RowRef>
 }
 
 export interface BranchBinding extends BindingBase {
@@ -145,22 +148,37 @@ export function makeScope(prefix: string): Scope {
   return { prefix, counter: 0, elementCounter: 0 }
 }
 
-/** What a binding on a collection depends on: one key of it, or, with no key,
- *  the collection as a whole (its membership, order and status). */
-export interface SourceRef {
-  collection: Collection<unknown>
-  key?: string
+/** One row of a keyed list a machine holds, as its reads see it. The list
+ *  keeps `item` current, and runs the row's reads again when it changes. */
+export interface RowRef {
+  /** The id the row's reads are indexed under. */
+  readonly id: string
+  item: unknown
 }
 
-/** The id a collection source is indexed under. It holds a NUL, which no
- *  machine name does, so it never meets one in `byMachine`. */
+/** The id a row's reads are indexed under, from its list's slot and its key
+ *  token. It holds a NUL, as a collection source's id does. */
+export function rowId(listSlotId: SlotId, token: string): string {
+  return `\0row\0${keyedScopePrefix(listSlotId, token)}`
+}
+
+/** What a binding that is not on a machine depends on: one key of a
+ *  collection, the collection as a whole (its membership, order and status)
+ *  when there is no key, or one row of a keyed list. */
+export type SourceRef = { collection: Collection<unknown>; key?: string } | { row: RowRef }
+
+/** The id a source is indexed under. It holds a NUL, which no machine name
+ *  does, so it never meets one in `byMachine`. */
 export function sourceId(ref: SourceRef): string {
+  if ('row' in ref) return ref.row.id
   return ref.key === undefined ? `\0${ref.collection.name}` : `\0${ref.collection.name}\0${ref.key}`
 }
 
 /** What a selector bound to a source is given: the value under the key (or
- *  `undefined` when the key is not there), or the collection itself. */
+ *  `undefined` when the key is not there), the collection itself, or the
+ *  row's item. */
 export function sourceValue(ref: SourceRef): unknown {
+  if ('row' in ref) return ref.row.item
   return ref.key === undefined ? ref.collection : ref.collection.get(ref.key)
 }
 
@@ -411,6 +429,6 @@ export function setCollectionBoundHook(hook: (collection: Collection<unknown>) =
 export function bindSource(state: RenderState, ref: SourceRef): string {
   const id = sourceId(ref)
   state.sources.set(id, ref)
-  onCollectionBound(ref.collection)
+  if ('collection' in ref) onCollectionBound(ref.collection)
   return id
 }

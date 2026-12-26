@@ -77,7 +77,7 @@ async function openTabA() {
       () =>
         html`<ul>${each(
           read(rows, (m) => m.ids),
-          (id: string) => html`<li data-key="${id}">${id}</li>`,
+          (id) => html`<li data-key="${id.key}">${id.key}</li>`,
           { key: (id: string) => id },
         )}</ul>`,
     )

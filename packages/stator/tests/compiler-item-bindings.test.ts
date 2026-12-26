@@ -30,12 +30,12 @@ describe('lower: item-value bindings via read(item, …)', () => {
     )
   })
 
-  it('works in a keyed each', () => {
-    assert.ok(
-      lowerTemplate(
-        '<ul>{each(read(m, s => s.rows), (r) => <li>{read(r, (x) => x.label)}</li>, { key: (r) => r.id })}</ul>',
-      ).includes('${itemBind((x) => x.label)}'),
+  it("leaves the read of a keyed list's row as it is written: the row is an entry", () => {
+    const out = lowerTemplate(
+      '<ul>{each(read(m, s => s.rows), (r) => <li>{read(r, (x) => x.label)}</li>, { key: (r) => r.id })}</ul>',
     )
+    assert.ok(out.includes('${read(r, (x) => x.label)}'))
+    assert.ok(!out.includes('itemBind'))
   })
 
   it('resolves read(item) to the nearest each — a nested each binds its own item', () => {
@@ -70,7 +70,7 @@ describe('lower: item-value bindings via read(item, …)', () => {
 
   it('lowers read(item, …) in attribute position — checked, class, style', () => {
     const out = lowerTemplate(
-      '<ul>{each(read(m, s => s.rows), (r) => <li style={read(r, (x) => x.width)}><input type="checkbox" checked={read(r, (x) => x.done)} /></li>, { key: (r) => r.id })}</ul>',
+      '<ul>{each(read(m, s => s.rows), (r) => <li style={read(r, (x) => x.width)}><input type="checkbox" checked={read(r, (x) => x.done)} /></li>)}</ul>',
     )
     assert.ok(out.includes('style="${itemBind((x) => x.width)}"'))
     assert.ok(out.includes('checked="${itemBind((x) => x.done)}"'))

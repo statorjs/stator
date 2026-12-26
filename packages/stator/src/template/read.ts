@@ -1,10 +1,10 @@
 import {
   type Collection,
   type CollectionView,
-  collectionOf,
   type Entry,
   isCollection,
   isEntry,
+  originOf,
   viewOf,
 } from '../collection/collection.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
@@ -13,6 +13,7 @@ import {
   allocSlotId,
   bindSource,
   type ErasedSelector,
+  type RowRef,
   requireCurrentRenderState,
   type SlotId,
   type SourceRef,
@@ -41,7 +42,7 @@ export function isReadResult(v: unknown): v is ReadResult {
 
 /** What a selector is given for one source of a read of several. */
 export type SourceValue<TSource> =
-  TSource extends Entry<infer T>
+  TSource extends Entry<infer T, string | number>
     ? T
     : TSource extends Collection<infer V>
       ? CollectionView<V>
@@ -52,12 +53,14 @@ export function read<TDef extends AnyMachineDef, TResult>(
   selector: (instance: InstanceOf<TDef>) => TResult,
 ): ReadResult<TResult>
 /**
- * A record in a collection: `read(forecasts.entry(id), (f) => f?.temp)`. The
- * selector is given the value under the entry's key, and the read is run again
- * when that key changes and for no other change to the collection.
+ * One record: `read(forecasts.entry(id), (f) => f?.temp)` for a key of a
+ * collection, or `read(row, (r) => r.name)` for a row of a keyed list. The
+ * selector is given the record's value, and the read is run again when that
+ * record changes and for no other change to its collection or list. It is
+ * live wherever the entry has been passed, a component included.
  */
 export function read<T, TResult>(
-  entry: Entry<T>,
+  entry: Entry<T, string | number>,
   selector: (value: T) => TResult,
 ): ReadResult<TResult>
 /**
@@ -109,9 +112,7 @@ export function read(
 ): ReadResult {
   const state = requireCurrentRenderState()
   if (Array.isArray(instance)) return readSeveral(state, instance, selector)
-  if (isEntry(instance)) {
-    return readSource(state, { collection: collectionOf(instance), key: instance.key }, selector)
-  }
+  if (isEntry(instance)) return readSource(state, refOfEntry(instance), selector)
   if (isCollection(instance)) {
     return readSource(state, { collection: instance }, (c: Collection<unknown>) =>
       selector(viewOf(c)),
@@ -146,6 +147,14 @@ export function read(
   }
 }
 
+/** What an entry's reads are bound to: its key of its collection, or its row. */
+function refOfEntry(entry: Entry<unknown, string | number>): SourceRef {
+  const origin = originOf(entry)
+  return isCollection(origin)
+    ? { collection: origin, key: String(entry.key) }
+    : { row: origin as RowRef }
+}
+
 /** A read bound to a collection source. Shared by `read(entry, …)` and by
  *  `each(collection, …)`, which binds the collection as a whole. */
 export function readSource(
@@ -160,7 +169,7 @@ export function readSource(
     slotId: allocSlotId(state),
     machineName: id,
     selector: selector as ErasedSelector,
-    instance: ref.collection,
+    instance: 'row' in ref ? ref.row : ref.collection,
     value: selector(sourceValue(ref)),
   }
 }
@@ -181,7 +190,7 @@ function readSeveral(
   const values: Array<() => unknown> = []
   sources.forEach((source, i) => {
     if (isEntry(source)) {
-      const ref = { collection: collectionOf(source), key: source.key }
+      const ref = refOfEntry(source)
       ids.push(bindSource(state, ref))
       values.push(() => sourceValue(ref))
       return

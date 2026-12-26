@@ -76,8 +76,8 @@ async function mount(initial: Alert[]): Promise<Table> {
     () =>
       html`<table><tbody>${each(
         read(alerts, (m) => m.alerts),
-        (a: Alert) =>
-          html`<tr data-key="${a.id}" class="${itemBind((x: Alert) => x.status)}"><td>${itemBind(
+        (a) =>
+          html`<tr data-key="${a.key}" class="${itemBind((x: Alert) => x.status)}"><td>${itemBind(
             (x: Alert) => x.robot,
           )}</td><td>${itemBind((x: Alert) => x.rule)}</td><td data-severity="${itemBind(
             (x: Alert) => x.severity,

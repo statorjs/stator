@@ -114,8 +114,10 @@ export interface LowerOptions {
 
 /** If `jsx` is the body of an `each(arr, (item, index?) => …)` item renderer,
  *  return its item param name — so a `read(item, …)` inside lowers to a per-row
- *  itemBind. Null for a destructured item param (there's no name to match). */
-function eachItemParamsFor(jsx: ts.Node): { item: string } | null {
+ *  itemBind. Null for a destructured item param (there's no name to match).
+ *  `entry` is set for a list with a `key`: its row is an entry, whose reads
+ *  are ordinary reads and are left as they are written. */
+function eachItemParamsFor(jsx: ts.Node): { item: string; entry: boolean } | null {
   let node: ts.Node | undefined = jsx.parent
   while (node && ts.isParenthesizedExpression(node)) node = node.parent
   if (!node || !ts.isArrowFunction(node)) return null
@@ -124,7 +126,7 @@ function eachItemParamsFor(jsx: ts.Node): { item: string } | null {
   if (call.expression.text !== 'each' || call.arguments[1] !== node) return null
   const p0 = node.parameters[0]
   if (!p0 || !ts.isIdentifier(p0.name)) return null
-  return { item: p0.name.text }
+  return { item: p0.name.text, entry: call.arguments.length > 2 }
 }
 
 export function lowerTemplate(template: string, opts: LowerOptions = {}): string {
@@ -176,7 +178,7 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   // `read(<item>, …)` inside such a row lowers to a per-row `itemBind`. Server
   // path only — itemBind needs server render state, so client-island shells keep
   // the plain lowering (and read(item, …) there stays a runtime error).
-  let eachParams: { item: string } | null = null
+  let eachParams: { item: string; entry: boolean } | null = null
   const enableItemBind = !opts.client
 
   /** `read(<itemParam>, selector)` — the explicit "this item field is live"
@@ -185,6 +187,7 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   const isItemRead = (n: ts.Node): n is ts.CallExpression =>
     enableItemBind &&
     eachParams !== null &&
+    !eachParams.entry &&
     ts.isCallExpression(n) &&
     ts.isIdentifier(n.expression) &&
     n.expression.text === 'read' &&
@@ -477,7 +480,7 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   // its own items on every arm render. The runtime itemBind guard is the
   // backstop for hand-written templates that bypass the compiler.
   type PlacementFrame =
-    | { kind: 'each'; param: string }
+    | { kind: 'each'; param: string; entry: boolean }
     | { kind: 'branch'; callee: string; position: 'head' | 'arm' }
     | { kind: 'list-attr'; attr: string }
     | { kind: 'component-prop'; tag: string; prop: string }
@@ -490,6 +493,8 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
         for (let i = frames.length - 1; i >= 0; i--) {
           const f = frames[i]!
           if (f.kind !== 'each' || f.param !== param) continue
+          // An entry's read is an ordinary read: it may sit anywhere.
+          if (f.entry) break
           // `frames` above i sit between this read and the row that owns it.
           const between = frames.slice(i + 1)
           const branch = between.find((b) => b.kind === 'branch')
@@ -557,7 +562,10 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
             const p0 = arg.parameters[0]
             const inner: PlacementFrame[] =
               p0 && ts.isIdentifier(p0.name)
-                ? [...frames, { kind: 'each', param: p0.name.text }]
+                ? [
+                    ...frames,
+                    { kind: 'each', param: p0.name.text, entry: node.arguments.length > 2 },
+                  ]
                 : frames
             checkItemReadPlacement(arg.body, inner)
           } else {

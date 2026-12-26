@@ -609,7 +609,8 @@ describe('stator check: a read of a row outside its each()', () => {
     'const [rows] = Stator.machines([Rows])\n---\n'
   const ROW = (body: string) =>
     "---\nimport type Rows from '../machines/rows.ts'\nimport type { InstanceOf } from '@statorjs/stator/template'\n" +
-    'const { row, rows } = Stator.props<{ row: { id: number; seats: number }; rows: InstanceOf<typeof Rows> }>()\n' +
+    "import type { Entry } from '@statorjs/stator/collection'\n" +
+    'const { row, rows } = Stator.props<{ row: Entry<{ id: number; seats: number }, number>; rows: InstanceOf<typeof Rows> }>()\n' +
     `---\n<li>${body}</li>\n`
 
   const APP_TSCONFIG = JSON.stringify({
@@ -644,24 +645,23 @@ describe('stator check: a read of a row outside its each()', () => {
     return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
   }
   const LIST = (item: string) =>
-    `<ul>{each(read(rows, (r) => r.rows), (row) => (${item}), { key: (row) => row.id })}</ul>\n`
+    `<ul>{each(read(rows, (r) => r.rows), (row) => (${item}), { key: (row: { id: number }) => row.id })}</ul>\n`
 
-  it('fails a row read inside the component the row is passed to, located', async () => {
+  it('passes a row read inside the component the row is passed to', async () => {
     await app(LIST('<Row row={row} rows={rows} />'), ROW('{read(row, (r) => r.seats)}'))
-    const out = await errorsOf()
-    assert.match(out, /templates\/row\.stator:6:\d+ - error: read\(\) is given 'row'/)
-    assert.match(out, /does not carry into a component/)
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
   })
 
   it('fails a read of a plain value in a page', async () => {
-    await app('<p>{read({ seats: 1 }, (r) => r.seats)}</p>\n', ROW('{row.seats}'))
+    await app('<p>{read({ seats: 1 }, (r) => r.seats)}</p>\n', ROW('{row.key}'))
     assert.match(await errorsOf(), /routes\/index\.stator:6:\d+ - error: read\(\) is given/)
   })
 
   it('passes a row read in its each(), and a machine read in a component', async () => {
     await app(
       LIST('<li>{read(row, (r) => r.seats)}<Row row={row} rows={rows} /></li>'),
-      ROW('{row.seats} of {read(rows, (r) => r.rows.length)}'),
+      ROW('{read(row, (r) => r.seats)} of {read(rows, (r) => r.rows.length)}'),
     )
     mock.method(process.stdout, 'write', () => true)
     assert.equal(await checkStack(root), undefined)

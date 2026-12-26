@@ -23,17 +23,20 @@ export type CollectionListener = (change: CollectionChange) => void
 const ENTRY = Symbol.for('stator.collection.entry')
 
 /**
- * A handle on one key of a collection. It exposes the key and nothing else:
- * the value is read through `read(entry, selector)`, which is what lets the
- * framework know the read depends on this key.
+ * A handle on one record: a key of a collection, or a row of a keyed list a
+ * machine holds. It exposes the key and nothing else. The value is read
+ * through `read(entry, selector)`, which is what lets the framework know the
+ * read depends on this record, wherever the handle has been passed.
  *
  * `T` is what a selector is given. A handle from `collection.entry(key)` is an
- * `Entry<V | undefined>`, since the key may not be there.
+ * `Entry<V | undefined>`, since the key may not be there. `K` is the key's
+ * type: a string for a collection, and what the list's `key` returned for a
+ * row.
  */
-export interface Entry<T> {
-  readonly key: string
-  /** @internal The collection the key belongs to. */
-  readonly [ENTRY]: Collection<unknown>
+export interface Entry<T, K extends string | number = string> {
+  readonly key: K
+  /** @internal What the record belongs to: a collection, or a row of a list. */
+  readonly [ENTRY]: object
   /** @internal Carries `T`. Never set. */
   readonly __value?: T
 }
@@ -124,12 +127,23 @@ export interface Collection<V, Name extends string = string> {
   subscribe(listener: CollectionListener): () => void
 }
 
-export function isEntry(value: unknown): value is Entry<unknown> {
+export function isEntry(value: unknown): value is Entry<unknown, string | number> {
   return typeof value === 'object' && value !== null && ENTRY in value
 }
 
 /** @internal The collection an entry belongs to. */
 export function collectionOf(entry: Entry<unknown>): Collection<unknown> {
+  return entry[ENTRY] as Collection<unknown>
+}
+
+/** @internal An entry that is not a collection's: `origin` says what it is a
+ *  record of, and only whoever made it can read that back. */
+export function entryOf<T, K extends string | number>(key: K, origin: object): Entry<T, K> {
+  return Object.freeze({ key, [ENTRY]: origin })
+}
+
+/** @internal What an entry belongs to. */
+export function originOf(entry: Entry<unknown, string | number>): object {
   return entry[ENTRY]
 }
 

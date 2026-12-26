@@ -13,7 +13,7 @@ export const GET = defineRoute({
         <ul>
           ${each(
             read(list, (l) => l.items as string[]),
-            (id: string) => html`<li>${id}</li>`,
+            (id) => html`<li>${id.key}</li>`,
             { key: (id: string) => id },
           )}
         </ul>
