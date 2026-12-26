@@ -39,8 +39,10 @@ await app.dispatchToApp(Board, { type: 'BUMP', by: 5 })
 **The browser never sends an event to an app machine.** Every client event goes to a session machine; when shared state has to change, the session machine emits and the app machine subscribes. This is a rule of the framework, not a gap waiting to be filled:
 
 - A session machine holds one visitor's state, so the worst a forged event can do is change the sender's own session. An app machine holds everyone's, so a handler the browser could reach would be a public endpoint for shared state.
-- An app machine cannot tell who is asking. Its guards see the shared context and the event, and the event's fields come from the browser. The session machine is where "is this visitor allowed?" can be answered.
+- A browser's event arrives through a session machine, which is one place to decide what a visitor may ask for at all. The app machine's guard can still ask who it was: an event passed on by a subscription keeps its sender, read with [`sender()`](/reference/machine/#reading-who-sent-the-event).
 - The app machine's `subscribes` stays the complete list of what can change it.
+
+**Mark an app machine's events `serverOnly`.** The rule above is what keeps a browser out today, and the mark changes nothing yet. 4.0 is planned to drop the rule and let a browser send any event that is not marked to a machine it may reach, so an event left unmarked would open. `stator dev` lists the unmarked events of app machines when it starts. Declare each with `serverOnly<T>()`, or `serverOnly(schema)` to keep its schema, as in [server-only events](/recipes/server-only-events/).
 
 The rule is enforced in three places. `stator check` and the editor report a template `machine.send(…)` or an island `dispatch(Machine, …)` aimed at an app machine as a type error at the call. At runtime, `/__events` refuses one with a 403.
 

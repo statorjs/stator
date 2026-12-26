@@ -34,7 +34,7 @@ import { isPrunedDevPath } from './dev-watch.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
-import { eventSchemaReporter } from './event-schema-report.ts'
+import { appEventsReporter, eventSchemaReporter } from './event-schema-report.ts'
 import { buildHonoApp, contentTypeFor } from './http.ts'
 import { resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -443,6 +443,10 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const reportEventSchemas = eventSchemaReporter(eventSchemasMode, (text, level) =>
     level === 'error' ? console.error(text) : console.warn(text),
   )
+  // App machine events with no `serverOnly` mark. Left out under `stator
+  // test` for the same reason as the list above.
+  const reportAppEvents =
+    process.env.NODE_ENV === 'test' ? () => {} : appEventsReporter((text) => console.warn(text))
 
   // Which machines' code hashes changed across a store rebuild — the sessions
   // of exactly those start fresh on their next request (hydration policy).
@@ -471,6 +475,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     // Events with no schema: said at boot, and again only when an edit
     // changes the list.
     reportEventSchemas(defs)
+    reportAppEvents(defs)
     return changed.map((d) => d.name)
   }
 
