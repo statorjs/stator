@@ -27,8 +27,8 @@ import {
   getSessionState,
   readClaims,
   rotateSessionNow,
+  withRequestSessionLock,
 } from './session.ts'
-import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { revokeSession } from './sessions.ts'
 import { fanOut } from './sse.ts'
@@ -72,7 +72,7 @@ export async function runApiRoute(
     request = checked.request
   }
 
-  return withSessionLock(sessionId, async () => {
+  return withRequestSessionLock(c, store, sessionId, async () => {
     const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
     try {
       await runtime.loadGraph(route.machines)
