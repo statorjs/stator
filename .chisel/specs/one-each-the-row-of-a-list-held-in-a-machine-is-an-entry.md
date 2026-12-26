@@ -92,11 +92,13 @@ With every field a read, the commonest line in a row is `read(row, (r) => r.sku)
 <a read:href={row.url} read:text={row.title}></a>
 ```
 
-- `read:text={a.b.c}` is expanded by the compiler to the child `read(a, ($) => $.b.c)`, and `read:<attribute>={a.b.c}` to `<attribute>={read(a, ($) => $.b.c)}`. The first name is the source and the rest is the path.
-- It takes a source and a field path and nothing else. A value that is computed is written as `read` with a selector.
-- The source is anything `read` takes, so `read:text={cart.total}` on a machine is the same shorthand.
-- The expansion needs no types, and the checker sees the expanded call, so a wrong field is the same error at the same place.
-- `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form.
+- `read:text={expr}` is expanded by the compiler to the child `read(source, (source) => expr)`, and `read:<attribute>={expr}` to `<attribute>={read(source, (source) => expr)}`. So `read:text={formatCurrency(cart.total)}` is `read(cart, (cart) => formatCurrency(cart.total))`.
+- **The source is found without types.** It is the one name in the expression that a field is read from: `row` in `row.sku`, `cart` in `formatCurrency(cart.total)`, `row` in `row.qty * row.price`. A name that is only called, like `formatCurrency`, is not a candidate, and neither is a JavaScript global such as `Math`.
+- **Two candidates are a compile error** that asks for the long form: `labels[row.status]`, `fmt.currency(cart.total)`, `row.qty * rates.usd`. The compiler cannot tell a source from a plain object, and it does not guess. A read of several sources is always the long form.
+- **A wrong source is loud.** `read:text={config.title}` on a plain object expands to a `read` of it, which is a type error in `stator check` and throws at render.
+- The source is anything `read` takes: a row, a machine, a collection's entry.
+- The checker sees the expanded call, so a wrong field is the same error at the same place.
+- **It is an attribute, so it belongs to an element.** `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form in text position: `<p>Total: <b read:text={cart.total}></b></p>` or `<p>Total: {read(cart, (c) => c.total)}</p>`.
 - The prefix is `read:` because it expands to `read` and goes one way. `bind:` reads as two-way, and stays the compile error it has been since 2.0.
 
 It is built last, after the examples are moved over, and the count of field-path reads in them decides whether it ships with 4.0 or stays out.
