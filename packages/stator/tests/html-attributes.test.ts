@@ -81,6 +81,21 @@ import Button from './button.stator'
 <Button variant="primary" formmethod="put">Go</Button>
 `
 
+// A fieldset that disables every control inside it.
+const USE_FIELDSET = `---
+const { locked } = Stator.props<{ locked: boolean }>()
+---
+<form id="edit">
+  <fieldset disabled={locked} form="edit" name="details"><input name="a" /></fieldset>
+  <fieldset disabled><input name="b" /></fieldset>
+</form>
+`
+
+const USE_BAD_FIELDSET = `---
+---
+<fieldset disabled="sometimes"><input name="a" /></fieldset>
+`
+
 function emitAll(): Record<string, string> {
   mkdirSync(dir, { recursive: true })
   const files: Record<string, string> = {}
@@ -92,6 +107,8 @@ function emitAll(): Record<string, string> {
     ['use-bad-native', USE_BAD_NATIVE],
     ['use-form-attrs', USE_FORM_ATTRS],
     ['use-bad-form-method', USE_BAD_FORM_METHOD],
+    ['use-fieldset', USE_FIELDSET],
+    ['use-bad-fieldset', USE_BAD_FIELDSET],
   ] as const) {
     const code = toVirtualCode(src).tsx.code.replace(/\.stator'/g, "'")
     const file = join(dir, `${name}.tsx`)
@@ -161,5 +178,13 @@ describe('HTMLAttributes<Tag> — the <Button> component pattern', () => {
     const bad = diags.get('use-bad-form-method')!
     assert.ok(bad.length > 0)
     assert.match(bad.join('\n'), /put|not assignable/)
+  })
+
+  it('accepts disabled, form and name on a fieldset', () => {
+    assert.deepStrictEqual(diags.get('use-fieldset'), [])
+  })
+
+  it('rejects a fieldset disabled that is not a boolean', () => {
+    assert.ok(diags.get('use-bad-fieldset')!.length > 0)
   })
 })

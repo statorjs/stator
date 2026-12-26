@@ -23,6 +23,8 @@ So the needs people reach for plugins to solve are met outside the bundler, wher
 <link rel="stylesheet" href="/static/site.css">
 ```
 
+`static/assets/` is the exception. The build writes its hashed files there (island bundles and the assets they import), and everything under `/static/assets/` is served to be cached for a year with no revalidation. Keep your own files out of it: a `logo.png` put there would not be fetched again after it changes.
+
 Component-scoped rules live in each file's `<style>` block — see [Scoped styles](/guides/scoped-styles/). The two compose: global CSS for the design system, scoped blocks for the component.
 
 ## Tailwind

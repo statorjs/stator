@@ -652,6 +652,17 @@ function processFrontmatter(
         repls.push([n.getStart(sf), n.getEnd(), '__ctx.response'])
         return
       }
+      // `Stator` exists only as the left side of a member: each member is
+      // rewritten where it is written, and nothing named `Stator` is there
+      // when the page runs.
+      if (ts.isIdentifier(n) && n.text === 'Stator' && isBareStator(n)) {
+        throw new CompileError(
+          'stator: `Stator` is not a value, so it cannot be destructured, assigned or passed on. ' +
+            'Write the member where it is used, as in `Stator.response.status = 404` or ' +
+            '`const { params } = Stator.request`.',
+          locInFm(n),
+        )
+      }
       ts.forEachChild(n, visit)
     }
     visit(stmt)
@@ -978,6 +989,20 @@ function findJsxLikeAssertion(sf: ts.SourceFile): ts.TypeAssertion | undefined {
   }
   visit(sf)
   return found
+}
+
+/** True when an identifier `Stator` is used as a value on its own: anything
+ *  but the left side of a member access. A property or a declaration that
+ *  happens to be named `Stator`, and a mention in a type, are not uses. */
+function isBareStator(id: ts.Identifier): boolean {
+  const parent = id.parent
+  if (ts.isPropertyAccessExpression(parent)) return false
+  if (ts.isTypeNode(parent) || ts.isQualifiedName(parent)) return false
+  if (ts.isPropertyAssignment(parent) && parent.name === id) return false
+  if (ts.isBindingElement(parent)) return parent.propertyName !== id && parent.name !== id
+  if (ts.isVariableDeclaration(parent) && parent.name === id) return false
+  if (ts.isParameter(parent) && parent.name === id) return false
+  return true
 }
 
 function isStatorCall(call: ts.CallExpression, member: string): boolean {

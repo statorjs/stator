@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { createDevApp } from '../src/server/dev.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -119,6 +120,22 @@ describe('crossSiteGuard strict posture (SameSite=Strict)', () => {
     const res = await app.fetch(new Request('http://localhost/'))
     assert.ok(res.headers.get('set-cookie'))
     assert.ok(res.headers.get('set-cookie')!.includes('SameSite=Strict'))
+  })
+
+  it('sets it in the dev app too', async () => {
+    const root = resolve(fixtures, 'guard-sender')
+    const app = await createDevApp({
+      root,
+      machinesDir: resolve(root, 'machines'),
+      routesDir: resolve(root, 'routes'),
+      sessions: { cookie: { sameSite: 'Strict' } },
+    })
+    try {
+      const res = await app.fetch(new Request('http://localhost/'))
+      assert.ok(res.headers.get('set-cookie')!.includes('SameSite=Strict'))
+    } finally {
+      await app.close()
+    }
   })
 
   it('blocks a same-site write not in the allowlist', async () => {

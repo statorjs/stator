@@ -168,6 +168,34 @@ Stator.response.headers.set('x-test', '1')
         assert.ok((e as CompileError).message.includes('only available in a route'))
       }
     })
+    it('errors: Stator used on its own, at its line', () => {
+      for (const fence of [
+        'const { response } = Stator',
+        'const s = Stator',
+        'use(Stator)',
+        'const o = { Stator }',
+      ]) {
+        try {
+          compile(`---\nconst a = 1\n${fence}\n---\n<p/>`, { kind: 'route' })
+          throw new Error(`expected throw for: ${fence}`)
+        } catch (e) {
+          assert.ok(e instanceof CompileError, fence)
+          assert.match((e as CompileError).message, /`Stator` is not a value/)
+          assert.equal((e as CompileError).loc?.line, 3)
+        }
+      }
+    })
+    it('takes Stator as the left side of a member, and the name elsewhere', () => {
+      const ok = [
+        'const { params } = Stator.request',
+        'Stator.response.status = 404',
+        'const o = { Stator: 1 }\nconst n = o.Stator',
+        'type T = { Stator: string }',
+      ]
+      for (const fence of ok) {
+        compile(`---\n${fence}\n---\n<p/>`, { id: 'routes/x.stator', kind: 'route' })
+      }
+    })
     it('errors: // @stator live in a component', () => {
       const src = `---\n// @stator live\n---\n<p/>`
       assert.throws(() => compile(src, { kind: 'component' }), /only valid in a route/)

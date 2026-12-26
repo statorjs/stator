@@ -161,6 +161,7 @@ export interface ElementSpecificAttributes {
     value?: string | number
   }
   option: { value?: string | number; selected?: boolean; disabled?: boolean }
+  fieldset: { disabled?: boolean; form?: string; name?: string }
   textarea: {
     name?: string
     placeholder?: string
