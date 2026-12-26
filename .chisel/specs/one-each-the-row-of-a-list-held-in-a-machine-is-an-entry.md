@@ -8,7 +8,11 @@ area: template
 
 ## What and Why
 
-A live list held in one machine is written `each(read(m, (s) => s.rows), (row) => …, { key })`. The row its callback is given is the item itself, and a live field of it is `read(row, selector)`. That read works in one place only: directly in the markup of its own `each` callback. The compiler rewrites it there, and anywhere else it is refused. Checked on 3.7.0:
+A live list held in one machine is written `each(read(m, (s) => s.rows), (row) => …, { key })`. The row its callback is given is the item itself. That has two costs.
+
+**A field read from the row goes stale and nothing says so.** `{row.name}` renders once. A live field is `read(row, (r) => r.name)`. The author has to know, field by field, which values can change after the first render, and a wrong guess is a page that quietly shows old data.
+
+**The live read works in one place.** The compiler rewrites `read(row, …)` where it sits directly in the markup of its own `each` callback, and it is refused everywhere else. Checked on 3.7.0:
 
 | Where the read sits | Today |
 | --- | --- |
@@ -18,99 +22,123 @@ A live list held in one machine is written `each(read(m, (s) => s.rows), (row) =
 | As a live attribute of an island in the row | compile error |
 | In a nested `each` row, reading the outer row | compile error |
 
-The same compile errors fire for the row of `each(collection, …)`, whose reads the runtime already supports in every one of those places.
+Two examples carry the cost in comments. `examples/stockroom` keeps its whole table in one component because "an item read only works inline in its each, not across a component boundary". `examples/registration` gives an island its seat count with `read(roster, (r) => r.attendees.find((a) => a.id === attendee.id)?.seats ?? 0)`, a scan of the list in every row.
 
-Two examples carry the cost in comments. `examples/stockroom` keeps its whole table in one component because "an item read only works inline in its each, not across a component boundary". `examples/registration` gives an island its seat count with `read(roster, (r) => r.attendees.find((a) => a.id === attendee.id)?.seats ?? 0)`, a scan of the list in every row, because "an item read can't cross into the island".
-
-A collection's row has none of these limits. It is an entry, a handle that `read` accepts wherever it is passed. This spec gives the row of a keyed list held in a machine the same handle. It is the first lane of 3.4 in [`implementation-plan-keyed-collections-one-each-and-families`](./implementation-plan-keyed-collections-one-each-and-families.md), now a minor of its own.
+A collection's row has neither cost. It is an entry: a handle with a key, whose every field is read through `read`, wherever the handle is passed. This spec makes the row of a list held in a machine the same thing, and removes the older row. It is a breaking change and rides 4.0. It replaces the first lane of 3.4 in [`implementation-plan-keyed-collections-one-each-and-families`](./implementation-plan-keyed-collections-one-each-and-families.md), which planned a non-breaking form first.
 
 ## Success Criteria
 
-- `<StockRow row={row} />` reads its own row live, and a change to one row patches that row's changed cells and nothing else.
+- `(row) => <StockRow row={row} />` is the whole row callback, and the component reads its own row live.
+- A row's field cannot be written in a way that goes stale. `row.name` does not typecheck.
 - A row read works in an arm, as the condition of an arm, as an island's live attribute, in a read of several sources and from a nested list's rows.
-- A component declares the prop as `Entry<Row>` and cannot tell whether a collection or a machine is behind it.
-- Nothing that compiles and runs on 3.7 changes behaviour. `row.field` still answers. No session is reset: the engine hash does not move.
-- The list's selector runs once in a pass over the page's bindings, whatever the number of rows and reads.
-- `stator check` warns on a live list with no key, and names the replacement.
+- A row component takes `Entry<Row>` and cannot tell whether a collection or a machine is behind it.
+- A change to one row re-runs the reads of that row and of no other.
+- The compiler has no notion of a row. `read` has one meaning.
 
 ## Approach
 
-### The row is a handle
-
-For a keyed list read from a machine or a collection, whose items are plain objects, the callback's row is a handle. It holds the list it came from and its key.
-
-`read(row, selector)` on a handle is an ordinary binding on whatever the list's own read depends on. Its selector finds the row by key and runs on it. So every kind of binding works with no code of its own: text, attribute, the condition of a `when` or `match`, a nested `each`, and one source among several. It is registered under the scope it renders in, so an arm that re-renders drops and re-registers it like any other read.
-
-The list and its rows share one run of the list's selector in a pass, indexed by key. A read whose row has left the list is skipped, and the list removes the row and its bindings in the same pass.
-
-The walk stays. Every row read is re-run on each change to the machine, as every row's item bindings are today. What changes is where a read may sit, not how much work a change costs.
-
-### The row's type
+### The surface
 
 ```ts
-each<T extends object>(
-  items: ReadResult<readonly T[]>,
-  fn: (row: T & Entry<T>, index: number) => HtmlFragment,
-  opts: { key: (item: T) => string | number },
-): EachResult
+// A live list: a read, a key, and rows that are entries.
+each(read(inventory, (i) => i.rows), (row) => <StockRow row={row} />, { key: (r) => r.id })
+
+// A list that never updates: a plain array, and rows that are its items.
+each(tags, (tag) => <li>{tag}</li>)
 ```
 
-- The row is `T & Entry<T>` through 3.x, so `row.field` still typechecks and `row` can be passed to a prop typed `Entry<T>`. At 4.0 it is `Entry<T>` alone.
-- `Entry<T>` is the type a collection's row already has. A row component takes `row: Entry<Row>`, reads fields with `read(row, …)` and uses `row.key` for the id in an event or a link.
-- `stator check` already accepts a `read` of an `Entry`. A component that types the prop as the plain item and reads it still gets the existing error, reworded to say "type the prop as `Entry<…>`".
+```astro
+---
+const { inventory, row } = Stator.props<{
+  inventory: InstanceOf<typeof InventoryMachine>
+  row: Entry<Row>
+}>()
+---
+<tr>
+  <td>{read(row, (r) => r.sku)}</td>
+  <td>{read(row, (r) => r.onHand)}</td>
+  <td><button on:click={() => inventory.send({ type: 'SAVE', id: row.key })}>Save</button></td>
+</tr>
+```
 
-### The compiler
+- **The row is `Entry<T, K>`.** It has `key` and nothing else. `T` is what a selector is given. `K` is what the key function returned, a string or a number, so `row.key` goes into an event or a link with no conversion. A collection's entry is `Entry<T, string>`.
+- **Every field is read through `read`**, including one that never changes. The id is the exception in practice, because it is the key.
+- **A live list has a key.** `each` over a read with no `key` is a type error and throws at render. A selector over a collection that returns its members needs none, as now, because a member carries its key.
+- **A plain array takes no options.** It is rendered once, and its rows are its items. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
+- **Items of any type.** The handle is never the item, so a list of strings, dates or class instances has rows like any other.
 
-- The placement rules for a row read go: inside an arm, as an arm's condition, as a component's prop, in a `class:list` or `style:list` spec, and an outer row read from a nested row.
-- `read(row, …)` is no longer rewritten for a row that is a handle. For a list with no key the rewrite and its runtime errors stay as they are until 4.0.
-- A row read passed as a component's prop follows the rule a machine read does: an island takes it as a live attribute.
+### The read
 
-### Deprecations
+`read(row, selector)` is an ordinary binding. It may be text, an attribute, the condition of a `when` or `match`, the list of a nested `each`, or one source among several. It is registered under the scope it renders in, so an arm that re-renders drops it and registers it again like any other read.
 
-- **A live list with no key** gets a `stator check` warning: add `{ key }`. It is the form that re-renders whole when its length changes and whose rows are not handles.
-- **A field read directly from a row**, `row.name`, in a keyed live list. The plan gives it a warning in this minor and removes it at 4.0. See *Open Questions*: nearly every list has one, most often the id in an event payload.
+A row read is indexed under its list and key, in the index a collection's entries already use. On a change to the machine, the list:
+
+1. runs its selector once,
+2. settles which rows there are and in what order, as now, and removes the bindings of a row that left,
+3. compares each row that stayed with the item it had before, by content,
+4. re-runs the reads of the rows whose item changed.
+
+So a change to one row costs one comparison for each row and the reads of one row. Today, and in the spike, it costs every read of every row. A read can never run on a row that is gone, because step 2 comes first.
+
+The comparison in step 3 is still a walk, once for each connection that shows the list. Removing it needs the machine to say which keys an action changed. That belongs to [`generic-machines`](./generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md), and it can land later with no change to a template.
+
+### What is removed
+
+- The rewrite of `read(row, …)` to `itemBind`, and `itemBind` itself.
+- Every placement rule for a row read in the compiler.
+- The binding kind a row owns, and its handling in `html`, attribute spread, `class:list` and `style:list`, and the island shell.
+- The overload of `read` that takes any value. A `read` of a plain object is then an ordinary type error, so the pass in `stator check` that looks for one goes too.
+- The live list with no key, and its path that re-renders the whole list.
+
+### Moving an app
+
+Every live list changes. A list with no key gains one. `row.id` becomes `row.key`. `{row.name}` becomes `{read(row, (r) => r.name)}`. A row's markup can move into a component.
+
+The compiler knows the row parameter of an `each` callback by name, so a rewrite of the second and third is mechanical for a field path used in markup. How much of it is a tool and how much a guide page is settled when the work starts, against the examples.
 
 ### What is built, in order
 
-1. Rows as handles in the runtime, the row's type, and the reworded check error. No compiler change. This is the spike, rewritten with the legacy paths kept.
-2. The compiler: the placement rules removed, and a row read as an island's live attribute and in a `class:list` spec.
-3. The `stator check` warning for a live list with no key.
-4. `examples/stockroom` with its row as a component, `examples/registration` passing `read(attendee, (a) => a.seats)` to its island, and the lists guide.
-5. The direct-field warning, with whatever rewrites it.
-6. The two open findings from the November review in this area: a keyed row whose root is a `when` or `match` region, and `defer()` inside a machine-bound arm on a live re-render.
+1. The entry with a key type, and the index by list and key, behind the new form of `each` and `read`.
+2. The removals in the compiler and the template modules.
+3. Every example and the lists guide moved over, with the rewrite written against them.
+4. The two open findings from the November review in this area: a keyed row whose root is a `when` or `match` region, and `defer()` inside a machine-bound arm on a live re-render.
 
-Each is a PR of its own off `main`. 1 to 4 are the feature. 5 and 6 can follow in a patch or the next minor.
+One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an arm for the row of `each(collection, …)`, which the runtime has supported since 3.3. Lifting that for a collection's row is a patch.
 
 ## Out of scope
 
-- A record chosen by other state, an entry whose key is a read. One example has met it.
-- Removing the walk. It needs the engine to know what an action wrote.
-- Lists in a client island. Their rows stay as they are.
-- A list with no key becoming handles by position.
+- A record chosen by other state, an entry whose key is a read.
+- The machine announcing which keys an action changed.
+- Lists in a client island.
 - Families.
+
+## Parked
+
+| What | Trigger |
+| --- | --- |
+| A shorthand for a read of one field. The candidate is a directive, `bind:text={row.sku}` under some name, which the compiler expands to a child `read(row, ($) => $.sku)`. A directive is already valid in the grammar, says on the line that the value is live, and needs no types to expand. It fills the element's whole content, so a value inside a sentence needs an element of its own. `bind:` meant two-way before 2.0, so the name is open | field-path reads logged as a paper cut in an app that is not an example |
+| A read of a row's value once, with no binding | a list measured to carry enough fields that never change for their bindings to cost |
 
 ## Alternatives Considered
 
-- **Keep row reads owned by the row, and teach arms and components to reach the row's collector.** Rejected. Each binding kind would need a second implementation owned by the row: a branch, a nested list, a read of several sources. As ordinary bindings they all work already.
-- **Find the handle by the identity of the item object.** Rejected for the reason the plan gives for collections: a copied object loses its handle, and the same object in two lists has two rows.
-- **A new `Row<T>` type beside `Entry<T>`.** Not needed. A row component would then have to choose which kind of list it serves.
-- **Change the callback's type to `Entry<T>` now.** Breaking. Every `row.field` would stop typechecking in a minor.
+- **A non-breaking form first**: a row that is both the item and a handle, typed `T & Entry<T>`, with a warning on a direct field. This was the plan and the first draft of this spec, and the spike builds it. Dropped. It needs a proxy over the item, cannot wrap a string or a class instance, collides with an item that has a `key` field, and keeps the stale field writable for another major.
+- **`{row.sku}` expanded to a read when `row` is an entry.** Rejected. The compiler parses a template on its own and has no types, so this would put a type check inside every compile, and what a line means would depend on inference succeeding. The same text would also be a value in one list and a live read in another.
+- **`{@row.sku}`.** Not taken. It is not valid JSX, so the template would need a pass before the parser and every editor tool would need to learn it.
+- **A handle whose fields are reads**, so `row.sku` is live with no compiler. Rejected. `row.active ? a : b` would always be true and a template string would print an object, and TypeScript reports neither.
+- **Row reads indexed under the machine**, as the spike does. Replaced by the index by key. Under the machine, every read of every row runs on each change, and a read has to guard against its row being gone.
+- **Keep row reads owned by the row, and teach arms and components to reach them.** Rejected. Each kind of binding would need a second form owned by the row.
+- **A new `Row<T>` type beside `Entry<T>`.** Not needed. A row component would have to choose which kind of list it serves.
 
 ## Open Questions
 
-1. **The direct-field warning.** Options: warn in this minor as the plan says, or ship the handle first and hold this warning until a rewrite exists for it. Recommended: hold it for step 5. A warning on most lines of most lists, with no tool behind it, teaches people to ignore `stator check`.
-2. **An item with a `key` field of its own.** `row.key` then answers the item's field, as it does today, and not the list's key. If that field is not a string, `T & Entry<T>` makes `row.key` unusable in types. Recommended: leave the row of such a list typed as `T` alone until 4.0, with a note in the guide.
-3. **Items that are not plain objects**: strings, numbers, dates, class instances. They cannot be wrapped without changing how they behave, so through 3.x their rows are the items and their reads stay owned by the row. At 4.0 the handle is not the item and they work like any other. Recommended: accept.
-4. **`row.key` is a string.** A list keyed by a number hands back `"7"`, and an event schema that wants a number needs `Number(row.key)` or a schema that coerces. Recommended: accept, and say so in the guide. A collection's entry already behaves this way.
+1. **The callback's second argument.** `(row, index)` gives a position that is right at render and wrong after a row moves. Recommended: a live list's callback is given the row alone. A position that has to be shown is a field of the item or a CSS counter.
+2. **`key` on a plain array.** Today it is accepted and does nothing a page can see. Recommended: a plain array takes no options, so `key` always means a live list.
 
 ## Implementation Notes
 
-A spike is on the branch `spike/one-each` (2026-12-26), not for merging as it stands.
+A spike is on the branch `spike/one-each` (2026-12-26). It builds the non-breaking form this spec no longer plans, so it stands as evidence for one claim: a row read as an ordinary binding works in every placement with no code for each.
 
-- `template/row.ts` holds the list as its rows read it and the handle. The handle is a proxy over the item that answers the item's fields, a hidden reference to its list and key, and `key` when the item has no such field.
-- `read` and a read of several sources accept a handle. `itemBind` hands a handle's read to the same path, which is what makes a row read in its own callback and one in a component the same binding.
-- `recompute` counts its passes, and skips a binding whose row is gone.
-- Ten tests in `tests/row-handles.test.ts` cover a component, an arm, an arm's condition, `match`, an arm another machine drives, a removed row, a nested keyed list, a read of several sources, one selector run for 50 rows with three reads each, and a moved row. The package suite passes with no other test changed.
-- `examples/stockroom` was split into a table and a `stock-row.stator` typed `row: Entry<Row>`. Run through the dev app, an `ADJUST` on one row answered with two patches: the toolbar's count and that row's cell. `stator check` passes on it and on every other example.
-- The engine hash is the same with and without the spike, so no session resets.
-- Not done in the spike: any compiler change, so the placements in the table above are still compile errors in a `.stator` file and were tested through hand-written templates. No measurement of a large list, where every row read is now a binding in the page's index and removing a row scans that index.
+- Ten tests in `tests/row-handles.test.ts` cover a component, an arm, an arm's condition, `match`, an arm another machine drives, a removed row, a nested keyed list, a read of several sources, and a moved row. The package suite passes with no other test changed.
+- `examples/stockroom` was split into a table and a `stock-row.stator` typed `row: Entry<Row>`. Run through the dev app, an `ADJUST` on one row answered with two patches: the toolbar's count and that row's cell.
+- The engine hash is the same with and without the spike. The modules this spec changes are the same ones, so no session is reset by it.
+- Not built or measured: the index by list and key, the key type on `Entry`, anything in the compiler, and a large list.
