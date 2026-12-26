@@ -1,0 +1,25 @@
+{
+  "mode": "pre",
+  "tag": "next",
+  "initialVersions": {
+    "docs": "0.0.3",
+    "landing": "0.0.2",
+    "store": "0.0.0",
+    "stator-vscode": "1.4.6",
+    "stator-example-backoffice": "0.0.0",
+    "stator-example-desksmith": "0.0.0",
+    "stator-example-guestbook": "0.0.0",
+    "stator-example-indie-blog": "0.0.0",
+    "stator-example-live-poll": "0.0.0",
+    "stator-example-minimal": "0.0.0",
+    "stator-example-registration": "0.0.0",
+    "stator-example-stockroom": "0.0.0",
+    "stator-example-todomvc": "0.0.0",
+    "stator-example-weather": "0.0.0",
+    "stator-example-with-auth": "0.0.0",
+    "create-stator": "1.7.1",
+    "@statorjs/language-server": "0.2.14",
+    "@statorjs/stator": "3.7.0"
+  },
+  "changesets": []
+}
