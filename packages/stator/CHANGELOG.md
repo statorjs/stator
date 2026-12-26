@@ -1,5 +1,55 @@
 # @statorjs/stator
 
+## 3.7.0
+
+### Minor Changes
+
+- A guard can read who sent the event.
+
+  A guard's helpers gain `sender<T>()`, which is `{ system: true }` or `{ system: false, claims }`. A machine that is not one session's own, such as an app machine, can now decide who may change it:
+
+  ```ts
+  when: (_ctx, _ev, { sender, refuse }) => {
+    const who = sender<Staff>()
+    return who.system || who.claims?.role === 'admin' || refuse('forbidden')
+  },
+  ```
+
+  A browser's event is a person's, with the session's claims. A route's `dispatch` is sent for the person whose request it is, and takes the system's authority only with `{ as: system }`, where `system` is exported from `@statorjs/stator/server`. `app.dispatchToApp`, `boot`, an `after` timer and an effect's completion are the system's, the app's own code acting with no person asking. `dispatch` and `dispatchToApp` take `{ as: claims }` to send for someone else.
+
+  A subscription keeps the sender. An event a session machine passes on to an app machine reaches that machine's guard as sent by the person who sent the first one, so the permission check can sit in the machine that holds the data.
+
+  `actor.send` takes the sender as a second argument, and with none it is a person with the claims `createActor` was given. An `actor.on` listener is given the sender after the emitted event. ([#397](https://github.com/statorjs/stator/pull/397))
+
+### Patch Changes
+
+- `stator dev` lists the events of app machines that are not marked `serverOnly`.
+
+  A browser cannot send any event to an app machine today, so the mark changes nothing yet. 4.0 is planned to let a browser send any event that is not marked to a machine it may reach, and an event left unmarked would open. Declare each with `serverOnly<T>()`, or `serverOnly(schema)` to keep its schema. The list is printed when the dev server starts and again when an edit changes it, and is left out under `stator test`. ([#399](https://github.com/statorjs/stator/pull/399))
+
+- An island no longer writes a `javascript:` URL to the page.
+
+  A template rendered on the server empties a `javascript:` or `vbscript:` value in `href`, `src` and the other attributes a browser fetches or navigates to. An island's own attribute writes did not: `<a href={read(profile, (p) => p.url)}>` inside an island set whatever its machine held, when it connected and on every change. An app that passes a URL a visitor chose into such an island could be made to render a link that runs script when clicked.
+
+  The guard is now in the one function every tier uses to set an attribute, so an island's writes are held to what a server render is. An island compiled into a library picks it up from the app's Stator with no rebuild. The island's shell applies it too, to a url-bearing attribute on the island's own element at first render, which a later patch of the same attribute already did.
+
+  If an island of yours binds a URL attribute to a value a visitor can set, update. ([#401](https://github.com/statorjs/stator/pull/401))
+
+- A session is no longer written back after it has been moved or deleted.
+
+  `rotateSession()` and `clearSession()` called from middleware ran at once, with no regard for a request already in flight on the same session. That request then saved its machines under the old id, so a session that had just been cleared came back, and one that had been rotated left its newest state behind under the id the rotation was meant to retire. Both now wait for the request in flight, which saves first.
+
+  A request's claims were saved after its handler had let go of the session, where a rotation from another request could come between the two. They are now saved before the handler lets go, and under the same lock in a request that has no handler of its own.
+
+  A live connection that is the first to load a session machine now saves it and runs its entry effect, as a page request does. Before, the machine waited for the next request. ([#400](https://github.com/statorjs/stator/pull/400))
+
+- Four small fixes.
+
+  - `<fieldset>` takes `disabled`, `form` and `name`. They were missing from its attribute type, so disabling a whole form for a viewer failed `stator check`.
+  - `stator test` passes Node's flags through. `stator test --test-name-pattern=saves` and `--watch` were dropped before they reached the runner, and only file paths arrived.
+  - `createDevApp` honours `sessions.cookie.sameSite`. The dev server always set the session cookie `Lax`, so a `Strict` policy could be tried only in production.
+  - A use of `Stator` on its own in a frontmatter fence, such as `const { response } = Stator`, is a compile error at its line. It compiled before and threw `Stator is not defined` on the first request. ([#402](https://github.com/statorjs/stator/pull/402))
+
 ## 3.6.0
 
 ### Minor Changes
