@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { passThroughArgs } from './pass-through.ts'
 
 /** Shared context every command receives. */
 export interface CliContext {
@@ -9,7 +10,8 @@ export interface CliContext {
   portFlag?: number
   /** `--host` flag, if given: the bind address for dev/start, over `config.host`. */
   hostFlag?: string
-  /** Extra positionals after the command (e.g. test file globs). */
+  /** What follows the command: its positionals, and for `test` every flag
+   *  that is not Stator's own as well, in the order given. */
   rest: string[]
   /** `--previous` flag, if given: `build` diffs machine hashes against this
    *  manifest (the last deployed build's) instead of the one in `dist/`. */
@@ -49,17 +51,20 @@ Environment:
   build, build:lib and start. A value already set (shell, platform, .env) wins.
 `
 
+/** Stator's own options. Anything else on the line belongs to the command. */
+const OPTIONS = {
+  root: { type: 'string' },
+  port: { type: 'string' },
+  host: { type: 'string' },
+  previous: { type: 'string' },
+  routes: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   strict: false,
-  options: {
-    root: { type: 'string' },
-    port: { type: 'string' },
-    host: { type: 'string' },
-    previous: { type: 'string' },
-    routes: { type: 'string' },
-    help: { type: 'boolean', short: 'h' },
-  },
+  options: OPTIONS,
 })
 
 const command = positionals[0] as Command | undefined
@@ -78,7 +83,8 @@ const ctx: CliContext = {
   root: resolve(String(values.root ?? process.cwd())),
   portFlag: values.port != null ? Number(values.port) : undefined,
   ...(values.host != null ? { hostFlag: String(values.host) } : {}),
-  rest: positionals.slice(1),
+  // `test` hands its arguments to Node's runner, flags included.
+  rest: command === 'test' ? passThroughArgs(process.argv.slice(2), OPTIONS) : positionals.slice(1),
   ...(values.previous != null ? { previousManifest: String(values.previous) } : {}),
   ...(values.routes != null ? { routesDir: String(values.routes) } : {}),
 }

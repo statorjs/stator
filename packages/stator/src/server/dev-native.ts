@@ -46,6 +46,7 @@ import { resolveAppConfig } from './resolve-config.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { isStatorQueryRoute } from './routing.ts'
+import { setSessionSameSite } from './session.ts'
 import { revokeSession, type Sessions } from './sessions.ts'
 import { drainAndClose } from './shutdown.ts'
 import { broadcastEnvelope } from './sse.ts'
@@ -127,6 +128,8 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   loadDotenv(root)
 
   const resolved = resolveAppConfig(config)
+  // As `createApp` does, so a `Strict` cookie can be tried in development.
+  setSessionSameSite(resolved.sameSite ?? 'Lax')
   // One session store for the life of the dev process. Rebuilds swap the
   // MachineStore AROUND it, so sessions survive an edit unless their machine's
   // code hash changed (hydration policy). Creating the default store inside

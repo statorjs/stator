@@ -91,6 +91,8 @@ The island first had `send(event)` wrapping `dispatch(EditorMachine, event)` for
 
 **Workaround**: `disabled={!canEdit}` on each of the five controls. **Would help**: add `disabled`, `form` and `name` to the fieldset attribute type. A bug, not a design question.
 
+**Since**: a fieldset takes `disabled`, `form` and `name`.
+
 ## 11. An island attr named in the fence's props type rejects a live read (2026-12-20, build, not isolated)
 
 With `static attrs = { outcome: (raw) => JSON.parse(raw) }` and `outcome: string` in `Stator.props<…>()`, passing `outcome={read(editor, …)}` failed with `ReadResult<string>` not assignable to `string | (string & ReadResult<string>)`. The attr was removed for cut 5 before this was reduced to a minimal case, so it may be a misuse and not a bug. It needs a reproduction before it is counted.
@@ -106,6 +108,8 @@ Saving `lib/db.ts` logged "machine code changed — their sessions start fresh" 
 `const { response } = Stator` in a route's frontmatter typechecks and compiles, then throws `ReferenceError: Stator is not defined` on the first request. `Stator.response` is rewritten by the compiler and `Stator` on its own is not a value.
 
 **Cost**: one failed test run. **Would help**: a compile error for any use of `Stator` that is not a member access, naming the member form.
+
+**Since**: a use of `Stator` on its own is a compile error at its line, which `stator check` reports.
 
 ---
 
