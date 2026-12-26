@@ -64,7 +64,8 @@ const { inventory, row } = Stator.props<{
 - **The row is `Entry<T, K>`.** It has `key` and nothing else. `T` is what a selector is given. `K` is what the key function returned, a string or a number, so `row.key` goes into an event or a link with no conversion. A collection's entry is `Entry<T, string>`.
 - **Every field is read through `read`**, including one that never changes. The id is the exception in practice, because it is the key.
 - **A live list has a key.** `each` over a read with no `key` is a type error and throws at render. A selector over a collection that returns its members needs none, as now, because a member carries its key.
-- **A plain array takes no options.** It is rendered once, and its rows are its items. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
+- **A live list's callback is given the row alone.** A second argument for the position would be right at render and wrong after a row moves. A position that has to be shown is a field of the item or a CSS counter.
+- **A plain array takes no options.** `key` always means a live list. The array is rendered once, and its rows are its items. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
 - **Items of any type.** The handle is never the item, so a list of strings, dates or class instances has rows like any other.
 
 ### The read
@@ -82,9 +83,28 @@ So a change to one row costs one comparison for each row and the reads of one ro
 
 The comparison in step 3 is still a walk, once for each connection that shows the list. Removing it needs the machine to say which keys an action changed. That belongs to [`generic-machines`](./generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md), and it can land later with no change to a template.
 
+### A shorthand for one field
+
+With every field a read, the commonest line in a row is `read(row, (r) => r.sku)`. A directive writes it shorter:
+
+```astro
+<td read:text={row.sku}></td>
+<a read:href={row.url} read:text={row.title}></a>
+```
+
+- `read:text={a.b.c}` is expanded by the compiler to the child `read(a, ($) => $.b.c)`, and `read:<attribute>={a.b.c}` to `<attribute>={read(a, ($) => $.b.c)}`. The first name is the source and the rest is the path.
+- It takes a source and a field path and nothing else. A value that is computed is written as `read` with a selector.
+- The source is anything `read` takes, so `read:text={cart.total}` on a machine is the same shorthand.
+- The expansion needs no types, and the checker sees the expanded call, so a wrong field is the same error at the same place.
+- `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form.
+- The prefix is `read:` because it expands to `read` and goes one way. `bind:` reads as two-way, and stays the compile error it has been since 2.0.
+
+It is built last, after the examples are moved over, and the count of field-path reads in them decides whether it ships with 4.0 or stays out.
+
 ### What is removed
 
 - The rewrite of `read(row, …)` to `itemBind`, and `itemBind` itself.
+- The position argument of a live list's callback, and the options of a plain array.
 - Every placement rule for a row read in the compiler.
 - The binding kind a row owns, and its handling in `html`, attribute spread, `class:list` and `style:list`, and the island shell.
 - The overload of `read` that takes any value. A `read` of a plain object is then an ordinary type error, so the pass in `stator check` that looks for one goes too.
@@ -102,6 +122,7 @@ The compiler knows the row parameter of an `each` callback by name, so a rewrite
 2. The removals in the compiler and the template modules.
 3. Every example and the lists guide moved over, with the rewrite written against them.
 4. The two open findings from the November review in this area: a keyed row whose root is a `when` or `match` region, and `defer()` inside a machine-bound arm on a live re-render.
+5. The `read:` shorthand, if the examples show the need.
 
 One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an arm for the row of `each(collection, …)`, which the runtime has supported since 3.3. Lifting that for a collection's row is a patch.
 
@@ -116,14 +137,14 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 | What | Trigger |
 | --- | --- |
-| A shorthand for a read of one field. The candidate is a directive, `bind:text={row.sku}` under some name, which the compiler expands to a child `read(row, ($) => $.sku)`. A directive is already valid in the grammar, says on the line that the value is live, and needs no types to expand. It fills the element's whole content, so a value inside a sentence needs an element of its own. `bind:` meant two-way before 2.0, so the name is open | field-path reads logged as a paper cut in an app that is not an example |
 | A read of a row's value once, with no binding | a list measured to carry enough fields that never change for their bindings to cost |
 
 ## Alternatives Considered
 
 - **A non-breaking form first**: a row that is both the item and a handle, typed `T & Entry<T>`, with a warning on a direct field. This was the plan and the first draft of this spec, and the spike builds it. Dropped. It needs a proxy over the item, cannot wrap a string or a class instance, collides with an item that has a `key` field, and keeps the stale field writable for another major.
 - **`{row.sku}` expanded to a read when `row` is an entry.** Rejected. The compiler parses a template on its own and has no types, so this would put a type check inside every compile, and what a line means would depend on inference succeeding. The same text would also be a value in one list and a live read in another.
-- **`{@row.sku}`.** Not taken. It is not valid JSX, so the template would need a pass before the parser and every editor tool would need to learn it.
+- **`{@row.sku}`.** Not taken. It is not valid JSX, so the template would need a pass before the parser and every editor tool would need to learn it. A directive is already in the grammar.
+- **`bind:text` as the shorthand's name.** Not taken. It meant two-way before 2.0 and means it in other template languages.
 - **A handle whose fields are reads**, so `row.sku` is live with no compiler. Rejected. `row.active ? a : b` would always be true and a template string would print an object, and TypeScript reports neither.
 - **Row reads indexed under the machine**, as the spike does. Replaced by the index by key. Under the machine, every read of every row runs on each change, and a read has to guard against its row being gone.
 - **Keep row reads owned by the row, and teach arms and components to reach them.** Rejected. Each kind of binding would need a second form owned by the row.
@@ -131,8 +152,7 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 ## Open Questions
 
-1. **The callback's second argument.** `(row, index)` gives a position that is right at render and wrong after a row moves. Recommended: a live list's callback is given the row alone. A position that has to be shown is a field of the item or a CSS counter.
-2. **`key` on a plain array.** Today it is accepted and does nothing a page can see. Recommended: a plain array takes no options, so `key` always means a live list.
+None. Two were closed with the author on 2026-12-26: a live list's callback is given the row alone, and a plain array takes no options.
 
 ## Implementation Notes
 
