@@ -93,13 +93,32 @@ With every field a read, the commonest line in a row is `read(row, (r) => r.sku)
 ```
 
 - `read:text={expr}` is expanded by the compiler to the child `read(source, (source) => expr)`, and `read:<attribute>={expr}` to `<attribute>={read(source, (source) => expr)}`. So `read:text={formatCurrency(cart.total)}` is `read(cart, (cart) => formatCurrency(cart.total))`.
-- **The source is found without types.** It is the one name in the expression that a field is read from: `row` in `row.sku`, `cart` in `formatCurrency(cart.total)`, `row` in `row.qty * row.price`. A name that is only called, like `formatCurrency`, is not a candidate, and neither is a JavaScript global such as `Math`.
-- **Two candidates are a compile error** that asks for the long form: `labels[row.status]`, `fmt.currency(cart.total)`, `row.qty * rates.usd`. The compiler cannot tell a source from a plain object, and it does not guess. A read of several sources is always the long form.
-- **A wrong source is loud.** `read:text={config.title}` on a plain object expands to a `read` of it, which is a type error in `stator check` and throws at render.
+- **The source is found without types.** It is the one name in the expression that a field is read from: `row` in `row.sku`, `cart` in `formatCurrency(cart.total)`, `row` in `row.qty * row.price`. A name that is only called, like `formatCurrency`, is not a candidate.
+- **Some names are never a source**, so they can sit beside one: a JavaScript global such as `Math` or `Intl`, a namespace import (`import * as fmt`), and a name the file's own frontmatter binds to something plainly inert. That is a function or class it declares, and a `const` whose value is a literal, a function, a built-in made with `new` from literals, or an object or array of those. So `labels[row.status]` and `since.format(row.created_at)` work when `labels` and `since` are declared in the same file.
+- **Two candidates are a compile error** that names both and asks for the long form: `LABELS[row.status]` with an imported table, `row.qty * rates.usd`, `row.qty > settings.min`. A named import cannot be ruled out, because a collection is one. The compiler does not guess. A read of several sources is always the long form.
+- **An imported table or formatter goes behind a function**, in the frontmatter or a module: `const statusLabel = (s: string) => LABELS[s] ?? s`, then `read:text={statusLabel(row.status)}`. It keeps the template short and is the pattern the guide teaches.
+- **Refused outright**: an expression with no field read from any name (`row`, `label(row)`, a literal), one that is already a `read`, markup or a `when`, a `send` or `submit`, and anything that assigns, deletes or awaits.
+- **A wrong source is loud.** `read:text={config.title}` on a plain object expands to a `read` of it, which is a type error in `stator check` and throws at render. This holds because `read` no longer takes any value: with today's overload it would pass the check.
+- The value's key is not a field of it. `read:text={row.key}` is a type error, and `{row.key}` is what is meant.
 - The source is anything `read` takes: a row, a machine, a collection's entry.
 - The checker sees the expanded call, so a wrong field is the same error at the same place.
 - **It is an attribute, so it belongs to an element.** `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form in text position: `<p>Total: <b read:text={cart.total}></b></p>` or `<p>Total: {read(cart, (c) => c.total)}</p>`.
 - The prefix is `read:` because it expands to `read` and goes one way. `bind:` reads as two-way, and stays the compile error it has been since 2.0.
+
+### A selector that reaches a source it was not given
+
+A read is run again when its own sources change. A selector that reaches into another machine or a collection, directly or through a function it calls, shows that other's value as it was at the last run. The shorthand makes this easier to write, because a helper hides what it touches:
+
+```astro
+---
+const low = (qty: number) => qty <= settings.min   // settings is a machine
+---
+<td read:class={low(row.qty) ? 'low' : 'ok'}></td>
+```
+
+The compiler cannot see it, since a machine and a plain object look alike with no types. `stator check` can. For every `read`, written out or expanded from the shorthand, it walks the selector and the body of each function the selector calls that the app declares, in the file or imported, and warns when it meets a machine or a collection the read was not given. The warning names it, the chain of calls that reached it, and the form that takes both: `read([row, settings], (row, settings) => …)`.
+
+It does not follow a method called on an object, a function passed in as a value, or code outside the app.
 
 It is built last, after the examples are moved over, and the count of field-path reads in them decides whether it ships with 4.0 or stays out.
 
@@ -124,7 +143,8 @@ The compiler knows the row parameter of an `each` callback by name, so a rewrite
 2. The removals in the compiler and the template modules.
 3. Every example and the lists guide moved over, with the rewrite written against them.
 4. The two open findings from the November review in this area: a keyed row whose root is a `when` or `match` region, and `defer()` inside a machine-bound arm on a live re-render.
-5. The `read:` shorthand, if the examples show the need.
+5. The `stator check` warning for a selector that reaches a source it was not given. It stands without the shorthand and can ship before 4.0.
+6. The `read:` shorthand, if the examples show the need.
 
 One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an arm for the row of `each(collection, …)`, which the runtime has supported since 3.3. Lifting that for a collection's row is a patch.
 
@@ -163,4 +183,8 @@ A spike is on the branch `spike/one-each` (2026-12-26). It builds the non-breaki
 - Ten tests in `tests/row-handles.test.ts` cover a component, an arm, an arm's condition, `match`, an arm another machine drives, a removed row, a nested keyed list, a read of several sources, and a moved row. The package suite passes with no other test changed.
 - `examples/stockroom` was split into a table and a `stock-row.stator` typed `row: Entry<Row>`. Run through the dev app, an `ADJUST` on one row answered with two patches: the toolbar's count and that row's cell.
 - The engine hash is the same with and without the spike. The modules this spec changes are the same ones, so no session is reset by it.
+- The shorthand's expansion is prototyped as `compiler/read-directive.ts` on the same branch, as a function on its own and not yet called by the template compiler. About sixty forms were run through it, and every expansion it allows was type-checked against a machine, an `Entry` and a collection. Two faults were found and fixed: a comma expression leaked out of the selector, so the body is wrapped in parentheses, and `cart.send(…)` was accepted. The parser takes a hyphenated target (`read:aria-label`), refuses two colons (`read:class:list`), and says nothing about the same directive twice or an empty `{}`, which the compiler has to catch.
+- The frontmatter rule is prototyped there as `notSourcesIn`. It leaves out a named import, a destructured binding, the result of a call, a spread and an object that holds another name.
+- The check for a source a selector reaches is prototyped in `cli/commands/check.ts` as a warning. It finds a machine named in a selector, one reached through a frontmatter helper, one two helpers down, one handed to an imported helper, and a collection an imported helper reads. It reports nothing on any example in the repo.
+- Not prototyped for the shorthand: an island, where a client `read` takes a fallback the shorthand has no place for, and the mapping of its errors back to the template in an editor.
 - Not built or measured: the index by list and key, the key type on `Entry`, anything in the compiler, and a large list.
