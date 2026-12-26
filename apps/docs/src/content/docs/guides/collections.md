@@ -125,6 +125,17 @@ The selector gets one argument per source and runs again when any of them change
 
 This is where to join a record with session state. A machine whose only job is to combine its peers for display is no longer needed for it.
 
+A selector sees only the sources its `read` was given. One that reaches another machine or a collection some other way, by naming it or through a helper that does, still renders, and then misses every later change to it:
+
+```
+---
+const low = (qty: number) => qty <= settings.min
+---
+{read(stock, (s) => low(s.qty))}
+```
+
+`stator check` warns on this read and names `settings` and the helper that reached it. Give the read both, `read([stock, settings], (s, t) => s.qty <= t.min)`, and it runs again when either changes.
+
 ## Machines and collections
 
 A machine that must **react** to records subscribes to the collection. A machine that must **consult** them names the collection in `peers`.

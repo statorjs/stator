@@ -115,6 +115,9 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   const deprecations = deprecatedUses(program, root, origins)
   if (deprecations.length > 0) process.stderr.write(`${deprecations.join('\n\n')}\n\n`)
   warnings.push(...deprecations)
+  const missed = sourcesReadsMiss(program, root, origins)
+  if (missed.length > 0) process.stderr.write(`${missed.join('\n\n')}\n\n`)
+  warnings.push(...missed)
   // A generated check file is never emitted, so a `declaration: true`
   // tsconfig's declaration diagnostics don't apply to it.
   const undeclared = new Set<ts.Diagnostic>()
@@ -427,6 +430,144 @@ export function rowReadsOutsideEach(
           'its own each(list, (row) => …), and that does not carry into a component the row ' +
           `is passed to. Render the value as it is, or keep the read in the each().\n\n${loc.frame}`,
       )
+    }
+    visit(sf)
+  }
+  return out
+}
+
+/** A machine or a collection, by its type: the two things a selector can
+ *  reach into that change after the page has rendered. */
+function hiddenSourceKind(checker: ts.TypeChecker, type: ts.Type): 'machine' | 'collection' | null {
+  const send = checker.getPropertyOfType(type, 'send')?.declarations?.[0]
+  if (
+    send &&
+    declaredByStator(send) &&
+    checker.getPropertyOfType(type, 'snapshot') &&
+    !checker.getPropertyOfType(type, '__actor')
+  ) {
+    return 'machine'
+  }
+  const subscribe = checker.getPropertyOfType(type, 'subscribe')?.declarations?.[0]
+  if (subscribe && declaredByStator(subscribe) && checker.getPropertyOfType(type, 'entry')) {
+    return 'collection'
+  }
+  return null
+}
+
+/**
+ * Every `read()` whose selector reaches a machine or a collection the read was
+ * not given, directly or through a function the app declares, as located
+ * warnings. Such a read is run again only when its own sources change, so the
+ * page keeps the other's old value.
+ */
+export function sourcesReadsMiss(
+  program: ts.Program,
+  root: string,
+  origins: Map<string, Origin>,
+): string[] {
+  const checker = program.getTypeChecker()
+  const out: string[] = []
+  const appCode = (sf: ts.SourceFile): boolean =>
+    !sf.isDeclarationFile && !sf.fileName.includes('/node_modules/')
+  const resolve = (symbol: ts.Symbol): ts.Symbol =>
+    symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+  /** The body of a function the app declares, for a name that is called. */
+  const functionOf = (symbol: ts.Symbol): ts.FunctionLikeDeclaration | undefined => {
+    const decl = resolve(symbol).declarations?.[0]
+    if (!decl || !appCode(decl.getSourceFile()) || declaredByStator(decl)) return undefined
+    if (ts.isFunctionDeclaration(decl)) return decl
+    if (ts.isVariableDeclaration(decl) && decl.initializer) {
+      const init = decl.initializer
+      if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) return init
+    }
+    return undefined
+  }
+
+  for (const sf of program.getSourceFiles()) {
+    const origin = origins.get(sf.fileName.replace(/\\/g, '/'))
+    if (!origin) continue
+    const seen = new Set<string>()
+    const visit = (n: ts.Node): void => {
+      ts.forEachChild(n, visit)
+      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return
+      if (n.expression.text !== 'read' || n.arguments.length < 2) return
+      const decl = checker.getResolvedSignature(n)?.declaration
+      if (!decl || ts.isJSDocSignature(decl) || !declaredByStator(decl)) return
+      const selectorArg = n.arguments[1]!
+      // A selector written in place, or the name of a function the app declares.
+      const named = ts.isIdentifier(selectorArg)
+        ? checker.getSymbolAtLocation(selectorArg)
+        : undefined
+      const selector =
+        ts.isArrowFunction(selectorArg) || ts.isFunctionExpression(selectorArg)
+          ? selectorArg
+          : named && functionOf(named)
+      if (!selector) return
+
+      const given = new Set<ts.Symbol>()
+      const collectGiven = (node: ts.Node): void => {
+        if (ts.isIdentifier(node)) {
+          const symbol = checker.getSymbolAtLocation(node)
+          if (symbol) given.add(resolve(symbol))
+        }
+        ts.forEachChild(node, collectGiven)
+      }
+      collectGiven(n.arguments[0]!)
+
+      const found: Array<{ name: string; kind: string; via: string[] }> = []
+      const walked = new Set<ts.Node>()
+      const walk = (fn: ts.FunctionLikeDeclaration, via: string[]): void => {
+        if (walked.has(fn) || via.length > 4 || !fn.body) return
+        walked.add(fn)
+        const inside = (node: ts.Node): void => {
+          if (ts.isIdentifier(node)) {
+            const parent = node.parent
+            const isName =
+              (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+              (ts.isPropertyAssignment(parent) && parent.name === node) ||
+              ((ts.isParameter(parent) || ts.isVariableDeclaration(parent)) && parent.name === node)
+            const raw = isName ? undefined : checker.getSymbolAtLocation(node)
+            if (raw) {
+              const symbol = resolve(raw)
+              const declared = symbol.declarations?.[0]
+              const local =
+                declared !== undefined &&
+                declared.getSourceFile() === fn.getSourceFile() &&
+                declared.pos >= fn.pos &&
+                declared.end <= fn.end
+              if (!local && !given.has(symbol)) {
+                const kind = hiddenSourceKind(checker, checker.getTypeAtLocation(node))
+                if (kind) found.push({ name: node.text, kind, via })
+                else if (ts.isCallExpression(parent) && parent.expression === node) {
+                  const called = functionOf(symbol)
+                  if (called) walk(called, [...via, node.text])
+                }
+              }
+            }
+          }
+          ts.forEachChild(node, inside)
+        }
+        inside(fn.body)
+      }
+      walk(selector, ts.isIdentifier(selectorArg) ? [selectorArg.text] : [])
+
+      for (const hit of found) {
+        const mapped = origin.locate(selectorArg.getStart(sf), selectorArg.getWidth(sf), sf.text)
+        if (!mapped) continue
+        const id = `${mapped[0]}:${hit.name}`
+        if (seen.has(id)) continue
+        seen.add(id)
+        const loc = locAt(origin.text, mapped[0])
+        const through =
+          hit.via.length > 0 ? ` through ${hit.via.map((v) => `${v}()`).join(' → ')}` : ''
+        out.push(
+          `${relPath(root, origin.file)}:${loc.line}:${loc.column} - warning: this read's selector ` +
+            `reaches the ${hit.kind} '${hit.name}'${through}, which the read was not given. It is ` +
+            `run again only when its own source changes, so a change to '${hit.name}' leaves the ` +
+            `page as it was. Give the read both: read([…, ${hit.name}], (…, ${hit.name}) => …).\n\n${loc.frame}`,
+        )
+      }
     }
     visit(sf)
   }
