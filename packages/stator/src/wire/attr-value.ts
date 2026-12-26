@@ -46,8 +46,11 @@ export function sanitizeAttr(name: string, value: string | null): string | null 
   return isUrlAttribute(name) ? safeAttrUrl(value) : value
 }
 
-/** The DOM half of the contract: `null` removes, a string sets. */
+/** The DOM half of the contract: `null` removes, a string sets. The scheme
+ *  guard is applied here as well, so a value that reaches the DOM from an
+ *  island's own state is held to what a server render is. A patch from the
+ *  server arrives already guarded and is unchanged by it. */
 export function setAttr(el: Element, name: string, value: string | null): void {
   if (value === null) el.removeAttribute(name)
-  else el.setAttribute(name, value)
+  else el.setAttribute(name, sanitizeAttr(name, value))
 }

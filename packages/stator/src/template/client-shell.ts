@@ -1,4 +1,5 @@
 import { allocElementId, getCurrentRenderState, registerBinding } from '../server/render-context.ts'
+import { sanitizeAttr } from '../wire/attr-value.ts'
 import { isItemReadResult } from './each.ts'
 import { escapeAttribute } from './parser.ts'
 import { isReadResult, type ReadResult } from './read.ts'
@@ -8,7 +9,8 @@ import { isReadResult, type ReadResult } from './read.ts'
  * custom-element root. A client component's server module calls this to map
  * camelCase props → kebab DOM attributes (`unitPrice` → `unit-price`), per the
  * `static attrs` coercer kinds. Booleans are presence flags; other scalars are
- * stringified + escaped. `null`/`undefined`/`false`-boolean → omitted.
+ * stringified + escaped, with a `javascript:` or `vbscript:` value of a
+ * url-bearing name emptied. `null`/`undefined`/`false`-boolean → omitted.
  *
  * A prop may be a `read(...)`: the attribute becomes a LIVE binding — the
  * server patches it like any attr binding, and the island (which observes
@@ -80,7 +82,10 @@ export function clientShellAttrs(
       })
       // Same value semantics as template attr bindings (boolean-aware).
       if (r.value === false || r.value === null || r.value === undefined) continue
-      liveOut += r.value === true ? ` ${name}` : ` ${name}="${escapeAttribute(String(r.value))}"`
+      liveOut +=
+        r.value === true
+          ? ` ${name}`
+          : ` ${name}="${escapeAttribute(sanitizeAttr(name, String(r.value)))}"`
       continue
     }
 
@@ -94,7 +99,9 @@ export function clientShellAttrs(
   let out = ''
   if (elementId) out += ` data-stator-id="${elementId}"`
   for (const [name, value] of staticAttrs) {
-    out += value === true ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`
+    // The scheme guard, as every other attribute a render writes gets and as
+    // a later patch of a live one gets.
+    out += value === true ? ` ${name}` : ` ${name}="${escapeAttribute(sanitizeAttr(name, value))}"`
   }
   return out + liveOut
 }
