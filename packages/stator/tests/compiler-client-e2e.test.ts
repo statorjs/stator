@@ -120,3 +120,65 @@ describe('fragment arrays splice in html``', () => {
     assert.ok(!out.html.includes('object Object'))
   })
 })
+
+describe('the url-scheme guard in an island', () => {
+  // A link whose target is the island's own state, set from an attribute and
+  // changed by an event.
+  const LINK = `<profile-link>
+  <a href={read(p, (s) => s.url)}>site</a>
+  <img src={read(p, (s) => s.url)} />
+  <span title={read(p, (s) => s.url)}>t</span>
+  <button on:click={flip}>flip</button>
+</profile-link>
+
+<script>
+  const P = machine({ url: '' }, { on: { SET: (s, e) => { s.url = e.url } }, select: { url: (s) => s.url } })
+  export class ProfileLink extends StatorElement {
+    static attrs = { url: String, href: String }
+    p = use(P, () => ({ url: this.attrs.url }))
+    flip() { this.p.send({ type: 'SET', url: this.getAttribute('data-next') }) }
+  }
+</script>`
+
+  const mount = (props: Record<string, unknown>, next: string) => {
+    const { serverCode, clientCode } = compile(LINK, { id: 'profile-link.stator' })
+    const render = runModule(jsOf(serverCode), templateApi) as (p: any) => HtmlFragment
+    const state = createRenderState('s1', 'GET /')
+    const shell = runInRender(state, () => render(props)).html
+    if (!customElements.get('profile-link')) {
+      const body = jsOf(clientCode)
+        .replace(/^import .*$/gm, '')
+        .replace(/^\s*export /gm, '')
+      const names = Object.keys(clientApi)
+      // eslint-disable-next-line no-new-func
+      new Function(...names, body)(...names.map((n) => (clientApi as any)[n]))
+    }
+    const holder = document.createElement('div')
+    holder.innerHTML = shell
+    holder.querySelector('profile-link')!.setAttribute('data-next', next)
+    document.body.appendChild(holder)
+    return { shell, el: holder.querySelector('profile-link')! }
+  }
+
+  it('empties a script url the island writes from its state, when it connects and on an event', () => {
+    const { el } = mount({ url: 'javascript:alert(1)' }, 'JaVa\tscript:alert(2)')
+    const a = el.querySelector('a')!
+    assert.equal(a.getAttribute('href'), '')
+    assert.equal(el.querySelector('img')!.getAttribute('src'), '')
+    ;(el.querySelector('button') as HTMLElement).click()
+    assert.equal(a.getAttribute('href'), '')
+  })
+
+  it('leaves an ordinary url, and the same text in an attribute that is not a url', () => {
+    const { el } = mount({ url: 'javascript:alert(1)' }, '/people/ada')
+    assert.equal(el.querySelector('span')!.getAttribute('title'), 'javascript:alert(1)')
+    ;(el.querySelector('button') as HTMLElement).click()
+    assert.equal(el.querySelector('a')!.getAttribute('href'), '/people/ada')
+    assert.equal(el.querySelector('img')!.getAttribute('src'), '/people/ada')
+  })
+
+  it("empties a script url in the shell's own url attribute, and keeps it as data in another", () => {
+    const { shell } = mount({ url: 'javascript:alert(1)', href: 'javascript:alert(0)' }, '/')
+    assert.match(shell, /<profile-link url="javascript:alert\(1\)" href="">/)
+  })
+})
