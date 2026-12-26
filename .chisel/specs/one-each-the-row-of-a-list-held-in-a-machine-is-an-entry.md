@@ -120,7 +120,7 @@ The compiler cannot see it, since a machine and a plain object look alike with n
 
 It does not follow a method called on an object, a function passed in as a value, or code outside the app.
 
-It is built last, after the examples are moved over, and the count of field-path reads in them decides whether it ships with 4.0 or stays out.
+It is committed for 4.0. It is built after the examples are moved over to the long form, so that they are then rewritten once with it and show what it saves.
 
 ### What is removed
 
@@ -144,7 +144,9 @@ The compiler knows the row parameter of an `each` callback by name, so a rewrite
 3. Every example and the lists guide moved over, with the rewrite written against them.
 4. The two open findings from the November review in this area: a keyed row whose root is a `when` or `match` region, and `defer()` inside a machine-bound arm on a live re-render.
 5. The `stator check` warning for a selector that reaches a source it was not given. It stands without the shorthand and can ship before 4.0.
-6. The `read:` shorthand, if the examples show the need.
+6. The `read:` shorthand.
+
+The breaking steps are tried in apps under the `next` tag before 4.0 is released. Apps with large live tables are the test for the index by key.
 
 One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an arm for the row of `each(collection, …)`, which the runtime has supported since 3.3. Lifting that for a collection's row is a patch.
 
