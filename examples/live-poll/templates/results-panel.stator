@@ -17,16 +17,15 @@ const choice = polls.byId(pollId)?.options.find((o) => o.id === voter.votedFor(p
   </p>
 
   <ul>
-    {/* Row-complete items: pct is derived in the selector, so every live field in
-        a row — the count, the bar width — is an item read (inline-only, so the
-        row can't be its own component). A vote for ANY option moves every row's
-        pct; the per-row value diff patches exactly the bars that changed. */}
+    {/* pct is derived in the selector, so every field of a row is read from
+        the row. A vote for any option moves every row's pct, and each row that
+        changed has its own reads run again. */}
     {each(
       read(polls, (p) => p.results(pollId)),
       (option) => (
         <li>
           <div class="head">
-            <span class="text">{option.text}</span>
+            <span class="text">{read(option, (o) => o.text)}</span>
             <span class="count">{read(option, (o) => o.count)}</span>
           </div>
           <div class="bar">

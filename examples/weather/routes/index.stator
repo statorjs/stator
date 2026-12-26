@@ -38,7 +38,7 @@ const [weather, settings, search, cache] = Stator.machines([WeatherMachine, Sett
       {each(
         read(weather, (w) => w.places),
         (p) => (
-          <Panel settings={settings} placeId={p.id} />
+          <Panel settings={settings} placeId={p.key} />
         ),
         { key: (p) => p.id },
       )}

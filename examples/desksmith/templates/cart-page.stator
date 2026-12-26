@@ -20,27 +20,26 @@ const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()
     </div>
   )}
 
-  {/* Keyed rows: a quantity change patches that row's quantity and total.
-      Item reads only work inline in their each, so the row lives here. */}
+  {/* Keyed rows: a quantity change patches that row's quantity and total. */}
   <ul>
     {each(
       read(cart, c => c.lines),
       (line) => (
         <li>
-          <div class={`thumb product-thumb--${line.category}`}>
-            <span class="product-thumb-initials">{line.initials}</span>
+          <div class={read(line, (l) => `thumb product-thumb--${l.category}`)}>
+            <span class="product-thumb-initials">{read(line, (l) => l.initials)}</span>
           </div>
           <div class="info">
-            <span class="name">{line.name}</span>
-            <span class="unit">${line.unitPrice.toFixed(2)} each</span>
+            <span class="name">{read(line, (l) => l.name)}</span>
+            <span class="unit">${read(line, (l) => l.unitPrice.toFixed(2))} each</span>
           </div>
           <div class="qty">
-            <button on:click={() => cart.send({ type: 'DECREMENT', productId: line.productId })}>−</button>
+            <button on:click={() => cart.send({ type: 'DECREMENT', productId: line.key })}>−</button>
             <span>{read(line, l => l.quantity)}</span>
-            <button on:click={() => cart.send({ type: 'INCREMENT', productId: line.productId })}>+</button>
+            <button on:click={() => cart.send({ type: 'INCREMENT', productId: line.key })}>+</button>
           </div>
           <div class="total">${read(line, l => l.lineTotal.toFixed(2))}</div>
-          <button on:click={() => cart.send({ type: 'REMOVE_ITEM', productId: line.productId })} title="Remove">×</button>
+          <button on:click={() => cart.send({ type: 'REMOVE_ITEM', productId: line.key })} title="Remove">×</button>
         </li>
       ),
       { key: (line) => line.productId },

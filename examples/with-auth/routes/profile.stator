@@ -36,13 +36,13 @@ if (!auth.isAuthenticated) Stator.response.status = 401
         </p>
         <ul>
           {each(
-            read(prefs, (p) => p.watchedBy(uid).map((id) => ({ id }))),
-            (w) => (
+            read(prefs, (p) => p.watchedBy(uid)),
+            (id) => (
               <li>
-                {read(board, (b) => b.all.find((n) => n.id === w.id)?.title ?? '(withdrawn notice)')}
+                {read(board, (b) => b.all.find((n) => n.id === id.key)?.title ?? '(withdrawn notice)')}
               </li>
             ),
-            { key: (w) => w.id },
+            { key: (id) => id },
           )}
         </ul>
         {when(read(prefs, (p) => p.watchedBy(uid).length === 0), () => (

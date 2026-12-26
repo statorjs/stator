@@ -1,42 +1,42 @@
 ---
+import type { Entry } from '@statorjs/stator/collection'
 import type { InstanceOf } from '@statorjs/stator/template'
 import type AuthMachine from '../machines/auth.ts'
-import BoardMachine, { type Notice } from '../machines/board.ts'
+import type { Notice } from '../machines/board.ts'
 
-const { notice, board, auth } = Stator.props<{
-  notice: Notice
-  board: InstanceOf<typeof BoardMachine>
+const { notice, auth } = Stator.props<{
+  notice: Entry<Notice>
   auth: InstanceOf<typeof AuthMachine>
 }>()
-// Title and body never change after posting, so they render once. Pinning
-// does change, so it is read from the board: a kept row is not re-rendered.
+// The notice is a row of the board's list. Each field is read from it, so
+// pinning a notice patches this card and no other.
 ---
-<li data-pinned={read(board, (b) => b.all.find((n) => n.id === notice.id)?.pinned ?? false)}>
+<li data-pinned={read(notice, (n) => n.pinned)}>
   <div class="head">
-    <strong>{notice.title}</strong>
-    {when(read(board, (b) => b.all.find((n) => n.id === notice.id)?.pinned ?? false), () => (
+    <strong>{read(notice, (n) => n.title)}</strong>
+    {when(read(notice, (n) => n.pinned), () => (
       <span class="pin">⚓ pinned</span>
     ))}
-    {when(notice.visibility === 'members', () => (
+    {when(read(notice, (n) => n.visibility === 'members'), () => (
       <span class="members">members</span>
     ))}
   </div>
-  <p class="body">{notice.body}</p>
+  <p class="body">{read(notice, (n) => n.body)}</p>
   <div class="meta">
-    <span>— {notice.authorName}</span>
+    <span>— {read(notice, (n) => n.authorName)}</span>
     {when(read(auth, (a) => a.isAuthenticated), () => (
       <span class="actions">
-        <button class="linkish" type="button" on:click={() => auth.send({ type: 'WATCH', noticeId: notice.id })}>watch</button>
-        <button class="linkish" type="button" on:click={() => auth.send({ type: 'UNWATCH', noticeId: notice.id })}>unwatch</button>
+        <button class="linkish" type="button" on:click={() => auth.send({ type: 'WATCH', noticeId: notice.key })}>watch</button>
+        <button class="linkish" type="button" on:click={() => auth.send({ type: 'UNWATCH', noticeId: notice.key })}>unwatch</button>
       </span>
     ))}
-    {when(read(auth, (a) => a.isAuthenticated && a.userId === notice.authorId), () => (
-      <button class="linkish danger" type="button" on:click={() => auth.send({ type: 'WITHDRAW_NOTICE', noticeId: notice.id })}>withdraw</button>
+    {when(read([auth, notice], (a, n) => a.isAuthenticated && a.userId === n.authorId), () => (
+      <button class="linkish danger" type="button" on:click={() => auth.send({ type: 'WITHDRAW_NOTICE', noticeId: notice.key })}>withdraw</button>
     ))}
     {when(read(auth, (a) => a.isHarbormaster), () => (
       <span class="actions">
-        <button class="linkish" type="button" on:click={() => auth.send({ type: 'MODERATE', noticeId: notice.id, action: 'pin' })}>pin/unpin</button>
-        <button class="linkish danger" type="button" on:click={() => auth.send({ type: 'MODERATE', noticeId: notice.id, action: 'remove' })}>remove</button>
+        <button class="linkish" type="button" on:click={() => auth.send({ type: 'MODERATE', noticeId: notice.key, action: 'pin' })}>pin/unpin</button>
+        <button class="linkish danger" type="button" on:click={() => auth.send({ type: 'MODERATE', noticeId: notice.key, action: 'remove' })}>remove</button>
       </span>
     ))}
   </div>

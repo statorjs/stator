@@ -52,15 +52,13 @@ const visible = (list: Todo[]) =>
               read(todos, (t) => visible(t.all)),
               (todo) => (
                 <li
-                  class={read(todos, (t) => {
-                    const now = t.all.find((x) => x.id === todo.id)
-                    return `${now?.done ? 'completed' : ''}${t.editingId === todo.id ? ' editing' : ''}`
-                  })}
+                  class={read(
+                    [todo, todos],
+                    (t, all) => `${t.done ? 'completed' : ''}${all.editingId === todo.key ? ' editing' : ''}`,
+                  )}
                 >
-                  {/* The view renders unconditionally (the stock TodoMVC CSS hides it via
-                      li.editing) so the row's item-local fields can be item reads — a
-                      read(todo, …) is owned by its each() row and is only legal at the
-                      row's top level, never inside a when()/match() arm. */}
+                  {/* The view renders unconditionally: the stock TodoMVC CSS hides it
+                      via li.editing. */}
                   <div class="view">
                     <button
                       class="toggle"
@@ -68,25 +66,25 @@ const visible = (list: Todo[]) =>
                       role="checkbox"
                       aria-label="Done"
                       aria-checked={read(todo, (t) => String(t.done))}
-                      on:click={() => todos.send({ type: 'TOGGLE', id: todo.id })}
+                      on:click={() => todos.send({ type: 'TOGGLE', id: todo.key })}
                     ></button>
-                    <label on:dblclick={() => todos.send({ type: 'EDIT_START', id: todo.id })}>
+                    <label on:dblclick={() => todos.send({ type: 'EDIT_START', id: todo.key })}>
                       {read(todo, (t) => t.title)}
                     </label>
                     <button
                       class="destroy"
                       type="button"
-                      on:click={() => todos.send({ type: 'DESTROY', id: todo.id })}
+                      on:click={() => todos.send({ type: 'DESTROY', id: todo.key })}
                     ></button>
                   </div>
                   {/* The edit form is a when() arm, rendered fresh each time the row
-                      enters edit mode, so it starts from the title as it is now. An
-                      arm re-renders without its row, so it asks the machine, not the
-                      row, for that title. */}
-                  {when(read(todos, (t) => t.editingId === todo.id), () => (
+                      enters edit mode, so it starts from the title as it is now. The
+                      title is a value the form starts from and not a read, so it is
+                      looked up once. */}
+                  {when(read(todos, (t) => t.editingId === todo.key), () => (
                     <TodoEdit
-                      id={todo.id}
-                      title={todos.all.find((x) => x.id === todo.id)?.title ?? ''}
+                      id={todo.key}
+                      title={todos.all.find((x) => x.id === todo.key)?.title ?? ''}
                       filter={filter}
                     />
                   ))}
