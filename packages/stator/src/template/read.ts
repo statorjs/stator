@@ -42,7 +42,7 @@ export function isReadResult(v: unknown): v is ReadResult {
 
 /** What a selector is given for one source of a read of several. */
 export type SourceValue<TSource> =
-  TSource extends Entry<infer T, string | number>
+  TSource extends Entry<infer T>
     ? T
     : TSource extends Collection<infer V>
       ? CollectionView<V>
@@ -60,7 +60,7 @@ export function read<TDef extends AnyMachineDef, TResult>(
  * live wherever the entry has been passed, a component included.
  */
 export function read<T, TResult>(
-  entry: Entry<T, string | number>,
+  entry: Entry<T>,
   selector: (value: T) => TResult,
 ): ReadResult<TResult>
 /**
@@ -148,7 +148,7 @@ export function read(
 }
 
 /** What an entry's reads are bound to: its key of its collection, or its row. */
-function refOfEntry(entry: Entry<unknown, string | number>): SourceRef {
+function refOfEntry(entry: Entry<unknown>): SourceRef {
   const origin = originOf(entry)
   return isCollection(origin)
     ? { collection: origin, key: String(entry.key) }

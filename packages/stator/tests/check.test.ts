@@ -610,7 +610,7 @@ describe('stator check: a read of a row outside its each()', () => {
   const ROW = (body: string) =>
     "---\nimport type Rows from '../machines/rows.ts'\nimport type { InstanceOf } from '@statorjs/stator/template'\n" +
     "import type { Entry } from '@statorjs/stator/collection'\n" +
-    'const { row, rows } = Stator.props<{ row: Entry<{ id: number; seats: number }, number>; rows: InstanceOf<typeof Rows> }>()\n' +
+    'const { row, rows } = Stator.props<{ row: Entry<{ id: number; seats: number }>; rows: InstanceOf<typeof Rows> }>()\n' +
     `---\n<li>${body}</li>\n`
 
   const APP_TSCONFIG = JSON.stringify({

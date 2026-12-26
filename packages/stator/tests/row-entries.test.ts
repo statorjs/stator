@@ -312,10 +312,10 @@ describe('the row of a keyed live list is an entry', () => {
     assert.deepEqual(texts(set([order('b'), order('a', { label: 'A2' })])), ['A2'])
   })
 
-  it('has its key, typed as the list keyed it, and nothing else', async () => {
+  it('has its key as a string, whatever the list keyed it by, and nothing else', async () => {
     const { render } = await setup([order('a')])
     let seen: unknown
-    let numeric: number | undefined
+    let numeric: string | undefined
     render(
       (m) =>
         html`<ul>${each(
@@ -336,6 +336,6 @@ describe('the row of a keyed live list is an entry', () => {
     )
     assert.deepEqual(Object.keys(seen as object), ['key'])
     assert.equal((seen as Entry<Order>).key, 'a')
-    assert.equal(numeric, 7)
+    assert.equal(numeric, '7')
   })
 })

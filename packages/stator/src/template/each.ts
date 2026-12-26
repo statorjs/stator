@@ -124,10 +124,10 @@ export function each<V>(
  * compared by key on each change to what it reads: a row that stays keeps its
  * DOM, and the reads of a row are run again when that row's item changed.
  */
-export function each<T, K extends string | number = string>(
+export function each<T>(
   items: ReadResult<readonly T[]>,
-  fn: (row: Entry<T, K>, index: number) => HtmlFragment,
-  opts: { key: (item: T) => K },
+  fn: (row: Entry<T>, index: number) => HtmlFragment,
+  opts: { key: (item: T) => string | number },
 ): EachResult
 export function each<T>(
   items: readonly T[],
@@ -199,15 +199,14 @@ export function each<T>(
       const refs = new Map<string, RowRef>()
       rowRefs = refs
       render = (item, index) => {
-        const raw = (keyFn as ErasedKeyFn)(item) as string | number
-        const key = String(raw)
+        const key = String((keyFn as ErasedKeyFn)(item))
         let ref = refs.get(key)
         if (!ref) {
           ref = { id: rowId(slotId, keyToken(key)), item }
           refs.set(key, ref)
         }
         ref.item = item
-        const entry = entryOf(raw, ref)
+        const entry = entryOf(key, ref)
         // A read the compiler bound to the row is a read of the entry too.
         state.currentItem = entry
         return (fn as ErasedItemRenderer)(entry, index)

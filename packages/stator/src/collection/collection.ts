@@ -29,12 +29,11 @@ const ENTRY = Symbol.for('stator.collection.entry')
  * read depends on this record, wherever the handle has been passed.
  *
  * `T` is what a selector is given. A handle from `collection.entry(key)` is an
- * `Entry<V | undefined>`, since the key may not be there. `K` is the key's
- * type: a string for a collection, and what the list's `key` returned for a
- * row.
+ * `Entry<V | undefined>`, since the key may not be there. The key is a string:
+ * a collection's own, or what a list's `key` returned for the row, as text.
  */
-export interface Entry<T, K extends string | number = string> {
-  readonly key: K
+export interface Entry<T> {
+  readonly key: string
   /** @internal What the record belongs to: a collection, or a row of a list. */
   readonly [ENTRY]: object
   /** @internal Carries `T`. Never set. */
@@ -127,7 +126,7 @@ export interface Collection<V, Name extends string = string> {
   subscribe(listener: CollectionListener): () => void
 }
 
-export function isEntry(value: unknown): value is Entry<unknown, string | number> {
+export function isEntry(value: unknown): value is Entry<unknown> {
   return typeof value === 'object' && value !== null && ENTRY in value
 }
 
@@ -138,12 +137,12 @@ export function collectionOf(entry: Entry<unknown>): Collection<unknown> {
 
 /** @internal An entry that is not a collection's: `origin` says what it is a
  *  record of, and only whoever made it can read that back. */
-export function entryOf<T, K extends string | number>(key: K, origin: object): Entry<T, K> {
+export function entryOf<T>(key: string, origin: object): Entry<T> {
   return Object.freeze({ key, [ENTRY]: origin })
 }
 
 /** @internal What an entry belongs to. */
-export function originOf(entry: Entry<unknown, string | number>): object {
+export function originOf(entry: Entry<unknown>): object {
   return entry[ENTRY]
 }
 
