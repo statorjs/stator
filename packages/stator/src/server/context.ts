@@ -1,6 +1,11 @@
 import type { Context } from 'hono'
 import { type CookieJar, cookieJar } from './cookies.ts'
-import { getOrCreateSessionId, getSessionState, readClaims, rotateSessionNow } from './session.ts'
+import {
+  getOrCreateSessionId,
+  getSessionState,
+  readClaims,
+  rotateSessionLocked,
+} from './session.ts'
 import { revokeSession } from './sessions.ts'
 import type { Store } from './store.ts'
 
@@ -101,17 +106,18 @@ export function stator(c: Context): StatorContext {
     async rotateSession(opts?: { clear?: boolean }): Promise<void> {
       const store = c.get('statorStore')
       if (!store) return // inert outside the framework pipeline
-      await rotateSessionNow(c, store, opts)
+      await rotateSessionLocked(c, store, opts)
     },
     async clearSession(): Promise<void> {
       const store = c.get('statorStore')
       if (!store) return
-      await rotateSessionNow(c, store, { clear: true })
+      await rotateSessionLocked(c, store, { clear: true })
     },
     async revokeSession(sessionId: string): Promise<void> {
       const store = c.get('statorStore')
       if (!store) return
-      if (sessionId === getSessionState(c)?.sid) await rotateSessionNow(c, store, { clear: true })
+      if (sessionId === getSessionState(c)?.sid)
+        await rotateSessionLocked(c, store, { clear: true })
       else await revokeSession(store, sessionId)
     },
     cookies: cookieJar(c),

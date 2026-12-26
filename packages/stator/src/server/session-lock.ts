@@ -9,9 +9,15 @@
  * against each other, letting an /__events POST and an API-route mutation on
  * the same session race.
  *
- * A GET takes it only to hydrate the session machines it reads, and to save
- * one it is the first to load (hydrate-read.ts). It never holds it across a
- * render. A GET that reads no session machine does not acquire it.
+ * A GET and a live connection take it only to hydrate the session machines
+ * they read, and to save one they are the first to load (hydrate-read.ts).
+ * Neither holds it across a render. A GET that reads no session machine does
+ * not acquire it.
+ *
+ * Every other write to a session takes it too: a request's claims, and a move
+ * or a delete of the session, whether middleware, a handler or `revoke` asks
+ * for it. A write outside it could land after the session had been moved or
+ * deleted, and bring the old id back.
  */
 import { logSid, scopedLogger } from './logger.ts'
 

@@ -48,18 +48,16 @@ import {
   peekSessionId,
   resumeSession,
   sessionUse,
+  withRequestSessionLock,
 } from './session.ts'
-import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import {
   closeIfSessionExpired,
-  closeSessionConnections,
   enqueue,
   enqueueOrdered,
   fanOut,
   registerConnection,
   sessionDueAt,
-  sessionExtended,
   unregisterConnection,
 } from './sse.ts'
 import { validateEvent } from './validate-event.ts'
@@ -442,22 +440,16 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       (await adoptUnsignedSession(c, (sid) => sessionIsKnown(config.store, sid)))
     if (resumed) {
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
+      resumed.claimsSaved = JSON.stringify(resumed.claims)
     }
-    const claimsBefore = JSON.stringify(resumed?.claims)
     await next()
-    // Re-read: the session may have been established mid-request. Rotation
-    // mutates `.sid` in place, so this persists to the current id.
+    // A request that took its session's lock saved its claims inside it.
+    // What is left is a request that took none, such as a page that reads no
+    // session machine. Re-read: the session may have been established
+    // mid-request, and rotation changes `.sid` in place.
     const session = getSessionState(c)
     if (session?.claimsDirty) {
-      await config.store.persistence.set(session.sid, CLAIMS_KEY, session.claims, {
-        ttlSeconds: config.store.sessionTtlSeconds,
-      })
-      // A live connection renders with the claims it was opened with. When
-      // they change, its pages reconnect and are authorised afresh. A write
-      // of the same claims, as a middleware that refreshes them on every
-      // request makes, leaves the connections alone.
-      if (JSON.stringify(session.claims) !== claimsBefore) closeSessionConnections(session.sid)
-      sessionExtended(session.sid, config.store.sessionTtlSeconds)
+      await withRequestSessionLock(c, config.store, session.sid, async () => {})
     }
   })
 
@@ -699,7 +691,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
 
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
-      await runtime.loadGraph(route.machines)
+      // As a page request does: a machine this connection is the first to
+      // load is saved, and its entry effect is scheduled.
+      await hydrateForRead(runtime, config.store, route.machines)
       const rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images: imagesInfo,
       })
@@ -938,7 +932,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     }
     const event = checked.event
 
-    return withSessionLock(sessionId, async () => {
+    return withRequestSessionLock(c, config.store, sessionId, async () => {
       // Idempotent replay: a duplicate POST (client retry after a lost
       // response) returns the original response body verbatim instead of
       // re-applying — keyed-list patches are positional, not idempotent.

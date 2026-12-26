@@ -1,7 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
-import { closeSessionConnections } from './sse.ts'
+import { withSessionLock } from './session-lock.ts'
+import { closeSessionConnections, sessionExtended } from './sse.ts'
 import type { Store } from './store.ts'
 
 export const SESSION_COOKIE = 'stator_sid'
@@ -20,8 +21,13 @@ export interface SessionState {
   isNew: boolean
   /** App-defined claims; `undefined` until loaded (returning sessions) or set. */
   claims: unknown
-  /** Set when claims changed this request and must persist at request end. */
+  /** Set when claims changed this request and have not been saved yet. */
   claimsDirty: boolean
+  /** The claims as the store holds them, serialized: what was loaded, or what
+   *  this request last saved. */
+  claimsSaved?: string
+  /** True while this request holds its session's lock. */
+  lockHeld?: boolean
 }
 
 /** Layer-3 provability tracking: did this request USE the session plane
@@ -236,10 +242,91 @@ export function getOrCreateSessionId(c: Context): {
 }
 
 /**
+ * Save the request's claims if it changed them. The caller holds the
+ * session's lock, so the write is ordered with every other write to the
+ * session, and a move or a delete that follows takes the claims with it.
+ *
+ * A live connection renders with the claims it was opened with. When they
+ * change, its pages reconnect and are authorised afresh. A write of the same
+ * claims, as a middleware that refreshes them on every request makes, leaves
+ * the connections alone.
+ */
+async function saveDirtyClaims(
+  c: Context,
+  store: { persistence: Pick<Store, 'set'>; sessionTtlSeconds: number },
+): Promise<void> {
+  const session = getSessionState(c)
+  if (!session?.claimsDirty) return
+  await store.persistence.set(session.sid, CLAIMS_KEY, session.claims, {
+    ttlSeconds: store.sessionTtlSeconds,
+  })
+  session.claimsDirty = false
+  const saved = JSON.stringify(session.claims)
+  if (saved !== session.claimsSaved) closeSessionConnections(session.sid)
+  session.claimsSaved = saved
+  sessionExtended(session.sid, store.sessionTtlSeconds)
+}
+
+/**
+ * Run a request's work on its session under the session's lock, and save the
+ * claims the request changed before the lock is let go. The claims are saved
+ * to the id the session has by then, which a rotation inside `fn` has moved.
+ */
+export function withRequestSessionLock<T>(
+  c: Context,
+  store: { persistence: Pick<Store, 'set'>; sessionTtlSeconds: number },
+  sessionId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return holdRequestLock(c, sessionId, async () => {
+    try {
+      return await fn()
+    } finally {
+      await saveDirtyClaims(c, store)
+    }
+  })
+}
+
+/**
+ * Run `fn` holding the request's session lock, and mark the request as
+ * holding it for as long as `fn` runs. A request that already holds it runs
+ * `fn` directly: the lock does not nest.
+ */
+async function holdRequestLock<T>(c: Context, sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const session = getSessionState(c)
+  if (session?.lockHeld) return fn()
+  return withSessionLock(sessionId, async () => {
+    const held = getSessionState(c)
+    if (held) held.lockHeld = true
+    try {
+      return await fn()
+    } finally {
+      if (held) held.lockHeld = false
+    }
+  })
+}
+
+/**
+ * `rotateSessionNow` for a caller that holds no lock, which is middleware.
+ * The move or the delete waits for the session's lock, so a request in
+ * flight on the old id saves first and what it saved goes with the session,
+ * or is deleted with it. Without that, the request would write the old id
+ * back after it had been moved away.
+ */
+export function rotateSessionLocked(
+  c: Context,
+  store: { persistence: Pick<Store, 'deleteSession' | 'renameSession'> },
+  opts?: { clear?: boolean },
+): Promise<string> {
+  const { sessionId } = getOrCreateSessionId(c)
+  return holdRequestLock(c, sessionId, () => rotateSessionNow(c, store, opts))
+}
+
+/**
  * Rotate (or, with `clear`, destroy) the current session *right now* and update
- * the shared session state + cookie. The immediate counterpart to a handler's
- * deferred `rotateSession`/`clearSession` — used from middleware, which runs
- * upstream of the machine pipeline and has no "after the handler" seam.
+ * the shared session state + cookie. The caller holds the session's lock: a
+ * command route applies its handler's deferred `rotateSession`/`clearSession`
+ * with it, and middleware goes through `rotateSessionLocked`.
  *
  * Rotate: state moves to a fresh id (fixation defense on privilege change);
  * any claims set this request follow to the new id at persist time. Clear: the

@@ -87,6 +87,8 @@ if (s.claims() && (await isRevoked(s.claims()))) {
 }
 ```
 
+A request already in flight on the same session finishes and saves first. The move then takes what it saved along, and the delete removes it, so the old id is never written back.
+
 `revokeSession(sessionId)` ends a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled. Its stored state and claims are deleted and its live pages are disconnected at once, with no wait for its next request. It is on `stator(c)`, on a command route's helpers, and on `app.sessions.revoke` for `boot.ts` and code outside a request. See [`sessions`](/reference/server/#sessions).
 
 A revocation check has to run on every request, so this one can't sit inside a path check: it reads claims everywhere, and no page keeps its derived caching. That is the price of the check. A site that needs both revocation and edge-cached public pages scopes the check to the paths a session matters on.
