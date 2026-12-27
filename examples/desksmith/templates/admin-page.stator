@@ -64,11 +64,15 @@ const nameOf = (id: string) => products.byId(id)?.name ?? id
   <h2>Per-product totals</h2>
   {when(read(admin, a => a.totalItemsInCarts > 0), () =>
     <ul class="totals">
-      {each(read(admin, a => a.inCartProducts), (row) =>
-        <li>
-          <span>{nameOf(row.productId)}</span>
-          <span>{row.count}</span>
-        </li>
+      {each(
+        read(admin, (a) => a.inCartProducts),
+        (row) => (
+          <li>
+            <span>{nameOf(row.key)}</span>
+            <span read:text={row.count}></span>
+          </li>
+        ),
+        { key: (row) => row.productId },
       )}
     </ul>
   )}
@@ -78,8 +82,10 @@ const nameOf = (id: string) => products.byId(id)?.name ?? id
     <p class="empty">No active carts. Add an item from the products page.</p>
   )}
   <ul class="sessions">
-    {each(read(admin, a => a.sessionList), (session) =>
-      <AdminSession session={session} products={products} />
+    {each(
+      read(admin, (a) => a.sessionList),
+      (session) => <AdminSession session={session} products={products} />,
+      { key: (session) => session.sid },
     )}
   </ul>
 </section>

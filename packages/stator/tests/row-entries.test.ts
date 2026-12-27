@@ -339,3 +339,69 @@ describe('the row of a keyed live list is an entry', () => {
     assert.equal(numeric, '7')
   })
 })
+
+describe('a list is live or it is not', () => {
+  it('refuses a read with no key', async () => {
+    const { render } = await setup([order('a')])
+    assert.throws(
+      () =>
+        render(
+          (m) =>
+            html`<ul>${each(
+              read(m, (s) => s.orders),
+              () => html`<li></li>`,
+            )}</ul>`,
+        ),
+      /each\(\) over a read needs a key/,
+    )
+  })
+
+  it('refuses a plain array, and names map', async () => {
+    const { render } = await setup([])
+    assert.throws(
+      () =>
+        render(
+          () =>
+            html`<ul>${each(
+              // @ts-expect-error each takes a read or a collection
+              [order('a')],
+              () => html`<li></li>`,
+            )}</ul>`,
+        ),
+      /each\(\) takes a read or a collection.*rendered once with map/,
+    )
+  })
+
+  it('renders a mapped array once, with reads and a live list inside its rows', async () => {
+    const { render, set } = await setup([order('a')])
+    const out = render(
+      (m) =>
+        html`<ul>${['x', 'y'].map(
+          (tag, i) =>
+            html`<li>${i}:${tag}<ol>${each(
+              read(m, (s) => s.orders),
+              (row) => html`<li>${read(row, (o) => o.label)}</li>`,
+              byId,
+            )}</ol></li>`,
+        )}</ul>`,
+    )
+    assert.match(out, /<li>0:x<ol>/)
+    assert.match(out, /<li>1:y<ol>/)
+    assert.deepEqual(texts(set([order('a', { label: 'A2' })])), ['A2', 'A2'])
+  })
+
+  it('refuses a read of a plain value', async () => {
+    const { render } = await setup([])
+    assert.throws(
+      () =>
+        render(
+          () =>
+            html`<ul>${[order('a')].map(
+              // @ts-expect-error a plain value is not a source
+              (o) => html`<li>${read(o, (x) => x.label)}</li>`,
+            )}</ul>`,
+        ),
+      /not a machine, an entry, a collection or a read/,
+    )
+  })
+})

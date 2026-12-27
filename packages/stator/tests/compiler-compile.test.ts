@@ -16,7 +16,7 @@ const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()
     // Primitives auto-injected.
     assert.ok(
       serverCode.includes(
-        "import { read, each, when, match, defer, on, classList, styleList, html, itemBind, spreadAttrs, trustedMarkup, ownContent } from '@statorjs/stator/template'",
+        "import { read, each, when, match, defer, on, classList, styleList, html, spreadAttrs, trustedMarkup, ownContent } from '@statorjs/stator/template'",
       ),
     )
     // Author imports hoisted.
@@ -42,7 +42,7 @@ const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()
     // `defer` is in the auto-injected import…
     assert.ok(
       serverCode.includes(
-        "import { read, each, when, match, defer, on, classList, styleList, html, itemBind, spreadAttrs, trustedMarkup, ownContent } from '@statorjs/stator/template'",
+        "import { read, each, when, match, defer, on, classList, styleList, html, spreadAttrs, trustedMarkup, ownContent } from '@statorjs/stator/template'",
       ),
     )
     // …and the call is lowered into the template unchanged.

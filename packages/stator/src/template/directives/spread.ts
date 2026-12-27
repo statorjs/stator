@@ -1,6 +1,5 @@
 import { registerBinding, requireCurrentRenderState } from '../../server/render-context.ts'
 import { isUrlAttribute, safeAttrUrl } from '../../wire/safe-url.ts'
-import { isItemReadResult } from '../each.ts'
 import { isReadResult } from '../read.ts'
 import { type DirectiveInvocation, defineDirective, invoke, isDirectiveInvocation } from './core.ts'
 
@@ -12,12 +11,8 @@ import { type DirectiveInvocation, defineDirective, invoke, isDirectiveInvocatio
  * A spread value may be a literal OR a live machine `read(...)` — each read
  * registers the same attribute binding the normal `attr={read(...)}` path does,
  * so it patches on machine events (there is no separate reactive-spread wire).
- * Two value kinds are rejected LOUDLY rather than silently mishandled:
- *   - `read(item, …)` (an item binding) — it's owned by its each() row and can't
- *     ride through a spread; bind it directly on the element. Mirrors the
- *     class:list / style:list item-read rule (deferred util, see spread.test).
- *   - a directive invocation (a `classList()` / `on()` result) — a directive owns
- *     a whole attribute and isn't a plain value.
+ * A directive invocation (a `classList()` / `on()` result) is refused: a
+ * directive owns a whole attribute and is not a plain value.
  *
  * Boolean/url semantics match the literal attr path (see html.ts handleRead):
  * false / null / undefined ⇒ the attribute is ABSENT, true ⇒ present-and-empty,
@@ -36,13 +31,6 @@ const spreadDirective = defineDirective<SpreadAttrs>({
       // A spread bag can be data (a query string, stored JSON), so its keys
       // are checked: only valid attribute names, and never an event handler.
       if (!ATTRIBUTE_NAME.test(name) || /^on/i.test(name)) continue
-      if (isItemReadResult(value)) {
-        throw new Error(
-          `stator: read(item, …) can't be forwarded through {...spread} (attribute "${name}") — ` +
-            `an item read is owned by its each() row. Bind it directly on the element ` +
-            `(<el ${name}={read(item, …)} />). Only machine reads and static values can be spread.`,
-        )
-      }
       if (isDirectiveInvocation(value)) {
         throw new Error(
           `stator: a directive (class:list / style:list / on:) can't be a {...spread} value ` +

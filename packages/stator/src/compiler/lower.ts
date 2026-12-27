@@ -116,23 +116,6 @@ export interface LowerOptions {
   }
 }
 
-/** If `jsx` is the body of an `each(arr, (item, index?) => …)` item renderer,
- *  return its item param name — so a `read(item, …)` inside lowers to a per-row
- *  itemBind. Null for a destructured item param (there's no name to match).
- *  `entry` is set for a list with a `key`: its row is an entry, whose reads
- *  are ordinary reads and are left as they are written. */
-function eachItemParamsFor(jsx: ts.Node): { item: string; entry: boolean } | null {
-  let node: ts.Node | undefined = jsx.parent
-  while (node && ts.isParenthesizedExpression(node)) node = node.parent
-  if (!node || !ts.isArrowFunction(node)) return null
-  const call = node.parent
-  if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return null
-  if (call.expression.text !== 'each' || call.arguments[1] !== node) return null
-  const p0 = node.parameters[0]
-  if (!p0 || !ts.isIdentifier(p0.name)) return null
-  return { item: p0.name.text, entry: call.arguments.length > 2 }
-}
-
 export function lowerTemplate(template: string, opts: LowerOptions = {}): string {
   // A leading `<!doctype …>` isn't valid JSX — strip it before parsing and
   // prepend it verbatim to the emitted template (it has no `$`/backtick to escape).
@@ -189,29 +172,6 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   )
   const scopeSuffix = opts.scopeAttr ? ` ${opts.scopeAttr}` : ''
   const meta = opts.meta
-
-  // Item-value bindings: the item param of the each row currently
-  // being lowered (null outside any each, or for a destructured item param). A
-  // `read(<item>, …)` inside such a row lowers to a per-row `itemBind`. Server
-  // path only — itemBind needs server render state, so client-island shells keep
-  // the plain lowering (and read(item, …) there stays a runtime error).
-  let eachParams: { item: string; entry: boolean } | null = null
-  const enableItemBind = !opts.client
-
-  /** `read(<itemParam>, selector)` — the explicit "this item field is live"
-   *  marker, distinguished from a machine `read()` by its first argument being
-   *  the current each item param. Lowered to `itemBind(selector)`. */
-  const isItemRead = (n: ts.Node): n is ts.CallExpression =>
-    enableItemBind &&
-    eachParams !== null &&
-    !eachParams.entry &&
-    ts.isCallExpression(n) &&
-    ts.isIdentifier(n.expression) &&
-    n.expression.text === 'read' &&
-    n.arguments.length >= 2 &&
-    n.arguments[0] !== undefined &&
-    ts.isIdentifier(n.arguments[0]) &&
-    n.arguments[0].text === eachParams.item
 
   /** `read(<useField>, selector)` in a client island — the display binding for
    *  a CLIENT-LOCAL machine (the `bind:`-as-display fold from the reactive-model
@@ -495,148 +455,6 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   }
   checkChildMarkers(fragment, false)
 
-  // Build-time gate for item-read placement: a `read(<item>, …)` binding is
-  // OWNED by its each() row — the row render supplies the item and collects the
-  // binding, and the list's recompute is what re-diffs it. Three positions break
-  // that ownership and are rejected here, rather than crashing (branch
-  // re-renders run without row context) or silently going stale at runtime:
-  //   1. inside a when()/match()/defer() — an arm re-renders on its own
-  //      schedule, without the row;
-  //   2. reading an OUTER each's item from inside a nested each() row — the
-  //      inner row would evaluate the selector against the wrong item;
-  //   3. inside a class:list / style:list spec — the compound directive
-  //      recomposes per machine, not per row (deferred surface);
-  //   4. as a component's prop — the component renders the value once, so the
-  //      read is never bound.
-  // A nested each() INSIDE an arm is fine: it re-establishes row context for
-  // its own items on every arm render. The runtime itemBind guard is the
-  // backstop for hand-written templates that bypass the compiler.
-  type PlacementFrame =
-    | { kind: 'each'; param: string; entry: boolean }
-    | { kind: 'branch'; callee: string; position: 'head' | 'arm' }
-    | { kind: 'list-attr'; attr: string }
-    | { kind: 'component-prop'; tag: string; prop: string }
-  const checkItemReadPlacement = (node: ts.Node, frames: PlacementFrame[]): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      const callee = node.expression.text
-      const arg0 = node.arguments[0]
-      if (callee === 'read' && node.arguments.length >= 2 && arg0 && ts.isIdentifier(arg0)) {
-        const param = arg0.text
-        for (let i = frames.length - 1; i >= 0; i--) {
-          const f = frames[i]!
-          if (f.kind !== 'each' || f.param !== param) continue
-          // An entry's read is an ordinary read: it may sit anywhere.
-          if (f.entry) break
-          // `frames` above i sit between this read and the row that owns it.
-          const between = frames.slice(i + 1)
-          const branch = between.find((b) => b.kind === 'branch')
-          if (branch && branch.kind === 'branch') {
-            throw new CompileError(
-              branch.position === 'head'
-                ? `stator: read(${param}, …) cannot drive a ${branch.callee}() — a branch ` +
-                    `binding needs a machine source to re-diff against. Derive the condition ` +
-                    `in a machine selector and read that instead.`
-                : `stator: read(${param}, …) cannot appear inside a ${branch.callee}() arm — ` +
-                    `an item read is owned by its each() row, and an arm re-renders on its ` +
-                    `own schedule without the row. Inside the arm, read the field from the ` +
-                    `machine (read(machine, (m) => m.items.find(…))), or restructure so the ` +
-                    `arm doesn't split the row (render both states and toggle with a class ` +
-                    `binding + CSS).`,
-              loc(node),
-            )
-          }
-          const outer = between.find((b) => b.kind === 'each')
-          if (outer) {
-            throw new CompileError(
-              `stator: read(${param}, …) reads an outer each()'s item from inside a nested ` +
-                `each() row — an item read is owned by the row that binds its item, and the ` +
-                `inner row would evaluate it against the wrong item. Derive the field onto ` +
-                `the inner item, or use a machine read.`,
-              loc(node),
-            )
-          }
-          const listAttr = between.find((b) => b.kind === 'list-attr')
-          if (listAttr && listAttr.kind === 'list-attr') {
-            throw new CompileError(
-              `stator: read(${param}, …) is not supported inside a ${listAttr.attr} spec — ` +
-                `the compound directive recomposes per machine, not per row. Give the whole ` +
-                `attribute a single item read (style={read(${param}, …)}), or use a machine ` +
-                `read inside the spec.`,
-              loc(node),
-            )
-          }
-          const prop = between.find((b) => b.kind === 'component-prop')
-          if (prop && prop.kind === 'component-prop') {
-            throw new CompileError(
-              `stator: read(${param}, …) cannot be passed as <${prop.tag}>'s ${prop.prop} prop — ` +
-                `an item read binds only where the row renders it, and a component receives ` +
-                `the value once. Pass a machine read (read(machine, (m) => …)), which an ` +
-                `island takes as a live attribute, or render the field inline in the row.`,
-              loc(node),
-            )
-          }
-          break
-        }
-      }
-      if (callee === 'when' || callee === 'match' || callee === 'defer') {
-        node.arguments.forEach((arg, idx) => {
-          checkItemReadPlacement(arg, [
-            ...frames,
-            { kind: 'branch', callee, position: idx === 0 ? 'head' : 'arm' },
-          ])
-        })
-        return
-      }
-      if (callee === 'each') {
-        const renderer = node.arguments[1]
-        for (const arg of node.arguments) {
-          if (arg === renderer && ts.isArrowFunction(arg)) {
-            const p0 = arg.parameters[0]
-            const inner: PlacementFrame[] =
-              p0 && ts.isIdentifier(p0.name)
-                ? [
-                    ...frames,
-                    { kind: 'each', param: p0.name.text, entry: node.arguments.length > 2 },
-                  ]
-                : frames
-            checkItemReadPlacement(arg.body, inner)
-          } else {
-            checkItemReadPlacement(arg, frames)
-          }
-        }
-        return
-      }
-    }
-    if (
-      ts.isJsxAttribute(node) &&
-      ts.isJsxNamespacedName(node.name) &&
-      node.name.name.text === 'list' &&
-      (node.name.namespace.text === 'class' || node.name.namespace.text === 'style')
-    ) {
-      const attr = `${node.name.namespace.text}:list`
-      ts.forEachChild(node, (c) =>
-        checkItemReadPlacement(c, [...frames, { kind: 'list-attr', attr }]),
-      )
-      return
-    }
-    if (
-      ts.isJsxAttribute(node) &&
-      (ts.isJsxOpeningElement(node.parent.parent) ||
-        ts.isJsxSelfClosingElement(node.parent.parent)) &&
-      isComponentTag(node.parent.parent.tagName.getText(sf))
-    ) {
-      const frame: PlacementFrame = {
-        kind: 'component-prop',
-        tag: node.parent.parent.tagName.getText(sf),
-        prop: node.name.getText(sf),
-      }
-      ts.forEachChild(node, (c) => checkItemReadPlacement(c, [...frames, frame]))
-      return
-    }
-    ts.forEachChild(node, (c) => checkItemReadPlacement(c, frames))
-  }
-  if (enableItemBind) checkItemReadPlacement(fragment, [])
-
   const contentOfChildren = (children: ts.NodeArray<ts.JsxChild>): string => {
     let out = ''
     for (const child of children) out += contentOfChild(child)
@@ -707,11 +525,6 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
       return `html\`${contentOfChild(expr as unknown as ts.JsxChild)}\``
     }
     assertNoClientRead(expr)
-    // `read(item, selector)` → `itemBind(selector)` — a per-row live binding.
-    if (isItemRead(expr)) {
-      return `itemBind(${lowerExprText(expr.arguments[1]!)})`
-    }
-
     const exprStart = expr.getStart(sf)
     const text = expr.getText(sf)
     const repls: Array<[start: number, end: number, replacement: string]> = []
@@ -720,20 +533,9 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
         n !== expr &&
         (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxFragment(n))
       ) {
-        // If this JSX is an each row body, a `read(item, …)` inside it resolves to
-        // the row's item param (save/restore handles nested each).
-        const prevEach = eachParams
-        const params = enableItemBind ? eachItemParamsFor(n) : null
-        if (params) eachParams = params
         const lowered = `html\`${contentOfChild(n as unknown as ts.JsxChild)}\``
-        eachParams = prevEach
         repls.push([n.getStart(sf), n.getEnd(), lowered])
         return // contentOfChild handles this node's internals
-      }
-      // Nested `read(item, …)` inside a larger expression (a ternary, a call arg).
-      if (n !== expr && isItemRead(n)) {
-        repls.push([n.getStart(sf), n.getEnd(), `itemBind(${n.arguments[1]!.getText(sf)})`])
-        return
       }
       ts.forEachChild(n, visit)
     }

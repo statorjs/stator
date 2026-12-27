@@ -6,7 +6,6 @@ import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-import { ITEM_READ } from '../src/template/brand.ts'
 import { classList } from '../src/template/directives/list-attr.ts'
 import { spreadAttrs } from '../src/template/directives/spread.ts'
 import { html } from '../src/template/html.ts'
@@ -85,18 +84,6 @@ describe('element spread ({...} → spreadAttrs)', () => {
     const patches = recompute(state, 'ToggleMachine', runtime)
     assert.equal(patches.length, 1)
     assert.partialDeepStrictEqual(patches[0], { op: 'attr', name: 'disabled', value: null }) // removed
-  })
-
-  it('rejects an item read forwarded through a spread, naming the direct-bind fix', () => {
-    const state = createRenderState('spread-item', 'GET /x')
-    // The shape isItemReadResult recognizes — what the compiler lowers a
-    // read(item, …) to. Forwarding it through a spread is the deferred case.
-    const itemRead = { [ITEM_READ]: true, selector: () => 'x', value: 'x' }
-    assert.throws(
-      () =>
-        runInRender(state, () => html`<button ${spreadAttrs({ disabled: itemRead })}>go</button>`),
-      /read\(item, …\) can't be forwarded through/,
-    )
   })
 
   it('rejects a directive invocation as a spread value', () => {

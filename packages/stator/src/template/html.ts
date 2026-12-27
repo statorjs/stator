@@ -1,5 +1,4 @@
 import {
-  allocSlotId,
   type RenderState,
   registerBinding,
   requireCurrentRenderState,
@@ -48,7 +47,7 @@ import {
   type DirectiveInvocation,
   isDirectiveInvocation,
 } from './directives/core.ts'
-import { type ItemReadResult, isEachResult, isItemReadResult } from './each.ts'
+import { isEachResult } from './each.ts'
 import { isReadResult, type ReadResult } from './read.ts'
 
 export function html(strings: TemplateStringsArray, ...values: unknown[]): HtmlFragment {
@@ -131,13 +130,6 @@ function processValue(builder: HtmlBuilder, state: RenderState, value: unknown):
 
   if (isReadResult(value)) {
     handleRead(builder, state, value, pos)
-    return
-  }
-
-  // read(item, …) → itemBind: register the per-row binding by position (text span
-  // or attribute), the item analog of handleRead.
-  if (isItemReadResult(value)) {
-    handleItemRead(builder, state, value, pos)
     return
   }
 
@@ -262,51 +254,4 @@ function handleRead(
     return
   }
   throw new Error(`stator: read() result cannot be interpolated at ${pos.kind} position`)
-}
-
-/** Register a `read(item, …)` per-row binding by position — the item analog of
- *  handleRead. Pushes onto the row's binding list (owned by the ListBinding), not
- *  state.bindings; recompute diffs it per row and emits text- or attr-op patches. */
-function handleItemRead(
-  builder: HtmlBuilder,
-  state: RenderState,
-  r: ItemReadResult,
-  pos: ValuePosition,
-): void {
-  const row = state.currentRowBindings
-  if (!row) {
-    throw new Error(
-      'stator: read(item, …) interpolated outside an each() row render — an item binding ' +
-        'is owned by its row (see the itemBind ownership rule). Use a machine read here.',
-    )
-  }
-  if (pos.kind === 'text') {
-    const slotId = allocSlotId(state)
-    row.push({ kind: 'text', slotId, selector: r.selector, lastValue: r.value })
-    builder.pushRaw(`<span data-slot="${slotId}">${escapeText(textValue(r.value))}</span>`)
-    return
-  }
-  if (pos.kind === 'attr-value') {
-    if (pos.hasLiteralText) {
-      throw new Error(
-        `stator: attribute "${pos.attrName}" mixes literal text with a read(item, …). ` +
-          `An attribute value must come from a single source.`,
-      )
-    }
-    row.push({
-      kind: 'attr',
-      attrName: pos.attrName,
-      parentId: pos.elementId,
-      selector: r.selector,
-      lastValue: r.value,
-    })
-    // Same shared attr contract as every other attr writer.
-    {
-      const av = attrValue(r.value)
-      if (av === null) builder.omitCurrentAttribute()
-      else pushAttr(builder, sanitizeAttr(pos.attrName, av))
-    }
-    return
-  }
-  throw new Error(`stator: read(item, …) cannot be interpolated at ${pos.kind} position`)
 }

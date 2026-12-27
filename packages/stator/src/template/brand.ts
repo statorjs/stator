@@ -20,7 +20,6 @@ export const EACH_RESULT: unique symbol = Symbol.for('@statorjs/stator:each-resu
 export const BRANCH_RESULT: unique symbol = Symbol.for('@statorjs/stator:branch-result')
 export const DEFER_RESULT: unique symbol = Symbol.for('@statorjs/stator:defer-result')
 export const READ_RESULT: unique symbol = Symbol.for('@statorjs/stator:read-result')
-export const ITEM_READ: unique symbol = Symbol.for('@statorjs/stator:item-read')
 export const DIRECTIVE_INVOCATION: unique symbol = Symbol.for(
   '@statorjs/stator:directive-invocation',
 )

@@ -1,14 +1,16 @@
 ---
-const { name, quantity, lineTotal } = Stator.props<{
+import type { Entry } from '@statorjs/stator/collection'
+import type { CartItem } from '../machines/cart.ts'
+
+const { name, item } = Stator.props<{
   name: string
-  quantity: number
-  lineTotal: number
+  item: Entry<CartItem>
 }>()
 ---
 <li>
   <span>{name}</span>
-  <span class="qty">×{quantity}</span>
-  <span class="price">${lineTotal.toFixed(2)}</span>
+  <span class="qty" read:text={`×${item.quantity}`}></span>
+  <span class="price" read:text={`$${(item.unitPrice * item.quantity).toFixed(2)}`}></span>
 </li>
 
 <style>

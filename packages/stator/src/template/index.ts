@@ -18,7 +18,7 @@ export { on } from './directives/on.ts'
 export type { SpreadAttrs } from './directives/spread.ts'
 export { spreadAttrs } from './directives/spread.ts'
 export type { EachResult } from './each.ts'
-export { each, isEachResult, itemBind, renderListBody } from './each.ts'
+export { each, isEachResult } from './each.ts'
 export { html, ownContent, raw, trustedMarkup } from './html.ts'
 export type {
   AriaAttributes,

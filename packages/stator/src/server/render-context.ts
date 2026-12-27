@@ -45,38 +45,6 @@ export interface AttrBinding extends BindingBase {
   parentId: ElementId
 }
 
-export interface ListBinding extends BindingBase {
-  kind: 'list'
-  /** Re-invoked per item when the list re-renders. */
-  itemRenderer: ErasedItemRenderer
-  /** Per-row item-value bindings, collected at
-   *  render. On recompute a *same-length* list re-evaluates these instead of
-   *  re-rendering the whole body — a content change patches the changed field
-   *  only, and the row DOM (islands, focus) is preserved. `undefined` on lists
-   *  with no itemBind() interpolations (they fall back to wholesale re-render). */
-  rows?: ItemBinding[][]
-}
-
-/** A per-row binding whose source is the each *item value*, not a machine
- *  (`read(item, …)` → itemBind). Never registered in `state.bindings`/`byMachine`
- *  — owned by its ListBinding and re-evaluated during the list's recompute.
- *  Discriminated by position, mirroring text vs attr machine bindings. */
-interface ItemBindingBase {
-  /** `(item, index) => value` — evaluated against the row's current item. */
-  selector: (item: unknown, index: number) => unknown
-  lastValue: unknown
-}
-export interface TextItemBinding extends ItemBindingBase {
-  kind: 'text'
-  slotId: SlotId
-}
-export interface AttrItemBinding extends ItemBindingBase {
-  kind: 'attr'
-  attrName: string
-  parentId: ElementId
-}
-export type ItemBinding = TextItemBinding | AttrItemBinding
-
 /** A keyed list's key selector, item type erased (same variance argument as
  *  ErasedSelector). */
 // biome-ignore lint/suspicious/noExplicitAny: contravariant parameter — see ErasedSelector
@@ -90,12 +58,6 @@ export interface KeyedListBinding extends BindingBase {
   keyFn: ErasedKeyFn
   /** The previous render's keys, in order — the diff baseline. */
   lastKeys: string[]
-  /** Per-row item-value bindings keyed by identity key
-   *  — stable across moves (a row's slot ids live under its key scope). On
-   *  recompute, retained keys re-evaluate these for field-level patches instead
-   *  of relying on nested read()s. Kept for every keyed list, so a row inserted
-   *  by a later recompute is tracked even when the first render had none. */
-  rowsByKey: Map<string, ItemBinding[]>
   /** The rows of a list whose callback is given entries, by key. Absent on a
    *  list of a collection's own entries, which read their collection. */
   rowRefs?: Map<string, RowRef>
@@ -117,7 +79,7 @@ export interface BranchBinding extends BindingBase {
 
 /** Discriminated on `kind`, so per-kind fields are required where they apply —
  *  recompute narrows on the discriminant instead of asserting optionals. */
-export type Binding = TextBinding | AttrBinding | ListBinding | KeyedListBinding | BranchBinding
+export type Binding = TextBinding | AttrBinding | KeyedListBinding | BranchBinding
 
 /**
  * A `defer` slot recorded during the sync render pass, resolved and filled in
@@ -213,14 +175,6 @@ export interface RenderState {
    *  first data arrival (FINDINGS #3). Null on the initial render, where the
    *  closure instance already IS the current proxy. */
   currentRuntime: { proxyFor(name: string): unknown } | null
-  /** The each row currently rendering. `itemBind()` reads
-   *  `currentItem`/`currentItemIndex` to evaluate its selector, and pushes its
-   *  binding into `currentRowBindings` (the row collector the list attaches to
-   *  its ListBinding.rows). All three are ambient like the render state itself,
-   *  saved/restored around each row. */
-  currentItem?: unknown
-  currentItemIndex?: number
-  currentRowBindings?: ItemBinding[]
 }
 
 export function createRenderState(sessionId: SessionId, routeKey: string): RenderState {

@@ -9,7 +9,7 @@ const { sources } = getPicture(p)
   <Image {...p} />
 ) : (
   <picture>
-    {each(sources, (s) => (
+    {sources.map((s) => (
       <source media={s.media} type={SOURCE_TYPES[s.format]} srcset={s.srcset} sizes={s.sizes} />
     ))}
     <Image {...p} />

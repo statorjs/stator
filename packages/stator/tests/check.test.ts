@@ -596,7 +596,7 @@ describe('stator check: events.schemas "require"', () => {
   })
 })
 
-describe('stator check: a read of a row outside its each()', () => {
+describe('stator check: a read of a row', () => {
   const MACHINE =
     "import { defineMachine } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Rows',\n  lifecycle: 'session',\n" +
@@ -653,9 +653,36 @@ describe('stator check: a read of a row outside its each()', () => {
     assert.equal(await checkStack(root), undefined)
   })
 
-  it('fails a read of a plain value in a page', async () => {
+  it('fails a read of a plain value in a page, as a type error', async () => {
     await app('<p>{read({ seats: 1 }, (r) => r.seats)}</p>\n', ROW('{row.key}'))
-    assert.match(await errorsOf(), /routes\/index\.stator:6:\d+ - error: read\(\) is given/)
+    assert.match(await errorsOf(), /routes\/index\.stator.*6.*12.*TS2769/)
+  })
+
+  it('fails a live list with no key', async () => {
+    await app(
+      '<ul>{each(read(rows, (r) => r.rows), (row) => <li>{row.key}</li>)}</ul>\n',
+      ROW('{row.key}'),
+    )
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    await assert.rejects(checkStack(root), /typecheck failed/)
+    const out = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(out, /routes\/index\.stator.*TS2769/)
+  })
+
+  it('fails each over a plain array', async () => {
+    await app("<ul>{each(['a', 'b'], (tag) => <li>{tag}</li>)}</ul>\n", ROW('{row.key}'))
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    await assert.rejects(checkStack(root), /typecheck failed/)
+    const out = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(out, /routes\/index\.stator.*TS\d+/)
+  })
+
+  it('passes a plain array rendered with map', async () => {
+    await app("<ul>{['a', 'b'].map((tag) => <li>{tag}</li>)}</ul>\n", ROW('{row.key}'))
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
   })
 
   it('passes a row read in its each(), and a machine read in a component', async () => {

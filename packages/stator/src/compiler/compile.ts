@@ -77,11 +77,7 @@ const PRIMITIVES_IMPORT = importLine(
 )
 
 const SHELL_PRIMITIVES_IMPORT = importLine(
-  [
-    ...TEMPLATE_AUTHOR_GLOBALS,
-    ...TEMPLATE_LOWERING_TARGETS.filter((n) => n !== 'itemBind'),
-    ...ISLAND_SHELL_EXTRAS,
-  ],
+  [...TEMPLATE_AUTHOR_GLOBALS, ...TEMPLATE_LOWERING_TARGETS, ...ISLAND_SHELL_EXTRAS],
   '@statorjs/stator/template',
 )
 

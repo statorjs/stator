@@ -6,7 +6,6 @@ import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { match, when } from '../src/template/conditional.ts'
 import { defer } from '../src/template/defer.ts'
-import { each } from '../src/template/each.ts'
 import { html, raw } from '../src/template/html.ts'
 import { createHtmlFragment, type HtmlFragment } from '../src/template/types.ts'
 
@@ -245,10 +244,10 @@ describe('review 02-F1: a look-alike of a trusted template value, parsed from JS
     assert.ok(!out.includes('<img'), out)
   })
 
-  it('genuine html, raw(), each(), when(), match() and defer() still splice verbatim', () => {
+  it('genuine html, raw(), a mapped list, when(), match() and defer() still splice verbatim', () => {
     const out = render(
       () =>
-        html`<div>${html`<b>a</b>`}${raw('<i>b</i>')}${each(['c'], (c) => html`<u>${c}</u>`)}${when(
+        html`<div>${html`<b>a</b>`}${raw('<i>b</i>')}${['c'].map((c) => html`<u>${c}</u>`)}${when(
           true,
           () => html`<s>d</s>`,
         )}${match('k', { k: () => html`<em>e</em>` })}${defer(() => 'x', { ready: (v) => html`<b>${v}</b>` })}${[html`<q>f</q>`, '<g>']}</div>`,
