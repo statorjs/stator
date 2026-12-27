@@ -157,6 +157,8 @@ const PLATES: Record<Product['silhouette'], string> = {
         fill="${ACCENT}" ${S} stroke-width="2.2"/>`,
 }
 
+export const SILHOUETTES = Object.keys(PLATES) as Product['silhouette'][]
+
 /** Full SVG markup for a silhouette. Colors come from the wrapper's CSS
  *  variables (see `plateStyle`). */
 export function plateSvg(silhouette: Product['silhouette']): string {

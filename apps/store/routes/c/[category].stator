@@ -95,7 +95,11 @@ const hasFilters = Boolean(q.material || q.color || q.size)
             <p class="empty">Nothing matches that combination. <a href={base} class="link">Clear the filters</a> and try again.</p>
           ))}
           <div class="grid">
-            {each(page.items, (p) => <ProductCard product={p} />)}
+            {each(
+              read(catalog, (c) => paginate(filterProducts(c.all, category, q), q.page).items),
+              (p) => <ProductCard product={p} />,
+              { key: (p) => p.slug },
+            )}
           </div>
           {when(page.pages > 1, () => (
             <nav class="pager">

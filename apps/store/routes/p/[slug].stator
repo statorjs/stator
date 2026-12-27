@@ -52,7 +52,12 @@ const skus = variants.map((v) => v.sku)
         <VariantPicker
           slug={p.slug}
           stock={read(inventory, (i) => JSON.stringify(Object.fromEntries(skus.map((sku) => [sku, i.stock[sku] ?? 0]))))}
-          plate={<Plate silhouette={p.silhouette} colorway={p.colorways[0]!} />}
+          plate={
+            <Plate
+              silhouette={read(catalog, (c) => c.bySlug(p.slug)!.silhouette)}
+              colorway={read(catalog, (c) => c.bySlug(p.slug)!.colorways[0]!)}
+            />
+          }
           colorways={p.colorways.map((c) => ({ value: c, label: COLORWAYS[c].label, swatch: COLORWAYS[c].swatch }))}
           sizes={p.sizes}
           initialColor={p.colorways[0]!}
