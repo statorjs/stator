@@ -18,8 +18,8 @@
     "stator-example-weather": "0.0.0",
     "stator-example-with-auth": "0.0.0",
     "create-stator": "1.7.1",
-    "@statorjs/language-server": "0.2.14",
-    "@statorjs/stator": "3.7.0"
+    "@statorjs/language-server": "0.2.15",
+    "@statorjs/stator": "3.7.1"
   },
   "changesets": []
 }
