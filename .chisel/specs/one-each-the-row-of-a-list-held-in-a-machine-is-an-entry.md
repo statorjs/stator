@@ -215,6 +215,15 @@ Step 1 is on the branch `v4/one-each-entry`, off `next` (2026-12-26): the entry 
 - `with-auth`'s notice card lost its `board` prop and four lookups by id, and `registration` hands a row's read straight to its island.
 - The unkeyed live `each` is marked deprecated in its type, which is enough for `stator check` to warn on each use.
 
+The shorthand is on the branch `v4/read-shorthand`, stacked on that one:
+
+- One pass, `compiler/read-directive.ts`, writes every directive out as its `read()` call. Lowering and the checker's view of a template both run it, and positions map back through it, so a wrong field is reported at the directive's expression.
+- `read:text` and `read:html` stay on the element and lower to `ownContent(read(…))`. Text is patched on the element, which carries the slot. Markup is a region inside it.
+- An element's attribute types gained `read:text` and `read:html`, since elements are typed.
+- The compiled-shape contract moved to 2, for the two names compiled output now imports.
+- An island compiles the shorthand to the wiring the long form gives. The client emitter rewrites the selector's parameter to the field it shadows (`(sel) => this.sel.x`), which reads the same instance. Not run in a browser.
+- The store's card, plate and cart rows use it.
+
 Before that, a spike:
 
 A spike is on the branch `spike/one-each` (2026-12-26). It builds the non-breaking form this spec no longer plans, so it stands as evidence for one claim: a row read as an ordinary binding works in every placement with no code for each.

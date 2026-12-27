@@ -4,6 +4,7 @@ import { isVoidElement } from '../template/void-elements.ts'
 import { elementMarker, ISLAND_MARKER_ATTR, slotMarker } from '../wire/island-markers.ts'
 import { type ClientDirective, inferDeps } from './client-script.ts'
 import { CompileError, type DiagnosticLocation, locAt, parseDiagnosticsOf } from './diagnostics.ts'
+import { expandReadDirectives, notSourcesIn, propsIn } from './read-directive.ts'
 import { mark, splice, stripMarks } from './source-map.ts'
 
 export { CompileError } from './diagnostics.ts'
@@ -90,6 +91,9 @@ export interface LowerOptions {
   marks?: boolean
   /** File path, for diagnostics. */
   file?: string
+  /** The file's frontmatter, which says which names a `read:` directive can
+   *  take as its source. */
+  frontmatter?: string
   /** What the file compiles to; picks the guidance in marker diagnostics. */
   kind?: 'route' | 'component' | 'island'
   /** Out-param: the lowerer populates this with analysis metadata for
@@ -161,6 +165,19 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
       return marker
     },
   )
+
+  // `read:` directives are written out as the `read()` calls they stand for
+  // before anything else looks at the template.
+  const frontmatter = opts.frontmatter ?? ''
+  const reads = expandReadDirectives(template, {
+    notSources: notSourcesIn(frontmatter),
+    props: propsIn(frontmatter),
+    markup: (expression) => `trustedMarkup(${expression})`,
+    // An island's client reads are wired by the client class, which takes a
+    // read as a child.
+    content: opts.client ? 'child' : 'own',
+  })
+  template = reads.code
 
   const wrapped = `const __t = (<>${template}</>);`
   const sf = ts.createSourceFile(
@@ -273,7 +290,12 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   }
   // A position in the parsed (wrapped) template → its offset in the source.
   const sourceOffset = (pos: number): number => {
-    let p = pos - WRAP_PREFIX_LEN
+    return templateOffsetOf(reads.toSource(pos - WRAP_PREFIX_LEN))
+  }
+  // A position in the template as lowering was given it, past any script a
+  // placeholder stands in for → its offset in the source.
+  const templateOffsetOf = (position: number): number => {
+    let p = position
     let delta = 0
     for (const s of inlineShifts) {
       if (p >= s.at + s.markerLen) delta += s.sourceLen - s.markerLen
@@ -317,6 +339,16 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
       `stator: template syntax error: ${reason}`,
       opts.source != null && opts.templateOffset != null
         ? locAt(opts.source, sourceOffset(syntax.start), opts.file)
+        : undefined,
+    )
+  }
+
+  const misread = reads.errors[0]
+  if (misread) {
+    throw new CompileError(
+      misread.message,
+      opts.source != null && opts.templateOffset != null
+        ? locAt(opts.source, templateOffsetOf(misread.at), opts.file)
         : undefined,
     )
   }
@@ -917,6 +949,9 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
           throw new CompileError(`stator: on:${name} requires a handler ({...})`, loc(attr))
         }
         return `\${on(${JSON.stringify(name)}, ${value})}`
+      }
+      if (ns === 'read' && (name === 'text' || name === 'html')) {
+        return `\${ownContent(${requireValue(`read:${name}`)})}`
       }
       if (ns === 'class' && name === 'list') {
         return `\${classList(${requireValue('class:list')})}`

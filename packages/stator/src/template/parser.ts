@@ -62,7 +62,31 @@ export class HtmlBuilder {
   // Chunk index just past the opening quote, where the value starts.
   private attrValueStartIdx: number | null = null
 
+  // Content a directive gave the element it is on, written when the open tag
+  // ends.
+  private pendingContent: string | null = null
+
   constructor(private readonly state: RenderState) {}
+
+  /** Give the element whose open tag is being written its content. */
+  setContent(html: string): void {
+    if (this.tagOpenInsertIdx === null) {
+      throw new Error('stator: setContent called outside of an open tag')
+    }
+    if (this.pendingContent !== null) {
+      throw new Error('stator: an element has one read:text or read:html')
+    }
+    this.pendingContent = html
+  }
+
+  /** The `>` of an open tag has been written. */
+  private endOpenTag(): void {
+    this.tagOpenInsertIdx = null
+    if (this.pendingContent !== null) {
+      this.chunks.push(this.pendingContent)
+      this.pendingContent = null
+    }
+  }
 
   pushStatic(s: string): void {
     for (let i = 0; i < s.length; i++) {
@@ -225,7 +249,7 @@ export class HtmlBuilder {
         // attr name ended without '=' — boolean attribute or end of tag
         if (c === '>') {
           this.chunks.push(c)
-          this.tagOpenInsertIdx = null
+          this.endOpenTag()
           this.currentElementId = null
           this.attrNameBuf = ''
           this.mode = 'text'
@@ -258,7 +282,7 @@ export class HtmlBuilder {
           this.chunks.push(c)
           this.attrNameBuf = ''
           if (c === '>') {
-            this.tagOpenInsertIdx = null
+            this.endOpenTag()
             this.currentElementId = null
             this.mode = 'text'
           } else {
@@ -319,7 +343,7 @@ export class HtmlBuilder {
   private handleInTag(c: string): void {
     if (c === '>') {
       this.chunks.push(c)
-      this.tagOpenInsertIdx = null
+      this.endOpenTag()
       this.currentElementId = null
       this.attrNameBuf = ''
       this.attrStartIdx = null

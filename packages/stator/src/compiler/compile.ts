@@ -197,6 +197,7 @@ export function compile(source: string, opts: CompileOptions = {}): CompileResul
   }
   const htmlExpr = lowerTemplate(template, {
     scopeAttr,
+    frontmatter,
     source,
     templateOffset,
     file: opts.id,
@@ -312,6 +313,7 @@ function compileClient(
   // scope attribute.
   const innerExpr = lowerTemplate(root.inner, {
     file: ctx.file,
+    frontmatter: ctx.frontmatter,
     kind: 'island',
     meta,
     client: { useFields: new Set(cls.useFields.keys()), directives },

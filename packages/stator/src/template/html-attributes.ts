@@ -31,6 +31,12 @@ type Reactivize<A> = { [K in keyof A]: Reactive<A[K]> }
 export interface StatorDirectiveAttributes {
   'class:list'?: unknown
   'style:list'?: unknown
+  /** The element's whole content, live: `read:text={row.name}`. The value
+   *  given here is the read the directive stands for. */
+  'read:text'?: ReadResult<unknown>
+  /** The element's whole content as trusted markup, live:
+   *  `read:html={renderContent(post.content)}`. */
+  'read:html'?: ReadResult<string | null | undefined>
   [key: `on:${string}`]: unknown
   [key: `ref:${string}`]: unknown
   /** Where a refused form shows the message for one field: the field's

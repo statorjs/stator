@@ -22,6 +22,25 @@ export function raw(html: string): HtmlFragment {
   return createHtmlFragment(html)
 }
 
+/** @internal What `read:html={expr}` wraps its expression in: the value as
+ *  markup, and nothing for a value that is not there. */
+export function trustedMarkup(value: unknown): HtmlFragment {
+  return createHtmlFragment(value == null || value === false ? '' : String(value))
+}
+
+const OWN_CONTENT = Symbol.for('stator.ownContent')
+
+interface OwnContent {
+  readonly [OWN_CONTENT]: true
+  read: unknown
+}
+
+/** @internal What `read:text` and `read:html` lower to: a read that is the
+ *  whole content of the element it is written on. */
+export function ownContent(read: unknown): OwnContent {
+  return { [OWN_CONTENT]: true, read }
+}
+
 import { isBranchResult } from './conditional.ts'
 import { isDeferResult } from './defer.ts'
 import {
@@ -59,6 +78,14 @@ function processValue(builder: HtmlBuilder, state: RenderState, value: unknown):
       )
     }
     invokeDirective(builder, value, pos.elementId)
+    return
+  }
+
+  if (typeof value === 'object' && value !== null && OWN_CONTENT in value) {
+    if (pos.kind !== 'directive') {
+      throw new Error('stator: read:text and read:html go on an element')
+    }
+    handleOwnContent(builder, state, (value as OwnContent).read)
     return
   }
 
@@ -145,6 +172,30 @@ function invokeDirective(builder: HtmlBuilder, inv: DirectiveInvocation, element
     },
   }
   inv.directive.apply(ctx)
+}
+
+/** A read that is its element's whole content. Text is patched on the element
+ *  itself, which carries the slot, so there is no element around the value.
+ *  Markup is a region inside the element, as it is in text position. */
+function handleOwnContent(builder: HtmlBuilder, state: RenderState, r: unknown): void {
+  if (!isReadResult(r)) {
+    throw new Error('stator: read:text and read:html take a read')
+  }
+  const binding = {
+    slotId: r.slotId,
+    machineName: r.machineName,
+    dependsOn: r.dependsOn,
+    selector: r.selector,
+    kind: 'text' as const,
+  }
+  if (isHtmlFragment(r.value)) {
+    registerBinding(state, { ...binding, lastValue: r.value.html, markup: true })
+    builder.setContent(`<!--s:${r.slotId}-->${r.value.html}<!--/s:${r.slotId}-->`)
+    return
+  }
+  registerBinding(state, { ...binding, lastValue: r.value })
+  builder.addAttribute('data-slot', r.slotId)
+  builder.setContent(escapeText(textValue(r.value)))
 }
 
 function handleRead(
