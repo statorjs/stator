@@ -670,16 +670,19 @@ describe('stator check: a read of a row', () => {
     assert.match(out, /routes\/index\.stator.*TS2769/)
   })
 
-  it('fails a plain array given a key', async () => {
-    await app(
-      "<ul>{each(['a', 'b'], (tag) => <li>{tag}</li>, { key: (t: string) => t })}</ul>\n",
-      ROW('{row.key}'),
-    )
+  it('fails each over a plain array', async () => {
+    await app("<ul>{each(['a', 'b'], (tag) => <li>{tag}</li>)}</ul>\n", ROW('{row.key}'))
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
     await assert.rejects(checkStack(root), /typecheck failed/)
     const out = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
     assert.match(out, /routes\/index\.stator.*TS\d+/)
+  })
+
+  it('passes a plain array rendered with map', async () => {
+    await app("<ul>{['a', 'b'].map((tag) => <li>{tag}</li>)}</ul>\n", ROW('{row.key}'))
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
   })
 
   it('passes a row read in its each(), and a machine read in a component', async () => {

@@ -27,7 +27,7 @@ const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
   </section>
 
   <section class="cat-tiles">
-    {each(Object.entries(CATEGORIES), ([key, c]) => (
+    {Object.entries(CATEGORIES).map(([key, c]) => (
       <a href={`/c/${key}`}>
         <h3>{c.title}</h3>
         <p>{c.lede}</p>

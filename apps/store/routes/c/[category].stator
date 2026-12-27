@@ -55,7 +55,7 @@ const hasFilters = Boolean(q.material || q.color || q.size)
         <aside class="facets">
           <div>
             <h3>Material</h3>
-            {each(facets.materials, (o) => (
+            {facets.materials.map((o) => (
               <a
                 class:list={['facet', { 'is-on': q.material === o.value }]}
                 href={catalogHref(base, q, { material: q.material === o.value ? null : o.value })}
@@ -66,7 +66,7 @@ const hasFilters = Boolean(q.material || q.color || q.size)
           </div>
           <div>
             <h3>Color</h3>
-            {each(facets.colors, (o) => (
+            {facets.colors.map((o) => (
               <a
                 class:list={['facet', { 'is-on': q.color === o.value }]}
                 href={catalogHref(base, q, { color: q.color === o.value ? null : o.value })}
@@ -78,7 +78,7 @@ const hasFilters = Boolean(q.material || q.color || q.size)
           <div>
             <h3>Size</h3>
             <div class="facet-sizes">
-              {each(facets.sizes, (o) => (
+              {facets.sizes.map((o) => (
                 <a
                   class:list={['size', { 'is-on': q.size === o.value }]}
                   href={catalogHref(base, q, { size: q.size === o.value ? null : o.value })}

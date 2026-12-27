@@ -43,8 +43,8 @@ A collection's row has neither cost. It is an entry: a handle with a key, whose 
 // A live list: a read, a key, and rows that are entries.
 each(read(inventory, (i) => i.rows), (row) => <StockRow row={row} />, { key: (r) => r.id })
 
-// A list that never updates: a plain array, and rows that are its items.
-each(tags, (tag) => <li>{tag}</li>)
+// A list that never updates is not `each`'s: a plain array is mapped.
+tags.map((tag) => <li>{tag}</li>)
 ```
 
 ```astro
@@ -65,7 +65,7 @@ const { inventory, row } = Stator.props<{
 - **Every field is read through `read`**, including one that never changes. There is no way to take a row's value once. State that is live in a machine is live on the page whether or not the app changes it today, so a field cannot be found stale later because it was rendered plainly. The id is the exception in practice, because it is the key.
 - **A live list has a key.** `each` over a read with no `key` is a type error and throws at render. A selector over a collection that returns its members needs none, as now, because a member carries its key.
 - **A live list's callback is given the row alone.** A second argument for the position would be right at render and wrong after a row moves. A position that has to be shown is a field of the item or a CSS counter.
-- **A plain array takes no options.** `key` always means a live list. The array is rendered once, and its rows are its items. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
+- **`each` is for live lists only.** It takes a read or a collection, and a plain array is a type error that names `map`. `each`, like `read`, then always means live. An array that is a constant or was loaded for the request is rendered once with `{tags.map((tag) => <li>{tag}</li>)}`, and a row of it can hold reads, arms and live lists like any other markup. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
 - **Items of any type.** The handle is never the item, so a list of strings, dates or class instances has rows like any other.
 
 ### The read
@@ -155,7 +155,7 @@ It is committed for 4.0. It is built after the examples are moved over to the lo
 ### What is removed
 
 - The rewrite of `read(row, …)` to `itemBind`, and `itemBind` itself.
-- The position argument of a live list's callback, and the options of a plain array.
+- The position argument of the callback, and `each` over a plain array.
 - Every placement rule for a row read in the compiler.
 - The binding kind a row owns, and its handling in `html`, attribute spread, `class:list` and `style:list`, and the island shell.
 - The overload of `read` that takes any value. A `read` of a plain object is then an ordinary type error, so the pass in `stator check` that looks for one goes too.
@@ -200,11 +200,13 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 ## Open Questions
 
-Closed with the author on 2026-12-26: a live list's callback is given the row alone, a plain array takes no options, a row's key is a string, a row's value cannot be taken once, a read takes a read, and a read gives markup in the long form and as `read:html`.
+Closed with the author on 2026-12-26: a live list's callback is given the row alone, a row's key is a string, a row's value cannot be taken once, a read takes a read, and a read gives markup in the long form and as `read:html`.
+
+Closed on 2026-12-27: `each` does not take a plain array. The helpers for a machine's state are for a machine's state, and a constant array is mapped.
 
 Still open:
 
-- **A machine's field read in frontmatter and rendered plainly.** `{cart.total}` and `const all = catalog.all` type-check and render once. A frontmatter read is right for control flow, so it cannot be a type error. A `stator check` warning for a machine's value that reaches markup outside a `read` would close it, and needs a spike.
+- **A machine's field read in frontmatter and rendered plainly.** `{cart.total}`, `const all = catalog.all` and a list mapped from either type-check and render once. The store has three: the category page's facets, the product page's variants and its name and price. A frontmatter read is right for control flow, so it cannot be a type error. A `stator check` warning for a machine's value that reaches markup outside a `read` would close it, and needs a spike.
 - **A constant handed to a component that takes a read.** `<Plate silhouette="boot" />` has no form. Left until a real case turns up.
 
 ## Implementation Notes
@@ -226,8 +228,8 @@ The shorthand is on the branch `v4/read-shorthand`, stacked on that one:
 
 The removals are on the branch `v4/one-each-removals`, off `next`:
 
-- Gone: the rewrite to `itemBind` and the function, the placement rules, the binding a row owns, the live list with no key, the position argument of a live callback, a plain array's options, the any-value `read`, and the `stator check` pass that looked for one.
-- A read with no key and a plain array with options are type errors, and each throws at render with the other form in the message.
+- Gone: the rewrite to `itemBind` and the function, the placement rules, the binding a row owns, the live list with no key, the position argument of the callback, `each` over a plain array, the any-value `read`, and the `stator check` pass that looked for one.
+- A read with no key and a plain array are type errors, and each throws at render with the form to use. A mapped row was run with reads, an attribute, an arm and a nested live list in it, and each patched as it does anywhere else, so the positional scope `each` gave an array's rows was not needed.
 - An island's own machine had been typed by the any-value `read` when it was read with no fallback. Its overload now takes the fallback as optional.
 - The compiled-shape contract stays at 2, recorded again, since 2 has not been published.
 - Six test files that covered the older row went, and the content comparison moved to keyed rows. `desksmith`, `weather`, `indie-blog` and the store's product page still used the removed forms through the deprecated overload and were moved.

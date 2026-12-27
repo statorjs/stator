@@ -8,7 +8,6 @@ import {
   type Member,
 } from '../collection/collection.ts'
 import {
-  allocSlotId,
   type ErasedItemRenderer,
   type ErasedKeyFn,
   type ErasedSelector,
@@ -16,7 +15,6 @@ import {
   keyToken,
   popListScope,
   pushKeyedScope,
-  pushListScope,
   type RenderState,
   type RowRef,
   registerBinding,
@@ -30,7 +28,7 @@ import { entriesOf, isReadResult, type ReadResult, readSource } from './read.ts'
 import { type HtmlFragment, isHtmlFragment } from './types.ts'
 import { VOID_ELEMENTS } from './void-elements.ts'
 
-/** The options of a live list. A plain array takes none. */
+/** The options of a list of a machine's own items. */
 export interface EachOptions<T> {
   /** What a row is known by. A change to the list is compared by key, so a row
    *  that stays keeps its DOM and a row is added, removed or moved alone. A key
@@ -79,22 +77,13 @@ export function each<T>(
   fn: (row: Entry<T>) => HtmlFragment,
   opts: EachOptions<T>,
 ): EachResult
-/**
- * A row per item of a plain array, rendered once: `each(tags, (tag) => <li>{tag}</li>)`.
- * The row is the item, and nothing in it changes unless it is a `read` of
- * something else.
- */
 export function each<T>(
-  items: readonly T[],
-  fn: (item: T, index: number) => HtmlFragment,
-): EachResult
-export function each<T>(
-  source: readonly T[] | ReadResult<readonly T[]> | Collection<unknown>,
-  fn: (item: T, index: number) => HtmlFragment,
+  source: ReadResult<readonly T[]> | Collection<unknown>,
+  fn: (row: Entry<T>) => HtmlFragment,
   options?: EachOptions<T>,
 ): EachResult {
   const state = requireCurrentRenderState()
-  let items = source as readonly T[] | ReadResult<readonly T[]>
+  let items = source as ReadResult<readonly T[]>
   let opts = options
   let rowsAreEntries = false
   if (isCollection(source)) {
@@ -119,20 +108,11 @@ export function each<T>(
   }
 
   if (!isReadResult(items)) {
-    if (opts !== undefined) {
-      throw new Error(
-        'stator: each() over a plain array takes no options. A plain array is rendered once ' +
-          'and its rows are its items. For a list that changes, give each() a read of it: ' +
-          'each(read(machine, (m) => m.rows), (row) => …, { key }).',
-      )
-    }
-    const slotId = allocSlotId(state)
-    const innerHtml = renderListBody(state, slotId, items, fn)
-    return {
-      [EACH_RESULT]: true,
-      html: `<!--s:${slotId}-->${innerHtml}<!--/s:${slotId}-->`,
-      slotId,
-    }
+    throw new Error(
+      'stator: each() takes a read or a collection, and its rows are live. A plain array is ' +
+        'rendered once with map: {tags.map((tag) => <li>{tag}</li>)}. For a list a machine ' +
+        'holds, give each() a read of it: each(read(machine, (m) => m.rows), (row) => …, { key }).',
+    )
   }
 
   const array = items.value as T[]
@@ -185,30 +165,6 @@ export function each<T>(
   // <span> is foster-parented out. The client addresses the list by its markers.
   const html = `<!--s:${slotId}-->${innerHtml}<!--/s:${slotId}-->`
   return { [EACH_RESULT]: true, html, slotId }
-}
-
-/** The rows of a plain array, each under its position's scope. */
-function renderListBody<T>(
-  state: RenderState,
-  listSlotId: SlotId,
-  items: readonly T[],
-  fn: (item: T, index: number) => HtmlFragment,
-): string {
-  unregisterBindingsForScope(state, listSlotId)
-  const chunks: string[] = []
-  for (let i = 0; i < items.length; i++) {
-    pushListScope(state, listSlotId, i)
-    try {
-      const fragment = fn(items[i]!, i)
-      if (!isHtmlFragment(fragment)) {
-        throw new Error('stator: each() callback must return an html`...` result')
-      }
-      chunks.push(fragment.html)
-    } finally {
-      popListScope(state)
-    }
-  }
-  return chunks.join('')
 }
 
 /**

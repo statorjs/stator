@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
-import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { raw } from '../src/template/index.ts'
 
@@ -25,9 +24,9 @@ describe('template escaping (XSS)', () => {
     assert.ok(out.includes('&quot;'))
   })
 
-  it('escapes hostile content inside each() items', () => {
+  it('escapes hostile content inside mapped items', () => {
     const items = [{ label: XSS }]
-    const out = render(() => html`<ul>${each(items, (i) => html`<li>${i.label}</li>`)}</ul>`)
+    const out = render(() => html`<ul>${items.map((i) => html`<li>${i.label}</li>`)}</ul>`)
     assert.ok(!out.includes('<script>'))
     assert.ok(out.includes('&lt;script&gt;'))
   })
@@ -64,9 +63,7 @@ describe('template escaping (XSS)', () => {
 
   it('escapes nested quotes in list item attributes', () => {
     const items = [{ id: 'a"b', cls: '"><img src=x onerror=alert(1)>' }]
-    const out = render(
-      () => html`<ul>${each(items, (i) => html`<li class="${i.cls}">x</li>`)}</ul>`,
-    )
+    const out = render(() => html`<ul>${items.map((i) => html`<li class="${i.cls}">x</li>`)}</ul>`)
     assert.ok(!out.includes('<img'))
     assert.ok(!out.includes('onerror=alert(1)>'))
   })

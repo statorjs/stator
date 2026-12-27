@@ -72,17 +72,14 @@ const skus = variants.map((v) => v.sku)
         <h1>{p.name}</h1>
         <p class="pdp-price">{formatPrice(p.price)}</p>
         <div class="stock-badges" data-stock-badges>
-          {each(
-            variants,
-            (v) => (
-              <span
-                class:list={['stock-badge', { 'is-shown': v.sku === defaultSku }]}
-                data-sku={v.sku}
-              >
-                {read(inventory, (i) => stockLabel(i.stock[v.sku]))}
-              </span>
-            ),
-          )}
+          {variants.map((v) => (
+            <span
+              class:list={['stock-badge', { 'is-shown': v.sku === defaultSku }]}
+              data-sku={v.sku}
+            >
+              {read(inventory, (i) => stockLabel(i.stock[v.sku]))}
+            </span>
+          ))}
         </div>
         <p class="pdp-desc">{p.description}</p>
         <div class="ledger">LEDGER · {p.ledger}</div>

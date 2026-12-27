@@ -356,36 +356,48 @@ describe('a list is live or it is not', () => {
     )
   })
 
-  it('refuses options on a plain array', async () => {
-    const { render } = await setup([])
-    assert.throws(
-      () =>
-        render(
-          () =>
-            // @ts-expect-error a plain array takes no options
-            html`<ul>${each([order('a')], (o) => html`<li>${o.id}</li>`, byId)}</ul>`,
-        ),
-      /over a plain array takes no options/,
-    )
-  })
-
-  it('renders a plain array once, its rows its items, with their positions', async () => {
-    const { render } = await setup([])
-    const out = render(
-      () => html`<ul>${each(['x', 'y'], (tag, i) => html`<li>${i}:${tag}</li>`)}</ul>`,
-    )
-    assert.match(out, /<li>0:x<\/li><li>1:y<\/li>/)
-  })
-
-  it('refuses a read of an item of a plain array', async () => {
+  it('refuses a plain array, and names map', async () => {
     const { render } = await setup([])
     assert.throws(
       () =>
         render(
           () =>
             html`<ul>${each(
+              // @ts-expect-error each takes a read or a collection
               [order('a')],
-              // @ts-expect-error an item of a plain array is not an entry
+              () => html`<li></li>`,
+            )}</ul>`,
+        ),
+      /each\(\) takes a read or a collection.*rendered once with map/,
+    )
+  })
+
+  it('renders a mapped array once, with reads and a live list inside its rows', async () => {
+    const { render, set } = await setup([order('a')])
+    const out = render(
+      (m) =>
+        html`<ul>${['x', 'y'].map(
+          (tag, i) =>
+            html`<li>${i}:${tag}<ol>${each(
+              read(m, (s) => s.orders),
+              (row) => html`<li>${read(row, (o) => o.label)}</li>`,
+              byId,
+            )}</ol></li>`,
+        )}</ul>`,
+    )
+    assert.match(out, /<li>0:x<ol>/)
+    assert.match(out, /<li>1:y<ol>/)
+    assert.deepEqual(texts(set([order('a', { label: 'A2' })])), ['A2', 'A2'])
+  })
+
+  it('refuses a read of a plain value', async () => {
+    const { render } = await setup([])
+    assert.throws(
+      () =>
+        render(
+          () =>
+            html`<ul>${[order('a')].map(
+              // @ts-expect-error a plain value is not a source
               (o) => html`<li>${read(o, (x) => x.label)}</li>`,
             )}</ul>`,
         ),
