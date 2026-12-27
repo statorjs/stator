@@ -87,7 +87,7 @@ describe('body limit: declared length', () => {
     await assert413(res, 1024)
     assert.equal(calls.upload, before, 'handler not called')
     assert.deepEqual(warnings, [
-      "stator: POST /upload refused: body exceeds 1024 bytes (requests.maxBodyBytes). Raise it in stator.config.ts, or set maxBodyBytes on this route's defineApiRoute.",
+      "stator: POST /upload refused: body exceeds 1024 bytes (requests.maxBodyBytes). Set maxBodyBytes on this route's defineApiRoute, or requests.maxBodyBytes in stator.config.ts.",
     ])
   })
 
@@ -261,21 +261,26 @@ describe('body limit: resolution', () => {
   })
 })
 
-describe('body limit: the 3.x warning', () => {
-  it('with nothing set, accepts a 2 MiB body and warns once for two requests to one route', async (t) => {
+describe('body limit: the default', () => {
+  it('with nothing set, refuses a body over 1 MiB and says the limit is the default', async (t) => {
     const app = await boot()
     const warnings = watchWarnings(t)
     const size = 2 * 1024 * 1024
-    for (let i = 0; i < 2; i++) {
-      const res = await post(app, '/upload', chunked(size))
-      assert.deepEqual(await res.json(), { size })
-    }
+    const res = await post(app, '/upload', chunked(size))
+    await assert413(res, 1024 * 1024)
     assert.deepEqual(warnings, [
-      `stator: POST /upload received a ${size}-byte body and no limit is set. 4.0 will refuse bodies over 1048576 bytes by default. Set maxBodyBytes on this route's defineApiRoute, or requests.maxBodyBytes in stator.config.ts.`,
+      "stator: POST /upload refused: body exceeds 1048576 bytes (the default). Set maxBodyBytes on this route's defineApiRoute, or requests.maxBodyBytes in stator.config.ts.",
     ])
   })
 
-  it('does not warn when either key is set', async (t) => {
+  it('with nothing set, takes a body of exactly 1 MiB', async () => {
+    const app = await boot()
+    const size = 1024 * 1024
+    const res = await post(app, '/upload', chunked(size))
+    assert.deepEqual(await res.json(), { size })
+  })
+
+  it('takes a larger body when either key allows it, and says nothing', async (t) => {
     const size = 2 * 1024 * 1024
     const projectInfinity = await boot({ requests: { maxBodyBytes: Infinity } })
     const projectLarge = await limited(4 * 1024 * 1024)

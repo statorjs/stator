@@ -140,10 +140,10 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 | Cutover | Non-breaking form | Ships in |
 | --- | --- | --- |
 | Every `defineMachine` event has a schema: `events.schemas` becomes `require`, `{} as Events` is removed. Client-only `machine()` machines are exempt | `events({ … })` opt-in, `warn` at dev boot | 3.2 |
-| Old `reads` names removed (`Stator.reads`, `reads:`, `helpers.reads`); internal fields renamed | `machines` and `peers` aliases, old names deprecated | 3.1 |
-| 1 MiB default request body limit | `requests.maxBodyBytes` opt-in, a warning over 1 MiB | 3.1 |
-| `method` removed from `defineApiRoute`; a `GET` export comes from `defineDataRoute` | `defineDataRoute`, `defineApiRoute({ method: 'GET' })` deprecated | 3.1 |
-| `zod` removed from the framework's dependencies | hand-written envelope check | 3.2 |
+| Old `reads` names removed (`Stator.reads`, `reads:`, `helpers.reads`); internal fields renamed | `machines` and `peers` aliases, old names deprecated | 3.1, done on `next` |
+| 1 MiB default request body limit | `requests.maxBodyBytes` opt-in, a warning over 1 MiB | 3.1, done on `next` |
+| `method` removed from `defineApiRoute`; a `GET` export comes from `defineDataRoute` | `defineDataRoute`, `defineApiRoute({ method: 'GET' })` deprecated | 3.1, done on `next` |
+| `zod` removed from the framework's dependencies | hand-written envelope check | 3.2, done on `next` |
 | `Refusal.source` required in the type | optional in the type, set on every refusal Stator produces | 3.2 |
 | Root `media/` convention dir | held back from the images release | 2.11 |
 | A secret is required, and an unsigned session cookie is no longer taken | the session cookie is signed when `secret` is set, a warning in production when it is not, and an unsigned id the store already holds is kept and signed | 3.5 |

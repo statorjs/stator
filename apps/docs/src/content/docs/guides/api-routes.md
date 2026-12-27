@@ -103,7 +103,7 @@ export const POST = defineApiRoute({
 
 A body over its limit is answered `413` with `{ "error": "request body exceeds N bytes" }`. When the client sends a `Content-Length` over the limit, the handler never runs. When it does not (a chunked upload), the body is counted as the handler reads it: the read (`formData()`, `json()`, `text()`, `arrayBuffer()` or `request.raw`) rejects with a `BodyTooLargeError` and the response is the 413, whatever the handler does with the error. Read the body before you dispatch or write anything, so a refused upload leaves nothing half-done. A route that never reads its body is refused only by `Content-Length`.
 
-`Infinity` accepts any size. With neither key set, 3.x refuses nothing and logs a warning the first time a route receives a body over 1 MiB; 4.0 will default the limit to 1 MiB. `/__events` has its own limit, `events.maxBytes`. See [config](/reference/config/).
+`Infinity` accepts any size. With neither key set, the limit is 1 MiB. `/__events` has its own limit, `events.maxBytes`. See [config](/reference/config/).
 
 ## Mutate with dispatch
 

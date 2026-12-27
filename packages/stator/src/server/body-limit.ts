@@ -6,8 +6,9 @@ import type { DiscoveredRoute } from './route-discovery.ts'
 /** Exported for tests, which watch its `warn`. */
 export const limitLog = scopedLogger('http')
 
-/** The 4.0 default, and the size past which 3.x warns when no limit is set. */
-export const WARN_BODY_BYTES = 1024 * 1024
+/** The largest request body a route accepts when neither it nor the project
+ *  sets a limit. */
+export const DEFAULT_BODY_BYTES = 1024 * 1024
 
 /**
  * The error a body read rejects with once the request passes its
@@ -44,9 +45,7 @@ export function assertBodyLimit(value: unknown, field: string): void {
   }
 }
 
-type Resolved =
-  | { limit: number; source: string; route: DiscoveredRoute | undefined }
-  | { limit: undefined; route: DiscoveredRoute | undefined }
+type Resolved = { limit: number; source: string; route: DiscoveredRoute | undefined }
 
 export interface BodyLimitOptions {
   /** The route matched for a path, the same lookup command dispatch uses. */
@@ -65,9 +64,6 @@ export interface BodyLimitOptions {
  */
 export function bodyLimit(opts: BodyLimitOptions): MiddlewareHandler {
   if (opts.maxBodyBytes !== undefined) assertBodyLimit(opts.maxBodyBytes, 'requests.maxBodyBytes')
-  // Routes (method + pattern, or the path when nothing matched) already
-  // warned about in this process.
-  const warned = new Set<string>()
 
   const resolve = (method: string, path: string): Resolved => {
     const route = opts.match(path)
@@ -81,7 +77,7 @@ export function bodyLimit(opts: BodyLimitOptions): MiddlewareHandler {
     if (opts.maxBodyBytes !== undefined) {
       return { limit: opts.maxBodyBytes, source: 'requests.maxBodyBytes', route }
     }
-    return { limit: undefined, route }
+    return { limit: DEFAULT_BODY_BYTES, source: 'the default', route }
   }
 
   return async (c, next) => {
@@ -95,38 +91,22 @@ export function bodyLimit(opts: BodyLimitOptions): MiddlewareHandler {
     const { limit } = resolved
     if (limit === Infinity) return next()
 
-    if (limit !== undefined) {
-      const declared = Number(raw.headers.get('content-length'))
-      if (Number.isFinite(declared) && declared > limit) {
-        logRefusal(method, c.req.path, limit, resolved.source)
-        return tooLarge(limit)
-      }
+    const declared = Number(raw.headers.get('content-length'))
+    if (Number.isFinite(declared) && declared > limit) {
+      logRefusal(method, c.req.path, limit, resolved.source)
+      return tooLarge(limit)
     }
 
     let count = 0
     const counter = new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         count += chunk.byteLength
-        if (limit !== undefined && count > limit) {
+        if (count > limit) {
           overLimit.add(counted)
           controller.error(new BodyTooLargeError(limit))
           return
         }
         controller.enqueue(chunk)
-      },
-      flush() {
-        if (limit !== undefined || count <= WARN_BODY_BYTES) return
-        const key = resolved.route
-          ? `${method} ${resolved.route.urlPath}`
-          : `${method} ${c.req.path}`
-        if (warned.has(key)) return
-        warned.add(key)
-        limitLog.warn(
-          { method, path: c.req.path, bytes: count },
-          `stator: ${method} ${c.req.path} received a ${count}-byte body and no limit is set. ` +
-            `4.0 will refuse bodies over ${WARN_BODY_BYTES} bytes by default. Set maxBodyBytes on ` +
-            `this route's defineApiRoute, or requests.maxBodyBytes in stator.config.ts.`,
-        )
       },
     })
     // Replace the request the way Hono's own middleware does: everything
@@ -140,7 +120,7 @@ export function bodyLimit(opts: BodyLimitOptions): MiddlewareHandler {
 
     await next()
 
-    if (limit !== undefined && overLimit.has(counted)) {
+    if (overLimit.has(counted)) {
       logRefusal(method, c.req.path, limit, resolved.source)
       // Drop the response the handler built first: assigning over it would
       // carry its headers and cookies onto the 413. The 413 is built without
@@ -158,8 +138,8 @@ function tooLarge(limit: number): Response {
 function logRefusal(method: string, path: string, limit: number, source: string): void {
   limitLog.warn(
     { method, path, limit },
-    `stator: ${method} ${path} refused: body exceeds ${limit} bytes (${source}). Raise it ` +
-      `in stator.config.ts, or set maxBodyBytes on this route's defineApiRoute.`,
+    `stator: ${method} ${path} refused: body exceeds ${limit} bytes (${source}). Set ` +
+      `maxBodyBytes on this route's defineApiRoute, or requests.maxBodyBytes in stator.config.ts.`,
   )
 }
 
