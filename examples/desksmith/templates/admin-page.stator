@@ -8,7 +8,6 @@ const { admin, products } = Stator.props<{
   admin: InstanceOf<typeof AdminMachine>
   products: InstanceOf<typeof ProductsMachine>
 }>()
-const nameOf = (id: string) => products.byId(id)?.name ?? id
 ---
 <section>
   <div class="admin-banner">
@@ -68,7 +67,7 @@ const nameOf = (id: string) => products.byId(id)?.name ?? id
         read(admin, (a) => a.inCartProducts),
         (row) => (
           <li>
-            <span>{nameOf(row.key)}</span>
+            <span>{read(products, (p) => p.byId(row.key)?.name ?? row.key)}</span>
             <span read:text={row.count}></span>
           </li>
         ),

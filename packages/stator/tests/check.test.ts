@@ -454,7 +454,7 @@ describe('stator check: uses of deprecated Stator API', () => {
   it('warns at each old spelling, in .ts and in .stator, and still passes', async () => {
     await app(
       "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.reads([Prices])\n---\n" +
-        '<p>{prices.cents}</p>\n',
+        '<p>{read(prices, (p) => p.cents)}</p>\n',
       {
         'lib/prices.ts': PRICES,
         'lib/cart.ts':
@@ -497,7 +497,7 @@ describe('stator check: uses of deprecated Stator API', () => {
   it('says nothing about the new spellings, or about non-Stator deprecations', async () => {
     await app(
       "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.machines([Prices])\n---\n" +
-        '<p>{prices.cents}</p>\n',
+        '<p>{read(prices, (p) => p.cents)}</p>\n',
       {
         'lib/prices.ts': PRICES,
         'lib/own.ts':
@@ -681,6 +681,43 @@ describe('stator check: a read of a row', () => {
 
   it('passes a plain array rendered with map', async () => {
     await app("<ul>{['a', 'b'].map((tag) => <li>{tag}</li>)}</ul>\n", ROW('{row.key}'))
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
+  })
+
+  it('fails a machine’s value rendered outside a read', async () => {
+    await app('<p>{rows.rows.length}</p>\n', ROW('{row.key}'))
+    assert.match(
+      await errorsOf(),
+      /routes\/index\.stator:6:\d+ - error: 'rows\.rows' is a machine's value, rendered once here/,
+    )
+  })
+
+  it('fails a name the frontmatter set from a machine, and names the machine', async () => {
+    await app('', ROW('{row.key}'))
+    await writeFile(
+      join(root, 'routes/index.stator'),
+      "---\nimport Rows from '../machines/rows.ts'\nconst [rows] = Stator.machines([Rows])\n" +
+        'const first = rows.rows[0]\nconst seats = first?.seats ?? 0\n---\n<p>{seats}</p>\n',
+    )
+    assert.match(
+      await errorsOf(),
+      /routes\/index\.stator:7:\d+ - error: 'seats' is a machine's value, from 'rows'/,
+    )
+  })
+
+  it('passes the same values in a read, a once(), a once: and an event handler', async () => {
+    await app('', ROW('{row.key}'))
+    await writeFile(
+      join(root, 'routes/index.stator'),
+      "---\nimport Rows from '../machines/rows.ts'\nconst [rows] = Stator.machines([Rows])\n" +
+        'const first = rows.rows[0]\n---\n' +
+        '<p>{read(rows, (r) => r.rows.length)}</p>\n' +
+        '<p>{once(rows, (r) => r.rows.length)}</p>\n' +
+        '<p>{once(first?.seats)}</p>\n' +
+        '<input once:value={first?.seats} />\n' +
+        "<button on:click={() => rows.send({ type: 'BUMP' })} data-n={once(rows.rows.length)}>+</button>\n",
+    )
     mock.method(process.stdout, 'write', () => true)
     assert.equal(await checkStack(root), undefined)
   })

@@ -8,12 +8,10 @@ const { polls, voter, pollId } = Stator.props<{
   voter: InstanceOf<typeof VoterMachine>
   pollId: string
 }>()
-
-const choice = polls.byId(pollId)?.options.find((o) => o.id === voter.votedFor(pollId))
 ---
 <div class="results">
   <p>
-    You voted for <strong>{choice?.text}</strong>. Live results below.
+    You voted for <strong>{read([polls, voter], (p, v) => p.byId(pollId)?.options.find((o) => o.id === v.votedFor(pollId))?.text)}</strong>. Live results below.
   </p>
 
   <ul>

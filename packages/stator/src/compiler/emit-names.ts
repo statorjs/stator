@@ -12,6 +12,7 @@
 /** Template names authors write: control flow + display + directive values. */
 export const TEMPLATE_AUTHOR_GLOBALS = [
   'read',
+  'once',
   'each',
   'when',
   'match',

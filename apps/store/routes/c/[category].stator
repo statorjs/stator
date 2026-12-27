@@ -11,6 +11,7 @@ import CartMachine from '../../machines/cart.ts'
 import CatalogMachine from '../../machines/catalog.ts'
 import Layout from '../../templates/layout.stator'
 import ProductCard from '../../templates/product-card.stator'
+import type { InstanceOf } from '@statorjs/stator/template'
 
 const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
 const { params, query } = Stator.request
@@ -24,11 +25,16 @@ const base = `/c/${params.category}`
 const q = parseCatalogQuery(query)
 if (!cat) Stator.response.status = 404
 
-const all = catalog.all
-const filtered = cat ? filterProducts(all, category, q) : []
-const page = paginate(filtered, q.page)
-const facets = cat ? facetOptions(all, category, q) : { materials: [], colors: [], sizes: [] }
+type Catalog = InstanceOf<typeof CatalogMachine>
+const pageOf = (c: Catalog) => paginate(cat ? filterProducts(c.all, category, q) : [], q.page)
+const facetsOf = (c: Catalog) =>
+  cat ? facetOptions(c.all, category, q) : { materials: [], colors: [], sizes: [] }
 const hasFilters = Boolean(q.material || q.color || q.size)
+const countOf = (c: Catalog) => {
+  const { total } = pageOf(c)
+  return `${total} ${total === 1 ? 'item' : 'items'}${hasFilters ? ' · filtered — ' : ''}`
+}
+const pagerStatus = (c: Catalog) => `Page ${pageOf(c).page} of ${pageOf(c).pages}`
 ---
 <Layout cart={cart}>
   {when(!cat, () => (
@@ -44,9 +50,7 @@ const hasFilters = Boolean(q.material || q.color || q.size)
         <p class="eyebrow">{cat.title.toUpperCase()}</p>
         <h1>{cat.lede}</h1>
         <p class="count">
-          {page.total} {page.total === 1 ? 'item' : 'items'}
-          {hasFilters ? ' · filtered' : ''}
-          {hasFilters ? ' — ' : ''}
+          {read(catalog, countOf)}
           {when(hasFilters, () => <a href={base} class="link">clear filters</a>)}
         </p>
       </header>
@@ -55,60 +59,71 @@ const hasFilters = Boolean(q.material || q.color || q.size)
         <aside class="facets">
           <div>
             <h3>Material</h3>
-            {facets.materials.map((o) => (
-              <a
-                class:list={['facet', { 'is-on': q.material === o.value }]}
-                href={catalogHref(base, q, { material: q.material === o.value ? null : o.value })}
-              >
-                {o.label} <span class="facet-count">{o.count}</span>
-              </a>
-            ))}
+            {each(
+              read(catalog, (c) => facetsOf(c).materials),
+              (o) => (
+                <a
+                  class:list={['facet', { 'is-on': q.material === o.key }]}
+                  href={catalogHref(base, q, { material: q.material === o.key ? null : o.key })}
+                >
+                  <span read:text={o.label}></span> <span class="facet-count" read:text={o.count}></span>
+                </a>
+              ),
+              { key: (o) => o.value },
+            )}
           </div>
           <div>
             <h3>Color</h3>
-            {facets.colors.map((o) => (
-              <a
-                class:list={['facet', { 'is-on': q.color === o.value }]}
-                href={catalogHref(base, q, { color: q.color === o.value ? null : o.value })}
-              >
-                {o.label} <span class="facet-count">{o.count}</span>
-              </a>
-            ))}
+            {each(
+              read(catalog, (c) => facetsOf(c).colors),
+              (o) => (
+                <a
+                  class:list={['facet', { 'is-on': q.color === o.key }]}
+                  href={catalogHref(base, q, { color: q.color === o.key ? null : o.key })}
+                >
+                  <span read:text={o.label}></span> <span class="facet-count" read:text={o.count}></span>
+                </a>
+              ),
+              { key: (o) => o.value },
+            )}
           </div>
           <div>
             <h3>Size</h3>
             <div class="facet-sizes">
-              {facets.sizes.map((o) => (
-                <a
-                  class:list={['size', { 'is-on': q.size === o.value }]}
-                  href={catalogHref(base, q, { size: q.size === o.value ? null : o.value })}
-                >
-                  {o.label}
-                </a>
-              ))}
+              {each(
+                read(catalog, (c) => facetsOf(c).sizes),
+                (o) => (
+                  <a
+                    class:list={['size', { 'is-on': q.size === o.key }]}
+                    href={catalogHref(base, q, { size: q.size === o.key ? null : o.key })}
+                    read:text={o.label}
+                  ></a>
+                ),
+                { key: (o) => o.value },
+              )}
             </div>
           </div>
         </aside>
 
         <section>
-          {when(page.total === 0, () => (
+          {when(read(catalog, (c) => pageOf(c).total === 0), () => (
             <p class="empty">Nothing matches that combination. <a href={base} class="link">Clear the filters</a> and try again.</p>
           ))}
           <div class="grid">
             {each(
-              read(catalog, (c) => paginate(filterProducts(c.all, category, q), q.page).items),
+              read(catalog, (c) => pageOf(c).items),
               (p) => <ProductCard product={p} />,
               { key: (p) => p.slug },
             )}
           </div>
-          {when(page.pages > 1, () => (
+          {when(read(catalog, (c) => pageOf(c).pages > 1), () => (
             <nav class="pager">
-              {when(page.page > 1, () => (
-                <a class="pager-link" href={catalogHref(base, q, { page: page.page - 1 })}>← Previous</a>
+              {when(read(catalog, (c) => pageOf(c).page > 1), () => (
+                <a class="pager-link" href={read(catalog, (c) => catalogHref(base, q, { page: pageOf(c).page - 1 }))}>← Previous</a>
               ))}
-              <span class="pager-status">Page {page.page} of {page.pages}</span>
-              {when(page.page < page.pages, () => (
-                <a class="pager-link" href={catalogHref(base, q, { page: page.page + 1 })}>Next →</a>
+              <span class="pager-status">{read(catalog, pagerStatus)}</span>
+              {when(read(catalog, (c) => pageOf(c).page < pageOf(c).pages), () => (
+                <a class="pager-link" href={read(catalog, (c) => catalogHref(base, q, { page: pageOf(c).page + 1 }))}>Next →</a>
               ))}
             </nav>
           ))}

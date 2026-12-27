@@ -13,7 +13,7 @@ const { polls, voter, pollId } = Stator.props<{
 ---
 <section>
   <header class="page-header">
-    <h1>{polls.byId(pollId)?.question}</h1>
+    <h1 read:text={polls.byId(pollId)?.question}></h1>
     <p class="page-lede">
       {read(polls, (p) => {
         const total = p.votes(pollId)

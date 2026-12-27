@@ -6,6 +6,7 @@ import {
   html,
   match,
   on,
+  once,
   ownContent,
   read,
   spreadAttrs,
