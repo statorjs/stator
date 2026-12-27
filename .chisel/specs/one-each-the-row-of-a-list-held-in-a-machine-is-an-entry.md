@@ -264,7 +264,8 @@ The removals are on the branch `v4/one-each-removals`, off `next`:
 - The store's product page is a read of its record in the frontmatter and reads of that read below it. Its picker island's first props and its JSON-LD are `once`. The category page's count, facets and pager are reads, and its facets are keyed lists.
 - `once:` is written out by the pass that writes `read:` out, so the compiler and the checker see the same call. `once` is a template name, so compiled output imports it and contract 2 was recorded again.
 - `once(source, selector)` runs a read and keeps its value, so it resolves the source as a read does in a later render of an arm or a row. It allocates a slot id it does not use.
-- Not covered: a component that is handed a plain value cannot tell it came from a machine, so the error is at the parent that passed it. An island's own template is not checked for this.
+- An island has the same hole in a worse form. A machine it runs with `use()` exists only in the browser, and `{qty.count}` in its template compiled to a server render of the shell that names `qty`, which is not there. The compiler knows an island's machines by name, so it refuses one named outside a `read` or a handler, with no types needed. The same holds for any other member of the class: `{label}` for a field and `{total()}` for a method compiled the same way, and passed `stator check`, whose view of an island takes every member from `this`. Both are refused. No island in the repo did either. There is no `once` for these: the first render has no value to take, which is what a read's fallback is for.
+- Not covered: a component that is handed a plain value cannot tell it came from a machine, so the error is at the parent that passed it.
 
 Before that, a spike:
 

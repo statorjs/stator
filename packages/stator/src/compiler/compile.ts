@@ -312,7 +312,7 @@ function compileClient(
     frontmatter: ctx.frontmatter,
     kind: 'island',
     meta,
-    client: { useFields: new Set(cls.useFields.keys()), directives },
+    client: { useFields: new Set(cls.useFields.keys()), members: cls.members, directives },
     // The root's children, located in the source: located diagnostics, and
     // marks on the shell's expressions when mapping.
     source: ctx.source,

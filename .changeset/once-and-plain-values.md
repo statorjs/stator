@@ -12,3 +12,5 @@
 `once` takes a machine, an entry, a collection or a read, and gives the plain value as it is when that part of the page renders. Nothing is bound, so a later change sends no patch. Inside an arm it is taken again each time the arm is rendered.
 
 A `read` in a route's frontmatter gives the page one read to build on: `const product = read(catalog, (c) => c.bySlug(slug))`, then `read:text={product.name}`.
+
+An island's template refuses a member of the island's class outside a `read` or a handler. `{qty.count}` for a machine the island runs, and `{label}` or `{total()}` for a field or a method, compiled to a server render that has no instance to take them from, and `stator check` passed them. Each is now a compile error. A machine's names `read(qty, (s) => …, fallback)`.

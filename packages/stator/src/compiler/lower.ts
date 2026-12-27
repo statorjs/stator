@@ -112,6 +112,9 @@ export interface LowerOptions {
    *  `directives` is the out-list. */
   client?: {
     useFields: Set<string>
+    /** Every member of the island's class. None of them exists where the
+     *  shell is rendered. */
+    members?: Set<string>
     directives: ClientDirective[]
   }
 }
@@ -238,6 +241,45 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
           `(\`attr={read(m, s => …)}\`). Compose derived values inside the selector.`,
         loc(n),
       )
+    }
+    // The island's class exists only in the browser. Outside a read() or a
+    // handler, a member's name would reach the server's render of the shell,
+    // which has no instance.
+    const member =
+      n.kind === ts.SyntaxKind.ThisKeyword
+        ? 'this'
+        : ts.isIdentifier(n) &&
+            (opts.client.useFields.has(n.text) || opts.client.members?.has(n.text))
+          ? n.text
+          : undefined
+    if (member !== undefined) {
+      const parent = n.parent
+      const isName =
+        (ts.isPropertyAccessExpression(parent) && parent.name === n) ||
+        (ts.isPropertyAssignment(parent) && parent.name === n) ||
+        (ts.isParameter(parent) && parent.name === n)
+      // A handler runs in the browser, where the instance is.
+      let inHandler = false
+      for (let up: ts.Node | undefined = parent; up && !inHandler; up = up.parent) {
+        inHandler =
+          ts.isJsxAttribute(up) &&
+          ts.isJsxNamespacedName(up.name) &&
+          up.name.namespace.text === 'on'
+      }
+      if (!isName && !inHandler) {
+        throw new CompileError(
+          opts.client.useFields.has(member)
+            ? `stator: '${member}' is a machine this island runs in the browser, so the page's ` +
+                `first render has no value for it. Show its state with read(${member}, (s) => …), ` +
+                `which fills in when the island connects, and give the first render a value with ` +
+                `a fallback: read(${member}, (s) => …, fallback).`
+            : `stator: '${member}' belongs to this island's class, which exists only in the ` +
+                `browser, so the page's first render cannot use it. Render a value the server ` +
+                `has: a prop, or a constant in the frontmatter. For a value that changes in the ` +
+                `browser, hold it in a machine and show it with read().`,
+          loc(n),
+        )
+      }
     }
     ts.forEachChild(n, assertNoClientRead)
   }
