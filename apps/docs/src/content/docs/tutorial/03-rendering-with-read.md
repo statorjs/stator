@@ -38,7 +38,7 @@ You've now met the constructs that read machine state: the route's `Stator.machi
 <p>Cart: {read(cart, c => c.itemCount)} items</p>
 ```
 
-That `<p>`'s count is now bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches just this slot. A bare `{expr}` without `read()` — like `{product.name}` for static data — renders once and never updates.
+That `<p>`'s count is now bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches just this slot. A bare `{expr}` without `read()` renders once and never updates. That is right for a constant or a prop, and `stator check` refuses it for a machine's state, so a value that should be live cannot be left behind by accident.
 
 Let's render the actual catalog. Pull the product grid into a reusable component, `templates/product-list.stator`, which takes the machines as props:
 
@@ -55,14 +55,20 @@ const { products, cart } = Stator.props<{
 }>()
 ---
 <ul class="product-grid">
-  {each(read(products, p => p.all), (product: Product) =>
-    <li class="product-card">
-      <h3>{product.name}</h3>
-      <span class="price">${product.price.toFixed(2)}</span>
-    </li>
+  {each(
+    read(products, (p) => p.all),
+    (product) => (
+      <li class="product-card">
+        <h3 read:text={product.name}></h3>
+        <span class="price" read:text={`$${product.price.toFixed(2)}`}></span>
+      </li>
+    ),
+    { key: (p: Product) => p.id },
   )}
 </ul>
 ```
+
+`each` renders a list a machine holds. The `key` says what a row is known by, and the row the callback is given is a handle on that product: its fields are read through it. `read:text={product.name}` is short for `{read(product, (p) => p.name)}`, written on the element it fills.
 
 Note the imports are **type-only** (`import type`): a template references a machine's *shape* via `InstanceOf<typeof ProductsMachine>`, never its runtime value. The route passes the real instances down.
 
@@ -107,11 +113,15 @@ const [cart] = Stator.machines([CartMachine])
   {when(read(cart, c => !c.isEmpty), () =>
     <div>
       <ul class="cart-lines">
-        {each(read(cart, c => c.items), (item, idx) =>
-          <li class="cart-line">
-            <span>{read(cart, c => c.items[idx]?.quantity ?? 0)} ×</span>
-            <span>${item.unitPrice.toFixed(2)}</span>
-          </li>
+        {each(
+          read(cart, (c) => c.items),
+          (item) => (
+            <li class="cart-line">
+              <span read:text={`${item.quantity} ×`}></span>
+              <span read:text={`$${item.unitPrice.toFixed(2)}`}></span>
+            </li>
+          ),
+          { key: (i) => i.productId },
         )}
       </ul>
       <p class="cart-total">Total: ${read(cart, c => c.total.toFixed(2))}</p>
@@ -128,7 +138,7 @@ That's the complete route. It uses two of Stator's three control-flow helpers �
 
 ### each()
 
-`each(items, (item, index) => …)` renders a list — you saw it for the product grid, and here for the cart lines. Inside the loop, `read(cart, c => c.items[idx]?.quantity ?? 0)` keeps each quantity live, so it'll update when you add events in the next step. (`item.unitPrice` is read directly because the price of a line never changes once it's in the cart.)
+`each(read(…), (row) => …, { key })` renders a live list. You saw it for the product grid, and here it renders the cart lines. Each row is a handle on its line, so `read:text` on a field keeps that one cell current: when you add events in the next step, a changed quantity patches its own row and no other. A line added or removed inserts or removes one row. The [live lists guide](/guides/keyed-lists/) has the rest.
 
 ### match()
 

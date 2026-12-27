@@ -35,7 +35,7 @@ type Patch =
 
 Targets and ops are independent dimensions, which is what keeps the format small and extensible: new capabilities are new ops or new targets, not a new message type.
 
-`insert` / `remove` / `move` on slot targets are the [keyed-list](/guides/keyed-lists/) ops: emitted from a server-side diff, applied sequentially against the list's element children by index. An unkeyed list still re-renders its body via one `html` patch.
+`insert` / `remove` / `move` on slot targets are the [live list](/guides/keyed-lists/) ops: emitted from a server-side diff, applied sequentially against the list's element children by index.
 
 :::note[Reserved]
 `attr-add` / `attr-remove` and `prop` on element targets are reserved in the format but not yet emitted.

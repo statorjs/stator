@@ -12,7 +12,7 @@ The catalog renders inside a real document now, with a cart count in the header.
 The `on:` directive attaches an event handler. The handler sends a typed event to a machine. Add a button to each product card in `templates/product-list.stator`:
 
 ```astro title="templates/product-list.stator"
-<button on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.id })}>
+<button on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.key })}>
   Add to cart
 </button>
 ```
@@ -21,7 +21,7 @@ The `on:` directive attaches an event handler. The handler sends a typed event t
 
 ### payload events
 
-Events carry data. `{ type: 'ADD_ITEM', productId: product.id }` is a **payload event**: the `type` selects the transition, and the rest is available as `ev` inside `do(ctx, ev)`. Events with no data — like `{ type: 'CLEAR' }` — are just the `type`.
+Events carry data. `{ type: 'ADD_ITEM', productId: product.key }` is a **payload event**: the `type` selects the transition, and the rest is available as `ev` inside `do(ctx, ev)`. Events with no data — like `{ type: 'CLEAR' }` — are just the `type`.
 
 ## The round trip
 
@@ -58,7 +58,7 @@ Open your browser's network panel and click "Add to cart." The response isn't a 
 Why does adding an item update the header count *and* the button label at once, in two different spots? Because both are bound to selectors over the same context:
 
 - `read(cart, c => c.itemCount)` in the layout header.
-- `read(cart, c => c.contains(product.id))` on the button (you'll add this next).
+- `read(cart, c => c.contains(product.key))` on the button (you'll add this next).
 
 The `ADD_ITEM` transition mutates `ctx.items`. On recompute, every selector that derives from `items` re-runs; the ones whose value actually changed get a patch. You never wire up "when items change, update the count" — the binding *is* that wiring. (The cart page's `total` updates the same way the next time you visit it.)
 
@@ -68,10 +68,10 @@ Bindings aren't only for text. `class:list` composes a class attribute reactivel
 
 ```astro title="templates/product-list.stator"
 <button
-  on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.id })}
-  class:list={{ 'add-btn': true, 'in-cart': read(cart, c => c.contains(product.id)) }}
+  on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.key })}
+  class:list={{ 'add-btn': true, 'in-cart': read(cart, c => c.contains(product.key)) }}
 >
-  {read(cart, c => c.contains(product.id) ? 'In cart ✓' : 'Add to cart')}
+  {read(cart, c => c.contains(product.key) ? 'In cart ✓' : 'Add to cart')}
 </button>
 ```
 
@@ -123,16 +123,20 @@ const [cart] = Stator.machines([CartMachine])
   {when(read(cart, c => !c.isEmpty), () =>
     <div>
       <ul class="cart-lines">
-        {each(read(cart, c => c.items), (item, idx) =>
-          <li class="cart-line">
-            <span class="qty">
-              <button on:click={() => cart.send({ type: 'DECREMENT', productId: item.productId })}>−</button>
-              {read(cart, c => c.items[idx]?.quantity ?? 0)}
-              <button on:click={() => cart.send({ type: 'INCREMENT', productId: item.productId })}>+</button>
-            </span>
-            <span class="line-price">${item.unitPrice.toFixed(2)}</span>
-            <button class="link" on:click={() => cart.send({ type: 'REMOVE_ITEM', productId: item.productId })}>Remove</button>
-          </li>
+        {each(
+          read(cart, (c) => c.items),
+          (item) => (
+            <li class="cart-line">
+              <span class="qty">
+                <button on:click={() => cart.send({ type: 'DECREMENT', productId: item.key })}>−</button>
+                <span read:text={item.quantity}></span>
+                <button on:click={() => cart.send({ type: 'INCREMENT', productId: item.key })}>+</button>
+              </span>
+              <span class="line-price" read:text={`$${item.unitPrice.toFixed(2)}`}></span>
+              <button class="link" on:click={() => cart.send({ type: 'REMOVE_ITEM', productId: item.key })}>Remove</button>
+            </li>
+          ),
+          { key: (i) => i.productId },
         )}
       </ul>
       <p class="cart-total">Total: ${read(cart, c => c.total.toFixed(2))}</p>

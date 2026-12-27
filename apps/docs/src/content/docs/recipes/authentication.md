@@ -281,7 +281,7 @@ selectors: {
 ```
 
 ```astro
-{each(read(board, (b) => b.visibleTo(isMember)), (n) => (/* … */))}
+{each(read(board, (b) => b.visibleTo(isMember)), (n) => (/* … */), { key: (n) => n.id })}
 ```
 
 ## In production you'd add
