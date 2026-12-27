@@ -111,10 +111,9 @@ What the compiler's output and the recompute pass run on — **Toolchain** tier 
 
 - `HtmlFragment` / `createHtmlFragment` / `isHtmlFragment` — the branded fragment type and its constructors.
 - `ReadResult` / `isReadResult` — the reactive-value carrier `read()` returns.
-- `EachResult` / `isEachResult` / `renderListBody` — list result shape and the body renderer recompute reuses.
+- `EachResult` / `isEachResult` — list result shape.
 - `BranchResult` / `isBranchResult` / `renderBranchBody` — the `when`/`match` equivalents.
 - `DeferResult` / `isDeferResult` — the `defer` result shape (no body renderer — defer regions never re-render).
-- `itemBind` — per-row item-binding plumbing the compiler lowers `read(item, …)` to inside keyed lists.
 - `isDirectiveInvocation` — directive invocation plumbing.
 - `spreadAttrs` — the attribute-bag renderer `{...rest}` lowers to.
 - `clientShellAttrs` — attributes the compiler puts on a client island's server-rendered shell.

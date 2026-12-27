@@ -98,24 +98,15 @@ export function read<const TSources extends readonly unknown[], TResult>(
   selector: (...values: { [K in keyof TSources]: SourceValue<TSources[K]> }) => TResult,
 ): ReadResult<TResult>
 /**
- * Live field of an `each` row — `read(item, (i) => i.field)`. `read()` is the
- * one marker for live data, so an item field that changes over time is read the
- * same way a machine value is. The compiler lowers this form to a per-row
- * `itemBind`; it is valid only where `item` is the each callback's item param.
- */
-export function read<TItem, TResult>(
-  item: TItem,
-  selector: (item: TItem) => TResult,
-): ReadResult<TResult>
-/**
- * Client-machine read with a fallback — `read(qty, (q) => q.count, 1)` in an
- * island template. The island's shell renders `fallback` (text, or the
- * attribute's value) until the island connects and the read takes over.
+ * A read of a machine an island runs itself: `read(qty, (q) => q.count, 1)` in
+ * an island template. The island's shell renders `fallback` (text, or the
+ * attribute's value) until the island connects and the read takes over, and
+ * nothing when there is none.
  */
 export function read<TInstance extends { readonly __actor: unknown }, TResult>(
   instance: TInstance,
   selector: (instance: TInstance) => TResult,
-  fallback: NoInfer<TResult>,
+  fallback?: NoInfer<TResult>,
 ): ReadResult<TResult>
 export function read(
   // biome-ignore lint/suspicious/noExplicitAny: overload implementation — the typed surface is the two signatures above
@@ -134,13 +125,10 @@ export function read(
   }
   const def = defForProxy(instance as unknown as object)
   if (!def) {
-    // The row signature exists only for typing. The compiler rewrites a read
-    // of an each() callback's row to itemBind, so any other value that gets
-    // here was never a row the compiler could see.
     throw new Error(
       'stator: read() was given a value that is not a machine, an entry, a collection or a read. ' +
-        'A row is read live only inside its own each(list, (row) => …) callback, and that ' +
-        'does not carry into a component the row is passed to. `stator check` reports the line.',
+        'The row of a live list is an entry, and so is a row handed to a component. An item ' +
+        'of a plain array is not: it is rendered once, as it is.',
     )
   }
   const slotId = allocSlotId(state)

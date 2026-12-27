@@ -1,30 +1,28 @@
 ---
+import type { Entry } from '@statorjs/stator/collection'
 import type { InstanceOf } from '@statorjs/stator/template'
 import type { SessionRow } from '../machines/admin.ts'
 import type ProductsMachine from '../machines/products.ts'
 import AdminSessionItem from './admin-session-item.stator'
 
 const { session, products } = Stator.props<{
-  session: SessionRow
+  session: Entry<SessionRow>
   products: InstanceOf<typeof ProductsMachine>
 }>()
 const nameOf = (id: string) => products.byId(id)?.name ?? id
+const summary = (s: SessionRow) =>
+  `${s.itemCount} item${s.itemCount === 1 ? '' : 's'} · $${s.total.toFixed(2)}`
 ---
 <li>
   <div class="head">
-    <span class="sid">{session.sid.slice(0, 8)}…</span>
-    <span class="meta">
-      {session.itemCount} item{session.itemCount === 1 ? '' : 's'} ·
-      ${session.total.toFixed(2)}
-    </span>
+    <span class="sid">{session.key.slice(0, 8)}…</span>
+    <span class="meta" read:text={summary(session)}></span>
   </div>
   <ul>
-    {each(session.items, (item) =>
-      <AdminSessionItem
-        name={nameOf(item.productId)}
-        quantity={item.quantity}
-        lineTotal={item.unitPrice * item.quantity}
-      />
+    {each(
+      read(session, (s) => s.items),
+      (item) => <AdminSessionItem name={nameOf(item.key)} item={item} />,
+      { key: (item) => item.productId },
     )}
   </ul>
 </li>

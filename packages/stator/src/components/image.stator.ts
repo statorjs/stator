@@ -4,7 +4,6 @@ import {
   defer,
   each,
   html,
-  itemBind,
   match,
   on,
   ownContent,

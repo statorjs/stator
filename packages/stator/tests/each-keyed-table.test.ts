@@ -10,7 +10,7 @@ import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-import { each, itemBind } from '../src/template/each.ts'
+import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
@@ -60,7 +60,6 @@ afterEach(() => {
   current = undefined
 })
 
-// Mirrors what the compiler lowers `read(alert, (a) => a.field)` to in each position.
 async function mount(initial: Alert[]): Promise<Table> {
   const Alerts = makeAlerts()
   const store = new MachineStore([Alerts], new InMemoryStore())
@@ -77,13 +76,7 @@ async function mount(initial: Alert[]): Promise<Table> {
       html`<table><tbody>${each(
         read(alerts, (m) => m.alerts),
         (a) =>
-          html`<tr data-key="${a.key}" class="${itemBind((x: Alert) => x.status)}"><td>${itemBind(
-            (x: Alert) => x.robot,
-          )}</td><td>${itemBind((x: Alert) => x.rule)}</td><td data-severity="${itemBind(
-            (x: Alert) => x.severity,
-          )}">${itemBind((x: Alert) => x.severity)}</td><td>${itemBind(
-            (x: Alert) => x.reason,
-          )}</td></tr>`,
+          html`<tr data-key="${a.key}" class="${read(a, (x) => x.status)}"><td>${read(a, (x) => x.robot)}</td><td>${read(a, (x) => x.rule)}</td><td data-severity="${read(a, (x) => x.severity)}">${read(a, (x) => x.severity)}</td><td>${read(a, (x) => x.reason)}</td></tr>`,
         { key: (a: Alert) => a.id },
       )}</tbody></table>`,
   )

@@ -10,13 +10,14 @@ const { search } = Stator.props<{ search: InstanceOf<typeof SearchMachine> }>()
   {when(read(search, (s) => s.hasResults), () => (
     <div class="search-results" role="listbox">
       {each(
-        read(search, (s) => s.results),
-        (r, index) => (
-          <button class="search-result" on:click={() => search.send({ type: 'PICK', index })}>
-            <span class="sr-name">{r.name}</span>
-            <span class="sr-region">{r.admin ? `${r.admin}, ${r.country}` : r.country}</span>
+        read(search, (s) => s.results.map((place, index) => ({ ...place, index }))),
+        (r) => (
+          <button class="search-result" on:click={() => search.send({ type: 'PICK', index: Number(r.key) })}>
+            <span class="sr-name" read:text={r.name}></span>
+            <span class="sr-region" read:text={r.admin ? `${r.admin}, ${r.country}` : r.country}></span>
           </button>
         ),
+        { key: (r) => r.index },
       )}
     </div>
   ))}

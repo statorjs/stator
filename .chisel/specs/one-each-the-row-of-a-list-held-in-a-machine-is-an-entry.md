@@ -224,6 +224,15 @@ The shorthand is on the branch `v4/read-shorthand`, stacked on that one:
 - An island compiles the shorthand to the wiring the long form gives. The client emitter rewrites the selector's parameter to the field it shadows (`(sel) => this.sel.x`), which reads the same instance. Not run in a browser.
 - The store's card, plate and cart rows use it.
 
+The removals are on the branch `v4/one-each-removals`, off `next`:
+
+- Gone: the rewrite to `itemBind` and the function, the placement rules, the binding a row owns, the live list with no key, the position argument of a live callback, a plain array's options, the any-value `read`, and the `stator check` pass that looked for one.
+- A read with no key and a plain array with options are type errors, and each throws at render with the other form in the message.
+- An island's own machine had been typed by the any-value `read` when it was read with no fallback. Its overload now takes the fallback as optional.
+- The compiled-shape contract stays at 2, recorded again, since 2 has not been published.
+- Six test files that covered the older row went, and the content comparison moved to keyed rows. `desksmith`, `weather`, `indie-blog` and the store's product page still used the removed forms through the deprecated overload and were moved.
+- Two lists in `weather` have rows with no identity: the hourly strip and the search results, whose event takes a position. Both are keyed by position, with the index mapped onto the item in the selector. It is the answer the spec gives, and it is two of that example's four live lists, so it is the form to watch when the work apps move.
+
 Before that, a spike:
 
 A spike is on the branch `spike/one-each` (2026-12-26). It builds the non-breaking form this spec no longer plans, so it stands as evidence for one claim: a row read as an ordinary binding works in every placement with no code for each.

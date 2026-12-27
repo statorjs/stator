@@ -100,8 +100,8 @@ describe('element-id scoping (FINDINGS #2)', () => {
       state,
       () =>
         html`<ul>${each(
-          [{ id: 'a' }, { id: 'b' }],
-          (r) => html`<li class="${read(m, (s) => s.v)}">${r.id}</li>`,
+          read(m, () => [{ id: 'a' }, { id: 'b' }]),
+          (r) => html`<li class="${read(m, (s) => s.v)}">${r.key}</li>`,
           { key: (r) => r.id },
         )}</ul>`,
     )

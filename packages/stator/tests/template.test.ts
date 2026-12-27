@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineMachine } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
+import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, type RenderState, runInRender } from '../src/server/render-context.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { on } from '../src/template/directives/on.ts'
-import { each, renderListBody } from '../src/template/each.ts'
+import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
@@ -188,15 +189,16 @@ describe('html templating', () => {
         () =>
           html`<ul>${each(
             read(cart, (c) => c.items as Array<{ productId: string; quantity: number }>),
-            (item) => html`<li>${item.productId} x${item.quantity}</li>`,
+            (item) => html`<li>${item.key} x${read(item, (i) => i.quantity)}</li>`,
+            { key: (i) => i.productId },
           )}</ul>`,
       )
       assert.match(out.html, /<ul><!--s:s0-->.*<!--\/s:s0--><\/ul>/)
-      assert.ok(out.html.includes('<li>p1 x1</li>'))
-      assert.ok(out.html.includes('<li>p2 x1</li>'))
+      assert.match(out.html, /<li data-stator-key="p1">p1 x<span data-slot="[^"]+">1<\/span><\/li>/)
+      assert.match(out.html, /<li data-stator-key="p2">p2 x<span data-slot="[^"]+">1<\/span><\/li>/)
       const listBinding = state.bindings.get('s0')!
-      assert.equal(listBinding.kind, 'list')
-      if (listBinding.kind !== 'list') throw new Error('expected list binding')
+      assert.equal(listBinding.kind, 'list-keyed')
+      if (listBinding.kind !== 'list-keyed') throw new Error('expected list binding')
       assert.equal(listBinding.machineName, 'CartMachine')
       assert.equal(typeof listBinding.itemRenderer, 'function')
     } finally {
@@ -235,7 +237,7 @@ describe('html templating', () => {
     }
   })
 
-  it('list re-render after item added', async () => {
+  it('a row added to a keyed list is rendered under its key, with its own reads', async () => {
     const { cart, state, runtime } = await buildRuntime()
     try {
       runtime.processEvent('CartMachine', {
@@ -249,11 +251,11 @@ describe('html templating', () => {
         () =>
           html`<ul>${each(
             read(cart, (c) => c.items as Array<{ productId: string; quantity: number }>),
-            (item, idx) =>
-              html`<li>${item.productId} qty=${read(cart, (c) => c.items[idx]?.quantity ?? 0)}</li>`,
+            (item) => html`<li>${item.key} qty=${read(item, (i) => i.quantity)}</li>`,
+            { key: (i) => i.productId },
           )}</ul>`,
       )
-      assert.equal(state.bindings.has('s0:i0:s0'), true)
+      assert.equal(state.bindings.has('s0:kp1:s0'), true)
 
       runtime.processEvent('CartMachine', {
         type: 'ADD',
@@ -261,17 +263,11 @@ describe('html templating', () => {
         unitPrice: 7,
       })
 
-      const listBinding = state.bindings.get('s0')!
-      assert.equal(listBinding.kind, 'list')
-      if (listBinding.kind !== 'list') throw new Error('expected list binding')
-      const newItems = listBinding.selector(cart) as any[]
-      assert.equal(newItems.length, 2)
-      const { html: newInner } = runInRender(state, () =>
-        renderListBody(state, 's0', newItems, listBinding.itemRenderer),
-      )
-      assert.ok(newInner.includes('p1 qty='))
-      assert.ok(newInner.includes('p2 qty='))
-      assert.equal(state.bindings.has('s0:i1:s0'), true)
+      const patches = recompute(state, 'CartMachine', runtime)
+      assert.equal(patches.length, 1)
+      assert.partialDeepStrictEqual(patches[0], { op: 'insert', index: 1 })
+      assert.match((patches[0] as { value: string }).value, /p2 qty=/)
+      assert.equal(state.bindings.has('s0:kp2:s0'), true)
     } finally {
       runtime.dispose()
     }

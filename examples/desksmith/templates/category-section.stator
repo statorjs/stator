@@ -19,8 +19,10 @@ const { title, blurb, cat, products, cart } = Stator.props<{
     <p>{blurb}</p>
   </header>
   <ul>
-    {each(read(products, p => p.byCategory(cat)), (product) =>
-      <ProductCard product={product} cart={cart} />
+    {each(
+      read(products, (p) => p.byCategory(cat)),
+      (product) => <ProductCard product={product} cart={cart} />,
+      { key: (p) => p.id },
     )}
   </ul>
 </section>

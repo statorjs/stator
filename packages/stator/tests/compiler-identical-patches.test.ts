@@ -12,7 +12,6 @@ import {
   defer,
   each,
   html,
-  itemBind,
   match,
   on,
   read,
@@ -80,7 +79,7 @@ describe('compiler: identical patches vs hand-written template', () => {
       '<div class="cart">' +
       '<span class="count">{read(cart, c => c.count)}</span>' +
       '<ul>{each(read(cart, c => c.items), (i) => ' +
-      '<li class:list={{ line: true }}><button on:click={() => cart.send({ type: "BUMP", id: i.id })}>{i.id}: {read(i, (x) => x.qty)}</button></li>)}</ul>' +
+      '<li class:list={{ line: true }}><button on:click={() => cart.send({ type: "BUMP", id: i.key })}>{i.key}: {read(i, (x) => x.qty)}</button></li>, { key: (x) => x.id })}</ul>' +
       '</div>'
 
     const handWritten = (cart: any): HtmlFragment =>
@@ -88,12 +87,13 @@ describe('compiler: identical patches vs hand-written template', () => {
         read(cart, (c) => c.items as any[]),
         (i: any) =>
           html`<li ${classList({ line: true })}><button ${on('click', () =>
-            cart.send({ type: 'BUMP', id: i.id }),
-          )}>${i.id}: ${itemBind((x: any) => x.qty)}</button></li>`,
+            cart.send({ type: 'BUMP', id: i.key }),
+          )}>${i.key}: ${read(i, (x: any) => x.qty)}</button></li>`,
+        { key: (x: any) => x.id },
       )}</ul></div>`
 
     const lowered = lowerTemplate(statorTemplate)
-    const scope = { html, read, each, itemBind, when, match, defer, on, classList, styleList }
+    const scope = { html, read, each, when, match, defer, on, classList, styleList }
 
     // Two independent runtimes/render states so bindings don't collide.
     const a = await cartProxy()

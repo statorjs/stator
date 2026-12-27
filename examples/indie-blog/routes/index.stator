@@ -22,11 +22,7 @@ const posts = listPosts()
     {posts.length === 0 ? (
       <p data-empty>Nothing published yet. The owner signs in at /admin.</p>
     ) : null}
-    {each(
-      posts,
-      (post) => <PostCard post={post} mentions={mentions} />,
-      { key: (post) => post.id },
-    )}
+    {each(posts, (post) => <PostCard post={post} mentions={mentions} />)}
   </div>
 </Layout>
 

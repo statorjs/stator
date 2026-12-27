@@ -14,7 +14,7 @@ import { defineRoute } from '../src/server/routing.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { registerConnection, unregisterConnection } from '../src/server/sse.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-import { each, itemBind } from '../src/template/each.ts'
+import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { Patch } from '../src/wire/index.ts'
@@ -100,12 +100,7 @@ describe('a page reads a collection', () => {
   const list = (state: ReturnType<typeof createRenderState>) =>
     runInRender(
       state,
-      () =>
-        html`<ul>${each(
-          places,
-          // What the compiler lowers `read(place, (p) => p.temp)` to.
-          () => html`<li>${itemBind((p: Place) => p.temp)}</li>`,
-        )}</ul>`,
+      () => html`<ul>${each(places, (place) => html`<li>${read(place, (p) => p.temp)}</li>`)}</ul>`,
     )
 
   it('each(collection) renders a row per member, in the order first set', async () => {

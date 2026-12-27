@@ -1,11 +1,10 @@
 import { renderBranchBody } from '../template/conditional.ts'
-import { coerceKeys, renderKeyedItem, renderListBody } from '../template/each.ts'
+import { coerceKeys, renderKeyedItem } from '../template/each.ts'
 import { escapeText } from '../template/parser.ts'
 import { isHtmlFragment } from '../template/types.ts'
 import { attrValue, sanitizeAttr, textValue } from '../wire/attr-value.ts'
 import type { Patch } from '../wire/index.ts'
 import {
-  type ItemBinding,
   keyedScopePrefix,
   keyToken,
   type RenderState,
@@ -19,40 +18,6 @@ import type { SessionRuntime } from './session-runtime.ts'
  *  this patch came from. Used internally for scope-subsumption. The wire
  *  shape drops this field. */
 type PendingPatch = { patch: Patch; sourceSlot: string }
-
-/** Diff one row's item-value bindings against its current item, pushing a text-
- *  or attr-op patch for each changed field — the row itself is never re-rendered.
- *  Text bindings target their slot, attr bindings their element, mirroring the
- *  machine text/attr binding patches. Only ever called for live (retained/
- *  current) rows, so no subsumption concern. */
-function diffItemBindings(
-  pending: PendingPatch[],
-  row: ItemBinding[],
-  item: unknown,
-  index: number,
-): void {
-  for (const ib of row) {
-    const nv = ib.selector(item, index)
-    if (valuesEqual(nv, ib.lastValue)) continue
-    ib.lastValue = nv
-    if (ib.kind === 'text') {
-      pending.push({
-        patch: { target: { kind: 'slot', id: ib.slotId }, op: 'text', value: textValue(nv) },
-        sourceSlot: ib.slotId,
-      })
-    } else {
-      pending.push({
-        patch: {
-          target: { kind: 'element', id: ib.parentId },
-          op: 'attr',
-          name: ib.attrName,
-          value: sanitizeAttr(ib.attrName, attrValue(nv)),
-        },
-        sourceSlot: ib.parentId,
-      })
-    }
-  }
-}
 
 /**
  * Walk every binding tied to `machineName`, re-evaluate its selector against
@@ -159,49 +124,14 @@ function collect(
         })
         binding.lastValue = newValue
       }
-    } else if (binding.kind === 'list') {
-      const newArray = newValue as readonly unknown[]
-      const oldArray = binding.lastValue as readonly unknown[]
-      const rows = binding.rows
-      // A same-length list with item bindings
-      // diffs each row's item-value bindings and patches only the changed fields
-      // — the row DOM (islands, focus) is preserved, and identity churn (the VM
-      // re-deriving item objects) no longer forces a re-render, because we
-      // compare *values*, not references. Nested read() bindings inside a row
-      // are separate machine bindings and update through the main pass as usual.
-      if (rows && newArray.length === rows.length) {
-        for (let i = 0; i < newArray.length; i++) {
-          diffItemBindings(pending, rows[i]!, newArray[i], i)
-        }
-        binding.lastValue = newArray
-      } else if (!listContentEqual(newArray, oldArray)) {
-        // No item bindings, or the length changed → wholesale re-render (and
-        // refresh binding.rows so a later same-length pass is granular again).
-        // Compared by content: an action runs on a clone of the context, so
-        // after any action every row is a new object, changed or not.
-        const fn = binding.itemRenderer
-        const rendered = runInRender(state, () => renderListBody(state, slotId, newArray, fn))
-        pending.push({
-          patch: {
-            target: { kind: 'slot', id: slotId },
-            op: 'html',
-            value: rendered.html,
-          },
-          sourceSlot: slotId,
-        })
-        binding.lastValue = newArray
-        binding.rows = rendered.rows.some((r) => r.length > 0) ? rendered.rows : undefined
-      }
     } else if (binding.kind === 'list-keyed') {
       // Keyed diff: shape changes become per-item insert/remove/move ops from
       // a replay simulation (`work` mirrors what the client's DOM will look
       // like after each emitted op — see the wire contract). Retained rows keep
-      // their DOM; their content updates through nested read()s and
-      // per-row itemBind item-value bindings (diffed after the shape pass).
+      // their DOM, and their content updates through the reads in them.
       const newArray = newValue as readonly unknown[]
       const newKeys = coerceKeys(newArray, binding.keyFn, slotId)
       const oldKeys = binding.lastKeys
-      const rowsByKey = binding.rowsByKey
       const rowRefs = binding.rowRefs
       const oldArray = binding.lastValue as readonly unknown[]
       if (!stringArraysEqual(newKeys, oldKeys)) {
@@ -219,7 +149,6 @@ function collect(
           const scope = keyedScopePrefix(slotId, keyToken(key))
           removedScopes.push(`${scope}:`)
           unregisterBindingsForScope(state, scope)
-          rowsByKey.delete(key)
           rowRefs?.delete(key)
           work.splice(i, 1)
         }
@@ -240,7 +169,6 @@ function collect(
             const row = runInRender(state, () =>
               renderKeyedItem(state, slotId, newArray[i], i, key, binding.itemRenderer),
             )
-            rowsByKey.set(key, row.bindings)
             const next = work[i]
             pending.push({
               patch: {
@@ -248,7 +176,7 @@ function collect(
                 op: 'insert',
                 index: i,
                 before: next === undefined ? null : keyToken(next),
-                value: row.html,
+                value: row,
               },
               sourceSlot: slotId,
             })
@@ -256,17 +184,6 @@ function collect(
           }
         }
         binding.lastKeys = newKeys
-      }
-      // Keyed: retained rows re-evaluate their item-value bindings, so
-      // a content change patches the changed field in place — no re-render, no
-      // reliance on the row carrying a nested read(). Rows inserted this pass are
-      // already current (rendered above); removed rows are gone.
-      const oldKeySet = new Set(oldKeys)
-      for (let i = 0; i < newKeys.length; i++) {
-        const key = newKeys[i]!
-        if (!oldKeySet.has(key)) continue
-        const row = rowsByKey.get(key)
-        if (row?.length) diffItemBindings(pending, row, newArray[i], i)
       }
       // A row that stayed and whose item changed has its own reads run again,
       // and no other row's are.
@@ -430,19 +347,13 @@ export function initialSyncPatches(state: RenderState, runtime: SessionRuntime):
     for (const key of keys) {
       unregisterBindingsForScope(state, keyedScopePrefix(slotId, keyToken(key)))
     }
-    // Rebuild rowsByKey alongside the HTML — the re-render replaces every row's
-    // slot registrations, so the old item-bindings are stale.
-    const rebuilt: typeof binding.rowsByKey = new Map()
     let rowsHtml = ''
     for (let i = 0; i < items.length; i++) {
       const key = keys[i]!
-      const row = runInRender(state, () =>
+      rowsHtml += runInRender(state, () =>
         renderKeyedItem(state, slotId, items[i], i, key, binding.itemRenderer),
       )
-      rowsHtml += row.html
-      rebuilt.set(key, row.bindings)
     }
-    binding.rowsByKey = rebuilt
     patches.push({ target: { kind: 'slot', id: slotId }, op: 'html', value: rowsHtml })
   }
 
@@ -450,7 +361,7 @@ export function initialSyncPatches(state: RenderState, runtime: SessionRuntime):
   // re-emit at current values (branch bodies re-render through the same code
   // that handles real branch flips).
   for (const binding of state.bindings.values()) {
-    if (binding.kind === 'text' || binding.kind === 'attr' || binding.kind === 'list') {
+    if (binding.kind === 'text' || binding.kind === 'attr') {
       binding.lastValue = NEVER_SYNCED
     } else if (binding.kind === 'branch') {
       binding.lastBranchKey = NEVER_SYNCED

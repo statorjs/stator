@@ -31,7 +31,7 @@ export function isBranchResult(v: unknown): v is BranchResult {
 }
 
 /**
- * Render the body for a branch result. Mirrors renderListBody: clears any
+ * Render the body for a branch result: clears any
  * existing descendant bindings under this slot, pushes a child scope, and
  * runs the renderer. Returns the inner HTML (empty when renderer is null).
  *

@@ -339,3 +339,57 @@ describe('the row of a keyed live list is an entry', () => {
     assert.equal(numeric, '7')
   })
 })
+
+describe('a list is live or it is not', () => {
+  it('refuses a read with no key', async () => {
+    const { render } = await setup([order('a')])
+    assert.throws(
+      () =>
+        render(
+          (m) =>
+            html`<ul>${each(
+              read(m, (s) => s.orders),
+              () => html`<li></li>`,
+            )}</ul>`,
+        ),
+      /each\(\) over a read needs a key/,
+    )
+  })
+
+  it('refuses options on a plain array', async () => {
+    const { render } = await setup([])
+    assert.throws(
+      () =>
+        render(
+          () =>
+            // @ts-expect-error a plain array takes no options
+            html`<ul>${each([order('a')], (o) => html`<li>${o.id}</li>`, byId)}</ul>`,
+        ),
+      /over a plain array takes no options/,
+    )
+  })
+
+  it('renders a plain array once, its rows its items, with their positions', async () => {
+    const { render } = await setup([])
+    const out = render(
+      () => html`<ul>${each(['x', 'y'], (tag, i) => html`<li>${i}:${tag}</li>`)}</ul>`,
+    )
+    assert.match(out, /<li>0:x<\/li><li>1:y<\/li>/)
+  })
+
+  it('refuses a read of an item of a plain array', async () => {
+    const { render } = await setup([])
+    assert.throws(
+      () =>
+        render(
+          () =>
+            html`<ul>${each(
+              [order('a')],
+              // @ts-expect-error an item of a plain array is not an entry
+              (o) => html`<li>${read(o, (x) => x.label)}</li>`,
+            )}</ul>`,
+        ),
+      /not a machine, an entry, a collection or a read/,
+    )
+  })
+})

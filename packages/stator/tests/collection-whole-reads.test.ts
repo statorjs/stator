@@ -13,7 +13,7 @@ import { createRenderState, runInRender, sourceId } from '../src/server/render-c
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { when } from '../src/template/conditional.ts'
-import { each, itemBind } from '../src/template/each.ts'
+import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 
@@ -84,7 +84,7 @@ describe('a page reads a collection as a whole', () => {
       () =>
         html`<ul>${each(
           read(places, byName),
-          () => html`<li>${itemBind((p: Place) => `${p.name} ${p.temp}`)}</li>`,
+          (place) => html`<li>${read(place, (p) => `${p.name} ${p.temp}`)}</li>`,
         )}</ul>`,
     )
 
@@ -131,7 +131,7 @@ describe('a page reads a collection as a whole', () => {
       () =>
         html`<ul>${each(
           read(places, (c) => c.members.filter((m) => m.value.site === 'fr')),
-          () => html`<li>${itemBind((p: Place) => p.name)}</li>`,
+          (place) => html`<li>${read(place, (p) => p.name)}</li>`,
         )}</ul>`,
     )
     assert.match(out.html, /Paris/)
@@ -164,7 +164,7 @@ describe('a page reads a collection as a whole', () => {
           read(places, (c) =>
             c.members.map((m) => ({ id: m.key, label: m.value.name.toUpperCase() })),
           ),
-          () => html`<li>${itemBind((row: { label: string }) => row.label)}</li>`,
+          (row) => html`<li>${read(row, (r) => r.label)}</li>`,
           { key: (row) => row.id },
         )}</ul>`,
     )

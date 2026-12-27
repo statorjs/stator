@@ -101,12 +101,16 @@ describe('keyed each: render', () => {
   })
 
   it('coerces number keys and rejects other types', async () => {
-    const { runtime, state } = await buildRuntime([])
+    const { runtime, list, state } = await buildRuntime([])
     try {
       const numbered = runInRender(
         state,
         () =>
-          html`<ul>${each([{ n: 1 }, { n: 2 }], (r) => html`<li>${r.n}</li>`, { key: (r) => r.n })}</ul>`,
+          html`<ul>${each(
+            read(list, () => [{ n: 1 }, { n: 2 }]),
+            (r) => html`<li>${r.key}</li>`,
+            { key: (r) => r.n },
+          )}</ul>`,
       )
       assert.ok(numbered.html.includes('<!--s:s0-->'))
 
@@ -115,9 +119,11 @@ describe('keyed each: render', () => {
           runInRender(
             state,
             () =>
-              html`<ul>${each([{ n: 1 }], (r) => html`<li>${r.n}</li>`, {
-                key: (r) => r as unknown as string,
-              })}</ul>`,
+              html`<ul>${each(
+                read(list, () => [{ n: 1 }]),
+                (r) => html`<li>${r.key}</li>`,
+                { key: (r) => r as unknown as string },
+              )}</ul>`,
           ),
         /must be a string or finite number/,
       )
@@ -127,14 +133,18 @@ describe('keyed each: render', () => {
   })
 
   it('rejects duplicate keys and multi-root items', async () => {
-    const { runtime, state } = await buildRuntime([])
+    const { runtime, list, state } = await buildRuntime([])
     try {
       assert.throws(
         () =>
           runInRender(
             state,
             () =>
-              html`<ul>${each(rows('a', 'a'), (r) => html`<li>${r.label}</li>`, { key: (r) => r.id })}</ul>`,
+              html`<ul>${each(
+                read(list, () => rows('a', 'a')),
+                (r) => html`<li>${r.key}</li>`,
+                { key: (r) => r.id },
+              )}</ul>`,
           ),
         /duplicate key "a"/,
       )
@@ -144,7 +154,11 @@ describe('keyed each: render', () => {
           runInRender(
             state,
             () =>
-              html`<ul>${each(rows('a'), (r) => html`<li>${r.label}</li><li>x</li>`, { key: (r) => r.id })}</ul>`,
+              html`<ul>${each(
+                read(list, () => rows('a')),
+                (r) => html`<li>${r.key}</li><li>x</li>`,
+                { key: (r) => r.id },
+              )}</ul>`,
           ),
         /exactly one root element/,
       )
@@ -163,16 +177,16 @@ describe('keyed each: render', () => {
 
 describe('keyed each: row key marker', () => {
   it('marks each row root with its key token, past leading whitespace and comments', async () => {
-    const { runtime, state } = await buildRuntime([])
+    const { runtime, list, state } = await buildRuntime([])
     try {
       const out = runInRender(
         state,
         () =>
           html`<ul>${each(
-            [{ id: 'a b' }, { id: 'c' }],
+            read(list, () => [{ id: 'a b' }, { id: 'c' }]),
             (r) => html`
               <!-- <li> a row -->
-              <li class="row">${r.id}</li>`,
+              <li class="row">${r.key}</li>`,
             { key: (r) => r.id },
           )}</ul>`,
       )

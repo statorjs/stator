@@ -4,7 +4,6 @@ import {
   entryOf,
   entryOfMember,
   isCollection,
-  isEntry,
   isMember,
   type Member,
 } from '../collection/collection.ts'
@@ -13,7 +12,6 @@ import {
   type ErasedItemRenderer,
   type ErasedKeyFn,
   type ErasedSelector,
-  type ItemBinding,
   keyedScopePrefix,
   keyToken,
   popListScope,
@@ -27,17 +25,17 @@ import {
   type SlotId,
   unregisterBindingsForScope,
 } from '../server/render-context.ts'
-import { EACH_RESULT, hasBrand, ITEM_READ } from './brand.ts'
-import { entriesOf, isReadResult, type ReadResult, read, readSource } from './read.ts'
+import { EACH_RESULT, hasBrand } from './brand.ts'
+import { entriesOf, isReadResult, type ReadResult, readSource } from './read.ts'
 import { type HtmlFragment, isHtmlFragment } from './types.ts'
 import { VOID_ELEMENTS } from './void-elements.ts'
 
+/** The options of a live list. A plain array takes none. */
 export interface EachOptions<T> {
-  /** Item identity. When present, list changes emit per-item insert/remove/move
-   *  patches instead of a full-body re-render — inner state (focus, transitions)
-   *  survives reorders. Keys must be strings (numbers are coerced) and unique
-   *  within the list. Without `key`, any list change re-renders the whole body. */
-  key?: (item: T) => string | number
+  /** What a row is known by. A change to the list is compared by key, so a row
+   *  that stays keeps its DOM and a row is added, removed or moved alone. A key
+   *  is a string or a finite number, and no two rows of a list share one. */
+  key: (item: T) => string | number
 }
 
 export interface EachResult {
@@ -51,60 +49,12 @@ export function isEachResult(v: unknown): v is EachResult {
 }
 
 /**
- * The value of an item-dependent interpolation inside an `each` row — what the
- * compiler lowers `read(item, …)` to. It
- * evaluates the selector against the *current* row's item now, and registers a
- * per-row binding so a later content change patches this one slot in place
- * (rather than re-rendering the row, so islands/focus survive).
- */
-export interface ItemReadResult {
-  readonly [ITEM_READ]: true
-  readonly selector: (item: unknown, index: number) => unknown
-  readonly value: unknown
-}
-
-export function isItemReadResult(v: unknown): v is ItemReadResult {
-  return hasBrand(v, ITEM_READ)
-}
-
-export function itemBind(
-  // biome-ignore lint/suspicious/noExplicitAny: erased item selector — the item type is the each callback's, recovered at the call site
-  selector: (item: any, index: number) => unknown,
-): ItemReadResult | ReadResult {
-  const state = requireCurrentRenderState()
-  // The row of an `each` over a collection is an entry: its fields are read
-  // by key, like any entry read, and are not the row's to re-check.
-  const item = state.currentItem
-  if (isEntry(item)) {
-    const index = state.currentItemIndex ?? 0
-    return read(item, (value: unknown) => selector(value, index))
-  }
-  if (!state.currentRowBindings) {
-    throw new Error(
-      'stator: read(item, …) (itemBind) called outside an each() row render — an item ' +
-        'binding is owned by its row, which supplies the item and re-diffs the binding. ' +
-        'This happens when an item read sits inside a when()/match()/defer() arm (an arm ' +
-        're-renders on its own schedule, without the row) or outside each() entirely. ' +
-        'Use a machine read there instead.',
-    )
-  }
-  // Compute the value now (for initial render); the per-row binding is registered
-  // by html.ts, which knows the position (text span vs attribute) — same split as
-  // read() → handleRead.
-  const value = selector(state.currentItem, state.currentItemIndex ?? 0)
-  return { [ITEM_READ]: true, selector, value }
-}
-
-/**
  * A row per member of a collection, in membership order. The row is an entry:
  * read its fields with `read(entry, selector)`. A member added, removed or
  * moved changes that row alone, and a change to a record re-runs the reads on
  * its entry and nothing else.
  */
-export function each<V>(
-  items: Collection<V>,
-  fn: (entry: Entry<V>, index: number) => HtmlFragment,
-): EachResult
+export function each<V>(items: Collection<V>, fn: (entry: Entry<V>) => HtmlFragment): EachResult
 /**
  * A row per member a selector over a collection returned, in the selector's
  * order: `each(read(places, (c) => c.members.sort(byName)), (place) => …)`. The
@@ -114,7 +64,7 @@ export function each<V>(
  */
 export function each<V>(
   items: ReadResult<readonly Member<V>[]>,
-  fn: (entry: Entry<V>, index: number) => HtmlFragment,
+  fn: (entry: Entry<V>) => HtmlFragment,
 ): EachResult
 /**
  * A row per item of a list a machine holds, by key:
@@ -126,17 +76,16 @@ export function each<V>(
  */
 export function each<T>(
   items: ReadResult<readonly T[]>,
-  fn: (row: Entry<T>, index: number) => HtmlFragment,
-  opts: { key: (item: T) => string | number },
+  fn: (row: Entry<T>) => HtmlFragment,
+  opts: EachOptions<T>,
 ): EachResult
+/**
+ * A row per item of a plain array, rendered once: `each(tags, (tag) => <li>{tag}</li>)`.
+ * The row is the item, and nothing in it changes unless it is a `read` of
+ * something else.
+ */
 export function each<T>(
   items: readonly T[],
-  fn: (item: T, index: number) => HtmlFragment,
-  opts?: EachOptions<T>,
-): EachResult
-/** @deprecated A list read from a machine needs a `key`. */
-export function each<T>(
-  items: ReadResult<readonly T[]>,
   fn: (item: T, index: number) => HtmlFragment,
 ): EachResult
 export function each<T>(
@@ -169,85 +118,66 @@ export function each<T>(
     rowsAreEntries = true
   }
 
-  let array: T[]
-  let slotId: SlotId
-  let machineName: string | null = null
-  let dependsOn: readonly string[] | undefined
-  let selector: ErasedSelector | null = null
-
-  if (isReadResult(items)) {
-    array = items.value as T[]
-    slotId = items.slotId
-    machineName = items.machineName
-    dependsOn = items.dependsOn
-    selector = items.selector
-  } else {
-    array = [...items]
-    slotId = allocSlotId(state)
+  if (!isReadResult(items)) {
+    if (opts !== undefined) {
+      throw new Error(
+        'stator: each() over a plain array takes no options. A plain array is rendered once ' +
+          'and its rows are its items. For a list that changes, give each() a read of it: ' +
+          'each(read(machine, (m) => m.rows), (row) => …, { key }).',
+      )
+    }
+    const slotId = allocSlotId(state)
+    const innerHtml = renderListBody(state, slotId, items, fn)
+    return {
+      [EACH_RESULT]: true,
+      html: `<!--s:${slotId}-->${innerHtml}<!--/s:${slotId}-->`,
+      slotId,
+    }
   }
 
-  const keyFn = opts?.key
-  let innerHtml: string
-  if (keyFn) {
-    const keys = coerceKeys(array, keyFn as ErasedKeyFn, slotId)
-    // A live list of the page's own items gives its callback an entry for
-    // each row. The row's reads are bound to the row, and the list runs them
-    // again when the row's item changes.
-    let render = fn as ErasedItemRenderer
-    let rowRefs: Map<string, RowRef> | undefined
-    if (machineName && selector && !rowsAreEntries) {
-      const refs = new Map<string, RowRef>()
-      rowRefs = refs
-      render = (item, index) => {
-        const key = String((keyFn as ErasedKeyFn)(item))
-        let ref = refs.get(key)
-        if (!ref) {
-          ref = { id: rowId(slotId, keyToken(key)), item }
-          refs.set(key, ref)
-        }
-        ref.item = item
-        const entry = entryOf(key, ref)
-        // A read the compiler bound to the row is a read of the entry too.
-        state.currentItem = entry
-        return (fn as ErasedItemRenderer)(entry, index)
+  const array = items.value as T[]
+  const slotId = items.slotId
+  const keyFn = opts?.key as ErasedKeyFn | undefined
+  if (!keyFn) {
+    throw new Error(
+      'stator: each() over a read needs a key: each(read(machine, (m) => m.rows), (row) => …, ' +
+        '{ key: (r) => r.id }). The key is how a row is found again when the list changes.',
+    )
+  }
+  const keys = coerceKeys(array, keyFn, slotId)
+  // A list of the page's own items gives its callback an entry for each row.
+  // The row's reads are bound to the row, and the list runs them again when
+  // the row's item changes.
+  let render = fn as unknown as ErasedItemRenderer
+  let rowRefs: Map<string, RowRef> | undefined
+  if (!rowsAreEntries) {
+    const refs = new Map<string, RowRef>()
+    rowRefs = refs
+    const rowFn = fn as unknown as (row: Entry<unknown>) => HtmlFragment
+    render = (item) => {
+      const key = String(keyFn(item))
+      let ref = refs.get(key)
+      if (!ref) {
+        ref = { id: rowId(slotId, keyToken(key)), item }
+        refs.set(key, ref)
       }
-    }
-    const body = renderKeyedListBody(state, slotId, array, keys, render)
-    innerHtml = body.html
-    if (machineName && selector) {
-      registerBinding(state, {
-        slotId,
-        machineName,
-        dependsOn,
-        selector,
-        lastValue: array,
-        kind: 'list-keyed',
-        itemRenderer: render,
-        keyFn: keyFn as ErasedKeyFn,
-        lastKeys: keys,
-        rowsByKey: body.rowsByKey,
-        rowRefs,
-      })
-    }
-  } else {
-    const body = renderListBody(state, slotId, array, fn)
-    innerHtml = body.html
-    if (machineName && selector) {
-      registerBinding(state, {
-        slotId,
-        machineName,
-        dependsOn,
-        selector,
-        lastValue: array,
-        kind: 'list',
-        itemRenderer: fn as ErasedItemRenderer,
-        // Only opt into the granular path when there ARE item bindings —
-        // otherwise (static-capture rows) leave it undefined so recompute
-        // wholesale-re-renders as before, keeping content fresh.
-        rows: body.rows.some((r) => r.length > 0) ? body.rows : undefined,
-      })
+      ref.item = item
+      return rowFn(entryOf(key, ref))
     }
   }
+  const innerHtml = renderKeyedListBody(state, slotId, array, keys, render)
+  registerBinding(state, {
+    slotId,
+    machineName: items.machineName,
+    dependsOn: items.dependsOn,
+    selector: items.selector,
+    lastValue: array,
+    kind: 'list-keyed',
+    itemRenderer: render,
+    keyFn,
+    lastKeys: keys,
+    rowRefs,
+  })
 
   // Comment markers delimit the region instead of a wrapper element: they inject
   // no node into the user's DOM (no layout box, no CSS sibling/child selector
@@ -257,51 +187,28 @@ export function each<T>(
   return { [EACH_RESULT]: true, html, slotId }
 }
 
-/**
- * Render the body of a list (the contents inside the list span).
- * Used both during initial render and during recompute when a list re-renders.
- *
- * The caller is responsible for ensuring no child bindings exist for this scope
- * before calling — this function clears them and creates fresh ones.
- */
-export function renderListBody<T>(
+/** The rows of a plain array, each under its position's scope. */
+function renderListBody<T>(
   state: RenderState,
   listSlotId: SlotId,
   items: readonly T[],
   fn: (item: T, index: number) => HtmlFragment,
-): { html: string; rows: ItemBinding[][] } {
+): string {
   unregisterBindingsForScope(state, listSlotId)
-
-  // Save/restore the ambient row context around the whole body so a nested
-  // each() (a row rendering its own list) doesn't clobber this list's row.
-  const prevItem = state.currentItem
-  const prevIndex = state.currentItemIndex
-  const prevRow = state.currentRowBindings
-
   const chunks: string[] = []
-  const rows: ItemBinding[][] = []
   for (let i = 0; i < items.length; i++) {
     pushListScope(state, listSlotId, i)
-    const rowBindings: ItemBinding[] = []
-    state.currentItem = items[i]
-    state.currentItemIndex = i
-    state.currentRowBindings = rowBindings
     try {
       const fragment = fn(items[i]!, i)
       if (!isHtmlFragment(fragment)) {
         throw new Error('stator: each() callback must return an html`...` result')
       }
       chunks.push(fragment.html)
-      rows.push(rowBindings)
     } finally {
       popListScope(state)
     }
   }
-
-  state.currentItem = prevItem
-  state.currentItemIndex = prevIndex
-  state.currentRowBindings = prevRow
-  return { html: chunks.join(''), rows }
+  return chunks.join('')
 }
 
 /**
@@ -377,17 +284,13 @@ export function renderKeyedListBody<T>(
   items: readonly T[],
   keys: readonly string[],
   fn: (item: T, index: number) => HtmlFragment,
-): { html: string; rowsByKey: Map<string, ItemBinding[]> } {
+): string {
   unregisterBindingsForScope(state, listSlotId)
   const chunks: string[] = []
-  const rowsByKey = new Map<string, ItemBinding[]>()
   for (let i = 0; i < items.length; i++) {
-    const key = keys[i]!
-    const row = renderKeyedItem(state, listSlotId, items[i] as T, i, key, fn)
-    chunks.push(row.html)
-    rowsByKey.set(key, row.bindings)
+    chunks.push(renderKeyedItem(state, listSlotId, items[i] as T, i, keys[i]!, fn))
   }
-  return { html: chunks.join(''), rowsByKey }
+  return chunks.join('')
 }
 
 /**
@@ -403,20 +306,10 @@ export function renderKeyedItem<T>(
   index: number,
   key: string,
   fn: (item: T, index: number) => HtmlFragment,
-): { html: string; bindings: ItemBinding[] } {
+): string {
   const token = keyToken(key)
   unregisterBindingsForScope(state, keyedScopePrefix(listSlotId, token))
   pushKeyedScope(state, listSlotId, token)
-
-  // Item-value binding context for this row (keyed), save/restore
-  // around the body so a nested each() doesn't clobber it.
-  const prevItem = state.currentItem
-  const prevIndex = state.currentItemIndex
-  const prevRow = state.currentRowBindings
-  const bindings: ItemBinding[] = []
-  state.currentItem = item
-  state.currentItemIndex = index
-  state.currentRowBindings = bindings
 
   let html: string
   try {
@@ -426,9 +319,6 @@ export function renderKeyedItem<T>(
     }
     html = fragment.html
   } finally {
-    state.currentItem = prevItem
-    state.currentItemIndex = prevIndex
-    state.currentRowBindings = prevRow
     popListScope(state)
   }
   if (!isSingleRootElement(html)) {
@@ -438,7 +328,7 @@ export function renderKeyedItem<T>(
         `items would corrupt sibling indices`,
     )
   }
-  return { html: stampRowKey(html, token), bindings }
+  return stampRowKey(html, token)
 }
 
 /**

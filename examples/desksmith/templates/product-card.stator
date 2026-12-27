@@ -1,27 +1,28 @@
 ---
+import type { Entry } from '@statorjs/stator/collection'
 import type { InstanceOf } from '@statorjs/stator/template'
 import type CartMachine from '../machines/cart.ts'
 import type { Product } from '../machines/products.ts'
 
 const { product, cart } = Stator.props<{
-  product: Product
+  product: Entry<Product>
   cart: InstanceOf<typeof CartMachine>
 }>()
 ---
 <li>
-  <div class={`thumb product-thumb--${product.category}`}>
-    <span class="product-thumb-initials">{product.initials}</span>
+  <div read:class={`thumb product-thumb--${product.category}`}>
+    <span class="product-thumb-initials" read:text={product.initials}></span>
   </div>
   <div class="body">
-    <h3>{product.name}</h3>
-    <p>{product.description}</p>
+    <h3 read:text={product.name}></h3>
+    <p read:text={product.description}></p>
     <div class="footer">
-      <span class="price">${product.price.toFixed(2)}</span>
+      <span class="price" read:text={`$${product.price.toFixed(2)}`}></span>
       <button
-        on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.id })}
-        class:list={{ 'add-btn': true, 'in-cart': read(cart, c => c.contains(product.id)) }}
+        on:click={() => cart.send({ type: 'ADD_ITEM', productId: product.key })}
+        class:list={{ 'add-btn': true, 'in-cart': read(cart, c => c.contains(product.key)) }}
       >
-        {read(cart, c => c.contains(product.id) ? 'In cart ✓' : 'Add to cart')}
+        {read(cart, c => c.contains(product.key) ? 'In cart ✓' : 'Add to cart')}
       </button>
     </div>
   </div>

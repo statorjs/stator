@@ -21,12 +21,9 @@ export const TEMPLATE_AUTHOR_GLOBALS = [
   'styleList',
 ] as const
 
-/** Template names only lowered code references. `itemBind` needs server
- *  render state, so it is a SERVER-module target only — client-island shells
- *  never emit it (see lower.ts, keyed-row lowering). */
+/** Template names only lowered code references. */
 export const TEMPLATE_LOWERING_TARGETS = [
   'html',
-  'itemBind',
   'spreadAttrs',
   'trustedMarkup',
   'ownContent',

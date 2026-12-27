@@ -32,14 +32,6 @@ describe('template escaping (XSS)', () => {
     assert.ok(out.includes('&lt;script&gt;'))
   })
 
-  it('escapes hostile content inside keyed each() items', () => {
-    const items = [{ id: 'a', label: XSS }]
-    const out = render(
-      () => html`<ul>${each(items, (i) => html`<li>${i.label}</li>`, { key: (i) => i.id })}</ul>`,
-    )
-    assert.ok(!out.includes('<script>'))
-  })
-
   it('strips javascript:/vbscript: from url-bearing attributes, keeps data: images', () => {
     const hrefOut = render(() => html`<a href="${'javascript:alert(1)'}">x</a>`)
     assert.ok(!hrefOut.includes('javascript:'))

@@ -82,7 +82,6 @@ const skus = variants.map((v) => v.sku)
                 {read(inventory, (i) => stockLabel(i.stock[v.sku]))}
               </span>
             ),
-            { key: (v) => v.sku },
           )}
         </div>
         <p class="pdp-desc">{p.description}</p>

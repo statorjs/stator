@@ -8,7 +8,6 @@ import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-import { ITEM_READ } from '../src/template/brand.ts'
 import { clientShellAttrs } from '../src/template/client-shell.ts'
 import { when } from '../src/template/conditional.ts'
 import { html } from '../src/template/html.ts'
@@ -81,14 +80,6 @@ describe('island live attrs', () => {
     const patches = recompute(state, 'InvMachine', runtime)
     assert.equal(patches.length, 1)
     assert.partialDeepStrictEqual(patches[0], { op: 'attr', name: 'stock', value: '9' })
-  })
-
-  it('refuses an item read() as an island prop, naming the prop', () => {
-    const itemRead = { [ITEM_READ]: true, selector: () => 1, value: 1 }
-    assert.throws(
-      () => clientShellAttrs({ seats: itemRead }, { seats: 'number' }),
-      /read\(item, …\) passed as island prop "seats".*machine read/s,
-    )
   })
 
   it('an island rendered inside a when-arm: arm-scoped shell id, attr patches target it after the arm renders, the element upgrades and reacts', async () => {
