@@ -24,7 +24,13 @@ export const TEMPLATE_AUTHOR_GLOBALS = [
 /** Template names only lowered code references. `itemBind` needs server
  *  render state, so it is a SERVER-module target only — client-island shells
  *  never emit it (see lower.ts, keyed-row lowering). */
-export const TEMPLATE_LOWERING_TARGETS = ['html', 'itemBind', 'spreadAttrs'] as const
+export const TEMPLATE_LOWERING_TARGETS = [
+  'html',
+  'itemBind',
+  'spreadAttrs',
+  'trustedMarkup',
+  'ownContent',
+] as const
 
 /** Extra lowering targets for a client island's server SHELL module. */
 export const ISLAND_SHELL_EXTRAS = ['createHtmlFragment', 'clientShellAttrs'] as const

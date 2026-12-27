@@ -5,26 +5,22 @@ import { COLORWAYS } from '../lib/colorways.ts'
 import Plate from './plate.stator'
 
 const { product } = Stator.props<{ product: Entry<Product> }>()
+
+const swatchStyle = (c: Product['colorways'][number]) => `background:${COLORWAYS[c].swatch}`
+const swatchLabel = (c: Product['colorways'][number]) => COLORWAYS[c].label
 ---
 <a href={`/p/${product.key}`}>
-  <Plate
-    silhouette={read(product, (p) => p.silhouette)}
-    colorway={read(product, (p) => p.colorways[0]!)}
-  />
+  <Plate read:silhouette={product.silhouette} read:colorway={product.colorways[0]!} />
   <div class="row">
-    <h3 class="name">{read(product, (p) => p.name)}</h3>
-    <span class="price">{read(product, (p) => formatPrice(p.price))}</span>
+    <h3 class="name" read:text={product.name}></h3>
+    <span class="price" read:text={formatPrice(product.price)}></span>
   </div>
-  <p class="blurb">{read(product, (p) => p.blurb)}</p>
+  <p class="blurb" read:text={product.blurb}></p>
   <div class="dots">
     {each(
       read(product, (p) => p.colorways),
       (c) => (
-        <span
-          class="dot"
-          style={read(c, (k) => `background:${COLORWAYS[k].swatch}`)}
-          title={read(c, (k) => COLORWAYS[k].label)}
-        ></span>
+        <span class="dot" read:style={swatchStyle(c)} read:title={swatchLabel(c)}></span>
       ),
       { key: (c) => c },
     )}

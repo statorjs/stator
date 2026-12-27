@@ -2,13 +2,11 @@
 import type { ColorwayKey, Product } from '../lib/catalog-data.ts'
 import { plateStyle } from '../lib/colorways.ts'
 import { plateSvg } from '../lib/plates.ts'
-import { type ReadResult, raw } from '@statorjs/stator/template'
+import type { ReadResult } from '@statorjs/stator/template'
 
 const { silhouette, colorway } = Stator.props<{
   silhouette: ReadResult<Product['silhouette']>
   colorway: ReadResult<ColorwayKey>
 }>()
 ---
-<div class="plate" style={read(colorway, (c) => plateStyle(c))} data-plate>
-  {read(silhouette, (s) => raw(plateSvg(s)))}
-</div>
+<div class="plate" read:style={plateStyle(colorway)} read:html={plateSvg(silhouette)} data-plate></div>

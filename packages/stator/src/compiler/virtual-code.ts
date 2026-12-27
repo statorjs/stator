@@ -26,6 +26,7 @@ import { parseDiagnosticsOf } from './diagnostics.ts'
 import { extractFrontmatterTypes, statorPropsType } from './dts.ts'
 import { CLIENT_AUTHOR_GLOBALS, TEMPLATE_AUTHOR_GLOBALS } from './emit-names.ts'
 import { type FormField, scanForms } from './form-check.ts'
+import { expandReadDirectives, notSourcesIn, propsIn } from './read-directive.ts'
 import { type ScannedRegions, scanRegions } from './split.ts'
 
 /** A contiguous run mapping generated code back to source, 1:1 over its length. */
@@ -218,7 +219,7 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
   // The template is built on its own first, so the forms in it can be read
   // and checked before the `return` that holds it.
   const tplMappings: VirtualMapping[] = []
-  const tplCode = appendTemplateTsx('', tplMappings, tpl, tplOffset)
+  const tplCode = appendTemplateTsx('', tplMappings, tpl, tplOffset, false, fm)
   const forms = scanForms(tplCode).filter((f) => f.dynamic === undefined)
   if (forms.length > 0) code += FORM_CHECK_HELPERS
 
@@ -336,6 +337,42 @@ export function uncheckedForms(source: string): number[] {
  * `.stator/check` files share this one surface.
  */
 function appendTemplateTsx(
+  code: string,
+  mappings: VirtualMapping[],
+  tpl: string,
+  tplOffset: number,
+  untypedProps = false,
+  frontmatter = '',
+): string {
+  // `read:` directives are written out as the compiler writes them, so the
+  // checker sees the `read()` call a directive stands for. A directive the
+  // compiler refuses is left as written, and the compiler says why.
+  const reads = expandReadDirectives(tpl, {
+    notSources: notSourcesIn(frontmatter),
+    props: propsIn(frontmatter),
+  })
+  if (reads.code === tpl) return appendTemplateText(code, mappings, tpl, tplOffset, untypedProps)
+  const expanded: VirtualMapping[] = []
+  const out = appendTemplateText(code, expanded, reads.code, 0, untypedProps)
+  // Each run is mapped to the expanded template. The parts of it that are the
+  // template's own text are mapped on to the source.
+  for (const m of expanded) {
+    for (const run of reads.runs) {
+      const from = Math.max(m.sourceOffset, run.at)
+      const to = Math.min(m.sourceOffset + m.length, run.at + run.length)
+      if (to <= from) continue
+      push(
+        mappings,
+        tplOffset + run.source + (from - run.at),
+        m.generatedOffset + (from - m.sourceOffset),
+        to - from,
+      )
+    }
+  }
+  return out
+}
+
+function appendTemplateText(
   code: string,
   mappings: VirtualMapping[],
   tpl: string,
@@ -598,7 +635,7 @@ function buildClientTsx(regions: ScannedRegions, ambient: string): VirtualFile {
         code += `      const { ${members.join(', ')} } = this; void [${members.join(', ')}];\n`
       }
       code += '      void props;\n      return (<>'
-      code = appendTemplateTsx(code, mappings, tpl, regions.template.contentOffset, !declared)
+      code = appendTemplateTsx(code, mappings, tpl, regions.template.contentOffset, !declared, fm)
       code += '</>);\n    }\n  }\n  void __StatorShell\n'
     }
     code += '}\nvoid __statorFence\n'

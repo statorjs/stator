@@ -14,7 +14,7 @@
  * surface moves without a bump. Bump this by one and run
  * `pnpm contract:refresh` in the same commit.
  */
-export const COMPILED_CONTRACT = 1
+export const COMPILED_CONTRACT = 2
 
 /** The first line of every stamped compiled module. `compiler` is
  *  informational; consumers compare `contract` only. */

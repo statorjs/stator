@@ -25,14 +25,11 @@ const [cart] = Stator.machines([CartMachine])
         read(cart, (c) => c.display),
         (line) => (
           <li>
-            <a href={read(line, (l) => `/p/${l.slug}`)}>
-              <Plate
-                silhouette={read(line, (l) => l.silhouette)}
-                colorway={read(line, (l) => l.colorway)}
-              />
+            <a read:href={`/p/${line.slug}`}>
+              <Plate read:silhouette={line.silhouette} read:colorway={line.colorway} />
             </a>
             <div class="info">
-              <p class="name">{read(line, (l) => l.name)}</p>
+              <p class="name" read:text={line.name}></p>
               <p class="variant">
                 {read(line, (l) => `${l.colorwayLabel} · ${l.size === 'one-size' ? 'One size' : `EU ${l.size}`}`)}
               </p>
@@ -40,14 +37,14 @@ const [cart] = Stator.machines([CartMachine])
             </div>
             <div class="qty">
               <button type="button" on:click={() => cart.send({ type: 'DECREMENT', sku: line.key })}>−</button>
-              <span>{read(line, (l) => l.qty)}</span>
+              <span read:text={line.qty}></span>
               <button
                 type="button"
                 disabled={read(cart, (c) => c.atCeiling(line.key))}
                 on:click={() => cart.send({ type: 'INCREMENT', sku: line.key })}
               >+</button>
             </div>
-            <p class="total">{read(line, (l) => formatPrice(l.lineTotal))}</p>
+            <p class="total" read:text={formatPrice(line.lineTotal)}></p>
           </li>
         ),
         { key: (line) => line.sku },
