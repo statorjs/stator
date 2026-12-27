@@ -1,22 +1,75 @@
 ---
 title: Writing templates
-description: "The JSX-flavored body: text, reads, and the when/each/match control-flow callbacks."
+description: "The JSX-flavored body: text, reads and the read: shorthand, once, and the when/each/match control-flow callbacks."
 sidebar:
   order: 1
 ---
 
 A template body is JSX-flavored markup. This page covers the body itself; [directives](/guides/directives/) (`on:`, `ref:`, `class:list`) have their own page.
 
-## Static text vs reactive state
+## Showing a machine's state
 
-Plain `{expr}` renders once and is auto-escaped. `read(machine, selector)` creates a live [binding](/concepts/reactivity-and-reads/):
+A machine's state is shown with `read(machine, selector)`, which renders the value and keeps it current through a live [binding](/concepts/reactivity-and-reads/):
 
 ```astro
-<h3>{product.name}</h3>                  <!-- static -->
-<p>Total: {read(cart, c => c.total)}</p> <!-- updates when the cart changes -->
+<p>Total: {read(cart, (c) => c.total)}</p>
 ```
 
-`read()` is only valid in **text** or as a **whole** attribute value. Mixing literal text with a `read()` in one attribute is a compile error — wrap the whole value in the selector instead.
+A plain `{expr}` renders once and is escaped. That is right for a constant, a prop or a value loaded for the request, and wrong for a machine's state, which would be shown as it was and never updated. `stator check` refuses a machine's value that reaches markup outside a `read`, whether it is written in place (`{cart.total}`) or through a name the frontmatter set from it (`const total = cart.total`).
+
+`read()` goes in text, or is a whole attribute value. Mixing literal text with a `read()` in one attribute is a compile error. Put the whole value in the selector instead.
+
+### The read: shorthand
+
+A read of one source can be written on the element it fills:
+
+```astro
+<td read:text={line.name}></td>
+<a read:href={`/p/${line.slug}`} read:text={line.name}></a>
+<div class="plate" read:style={plateStyle(colorway)} read:html={plateSvg(silhouette)}></div>
+<Plate read:silhouette={line.silhouette} />
+```
+
+`read:<name>={expr}` is `<name>={read(source, (source) => expr)}`. `read:text` and `read:html` set the element's own content, with no wrapper element around it, and `read:html` treats the value as trusted markup the way [`raw()`](#trusted-html-with-raw) does. On a component every `read:` is a prop.
+
+The source is the one name in the expression that a field is read from. `read:text={formatPrice(cart.total)}` reads `cart`. Where no field is read from anything, it is the one prop or callback parameter the expression uses whole. A helper function, a constant and a JavaScript global are never the source, so a lookup table or a formatter can sit in the expression. An expression with two candidates is a compile error that asks for the long form, `read([a, b], (a, b) => …)`.
+
+### A read of a read
+
+A component that is handed a read as a prop can compute from it without knowing where it comes from:
+
+```astro
+---
+const { colorway } = Stator.props<{ colorway: ReadResult<Colorway> }>()
+---
+<div read:style={plateStyle(colorway)}></div>
+```
+
+That is `read(colorway, (c) => plateStyle(c))`, and it is live on whatever `colorway` is live on. A route that shows one record can take a read of it in the frontmatter and build the page on that:
+
+```astro
+---
+const [catalog] = Stator.machines([CatalogMachine])
+const slug = String(Stator.request.params.slug)
+const product = read(catalog, (c) => c.bySlug(slug)!)
+---
+<h1 read:text={product.name}></h1>
+<p class="price" read:text={formatPrice(product.price)}></p>
+```
+
+### A value rendered once
+
+Some values are meant to be taken once: the starting value of a field someone will type in, an island's first props, a page's metadata. `once` says so, as a directive and as a call:
+
+```astro
+<input name="title" once:value={todo.title} />
+<RegForm once:name={attendee?.name} once:seats={attendee?.seats} />
+<JsonLd json={once(product, (p) => ({ '@type': 'Product', name: p.name }))} />
+```
+
+`once(source, selector)` takes what `read` takes for one source and gives the plain value as it is when that part of the page renders. `once(value)` marks a value the frontmatter already took. Nothing is bound, so a later change sends no patch. Inside a `when()` arm the value is taken again each time the arm is rendered.
+
+A machine's value in markup is in a `read` or a `once`. Anything else is the error above.
 
 `Stator.*` markers (`Stator.request`, `Stator.props()`, …) only work in the [frontmatter](/concepts/the-stator-file/#the-frontmatter-fence). Using one in the template is a compile error, so read it into a const there:
 
@@ -28,7 +81,7 @@ const q = Stator.request.query.get('q') ?? ''
 <SearchForm query={q} />
 ```
 
-Attribute bindings understand **boolean semantics**: a selector returning `false`/`null`/`undefined` renders the attribute *absent* (and a change patches it away with `removeAttribute`); `true` renders it present-and-empty. That's how presence-toggled attributes work end to end:
+Attribute bindings understand **boolean semantics**: a selector returning `false`/`null`/`undefined` renders the attribute *absent* (and a change patches it away with `removeAttribute`), and `true` renders it present-and-empty. That's how presence-toggled attributes work end to end:
 
 ```astro
 <button disabled={read(cart, (c) => c.count === 0)}>Begin checkout</button>
@@ -53,19 +106,31 @@ Both are callbacks, not components, so a branch's body isn't evaluated unless it
 
 Use `when` for one condition, `match` to pick one of several by value.
 
-## Loops: each
+## Lists: each and map
+
+`each` renders a list a machine holds, by key. The row is an [entry](/guides/keyed-lists/): a handle with a `key`, whose fields are read like a machine's.
 
 ```astro
 <ul>
-  {each(read(cart, c => c.items), (item, i) =>
-    <li>{item.quantity} × ${item.unitPrice.toFixed(2)}</li>
+  {each(
+    read(cart, (c) => c.lines),
+    (line) => (
+      <li>
+        <span read:text={line.qty}></span> × <span read:text={line.name}></span>
+      </li>
+    ),
+    { key: (l) => l.sku },
   )}
 </ul>
 ```
 
-:::note
-By default a changed list re-renders its body. Pass a `key` — `each(items, fn, { key: (i) => i.id })` — and changes become per-item insert/remove/move patches instead, so rows keep focus and transitions across reorders. See [Keyed lists](/guides/keyed-lists/).
-:::
+A change to the list becomes per-row `insert`, `remove` and `move` patches, and a change to one row runs that row's reads alone. See [Live lists](/guides/keyed-lists/).
+
+An array that is not a machine's, such as a constant or rows loaded for the request, is rendered once with `map`:
+
+```astro
+<ul>{tags.map((tag) => <li>{tag}</li>)}</ul>
+```
 
 ## Async data: defer
 

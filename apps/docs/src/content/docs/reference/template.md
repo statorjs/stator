@@ -1,6 +1,6 @@
 ---
 title: "template"
-description: "The server rendering primitives: html, read, each/when/match, defer, raw, and directives."
+description: "The server rendering primitives: html, read, once, each/when/match, defer, raw, and directives."
 sidebar:
   order: 4
 ---
@@ -21,6 +21,7 @@ The tagged template that builds a page. Plain interpolated values are auto-escap
 function read<TDef, T>(instance: InstanceOf<TDef>, selector: (instance) => T): ReadResult<T>
 function read<V, T>(entry: Entry<V>, selector: (value: V) => T): ReadResult<T>
 function read<V, T>(collection: Collection<V>, selector: (view: CollectionView<V>) => T): ReadResult<T>
+function read<V, T>(source: ReadResult<V>, selector: (value: V) => T): ReadResult<T>
 function read<S extends readonly unknown[], T>(sources: S, selector: (...values) => T): ReadResult<T>
 ```
 
@@ -28,23 +29,40 @@ The reactive primitive. Called with a machine instance from the route context an
 
 The source may also be part of a [keyed collection](/guides/collections/). An **entry** (`collection.entry(key)`, or a row of `each(collection, …)`) gives the selector the record under that key and re-runs when that key changes. A **collection** gives the selector `{ ready, stale, members }` and re-runs on any change to it. An **array of sources** mixes machines, entries and collections: the selector gets one argument per source, each as a read of that source alone would give it, and re-runs when any of them changes.
 
+A **read** as the source gives the selector that read's value, and the result is live on whatever the read is live on. It is how a component computes from a read it was handed as a prop. Anything else as a source is a type error.
+
+A read in text position whose selector returns `raw(…)` or a fragment gives markup: its place in the page is a region that is replaced when the value changes.
+
+In a `.stator` template, `read:<name>={expr}` on an element or a component is the shorthand for a read of one source. See [the read: shorthand](/guides/templates/#the-read-shorthand).
+
+## once
+
+```ts
+function once<V, T>(source: InstanceOf<TDef> | Entry<V> | Collection<V> | ReadResult<V>, selector: (value) => T): T
+function once<T>(value: T): T
+```
+
+A machine's value as it is when that part of the page renders, with nothing bound. It marks a value that is rendered once on purpose, such as the starting value of a form field. `once(source, selector)` takes what `read` takes for one source and returns the plain value. `once(value)` returns the value and marks it for [`stator check`](/guides/templates/#a-value-rendered-once), which refuses a machine's value in markup that is in neither a `read` nor a `once`. In a template, `once:<name>={expr}` is the shorthand.
+
 ## each
 
 ```ts
 function each<T>(
-  items: readonly T[] | ReadResult<readonly T[]>,
-  fn: (item: T, index: number) => HtmlFragment,
-  opts?: { key?: (item: T) => string | number },
+  items: ReadResult<readonly T[]>,
+  fn: (row: Entry<T>) => HtmlFragment,
+  opts: { key: (item: T) => string | number },
 ): EachResult
-function each<V>(collection: Collection<V>, fn: (entry: Entry<V>, index: number) => HtmlFragment): EachResult
-function each<V>(members: ReadResult<readonly Member<V>[]>, fn: (entry: Entry<V>, index: number) => HtmlFragment): EachResult
+function each<V>(collection: Collection<V>, fn: (entry: Entry<V>) => HtmlFragment): EachResult
+function each<V>(members: ReadResult<readonly Member<V>[]>, fn: (entry: Entry<V>) => HtmlFragment): EachResult
 ```
 
-Renders a list delimited by HTML comment markers — no wrapper element is injected, so the rows are real children of their parent (`each` works inside `<tbody>`, `<select>`, and `<ul>`, and sibling selectors like `.a + .b` or `:nth-child` match what you wrote). Pass a `ReadResult` and the list is reactive; without `key`, any list change re-renders the whole body.
+Renders a live list delimited by HTML comment markers. No wrapper element is injected, so the rows are real children of their parent: `each` works inside `<tbody>`, `<select>` and `<ul>`, and sibling selectors like `.a + .b` or `:nth-child` match what you wrote.
 
-With `key`, list changes emit per-item `insert`/`remove`/`move` patches instead — inner state like focus and CSS transitions survives reorders. Keyed lists have two hard rules, both enforced with thrown errors: keys must be unique strings or finite numbers (duplicates are a data bug, not something to be polite about), and each keyed item must render **exactly one root element** — the patch ops address list children by index, so a multi-root item would corrupt every sibling index after it.
+The list is a read of an array a machine holds, with a `key`. Each row is an `Entry<T>`: a handle with a string `key` and nothing else, whose fields are read with `read(row, …)` wherever the entry is passed. A change to the list emits per-row `insert`/`remove`/`move` patches, so focus and CSS transitions survive a reorder, and a change to one row runs that row's reads alone. Two rules are enforced with thrown errors: keys are unique strings or finite numbers, and each row renders **exactly one root element**, since the patch ops address rows by position.
 
-Given a [keyed collection](/guides/collections/), or a read of one whose selector returns members, `each` is keyed by the record's key and each row is that record's `Entry`. A row's fields are read with `read(entry, …)` and patch on their own.
+Given a [keyed collection](/guides/collections/), or a read of one whose selector returns members, `each` is keyed by the record's key and takes no `key`.
+
+`each` does not take a plain array. An array that is not a machine's is rendered once with `array.map(…)`. See [Live lists](/guides/keyed-lists/).
 
 ## when
 

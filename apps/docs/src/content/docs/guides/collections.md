@@ -87,8 +87,6 @@ Each row is that record's entry. The list is keyed by the record's key with noth
 
 A row is a handle, not the record. `place.key` is the key. Every other field is read through `read(place, …)`, which is what tells Stator the read depends on that record.
 
-Inside a `when` or `match` arm, the compiler does not accept `read(place, …)` written directly. Pass the row to a component and read it there.
-
 ### Sorted, filtered, or just the status
 
 `read(collection, selector)` reads the collection as a whole. The selector gets `ready`, `stale` and `members`, each member a `key` and a `value`:

@@ -32,13 +32,13 @@ export default defineMachine({
   name: 'NotesMachine',
   lifecycle: 'session',
   events: events({ ADD: v.object({ text: v.string() }) }),
-  context: { notes: [] as string[] },
+  context: { notes: [] as Array<{ id: number; text: string }> },
   initial: 'ready',
   states: {
     ready: {
       on: {
         ADD: (ctx, ev) => {
-          ctx.notes.push(ev.text)
+          ctx.notes.push({ id: ctx.notes.length + 1, text: ev.text })
         },
       },
     },
@@ -47,7 +47,7 @@ export default defineMachine({
 })
 ```
 
-The page reads from it. `read()` marks the parts that stay live:
+The page reads from it. `read()` and `read:` mark the parts that stay live:
 
 ```astro
 ---
@@ -57,7 +57,7 @@ const [notes] = Stator.machines([Notes])
 ---
 
 <ul>
-  {each(read(notes, (n) => n.all), (note) => <li>{note}</li>)}
+  {each(read(notes, (n) => n.all), (note) => <li read:text={note.text}></li>, { key: (n) => n.id })}
 </ul>
 <button on:click={() => notes.send({ type: 'ADD', text: 'hello' })}>
   Add a note

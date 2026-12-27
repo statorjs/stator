@@ -74,7 +74,7 @@ Per-record rules are ordinary guards over the map — `when: (ctx, ev) => !ctx.s
 
 ```astro
 {each(read(alerts, (a) => a.entries), (entry) => (
-  <AlertRow entry={entry} save={read(alerts, (a) => a.saveOf(entry.id))} />
+  <AlertRow entry={entry} save={read(alerts, (a) => a.saveOf(entry.key))} />
 ), { key: (entry) => entry.id })}
 ```
 
