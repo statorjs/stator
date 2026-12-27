@@ -61,8 +61,8 @@ const { inventory, row } = Stator.props<{
 </tr>
 ```
 
-- **The row is `Entry<T, K>`.** It has `key` and nothing else. `T` is what a selector is given. `K` is what the key function returned, a string or a number, so `row.key` goes into an event or a link with no conversion. A collection's entry is `Entry<T, string>`.
-- **Every field is read through `read`**, including one that never changes. The id is the exception in practice, because it is the key.
+- **The row is `Entry<T>`.** It has `key` and nothing else. `T` is what a selector is given. The key is a string, as a collection entry's is: what the key function returned, as text. A list keyed by a number writes `Number(row.key)` where an event wants the number, and the event's type says so when it is left out.
+- **Every field is read through `read`**, including one that never changes. There is no way to take a row's value once. State that is live in a machine is live on the page whether or not the app changes it today, so a field cannot be found stale later because it was rendered plainly. The id is the exception in practice, because it is the key.
 - **A live list has a key.** `each` over a read with no `key` is a type error and throws at render. A selector over a collection that returns its members needs none, as now, because a member carries its key.
 - **A live list's callback is given the row alone.** A second argument for the position would be right at render and wrong after a row moves. A position that has to be shown is a field of the item or a CSS counter.
 - **A plain array takes no options.** `key` always means a live list. The array is rendered once, and its rows are its items. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
@@ -83,6 +83,25 @@ So a change to one row costs one comparison for each row and the reads of one ro
 
 The comparison in step 3 is still a walk, once for each connection that shows the list. Removing it needs the machine to say which keys an action changed. That belongs to [`generic-machines`](./generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md), and it can land later with no change to a template.
 
+### A read of a read
+
+A component that is handed a value from a row is handed a read of it, since a row has nothing else to give. To compute from that value the component reads the read:
+
+```astro
+<!-- the caller -->
+<Plate silhouette={read(line, (l) => l.silhouette)} colorway={read(line, (l) => l.colorway)} />
+
+<!-- plate.stator, whose props are ReadResult<…> -->
+<div class="plate" style={read(colorway, (c) => plateStyle(c))}>…</div>
+```
+
+- `read(aRead, selector)` gives the selector the value of that read. It is live on whatever that read is live on: a machine, a row, a record, or several.
+- It is taken among several sources too: `read([qty, settings], (q, s) => …)`.
+- It drives a `when`, a `match` and an `each` like any other read.
+- The component does not know where the value comes from, and does not need to.
+
+A component used by a live list and by a list rendered from a machine in frontmatter is the same case from the other side. The second list is a static render of machine state, so it becomes a keyed live list and the component takes an entry from both.
+
 ### A shorthand for one field
 
 With every field a read, the commonest line in a row is `read(row, (r) => r.sku)`. A directive writes it shorter:
@@ -100,7 +119,9 @@ With every field a read, the commonest line in a row is `read(row, (r) => r.sku)
 - **Refused outright**: an expression with no field read from any name (`row`, `label(row)`, a literal), one that is already a `read`, markup or a `when`, a `send` or `submit`, and anything that assigns, deletes or awaits.
 - **A wrong source is loud.** `read:text={config.title}` on a plain object expands to a `read` of it, which is a type error in `stator check` and throws at render. This holds because `read` no longer takes any value: with today's overload it would pass the check.
 - The value's key is not a field of it. `read:text={row.key}` is a type error, and `{row.key}` is what is meant.
-- The source is anything `read` takes: a row, a machine, a collection's entry.
+- The source is anything `read` takes: a row, a machine, a collection's entry, a read.
+- **On a component it sets a prop.** `<Plate read:colorway={line.colorway} />` is `colorway={read(line, (line) => line.colorway)}`, checked against the component's declared props. Every `read:x` on a component is the prop `x`, `text` included.
+- **A bare name is a source when it is a prop or a callback's parameter.** `read:style={plateStyle(colorway)}` in a component whose prop is `colorway` is `read(colorway, (colorway) => plateStyle(colorway))`. A frontmatter constant is still not one.
 - The checker sees the expanded call, so a wrong field is the same error at the same place.
 - **It is an attribute, so it belongs to an element.** `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form in text position: `<p>Total: <b read:text={cart.total}></b></p>` or `<p>Total: {read(cart, (c) => c.total)}</p>`.
 - The prefix is `read:` because it expands to `read` and goes one way. `bind:` reads as two-way, and stays the compile error it has been since 2.0.
@@ -161,7 +182,7 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 | What | Trigger |
 | --- | --- |
-| A read of a row's value once, with no binding | a list measured to carry enough fields that never change for their bindings to cost |
+| `read:html`, a read whose value is markup | enough cases where a `match` on the read does not serve |
 
 ## Alternatives Considered
 
@@ -176,9 +197,23 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 ## Open Questions
 
-None. Two were closed with the author on 2026-12-26: a live list's callback is given the row alone, and a plain array takes no options.
+Closed with the author on 2026-12-26: a live list's callback is given the row alone, a plain array takes no options, a row's key is a string, a row's value cannot be taken once, and a read takes a read.
+
+Still open:
+
+- **A machine's field read in frontmatter and rendered plainly.** `{cart.total}` and `const all = catalog.all` type-check and render once. A frontmatter read is right for control flow, so it cannot be a type error. A `stator check` warning for a machine's value that reaches markup outside a `read` would close it, and needs a spike.
+- **A read whose value is markup.** `read(s, (s) => raw(svg(s)))` in text position renders `[object Object]`. It should be an error at render until `read:html` exists. The store's plate uses `match` on the read with an arm for each drawing.
+- **A constant handed to a component that takes a read.** `<Plate silhouette="boot" />` has no form. Left until a real case turns up.
 
 ## Implementation Notes
+
+Step 1 is on the branch `v4/one-each-entry`, off `next` (2026-12-26): the entry row, the index by row, a read of a read, and every example and the store moved to them. A change to one row of fifty runs that row's two reads and no others. Three things came out of moving the apps:
+
+- Every read in text position is wrapped in `<span data-slot>`, so a field that was plain text gains an element. One markup assertion changed. `read:text` sets the element's own text and adds none.
+- `with-auth`'s notice card lost its `board` prop and four lookups by id, and `registration` hands a row's read straight to its island.
+- The unkeyed live `each` is marked deprecated in its type, which is enough for `stator check` to warn on each use.
+
+Before that, a spike:
 
 A spike is on the branch `spike/one-each` (2026-12-26). It builds the non-breaking form this spec no longer plans, so it stands as evidence for one claim: a row read as an ordinary binding works in every placement with no code for each.
 
