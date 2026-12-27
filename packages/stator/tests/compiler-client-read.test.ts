@@ -106,6 +106,56 @@ describe('client read() lowering: compile output', () => {
     )
   })
 
+  it('a machine the island runs is refused outside a read, in text and in an attribute', () => {
+    const island = (markup: string) => `<count-badge>
+  ${markup}
+  <button on:click={() => qty.send({ type: 'INC' })}>+</button>
+</count-badge>
+<script>
+  const Qty = machine({ count: 1 }, { on: { INC: (s) => { s.count++ } } })
+  export class CountBadge extends StatorElement {
+    qty = use(Qty)
+  }
+</script>`
+    const refused =
+      /'qty' is a machine this island runs in the browser.*read\(qty, \(s\) => …, fallback\)/s
+    assert.throws(
+      () => compile(island('<p>{qty.count}</p>'), { id: 'count-badge.stator' }),
+      refused,
+    )
+    assert.throws(
+      () => compile(island('<p title={`n ${qty.count}`}>n</p>'), { id: 'count-badge.stator' }),
+      refused,
+    )
+    // A read of it, and a handler that sends to it, are how an island uses it.
+    assert.doesNotThrow(() =>
+      compile(island('<p>{read(qty, (q) => q.count, 1)}</p>'), { id: 'count-badge.stator' }),
+    )
+  })
+
+  it('any member of the island’s class is refused in its template, outside a handler', () => {
+    const island = (markup: string) => `<count-badge>
+  ${markup}
+  <button on:click={bump}>+</button>
+</count-badge>
+<script>
+  export class CountBadge extends StatorElement {
+    label = 'Items'
+    total() { return 3 }
+    bump() {}
+  }
+</script>`
+    const refused = (name: string) =>
+      new RegExp(`'${name}' belongs to this island's class, which exists only in the browser`)
+    const compileIsland = (markup: string) => () =>
+      compile(island(markup), { id: 'count-badge.stator' })
+    assert.throws(compileIsland('<p>{label}</p>'), refused('label'))
+    assert.throws(compileIsland('<p title={label}>x</p>'), refused('label'))
+    assert.throws(compileIsland('<p>{total()}</p>'), refused('total'))
+    assert.throws(compileIsland('<p>{this.label}</p>'), refused('this'))
+    assert.doesNotThrow(compileIsland('<p>Items</p>'))
+  })
+
   it('a client read embedded in a larger shell expression is a located error', () => {
     const src = `<count-badge>
   <p>{'total: ' + read(qty, (q) => q.count)}</p>

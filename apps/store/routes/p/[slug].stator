@@ -14,26 +14,25 @@ import VariantPicker from '../../templates/variant-picker.stator'
 const [catalog, cart, inventory] = Stator.machines([CatalogMachine, CartMachine, InventoryMachine])
 const { params } = Stator.request
 
-const found = catalog.bySlug(String(params.slug))
-if (!found) Stator.response.status = 404
-const p = found as Product
-const variants = found
-  ? p.colorways.flatMap((c) => p.sizes.map((sz) => ({ sku: skuOf(p.slug, c, sz) })))
-  : []
-const defaultSku = found ? skuOf(p.slug, p.colorways[0]!, p.sizes[0]!) : ''
-const skus = variants.map((v) => v.sku)
+const slug = String(params.slug)
+if (!catalog.bySlug(slug)) Stator.response.status = 404
+// The page's one record. Everything below is a read of this read, so the page
+// follows the catalog wherever it shows the product.
+const product = read(catalog, (c) => c.bySlug(slug) as Product)
+const skusOf = (p: Product) => p.colorways.flatMap((c) => p.sizes.map((sz) => skuOf(p.slug, c, sz)))
+const defaultSkuOf = (p: Product) => skuOf(p.slug, p.colorways[0]!, p.sizes[0]!)
 ---
 <Layout cart={cart}>
-  {when(!found, () => (
+  {when(read(product, (p) => !p), () => (
     <section class="page-pad">
       <h1>Never stocked that.</h1>
       <p><a href="/c/all" class="link">Browse the whole chandlery.</a></p>
     </section>
   ))}
 
-  {when(!!found, () => (
+  {when(read(product, (p) => !!p), () => (
     <JsonLd
-      json={{
+      json={once(product, (p) => ({
         '@type': 'Product',
         name: p.name,
         description: p.description,
@@ -42,48 +41,47 @@ const skus = variants.map((v) => v.sku)
           price: (p.price / 100).toFixed(2),
           priceCurrency: 'USD',
         },
-      }}
+      }))}
     />
   ))}
 
-  {when(!!found, () => (
+  {when(read(product, (p) => !!p), () => (
     <article class="pdp">
       <div>
         <VariantPicker
-          slug={p.slug}
-          stock={read(inventory, (i) => JSON.stringify(Object.fromEntries(skus.map((sku) => [sku, i.stock[sku] ?? 0]))))}
-          plate={
-            <Plate
-              silhouette={read(catalog, (c) => c.bySlug(p.slug)!.silhouette)}
-              colorway={read(catalog, (c) => c.bySlug(p.slug)!.colorways[0]!)}
-            />
-          }
-          colorways={p.colorways.map((c) => ({ value: c, label: COLORWAYS[c].label, swatch: COLORWAYS[c].swatch }))}
-          sizes={p.sizes}
-          initialColor={p.colorways[0]!}
-          initialColorLabel={COLORWAYS[p.colorways[0]!].label}
-          initialSize={p.sizes[0]!}
+          slug={slug}
+          stock={read([inventory, product], (i, p) => JSON.stringify(Object.fromEntries(skusOf(p).map((sku) => [sku, i.stock[sku] ?? 0]))))}
+          plate={<Plate read:silhouette={product.silhouette} read:colorway={product.colorways[0]!} />}
+          colorways={once(product, (p) => p.colorways.map((c) => ({ value: c, label: COLORWAYS[c].label, swatch: COLORWAYS[c].swatch })))}
+          once:sizes={product.sizes}
+          once:initialColor={product.colorways[0]!}
+          initialColorLabel={once(product, (p) => COLORWAYS[p.colorways[0]!].label)}
+          once:initialSize={product.sizes[0]!}
         />
       </div>
       <div class="pdp-info">
         <p class="eyebrow">
-          <a href={`/c/${p.category}`} class="crumb">{CATEGORIES[p.category].title.toUpperCase()}</a>
+          <a read:href={`/c/${product.category}`} class="crumb">{read(product, (p) => CATEGORIES[p.category].title.toUpperCase())}</a>
         </p>
-        <h1>{p.name}</h1>
-        <p class="pdp-price">{formatPrice(p.price)}</p>
+        <h1 read:text={product.name}></h1>
+        <p class="pdp-price" read:text={formatPrice(product.price)}></p>
         <div class="stock-badges" data-stock-badges>
-          {variants.map((v) => (
-            <span
-              class:list={['stock-badge', { 'is-shown': v.sku === defaultSku }]}
-              data-sku={v.sku}
-            >
-              {read(inventory, (i) => stockLabel(i.stock[v.sku]))}
-            </span>
-          ))}
+          {each(
+            read(product, (p) => skusOf(p).map((sku) => ({ sku }))),
+            (v) => (
+              <span
+                class:list={['stock-badge', { 'is-shown': v.key === once(product, defaultSkuOf) }]}
+                data-sku={v.key}
+              >
+                {read(inventory, (i) => stockLabel(i.stock[v.key]))}
+              </span>
+            ),
+            { key: (v) => v.sku },
+          )}
         </div>
-        <p class="pdp-desc">{p.description}</p>
-        <div class="ledger">LEDGER · {p.ledger}</div>
-        <p class="pdp-materials">{p.materials.map((m) => MATERIALS[m]).join(' · ')}</p>
+        <p class="pdp-desc" read:text={product.description}></p>
+        <div class="ledger">LEDGER · <span read:text={product.ledger}></span></div>
+        <p class="pdp-materials">{read(product, (p) => p.materials.map((m) => MATERIALS[m]).join(' · '))}</p>
       </div>
     </article>
   ))}

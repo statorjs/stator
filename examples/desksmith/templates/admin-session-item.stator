@@ -1,9 +1,10 @@
 ---
 import type { Entry } from '@statorjs/stator/collection'
+import type { ReadResult } from '@statorjs/stator/template'
 import type { CartItem } from '../machines/cart.ts'
 
 const { name, item } = Stator.props<{
-  name: string
+  name: ReadResult<string>
   item: Entry<CartItem>
 }>()
 ---

@@ -27,7 +27,7 @@ const load = async () => {
       customer ? (
         <CustomerForm
           cid={customer.id}
-          canEdit={staff.canEdit}
+          once:canEdit={staff.canEdit}
           name={customer.name}
           email={customer.email}
           plan={customer.plan}

@@ -62,7 +62,7 @@ const { inventory, row } = Stator.props<{
 ```
 
 - **The row is `Entry<T>`.** It has `key` and nothing else. `T` is what a selector is given. The key is a string, as a collection entry's is: what the key function returned, as text. A list keyed by a number writes `Number(row.key)` where an event wants the number, and the event's type says so when it is left out.
-- **Every field is read through `read`**, including one that never changes. There is no way to take a row's value once. State that is live in a machine is live on the page whether or not the app changes it today, so a field cannot be found stale later because it was rendered plainly. The id is the exception in practice, because it is the key.
+- **Every field is read through `read`**, including one that never changes. A row's value is not taken by accident: the only way to it without a `read` is `once`, which says so. State that is live in a machine is live on the page whether or not the app changes it today, so a field cannot be found stale later because it was rendered plainly. The id is the exception in practice, because it is the key.
 - **A live list has a key.** `each` over a read with no `key` is a type error and throws at render. A selector over a collection that returns its members needs none, as now, because a member carries its key.
 - **A live list's callback is given the row alone.** A second argument for the position would be right at render and wrong after a row moves. A position that has to be shown is a field of the item or a CSS counter.
 - **`each` is for live lists only.** It takes a read or a collection, and a plain array is a type error that names `map`. `each`, like `read`, then always means live. An array that is a constant or was loaded for the request is rendered once with `{tags.map((tag) => <li>{tag}</li>)}`, and a row of it can hold reads, arms and live lists like any other markup. Anything `read` is not given is not live, which is already the rule everywhere else in a template.
@@ -152,6 +152,28 @@ It does not follow a method called on an object, a function passed in as a value
 
 It is committed for 4.0. It is built after the examples are moved over to the long form, so that they are then rewritten once with it and show what it saves.
 
+### A value rendered once
+
+A machine's value that reaches markup outside a `read` is rendered once, and the page keeps it when the machine changes. That is nearly always a mistake, and it is silent: `{cart.total}`, or `const p = catalog.bySlug(slug)` in the frontmatter and `{p.name}` below it, type-check and look right until the value changes.
+
+`stator check` reports each as an error that names the machine. It follows a value through the frontmatter: a name set from a machine, a name set from that name, and a function that reaches one. It leaves alone a machine handed on whole, anything inside a `read`, and an event a handler describes, which is read when it is sent. A frontmatter read used only to decide the response, such as a 404, never reaches markup and is not reported.
+
+Some values are rendered once on purpose. The starting value of a field someone will type in is the main one, since a live value would write over the typing. An island's first props and a page's metadata are others. `once` says so, in the two forms `read` has:
+
+```astro
+<input once:value={todo.title} />
+<RegForm once:name={attendee?.name} once:seats={attendee?.seats} />
+<JsonLd json={once(product, (p) => ({ name: p.name }))} />
+```
+
+- `once:<name>={expr}` is `<name>={once(source, (source) => expr)}` where the expression has one source by the rule `read:` uses, and `<name>={once(expr)}` where it has none. `once:text` and `once:html` are the element's content.
+- `once(source, selector)` takes a machine, an entry, a collection or a read and gives the plain value as it is when that part of the page renders. `once(value)` gives the value back and marks it.
+- Nothing is bound. Inside an arm the value is taken again each time the arm is rendered, so an edit field that opens later starts from the title as it is then.
+
+A warning was considered and not built. Every case the spike found was a stale value or a deliberate one, and a warning on the second kind is one people learn to ignore on the first.
+
+A route that shows one record takes a read of it in the frontmatter and builds on that: `const product = read(catalog, (c) => c.bySlug(slug))`, then `read:text={product.name}` and `read(product, (p) => …)`.
+
 ### What is removed
 
 - The rewrite of `read(row, …)` to `itemBind`, and `itemBind` itself.
@@ -200,13 +222,14 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 ## Open Questions
 
-Closed with the author on 2026-12-26: a live list's callback is given the row alone, a row's key is a string, a row's value cannot be taken once, a read takes a read, and a read gives markup in the long form and as `read:html`.
+Closed with the author on 2026-12-26: a live list's callback is given the row alone, a row's key is a string, a read takes a read, and a read gives markup in the long form and as `read:html`.
 
 Closed on 2026-12-27: `each` does not take a plain array. The helpers for a machine's state are for a machine's state, and a constant array is mapped.
 
+Closed on 2026-12-27, after a spike: a machine's value in markup goes through `read` or `once`, and `stator check` refuses anything else. A row's value can be taken once, by saying so. See "A value rendered once".
+
 Still open:
 
-- **A machine's field read in frontmatter and rendered plainly.** `{cart.total}`, `const all = catalog.all` and a list mapped from either type-check and render once. The store has three: the category page's facets, the product page's variants and its name and price. A frontmatter read is right for control flow, so it cannot be a type error. A `stator check` warning for a machine's value that reaches markup outside a `read` would close it, and needs a spike.
 - **A constant handed to a component that takes a read.** `<Plate silhouette="boot" />` has no form. Left until a real case turns up.
 
 ## Implementation Notes
@@ -234,6 +257,15 @@ The removals are on the branch `v4/one-each-removals`, off `next`:
 - The compiled-shape contract stays at 2, recorded again, since 2 has not been published.
 - Six test files that covered the older row went, and the content comparison moved to keyed rows. `desksmith`, `weather`, `indie-blog` and the store's product page still used the removed forms through the deprecated overload and were moved.
 - Two lists in `weather` have rows with no identity: the hourly strip and the search results, whose event takes a position. Both are keyed by position, with the index mapped onto the item in the selector. It is the answer the spec gives, and it is two of that example's four live lists, so it is the form to watch when the work apps move.
+
+`once` and the check are on the branch `v4/once-and-plain-values`, off `next`:
+
+- The check was a spike first, as a warning. Across the store and thirteen examples it reported 45 values, every one a machine's value rendered once and none a false report: 31 on the store's two static pages, 4 stale values in `live-poll` and `desksmith`, 7 starting values of a form in `registration` and `todomvc`, and 3 of a permission handed to a component in `backoffice`.
+- The store's product page is a read of its record in the frontmatter and reads of that read below it. Its picker island's first props and its JSON-LD are `once`. The category page's count, facets and pager are reads, and its facets are keyed lists.
+- `once:` is written out by the pass that writes `read:` out, so the compiler and the checker see the same call. `once` is a template name, so compiled output imports it and contract 2 was recorded again.
+- `once(source, selector)` runs a read and keeps its value, so it resolves the source as a read does in a later render of an arm or a row. It allocates a slot id it does not use.
+- An island has the same hole in a worse form. A machine it runs with `use()` exists only in the browser, and `{qty.count}` in its template compiled to a server render of the shell that names `qty`, which is not there. The compiler knows an island's machines by name, so it refuses one named outside a `read` or a handler, with no types needed. The same holds for any other member of the class: `{label}` for a field and `{total()}` for a method compiled the same way, and passed `stator check`, whose view of an island takes every member from `this`. Both are refused. No island in the repo did either. There is no `once` for these: the first render has no value to take, which is what a read's fallback is for.
+- Not covered: a component that is handed a plain value cannot tell it came from a machine, so the error is at the parent that passed it.
 
 Before that, a spike:
 

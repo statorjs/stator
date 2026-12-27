@@ -24,7 +24,11 @@ const GLOBALS = new Set([
   'globalThis',
 ])
 
-export type ReadDirectiveResult = { ok: true; source: string } | { ok: false; error: string }
+export type ReadDirectiveResult =
+  | { ok: true; source: string }
+  /** `invalid` is an expression no directive takes. `none` and `several` are
+   *  expressions with no one source to name. */
+  | { ok: false; error: string; reason: 'invalid' | 'none' | 'several' }
 
 export interface ReadDirectiveOptions {
   /** Names the file binds that cannot be a source, such as a namespace
@@ -61,7 +65,7 @@ export function sourceOfReadExpression(
     .parseDiagnostics
   const statement = sf.statements[0]
   if (diagnostics.length > 0 || !statement || !ts.isExpressionStatement(statement)) {
-    return { ok: false, error: 'read: needs one expression.' }
+    return { ok: false, error: 'read: needs one expression.', reason: 'invalid' }
   }
 
   const roots = new Set<string>()
@@ -144,7 +148,7 @@ export function sourceOfReadExpression(
     ts.forEachChild(node, (c) => visit(c, bound))
   }
   visit(statement.expression, new Set())
-  if (problem) return { ok: false, error: problem }
+  if (problem) return { ok: false, error: problem, reason: 'invalid' }
 
   if (roots.size === 0) {
     const whole = [...bare].filter((name) => opts.wholeSources?.has(name))
@@ -153,6 +157,7 @@ export function sourceOfReadExpression(
       const names = whole.map((n) => `'${n}'`).join(' and ')
       return {
         ok: false,
+        reason: 'several',
         error: `read: cannot tell which of ${names} is the source. ${longForm} For both, read([a, b], (a, b) => …).`,
       }
     }
@@ -162,6 +167,7 @@ export function sourceOfReadExpression(
         : ` ${longForm}`
     return {
       ok: false,
+      reason: 'none',
       error: `read: found nothing to read from: no name here has a field read from it.${hint}`,
     }
   }
@@ -169,6 +175,7 @@ export function sourceOfReadExpression(
     const names = [...roots].map((n) => `'${n}'`).join(' and ')
     return {
       ok: false,
+      reason: 'several',
       error: `read: cannot tell which of ${names} is the source. ${longForm} For both, read([a, b], (a, b) => …).`,
     }
   }
@@ -227,9 +234,15 @@ const identity = (template: string): ReadExpansion => ({
  * every target is a prop. The compiler and the type checker's view of a
  * template both go through here, so they cannot disagree on what a directive
  * means.
+ *
+ * A `once:` directive is written out the same way, as the `once()` call it
+ * stands for: the value as it is when the page renders, with nothing bound.
+ * Where its expression has one source, the call is given that source, so a
+ * field of an entry is taken as a read of it would be. Where it has none, the
+ * expression is the value.
  */
 export function expandReadDirectives(template: string, opts: ExpandOptions = {}): ReadExpansion {
-  if (!template.includes('read:')) return identity(template)
+  if (!template.includes('read:') && !template.includes('once:')) return identity(template)
   const sf = ts.createSourceFile(
     'template.tsx',
     `${WRAP}${parseable(template)}</>);`,
@@ -257,13 +270,84 @@ export function expandReadDirectives(template: string, opts: ExpandOptions = {})
     for (const attribute of attributes) {
       if (!ts.isJsxAttribute(attribute)) continue
       const name = attribute.name
-      if (!ts.isJsxNamespacedName(name) || name.namespace.text !== 'read') continue
+      if (!ts.isJsxNamespacedName(name)) continue
+      const directive = name.namespace.text
+      if (directive !== 'read' && directive !== 'once') continue
       const target = name.name.text
       const start = at(attribute.getStart(sf))
       const fail = (message: string): void => {
         mineErrors.push({ at: start, message: `stator: ${message}` })
       }
       const value = attribute.initializer
+      if (directive === 'once') {
+        if (!value || !ts.isJsxExpression(value) || !value.expression) {
+          fail(
+            `once:${target} takes an expression in braces: once:${target}={source.field}. A quoted value is already rendered once, so write ${target === 'text' || target === 'html' ? 'it as the content' : `${target}="…"`}.`,
+          )
+          continue
+        }
+        const range = [at(value.expression.getStart(sf)), at(value.expression.end)] as const
+        const found = sourceOfReadExpression(template.slice(range[0], range[1]), {
+          notSources: opts.notSources,
+          wholeSources: new Set([...(opts.props ?? []), ...params]),
+        })
+        if (!found.ok && found.reason === 'invalid') {
+          fail(
+            found.error.startsWith('read: already makes a read')
+              ? 'once: takes a value as it is now. A read() is live, so it is written as it is.'
+              : found.error.replace(/^read:/, 'once:'),
+          )
+          continue
+        }
+        const call: Piece[] = found.ok
+          ? [`once(${found.source}, (${found.source}) => (`, range, '))']
+          : ['once(', range, ')']
+        if (isComponent || (target !== 'text' && target !== 'html')) {
+          if (names.includes(target) || names.includes(`read:${target}`)) {
+            fail(`<${tag}> has ${target} twice. Keep one.`)
+            continue
+          }
+          mine.push({
+            start,
+            end: at(attribute.end),
+            pieces: [`${target}={`, ...call, '}'],
+            anchor: start,
+          })
+          continue
+        }
+        if (content) {
+          fail(`<${tag}> has both ${content} and once:${target}. Its content is one of them.`)
+          continue
+        }
+        if (VOID_ELEMENTS.has(tag.toLowerCase())) {
+          fail(`once:${target} fills an element, and <${tag}> has no content.`)
+          continue
+        }
+        const parent = opening.parent
+        const inner = ts.isJsxElement(parent)
+          ? ([at(opening.end), at(parent.closingElement.getStart(sf))] as const)
+          : undefined
+        if (inner && template.slice(inner[0], inner[1]).trim() !== '') {
+          fail(
+            `once:${target} is the whole content of <${tag}>, which already has content. Remove one, or give the value an element of its own.`,
+          )
+          continue
+        }
+        const [open, close] = target === 'html' ? markup('\0').split('\0') : ['', '']
+        const child: Piece[] = [`{${open}`, ...call, `${close}}`]
+        // The directive goes, with the space before it, and the value is the
+        // element's child.
+        let from = start
+        while (from > 0 && /\s/.test(template[from - 1]!)) from--
+        mine.push({ start: from, end: at(attribute.end), pieces: [], anchor: start })
+        if (inner) mine.push({ start: inner[0], end: inner[1], pieces: child, anchor: start })
+        else {
+          const end = at(opening.end)
+          mine.push({ start: end - 2, end, pieces: ['>', ...child, `</${tag}>`], anchor: start })
+        }
+        content = `once:${target}`
+        continue
+      }
       if (!value || !ts.isJsxExpression(value) || !value.expression) {
         fail(
           value && ts.isStringLiteral(value)
@@ -301,7 +385,7 @@ export function expandReadDirectives(template: string, opts: ExpandOptions = {})
         continue
       }
       if (content) {
-        fail(`<${tag}> has both read:${content} and read:${target}. Its content is one of them.`)
+        fail(`<${tag}> has both ${content} and read:${target}. Its content is one of them.`)
         continue
       }
       if (VOID_ELEMENTS.has(tag.toLowerCase())) {
@@ -341,7 +425,7 @@ export function expandReadDirectives(template: string, opts: ExpandOptions = {})
           mine.push({ start: end - 2, end, pieces: ['>', ...call, `</${tag}>`], anchor: start })
         }
       }
-      content = target
+      content = `read:${target}`
     }
     // One fault leaves the whole element as written, so what is emitted is
     // never half of what the author wrote.

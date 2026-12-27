@@ -48,7 +48,7 @@
   },
   {
     "contract": 2,
-    "fingerprint": "9280bcceb4b23c1a",
+    "fingerprint": "9f550fddc296b704",
     "imports": {
       "@statorjs/stator/client": [
         "StatorElement",
@@ -72,6 +72,7 @@
         "html",
         "match",
         "on",
+        "once",
         "ownContent",
         "read",
         "spreadAttrs",

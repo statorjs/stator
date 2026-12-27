@@ -116,6 +116,8 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   const missed = sourcesReadsMiss(program, root, origins)
   if (missed.length > 0) process.stderr.write(`${missed.join('\n\n')}\n\n`)
   warnings.push(...missed)
+  const plainErrors = plainMachineValues(program, root, origins)
+  if (plainErrors.length > 0) process.stderr.write(`${plainErrors.join('\n\n')}\n\n`)
   // A generated check file is never emitted, so a `declaration: true`
   // tsconfig's declaration diagnostics don't apply to it.
   const undeclared = new Set<ts.Diagnostic>()
@@ -143,6 +145,7 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
     machineErrors.length +
     stampErrors.length +
     schemaErrors.length +
+    plainErrors.length +
     diagnostics.length
   if (n > 0) {
     throw new Error(`typecheck failed with ${n} error${n === 1 ? '' : 's'}`)
@@ -378,6 +381,135 @@ function hiddenSourceKind(checker: ts.TypeChecker, type: ts.Type): 'machine' | '
     return 'collection'
   }
   return null
+}
+
+/**
+ * Every value a `.stator` template takes from a machine or a collection and
+ * renders outside a `read()`, as located warnings: `{cart.total}`, a name the
+ * frontmatter set from one (`const p = catalog.bySlug(slug)`, then `{p.name}`),
+ * and a frontmatter function that reaches one. Such a value is rendered once,
+ * so the page keeps it when the machine changes.
+ *
+ * A machine handed on whole is not a value taken from it, and neither is an
+ * event a handler describes, which is read when it is sent.
+ */
+export function plainMachineValues(
+  program: ts.Program,
+  root: string,
+  origins: Map<string, Origin>,
+): string[] {
+  const checker = program.getTypeChecker()
+  const out: string[] = []
+  for (const sf of program.getSourceFiles()) {
+    const origin = origins.get(sf.fileName.replace(/\\/g, '/'))
+    if (!origin) continue
+    const page = sf.statements.find(
+      (n): n is ts.FunctionDeclaration =>
+        ts.isFunctionDeclaration(n) &&
+        (n.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) ?? false),
+    )
+    if (!page?.body) continue
+
+    /** Names the frontmatter set from a machine, with the machine's name. */
+    const taken = new Map<ts.Symbol, string>()
+    const isRead = (n: ts.Node): boolean => {
+      if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false
+      if (n.expression.text !== 'read' && n.expression.text !== 'once') return false
+      const decl = checker.getResolvedSignature(n)?.declaration
+      return decl !== undefined && !ts.isJSDocSignature(decl) && declaredByStator(decl)
+    }
+    /** The machine this one node takes a value from, if it does. */
+    const direct = (n: ts.Node): string | undefined => {
+      if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
+        if (hiddenSourceKind(checker, checker.getTypeAtLocation(n.expression))) {
+          const name = ts.isPropertyAccessExpression(n) ? n.name.text : ''
+          if (name !== 'send' && name !== 'entry') return n.expression.getText(sf)
+        }
+        return undefined
+      }
+      if (ts.isIdentifier(n)) {
+        const parent = n.parent
+        const isName =
+          (ts.isPropertyAccessExpression(parent) && parent.name === n) ||
+          (ts.isPropertyAssignment(parent) && parent.name === n) ||
+          (ts.isJsxAttribute(parent) && parent.name === n) ||
+          ((ts.isParameter(parent) ||
+            ts.isVariableDeclaration(parent) ||
+            ts.isBindingElement(parent)) &&
+            parent.name === n)
+        if (isName) return undefined
+        const symbol = ts.isShorthandPropertyAssignment(parent)
+          ? checker.getShorthandAssignmentValueSymbol(parent)
+          : checker.getSymbolAtLocation(n)
+        return symbol ? taken.get(symbol) : undefined
+      }
+      return undefined
+    }
+    const anywhereIn = (node: ts.Node): string | undefined => {
+      let hit: string | undefined
+      const look = (n: ts.Node): void => {
+        if (hit !== undefined || isRead(n)) return
+        hit = direct(n)
+        if (hit === undefined) ts.forEachChild(n, look)
+      }
+      look(node)
+      return hit
+    }
+    const bind = (name: ts.BindingName, machine: string): void => {
+      if (ts.isIdentifier(name)) {
+        const symbol = checker.getSymbolAtLocation(name)
+        if (symbol) taken.set(symbol, machine)
+        return
+      }
+      for (const el of name.elements) if (ts.isBindingElement(el)) bind(el.name, machine)
+    }
+
+    let markup: ts.Expression | undefined
+    for (const statement of page.body.statements) {
+      if (ts.isReturnStatement(statement)) markup = statement.expression
+      if (!ts.isVariableStatement(statement)) continue
+      for (const decl of statement.declarationList.declarations) {
+        const machine = decl.initializer && anywhereIn(decl.initializer)
+        if (machine !== undefined) bind(decl.name, machine)
+      }
+    }
+    if (!markup) continue
+
+    const seen = new Set<string>()
+    const scan = (n: ts.Node): void => {
+      if (isRead(n)) return
+      // An event handler describes an event. Its values are read when it runs.
+      if (
+        ts.isJsxAttribute(n) &&
+        ts.isJsxNamespacedName(n.name) &&
+        n.name.namespace.text === 'on'
+      ) {
+        return
+      }
+      const machine = direct(n)
+      if (machine === undefined) {
+        ts.forEachChild(n, scan)
+        return
+      }
+      const mapped = origin.locate(n.getStart(sf), n.getWidth(sf), sf.text)
+      if (!mapped) return
+      const loc = locAt(origin.text, mapped[0])
+      const text = n.getText(sf)
+      const id = `${loc.line}:${text}`
+      if (seen.has(id)) return
+      seen.add(id)
+      const from = text === machine || text.startsWith(`${machine}.`) ? '' : `, from '${machine}'`
+      out.push(
+        `${relPath(root, origin.file)}:${loc.line}:${loc.column} - error: '${text}' is a ` +
+          `machine's value${from}, rendered once here, so the page keeps it when the machine ` +
+          `changes. Render it through a read: read(${machine}, (m) => …), or read: on the ` +
+          `element. Where once is what is meant, such as a field's starting value, say so: ` +
+          `once(…), or once: on the element.\n\n${loc.frame}`,
+      )
+    }
+    scan(markup)
+  }
+  return out
 }
 
 /**

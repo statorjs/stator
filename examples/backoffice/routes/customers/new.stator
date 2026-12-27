@@ -8,5 +8,5 @@ if (!staff.canEdit) Stator.response.status = 403
 ---
 <Layout title="New customer" staff={staff}>
   <h1>New customer</h1>
-  <CustomerForm canEdit={staff.canEdit} />
+  <CustomerForm once:canEdit={staff.canEdit} />
 </Layout>

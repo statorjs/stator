@@ -29,6 +29,7 @@ export type {
   StatorDirectiveAttributes,
   StatorIntrinsicElements,
 } from './html-attributes.ts'
+export { once } from './once.ts'
 export type { ReadResult } from './read.ts'
 export { isReadResult, read } from './read.ts'
 export type { HtmlFragment, InstanceOf } from './types.ts'

@@ -26,12 +26,12 @@ if (!attendee) Stator.response.status = 404
       </header>
       <RegForm
         desk={desk}
-        id={attendee?.id}
-        name={attendee?.name}
-        email={attendee?.email}
-        seats={attendee?.seats}
-        ticket={attendee?.ticket}
-        updates={attendee?.updates}
+        once:id={attendee?.id}
+        once:name={attendee?.name}
+        once:email={attendee?.email}
+        once:seats={attendee?.seats}
+        once:ticket={attendee?.ticket}
+        once:updates={attendee?.updates}
       />
       <p><a href="/">← back to the desk</a></p>
     </div>

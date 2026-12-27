@@ -80,11 +80,11 @@ const visible = (list: Todo[]) =>
                   {/* The edit form is a when() arm, rendered fresh each time the row
                       enters edit mode, so it starts from the title as it is now. The
                       title is a value the form starts from and not a read, so it is
-                      looked up once. */}
+                      taken once. */}
                   {when(read(todos, (t) => t.editingId === todo.key), () => (
                     <TodoEdit
                       id={todo.key}
-                      title={todos.all.find((x) => x.id === todo.key)?.title ?? ''}
+                      once:title={todo.title}
                       filter={filter}
                     />
                   ))}
