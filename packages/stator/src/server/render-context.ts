@@ -164,6 +164,10 @@ export interface RenderState {
   /** >0 while rendering inside a `defer` arm — machine bindings are illegal there
    *  (a defer slot is never re-diffed), so `registerBinding` throws. */
   deferDepth: number
+  /** >0 while rendering a part of the page that is rendered again later: an
+   *  arm a machine drives, or a row of a live list. A `defer` there would be
+   *  filled once and come back empty, so `defer` throws. */
+  liveDepth: number
   /** Whether this render should resolve `defer` slots. True on the read paths
    *  (GET, SSE-connect — off-lock); false for the `/__events` re-diff baseline,
    *  which runs UNDER the session lock and must never kick a defer thunk. */
@@ -187,6 +191,7 @@ export function createRenderState(sessionId: SessionId, routeKey: string): Rende
     scopeStack: [makeScope('')],
     deferred: [],
     deferDepth: 0,
+    liveDepth: 0,
     resolveDeferred: true,
     currentRuntime: null,
   }

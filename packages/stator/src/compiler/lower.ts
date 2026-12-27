@@ -407,6 +407,41 @@ export function lowerTemplate(template: string, opts: LowerOptions = {}): string
   }
   checkNoReadInDefer(fragment, false)
 
+  // The other side of the same boundary: a `defer()` cannot sit in a part of
+  // the page that is rendered again, since it is filled once. That is an arm
+  // of a when()/match() whose condition is a read, and a row of each(). (The
+  // runtime guard in defer() is the backstop for one reached through a
+  // component.)
+  const checkNoDeferInLive = (node: ts.Node, live: string | undefined): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const callee = node.expression.text
+      if (callee === 'defer' && live !== undefined) {
+        throw new CompileError(
+          `stator: defer() cannot appear inside ${live}. A defer is filled once, as the page ` +
+            `is first sent, and ${live} is rendered again later, when it would come back ` +
+            `empty. Move the defer outside, or load the data in a machine and show it with read().`,
+          loc(node),
+        )
+      }
+      const first = node.arguments[0]
+      const driven =
+        first !== undefined &&
+        ts.isCallExpression(first) &&
+        ts.isIdentifier(first.expression) &&
+        first.expression.text === 'read'
+      if (callee === 'each' || ((callee === 'when' || callee === 'match') && driven)) {
+        const inside =
+          callee === 'each' ? 'a row of each()' : `an arm of a ${callee}() a read drives`
+        node.arguments.forEach((arg, i) => {
+          checkNoDeferInLive(arg, i === 0 ? live : inside)
+        })
+        return
+      }
+    }
+    ts.forEachChild(node, (child) => checkNoDeferInLive(child, live))
+  }
+  checkNoDeferInLive(fragment, undefined)
+
   // Build-time gate for RCDATA elements: inside <textarea> and <title> the
   // parser treats children as RAW TEXT — a live-slot <span> (text-position
   // read()) or a region comment marker (each/when/match/defer) is rendered as

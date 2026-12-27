@@ -258,6 +258,11 @@ The removals are on the branch `v4/one-each-removals`, off `next`:
 - Six test files that covered the older row went, and the content comparison moved to keyed rows. `desksmith`, `weather`, `indie-blog` and the store's product page still used the removed forms through the deprecated overload and were moved.
 - Two lists in `weather` have rows with no identity: the hourly strip and the search results, whose event takes a position. Both are keyed by position, with the index mapped onto the item in the selector. It is the answer the spec gives, and it is two of that example's four live lists, so it is the form to watch when the work apps move.
 
+The two findings from the November review are on the branch `v4/keyed-row-findings`:
+
+- A row whose root is a `when()` was run: with the arm closed the row has no element, and the next `remove` named a position one off, so the client refused it and the page kept a row the server had dropped. A row must have an element of its own, and one whose root is a region now throws at render. Rendering an empty row's place some other way was not tried: every op finds a row by position among elements, and a row with none has no position.
+- A `defer()` in a live arm or a row came back empty on a later render because a re-render never runs the thunk, which would be I/O under the session lock. It is refused: a compile error where it is written inside the arm or row, and a throw at render where a component puts it there. A count on the render state says whether the part being rendered is one that is rendered again.
+
 `once` and the check are on the branch `v4/once-and-plain-values`, off `next`:
 
 - The check was a spike first, as a warning. Across the store and thirteen examples it reported 45 values, every one a machine's value rendered once and none a false report: 31 on the store's two static pages, 4 stale values in `live-poll` and `desksmith`, 7 starting values of a form in `registration` and `todomvc`, and 3 of a permission handed to a component in `backoffice`.

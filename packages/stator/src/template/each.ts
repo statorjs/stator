@@ -268,6 +268,7 @@ export function renderKeyedItem<T>(
   pushKeyedScope(state, listSlotId, token)
 
   let html: string
+  state.liveDepth += 1
   try {
     const fragment = fn(item, index)
     if (!isHtmlFragment(fragment)) {
@@ -275,7 +276,17 @@ export function renderKeyedItem<T>(
     }
     html = fragment.html
   } finally {
+    state.liveDepth -= 1
     popListScope(state)
+  }
+  if (ROOT_IS_A_REGION.test(html)) {
+    throw new Error(
+      `stator: the row "${key}" of each() has a when(), match() or each() as its root. A row ` +
+        `needs an element of its own: rows are found by position, and a region that renders ` +
+        `nothing leaves the row with no element, so every later row is one off. Put the ` +
+        `region inside the row's element (<li>{when(…)}</li>), or leave the row out of the ` +
+        `list in its selector.`,
+    )
   }
   if (!isSingleRootElement(html)) {
     throw new Error(
@@ -286,6 +297,10 @@ export function renderKeyedItem<T>(
   }
   return stampRowKey(html, token)
 }
+
+/** A row whose first node, past whitespace and its own comments, is the
+ *  opening marker of a region. */
+const ROOT_IS_A_REGION = /^\s*(?:<!--(?!s:)[\s\S]*?-->\s*)*<!--s:/
 
 /**
  * Mark a row's root element with its key token. Keyed-list ops address rows by

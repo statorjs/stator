@@ -143,7 +143,7 @@ Frontmatter renders synchronously — an `await db.query()` has no home there. `
 })}
 ```
 
-A `defer` region is **one-shot**: it renders once per page load and never re-diffs, and the thunk is never re-run by later events on the page. Data that must change after first render belongs in a machine instead — [Defer vs. machine](/recipes/defer-vs-machine/) is the decision guide. The `error` arm is optional; without it, a rejection bubbles to route-level error handling.
+A `defer` region is **one-shot**: it renders once per page load and never re-diffs, and the thunk is never re-run by later events on the page. For the same reason it cannot sit inside a part of the page that is rendered again, which is an arm of a `when()` or `match()` that a read drives, or a row of `each()`. The compiler says so. Data that must change after first render belongs in a machine instead — [Defer vs. machine](/recipes/defer-vs-machine/) is the decision guide. The `error` arm is optional; without it, a rejection bubbles to route-level error handling.
 
 ## Trusted HTML with raw()
 
