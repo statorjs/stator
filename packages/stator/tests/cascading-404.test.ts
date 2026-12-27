@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { type DiscoveredRoute, sortRoutes } from '../src/server/route-discovery.ts'
-import { defineApiRoute, defineRoute } from '../src/server/routing.ts'
+import { defineDataRoute, defineRoute } from '../src/server/routing.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
 
@@ -57,8 +57,7 @@ describe('cascading 404s', () => {
     const specific = dataRoute(
       '/posts/:slug',
       ['slug'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: (request) =>
           request.params.slug === 'known'
             ? new Response('specific: known post', { status: 200 })
@@ -68,8 +67,7 @@ describe('cascading 404s', () => {
     const catchAll = dataRoute(
       '/posts/*rest',
       ['rest'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: (request) =>
           new Response(`catch-all: ${request.params.rest ?? ''}`, { status: 200 }),
       }),
@@ -85,8 +83,7 @@ describe('cascading 404s', () => {
     const specific = dataRoute(
       '/posts/:slug',
       ['slug'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: (request) =>
           request.params.slug === 'known'
             ? new Response('specific: known post', { status: 200 })
@@ -96,8 +93,7 @@ describe('cascading 404s', () => {
     const catchAll = dataRoute(
       '/posts/*rest',
       ['rest'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: (request) =>
           new Response(`catch-all: ${request.params.rest ?? ''}`, { status: 200 }),
       }),
@@ -113,8 +109,7 @@ describe('cascading 404s', () => {
     const specific = dataRoute(
       '/dead-end/:slug',
       ['slug'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: () =>
           new Response('specific dead end', {
             status: 404,
@@ -125,8 +120,7 @@ describe('cascading 404s', () => {
     const catchAll = dataRoute(
       '/dead-end/*rest',
       ['rest'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: () =>
           new Response('catch-all dead end', {
             status: 404,
@@ -239,8 +233,7 @@ describe('the 404 convention (a 404.stator/404.ts file) composes with cascading'
     const userCatchAll = dataRoute(
       '/blog/*slug',
       ['slug'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: (request) =>
           request.params.slug === 'archive'
             ? new Response('user catch-all: archive index', { status: 200 })
@@ -253,8 +246,7 @@ describe('the 404 convention (a 404.stator/404.ts file) composes with cascading'
     const notFoundFallback = dataRoute(
       '/blog/*__stator_notfound__',
       ['__stator_notfound__'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: () => new Response('the actual 404 page', { status: 404 }),
       }),
       true,
@@ -324,8 +316,7 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
     const jsonData = dataRoute(
       '/p/:id.json',
       ['id'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: () => Response.json({ error: 'no such poll' }, { status: 404 }),
       }),
     )
@@ -379,8 +370,7 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
     const jsonData = dataRoute(
       '/p/:id.json',
       ['id'],
-      defineApiRoute({
-        method: 'GET',
+      defineDataRoute({
         handler: () => Response.json({ error: 'no such poll' }, { status: 404 }),
       }),
     )

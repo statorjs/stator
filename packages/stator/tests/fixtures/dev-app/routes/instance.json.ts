@@ -1,7 +1,6 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineDataRoute } from '@statorjs/stator/server'
 import { instanceId } from '../lib/instance.ts'
 
-export const GET = defineApiRoute({
-  method: 'GET',
+export const GET = defineDataRoute({
   handler: () => ({ id: instanceId }),
 })

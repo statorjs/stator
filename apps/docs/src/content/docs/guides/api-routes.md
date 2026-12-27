@@ -166,7 +166,7 @@ Dynamic segments compose with the extension: `routes/p/[id].json.ts` serves `/p/
 
 Data routes serve no HTML: no client runtime is injected, `live:` does not exist for them, and `/__events` refuses route keys that target them.
 
-Before 3.1 a data route was written `defineApiRoute({ method: 'GET', … })`. That spelling still works and builds the same route; it is deprecated and is removed in 4.0.
+`defineApiRoute` has no `method` field. The export name is the method, and a `GET` that returns data is a `defineDataRoute`.
 
 ## Return value
 

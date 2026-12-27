@@ -37,8 +37,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
   // Selectors receive the same helpers shape actions/guards get. The peer
   // views are the sibling proxies themselves, so a peer machine's own
   // peer-aware selectors recurse naturally. (A cycle between selectors is an
-  // author error and shows up as a stack overflow.) One proxy serves both
-  // `peers` and its old name `reads`.
+  // author error and shows up as a stack overflow.)
   const collections = collectionPeersOf(def)
   const peers = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
@@ -54,7 +53,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
       return sibling
     },
   })
-  const helpers: ActionHelpers = { peers, reads: peers }
+  const helpers: ActionHelpers = { peers }
 
   // A live connection keeps its render closures for as long as it is open,
   // and a fan-out pass replaces a touched machine's actor and proxy. A

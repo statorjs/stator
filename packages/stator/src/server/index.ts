@@ -57,7 +57,6 @@ export type {
   CommandRequest,
   DefineApiRouteConfig,
   DefineDataRouteConfig,
-  DefineQueryRouteConfig,
   DefineRouteConfig,
   Directive,
   QueryRouteDefinition,

@@ -93,9 +93,6 @@ export interface RouteDefinition {
   readonly __isStatorRoute: true
   /** The machines the page loads (`machines:`). Normalized to `[]`. */
   machines: AnyMachineDef[]
-  /** The same array as `machines`, under its old name. The field the server
-   *  reads until 4.0; prefer `machines` in new code. */
-  reads: AnyMachineDef[]
   render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
   /** When true, the rendered page opens an SSE channel that receives
    *  patches when any of the route's `machines:` change state — from
@@ -108,9 +105,6 @@ export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> 
   /** The machines the page loads for a request, one render-context entry
    *  each. */
   machines?: TReads
-  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
-   *  both is an error. */
-  reads?: TReads
   render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
   live?: boolean
 }
@@ -119,53 +113,30 @@ export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   config: DefineRouteConfig<TReads>,
 ): RouteDefinition {
   const machines = declaredMachines(config, 'defineRoute')
-  return hideReads({
+  return {
     __isStatorRoute: true,
     machines,
-    reads: machines,
     render: config.render,
     live: config.live ?? false,
-  })
+  }
 }
-
-// The machine list each route definition owns. A definition's deprecated
-// `reads` alias is not enumerable, so a definition spread back into a definer
-// brings its list under `machines` only.
-const carriedMachines = new WeakSet<object>()
 
 /**
- * The machine list a route config declares, under `machines` or its
- * deprecated old name `reads`, copied so the definition owns its array.
- *
- * Both names set to different arrays is an error when the author wrote both.
- * It is not one when `machines` holds a definition's own array: that came
- * from a spread (`{ ...base, reads: [Other] }`, the 3.0 way to override), so
- * `reads` is what the author wrote. `{ ...base, machines: anything }` sets
- * one name and never gets here, whatever array it passes.
+ * The machine list a route config declares, copied so the definition owns its
+ * array. `reads` was the name before 3.1 and is gone: a config that still has
+ * it is told so, since a plain JavaScript app has no type to say it.
  */
 function declaredMachines(
-  config: { machines?: ReadonlyArray<AnyMachineDef>; reads?: ReadonlyArray<AnyMachineDef> },
+  config: { machines?: ReadonlyArray<AnyMachineDef> },
   where: string,
 ): AnyMachineDef[] {
-  const { machines, reads } = config
-  let declared = machines ?? reads ?? []
-  if (machines !== undefined && reads !== undefined && machines !== reads) {
-    if (carriedMachines.has(machines)) declared = reads
-    else if (!carriedMachines.has(reads)) {
-      throw new Error(
-        `stator: ${where} got both machines and reads — keep machines (reads is its old name).`,
-      )
-    }
+  if ('reads' in config) {
+    throw new Error(
+      `stator: ${where} got reads, which was renamed machines in 3.1 and removed in 4.0. ` +
+        'Rename the key: machines: [...].',
+    )
   }
-  const own = [...declared]
-  carriedMachines.add(own)
-  return own
-}
-
-/** Make a definition's deprecated `reads` alias non-enumerable: still
- *  readable as `route.reads`, but `{ ...route }` copies `machines` alone. */
-function hideReads<T extends { reads: unknown }>(definition: T): T {
-  return Object.defineProperty(definition, 'reads', { enumerable: false })
+  return [...(config.machines ?? [])]
 }
 
 /** Throw where the route is defined on a `body` that is not a Standard
@@ -275,9 +246,6 @@ export interface ApiRouteDefinition {
   /** The machines the handler may dispatch to (`machines:`). Normalized to
    *  `[]`. */
   machines: AnyMachineDef[]
-  /** The same array as `machines`, under its old name. The field the server
-   *  reads until 4.0. */
-  reads: AnyMachineDef[]
   handler: (
     // biome-ignore lint/suspicious/noExplicitAny: erased — the body type is the config's, checked where the route is defined
     request: any,
@@ -307,26 +275,12 @@ export interface DefineApiRouteConfig<
   body?: StandardSchemaV1<unknown, TBody>
   /** The machines the handler may dispatch to. */
   machines?: TReads
-  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
-   *  both is an error. */
-  reads?: TReads
   handler: (
     request: CommandRequest<TBody>,
     helpers: ApiRouteHelpers,
   ) => Promise<ApiRouteResult> | ApiRouteResult
 }
 
-/**
- * A data route, the 3.0 spelling: `method: 'GET'` makes `defineApiRoute`
- * build a read-only data route typed with `{ machines }`.
- *
- * @deprecated Use `defineDataRoute({ machines, handler, revision })`, which
- * takes the same fields without `method` and builds the same definition.
- * This form keeps working through 3.x and is removed in 4.0.
- */
-export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef> = readonly []>(
-  config: DefineQueryRouteConfig<TReads>,
-): QueryRouteDefinition
 /**
  * A command route: the handler gets `dispatch`, `rotateSession`, claims and
  * cookie helpers. The export name (`POST`, `PUT`, `PATCH`, `DELETE`) is the
@@ -336,25 +290,25 @@ export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef> = rea
 export function defineApiRoute<
   TReads extends ReadonlyArray<AnyMachineDef> = readonly [],
   TBody = undefined,
->(config: DefineApiRouteConfig<TReads, TBody>): ApiRouteDefinition
-export function defineApiRoute<TReads extends ReadonlyArray<AnyMachineDef>, TBody = undefined>(
-  config: DefineQueryRouteConfig<TReads> | DefineApiRouteConfig<TReads, TBody>,
-): QueryRouteDefinition | ApiRouteDefinition {
-  // The data-route branch builds through defineDataRoute, so the two
-  // spellings produce the same definition from one code path.
-  if ('method' in config && config.method === 'GET') return defineDataRoute(config)
-  const command = config as DefineApiRouteConfig<TReads, TBody>
+>(config: DefineApiRouteConfig<TReads, TBody>): ApiRouteDefinition {
+  if ('method' in config) {
+    throw new Error(
+      'stator: defineApiRoute got method, which was removed in 4.0. The export name is the ' +
+        'method: export const POST = defineApiRoute({ … }). A GET that returns data is ' +
+        'export const GET = defineDataRoute({ machines, handler }).',
+    )
+  }
+  const command = config
   if (command.maxBodyBytes !== undefined)
     assertBodyLimit(command.maxBodyBytes, 'defineApiRoute maxBodyBytes')
   const machines = declaredMachines(command, 'defineApiRoute')
-  return hideReads({
+  return {
     __isStatorApiRoute: true,
     ...(command.maxBodyBytes !== undefined ? { maxBodyBytes: command.maxBodyBytes } : {}),
     ...(command.body !== undefined ? { body: assertBodySchema(command.body) } : {}),
     machines,
-    reads: machines,
     handler: command.handler,
-  })
+  }
 }
 
 export function isStatorApiRoute(v: unknown): v is ApiRouteDefinition {
@@ -395,9 +349,6 @@ export interface QueryRouteDefinition {
   readonly __isStatorQueryRoute: true
   /** The machines the handler reads (`machines:`). Normalized to `[]`. */
   machines: AnyMachineDef[]
-  /** The same array as `machines`, under its old name. The field the server
-   *  reads until 4.0. */
-  reads: AnyMachineDef[]
   handler: (
     request: RouteRequest,
     helpers: QueryRouteHelpers,
@@ -411,9 +362,6 @@ export interface QueryRouteDefinition {
 export interface DefineDataRouteConfig<TReads extends ReadonlyArray<AnyMachineDef> = readonly []> {
   /** The machines the handler reads, as `{ machines }` read proxies. */
   machines?: TReads
-  /** @deprecated Renamed `machines` (same meaning). Removed in 4.0. Declaring
-   *  both is an error. */
-  reads?: TReads
   handler: (
     request: RouteRequest,
     helpers: QueryRouteHelpers<TReads>,
@@ -424,15 +372,6 @@ export interface DefineDataRouteConfig<TReads extends ReadonlyArray<AnyMachineDe
    *  answers 304 WITHOUT invoking the handler — a polling crawler costs the
    *  fingerprint, not the render. Must change whenever the body could. */
   revision?: () => string | number | Promise<string | number>
-}
-
-/** The deprecated `defineApiRoute({ method: 'GET', … })` config: a
- *  `DefineDataRouteConfig` plus the `method` discriminant. */
-export interface DefineQueryRouteConfig<TReads extends ReadonlyArray<AnyMachineDef> = readonly []>
-  extends DefineDataRouteConfig<TReads> {
-  /** The capability discriminant: `'GET'` declares a read-only data route.
-   *  Discovery cross-checks it against the export name. */
-  method: 'GET'
 }
 
 /**
@@ -452,13 +391,12 @@ export function defineDataRoute<TReads extends ReadonlyArray<AnyMachineDef> = re
   config: DefineDataRouteConfig<TReads>,
 ): QueryRouteDefinition {
   const machines = declaredMachines(config, 'defineDataRoute')
-  return hideReads({
+  return {
     __isStatorQueryRoute: true,
     machines,
-    reads: machines,
     handler: config.handler,
     revision: config.revision,
-  })
+  }
 }
 
 export function isStatorQueryRoute(v: unknown): v is QueryRouteDefinition {

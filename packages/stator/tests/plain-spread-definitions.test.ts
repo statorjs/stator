@@ -27,7 +27,6 @@ describe('a definition copied into a plain object', () => {
   it('is described by its peers', () => {
     const described = describeMachine(Copy as never)
     assert.deepStrictEqual(described.peers, ['BaseMachine'])
-    assert.deepStrictEqual(described.reads, ['BaseMachine'])
   })
 
   it('serves a page, a data route and a command route, with its peer loaded', async () => {

@@ -29,10 +29,6 @@ export interface StatorMacros {
   machines<const T extends readonly AnyMachineDef[]>(
     defs: T,
   ): { -readonly [K in keyof T]: InstanceOf<T[K]> }
-  /** @deprecated Renamed Stator.machines. Removed in 4.0. */
-  reads<const T extends readonly AnyMachineDef[]>(
-    defs: T,
-  ): { -readonly [K in keyof T]: InstanceOf<T[K]> }
   /** A directive a parent forwarded onto this component (`on:*` only). */
   forwarded(name: `on:${string}`): (() => unknown) | undefined
   // biome-ignore lint/suspicious/noExplicitAny: the route request is untyped in the editor today, as in the bundled shape

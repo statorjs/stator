@@ -269,7 +269,10 @@ function emitAll(ambient: AmbientSource): Record<string, string> {
   ] as const) {
     // The editor resolves `.stator` imports through the language plugin; here
     // tsc plays that role by resolving the emitted sibling `.tsx`.
-    const code = toVirtualCode(src, { ambient }).tsx.code.replace(/\.stator'/g, "'")
+    // Each ambient is given the name it knows for a route's machines: this
+    // release's is `machines`, and the frozen shape's is `reads`.
+    const own = ambient === 'project' ? src.replace('Stator.reads(', 'Stator.machines(') : src
+    const code = toVirtualCode(own, { ambient }).tsx.code.replace(/\.stator'/g, "'")
     const file = join(out, `${name}.tsx`)
     writeFileSync(file, code)
     files[name] = file
@@ -301,8 +304,9 @@ function diagnosticsFor(files: Record<string, string>): Map<string, string[]> {
 }
 
 // Both ambient sources: `project` types the macros from this package's own
-// `@statorjs/stator/editor`, `bundled` from the frozen inline shape. Today the
-// two describe the same surface, so they must agree exactly.
+// `@statorjs/stator/editor`, `bundled` from the frozen inline shape. Apart
+// from the name of a route's machines, the two describe the same surface, so
+// they must agree exactly.
 const results = {
   bundled: diagnosticsFor(emitAll('bundled')),
   project: diagnosticsFor(emitAll('project')),
@@ -316,7 +320,7 @@ for (const ambient of ['bundled', 'project'] as const)
   describe(`virtual code under real tsc (the editor contract, ${ambient} ambient)`, () => {
     const diags = results[ambient]
 
-    it('a Stator.reads binding is assignable to InstanceOf props — no false positives', () => {
+    it('a route’s machine binding is assignable to InstanceOf props — no false positives', () => {
       // Regression: the ambient once typed reads with the engine (selectors-only)
       // InstanceOf, making every binding "missing send, state, snapshot".
       assert.deepStrictEqual(diags.get('route-good'), [])
@@ -417,11 +421,12 @@ for (const ambient of ['bundled', 'project'] as const)
     })
   })
 
-// `Stator.machines` is the 3.1 name for `Stator.reads`. It exists only in the
-// project ambient (this release's `StatorMacros`); the frozen bundled shape
-// describes releases that had only `reads`, so there it is an unknown macro,
-// which is right for those projects. `Stator.reads` stays, marked deprecated.
-describe('virtual code under real tsc: Stator.machines and the deprecated Stator.reads', () => {
+// `Stator.machines` is the name for a route's machines, and `Stator.reads`
+// was its name before 3.1. The project ambient (this release's `StatorMacros`)
+// has only the first. The frozen bundled shape describes releases that had
+// only the second, so each is an unknown macro to the other, which is right
+// for the projects each one types.
+describe('virtual code under real tsc: Stator.machines and the removed Stator.reads', () => {
   const ROUTE_MACHINES = ROUTE_GOOD.replace('Stator.reads(', 'Stator.machines(')
   const emit = (ambient: AmbientSource) => {
     const out = join(dir, `machines-${ambient}`)
@@ -440,54 +445,15 @@ describe('virtual code under real tsc: Stator.machines and the deprecated Stator
     return files
   }
 
-  it('the project ambient types Stator.machines exactly as Stator.reads', () => {
+  it('the project ambient types Stator.machines and does not know Stator.reads', () => {
     const diags = diagnosticsFor(emit('project'))
     assert.deepStrictEqual(diags.get('route-machines'), [])
-    assert.deepStrictEqual(diags.get('route-reads'), [])
+    assert.match(diags.get('route-reads')!.join('\n'), /Property 'reads' does not exist/)
   })
 
   it('the frozen bundled ambient does not know Stator.machines', () => {
     const diags = diagnosticsFor(emit('bundled'))
     assert.match(diags.get('route-machines')!.join('\n'), /Property 'machines' does not exist/)
     assert.deepStrictEqual(diags.get('route-reads'), [])
-  })
-
-  it('the project ambient marks Stator.reads deprecated, naming Stator.machines', () => {
-    const files = emit('project')
-    const program = ts.createProgram(Object.values(files), {
-      strict: true,
-      jsx: ts.JsxEmit.Preserve,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      allowImportingTsExtensions: true,
-      noEmit: true,
-      skipLibCheck: true,
-    })
-    const checker = program.getTypeChecker()
-    const tagsOf = (file: string, member: string) => {
-      const sf = program.getSourceFile(file)!
-      let found: ts.JSDocTagInfo[] | undefined
-      const visit = (n: ts.Node): void => {
-        if (
-          ts.isPropertyAccessExpression(n) &&
-          ts.isIdentifier(n.expression) &&
-          n.expression.text === 'Stator' &&
-          n.name.text === member
-        ) {
-          found = checker.getSymbolAtLocation(n.name)?.getJsDocTags(checker)
-        }
-        ts.forEachChild(n, visit)
-      }
-      visit(sf)
-      assert.ok(found, `no Stator.${member} in ${file}`)
-      return found
-    }
-    const deprecated = tagsOf(files['route-reads']!, 'reads').find((t) => t.name === 'deprecated')
-    assert.ok(deprecated)
-    assert.match(ts.displayPartsToString(deprecated.text), /Renamed Stator\.machines/)
-    assert.equal(
-      tagsOf(files['route-machines']!, 'machines').some((t) => t.name === 'deprecated'),
-      false,
-    )
   })
 })

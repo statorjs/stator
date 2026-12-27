@@ -15,8 +15,7 @@
  * Peers are type-safe by inference: a machine that declares `peers` gets a
  * typed `helpers.peers` map keyed by each peer machine's `name`, with that
  * machine's selectors (and their return types) preserved. See `PeersMap` /
- * `InstanceOf`. `reads` / `helpers.reads` are the old names, kept as
- * deprecated aliases until 4.0.
+ * `InstanceOf`.
  */
 
 import type { CHECKED, SameAsOutput } from './events.ts'
@@ -36,15 +35,12 @@ export type SelectorMap<C, R = Record<string, any>> = Record<
 >
 
 /** Helpers handed to actions/guards. `peers` is the typed map of machines
- *  declared in `peers:` (see `PeersMap`); `reads` is the same map under its
- *  old name. Defaults loose for internal/runtime use where the concrete map
- *  isn't threaded. */
+ *  declared in `peers:` (see `PeersMap`). Defaults loose for internal/runtime
+ *  use where the concrete map isn't threaded. */
 export interface ActionHelpers<R = Record<string, any>> {
   /** The machines declared in `peers:`, keyed by name, each exposing its
    *  selectors. */
   peers: R
-  /** @deprecated Renamed `helpers.peers` (the same map). Removed in 4.0. */
-  reads: R
 }
 
 /** An action mutates a draft of the context in place. The engine owns the
@@ -409,9 +405,6 @@ export interface MachineDef<
   persist: boolean
   /** The machines this one consults (`peers:`). Normalized to `[]`. */
   peers: AnyMachineDef[]
-  /** The same array as `peers`, under its old name. The field the server
-   *  reads until 4.0; prefer `peers` in new code. */
-  reads: AnyMachineDef[]
   /** The keyed collections declared in `peers:`, kept apart so `peers` stays
    *  machines only. Normalized to `[]`. */
   collectionPeers: CollectionSource[]
@@ -504,9 +497,6 @@ export type NamedPeers<TPeers extends readonly Peer[]> = {
         : TPeers[K]
       : TPeers[K]
 }
-
-/** @deprecated Renamed `PeersMap`. Removed in 4.0. */
-export type ReadsMap<TReads extends readonly AnyMachineDef[]> = PeersMap<TReads>
 
 /** The event union a machine accepts — used to type machine-mediated dispatch
  *  (`dispatch(Machine, event)`) against the imported def. */

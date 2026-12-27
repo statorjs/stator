@@ -42,7 +42,7 @@ describe('discovery: method/constructor mismatch', () => {
     )
   })
 
-  it("errors on a data route (method: 'GET') exported under a mutation method", async () => {
+  it('errors on a data route exported under a mutation method', async () => {
     await assert.rejects(
       discoverRoutes(resolve(here, 'fixtures', 'route-query-as-post')),
       /exports POST as a data route, which only answers GET/,

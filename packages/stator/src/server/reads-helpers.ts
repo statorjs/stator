@@ -2,8 +2,7 @@ import { type ActionHelpers, type AnyMachineDef, collectionPeersOf } from '../en
 import { getDispatchContext } from './dispatch-context.ts'
 
 /**
- * Server-side resolver for an action/guard's `peers` helper (also handed out
- * under its old name, `reads`). The engine is host-agnostic (it imports no
+ * Server-side resolver for an action/guard's `peers` helper. The engine is host-agnostic (it imports no
  * server module); the *server* supplies how peers are resolved — through the
  * active dispatch context's runtime, exactly as the POC did. A peer-free
  * machine never invokes this; a machine that dereferences peers outside an
@@ -19,14 +18,14 @@ export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
         get(_t, prop) {
           if (typeof prop === 'string' && Object.hasOwn(collections, prop)) return collections[prop]
           throw new Error(
-            `stator: "${def.name}" accessed peers.${String(prop)} (helpers.peers, or its old ` +
-              `name helpers.reads) outside an active dispatch — actions/guards that use peers ` +
+            `stator: "${def.name}" accessed peers.${String(prop)} (helpers.peers) outside ` +
+              `an active dispatch — actions/guards that use peers ` +
               `must run through store.processEvent(...) (or actor.send() inside a subscription ` +
               `handler), not a bare send.`,
           )
         },
       })
-      return { peers, reads: peers }
+      return { peers }
     }
     const peers: Record<string, unknown> = { ...collections }
     for (const r of def.peers) {
@@ -39,6 +38,6 @@ export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
       }
       peers[r.name] = proxy
     }
-    return { peers, reads: peers }
+    return { peers }
   }
 }
