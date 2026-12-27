@@ -55,7 +55,7 @@ if (packed.status !== 0 || !tarball) {
 async function serves(dir, port) {
   const child = spawn('pnpm', ['start'], {
     cwd: dir,
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), STATOR_SECRET: 'a-secret-for-the-smoke-test-only' },
     stdio: 'ignore',
     detached: process.platform !== 'win32',
     shell: process.platform === 'win32',

@@ -9,6 +9,7 @@ import { buildHonoApp } from '../src/server/http.ts'
 import type { InspectPayload } from '../src/server/inspect.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { discoverRoutes } from '../src/server/route-discovery.ts'
+import { appSecret } from '../src/server/secret.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -22,7 +23,12 @@ const boot = async (inspect?: boolean) => {
   wireAppEffects(store)
   await store.bootAppMachines()
   const routes = await discoverRoutes(resolve(fixtures, 'routes'))
-  return buildHonoApp({ routes, store, ...(inspect !== undefined ? { inspect } : {}) })
+  return buildHonoApp({
+    routes,
+    store,
+    secret: appSecret(undefined),
+    ...(inspect !== undefined ? { inspect } : {}),
+  })
 }
 type App = Awaited<ReturnType<typeof boot>>
 

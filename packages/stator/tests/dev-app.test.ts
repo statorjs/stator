@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createDevApp, type DevApp } from '../src/server/dev.ts'
 import { isPrunedDevPath } from '../src/server/dev-watch.ts'
 import Tally from './fixtures/dev-app/machines/tally.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * The native dev app, in-process. Node's test runner keeps Node's loader
@@ -130,7 +131,7 @@ describe('the native dev app in-process', () => {
     const page = await app.fetch(new Request('http://localhost/tally'))
     assert.equal(page.status, 200)
     // Lazy sessions: the app-machine page sets no cookie; mint a sid.
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const abort = new AbortController()
     const res = await app.fetch(
       new Request(`http://localhost/__sse?route=${encodeURIComponent('GET /tally')}`, {

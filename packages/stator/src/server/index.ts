@@ -59,6 +59,7 @@ export type {
   DefineDataRouteConfig,
   DefineRouteConfig,
   Directive,
+  HandlerRefusal,
   QueryRouteDefinition,
   QueryRouteHelpers,
   QueryRouteResult,

@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * The examples are what a new app is copied from, so they must not teach the
@@ -61,7 +62,7 @@ describe('examples: effect completions and timer events are server-only', () => 
         machinesDir: resolve(examples, example, 'machines'),
         routesDir,
       })
-      const cookie = `stator_sid=${crypto.randomUUID()}`
+      const cookie = sidCookie(crypto.randomUUID())
       for (const event of events) {
         const res = await send(app, cookie, machine, event)
         assert.equal(res.status, 403, JSON.stringify(event))
@@ -76,7 +77,7 @@ describe('examples: effect completions and timer events are server-only', () => 
       routesDir: resolve(here, 'fixtures/desksmith-checkout/routes'),
     })
     const sid = crypto.randomUUID()
-    const cookie = `stator_sid=${sid}`
+    const cookie = sidCookie(sid)
     const ok = async (event: object): Promise<void> => {
       assert.equal((await send(app, cookie, 'CheckoutMachine', event)).status, 200)
     }

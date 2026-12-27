@@ -4,6 +4,7 @@ import { buildHonoApp } from '../src/server/http.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { type DiscoveredRoute, sortRoutes } from '../src/server/route-discovery.ts'
 import { defineDataRoute, defineRoute } from '../src/server/routing.ts'
+import { appSecret } from '../src/server/secret.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
 
@@ -37,7 +38,11 @@ import { html } from '../src/template/html.ts'
  */
 async function appWithRoutes(routes: DiscoveredRoute[]) {
   const store = new MachineStore([], new InMemoryStore())
-  const hono = await buildHonoApp({ routes: sortRoutes(routes), store })
+  const hono = await buildHonoApp({
+    routes: sortRoutes(routes),
+    store,
+    secret: appSecret(undefined),
+  })
   return hono
 }
 
@@ -275,6 +280,7 @@ describe('the 404 convention (a 404.stator/404.ts file) composes with cascading'
     )
     const store = new MachineStore([], new InMemoryStore())
     const app = await buildHonoApp({
+      secret: appSecret(undefined),
       routes: sortRoutes([notFound]),
       store,
       caching: { sMaxAge: 60, staleWhileRevalidate: 300 },

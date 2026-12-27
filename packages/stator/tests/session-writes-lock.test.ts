@@ -10,6 +10,7 @@ import {
   loaderEntryFires,
   resetLoaderEntryFires,
 } from './fixtures/entry-effects/machines/loader.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * Every write to a session happens under that session's lock: a move or a
@@ -104,7 +105,7 @@ const add = (sid: string, headers: Record<string, string> = {}) =>
       'Content-Type': 'application/json',
       Origin: 'http://localhost',
       'X-Stator-Route': 'GET /draft',
-      Cookie: `stator_sid=${sid}`,
+      Cookie: sidCookie(sid),
       ...headers,
     },
     body: JSON.stringify({ machine: 'DraftMachine', event: { type: 'ADD' } }),
@@ -118,7 +119,7 @@ describe('a session op from middleware, with an event in flight on the old id', 
     const save = store.pauseNextSave('DraftMachine')
     const event = add(sid)
     await save.paused
-    const rotate = req('/draft', { headers: { Cookie: `stator_sid=${sid}`, 'x-mw-rotate': '1' } })
+    const rotate = req('/draft', { headers: { Cookie: sidCookie(sid), 'x-mw-rotate': '1' } })
     await sleep(30)
     save.open()
     const moved = sidIn(await rotate)!
@@ -136,7 +137,7 @@ describe('a session op from middleware, with an event in flight on the old id', 
     const event = add(sid)
     await save.paused
     const clear = req('/missing', {
-      headers: { Cookie: `stator_sid=${sid}`, 'x-mw-clear-session': '1' },
+      headers: { Cookie: sidCookie(sid), 'x-mw-clear-session': '1' },
     })
     await sleep(30)
     save.open()
@@ -151,7 +152,7 @@ describe('a session op from middleware, with an event in flight on the old id', 
     const save = store.pauseNextSave('DraftMachine')
     const event = add(sid, { 'x-set-claims': JSON.stringify({ userId: 'u1' }) })
     await save.paused
-    const rotate = req('/missing', { headers: { Cookie: `stator_sid=${sid}`, 'x-mw-rotate': '1' } })
+    const rotate = req('/missing', { headers: { Cookie: sidCookie(sid), 'x-mw-rotate': '1' } })
     await sleep(30)
     save.open()
     const moved = sidIn(await rotate)!
@@ -185,7 +186,7 @@ describe('the claims', () => {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Origin: 'http://localhost',
-        Cookie: `stator_sid=${sid}`,
+        Cookie: sidCookie(sid),
       },
       body: '',
     })
@@ -201,7 +202,7 @@ describe('a live connection that is the first to load a machine', () => {
     const store = await boot('entry-effects')
     const sid = randomUUID()
     const res = await req(`/__sse?route=${encodeURIComponent('GET /live-loader')}&client=c1`, {
-      headers: { Cookie: `stator_sid=${sid}` },
+      headers: { Cookie: sidCookie(sid) },
     })
     assert.equal(res.status, 200)
     const reader = res.body!.getReader()

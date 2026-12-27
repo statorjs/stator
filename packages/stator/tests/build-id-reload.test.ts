@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -15,7 +16,7 @@ const boot = (buildId?: string) =>
   })
 
 // Lazy sessions: anonymous GETs set no cookie; tests mint their own sid.
-const cookieFor = async (_app: StatorApp, _path: string) => `stator_sid=${crypto.randomUUID()}`
+const cookieFor = async (_app: StatorApp, _path: string) => sidCookie(crypto.randomUUID())
 
 /** Open /__sse and read the first chunk of the stream (enough to see the reload
  *  directive or the `: open` handshake), then abort. */

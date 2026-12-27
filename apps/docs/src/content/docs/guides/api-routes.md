@@ -111,7 +111,7 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 `dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 
-Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`:
+Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`. It needs no `source`: a refusal the handler wrote goes out with `source: 'route'`, and one it passes on from `dispatch` keeps the `'schema'` or `'guard'` it came with:
 
 ```ts
 const { committed, refusal } = await dispatch(DeskMachine, { type: 'UPDATE', id, ...request.body })

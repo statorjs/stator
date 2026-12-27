@@ -160,7 +160,7 @@ describe('a live connection whose session ends', () => {
 })
 
 describe('revoking a session from outside it', () => {
-  const sidOf = (cookie: string) => cookie.split('=')[1]!
+  const sidOf = (cookie: string) => cookie.split('=')[1]!.split('.')[0]!
   const memberMarkup = async (cookie: string) =>
     (await (await req('/member', { headers: { Cookie: cookie } })).text()).includes('id="member"')
 

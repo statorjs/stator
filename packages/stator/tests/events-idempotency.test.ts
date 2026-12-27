@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { record, replayFor } from '../src/server/event-dedupe.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -19,7 +20,7 @@ async function boot(): Promise<StatorApp> {
 
 async function cookieFor(_app: StatorApp, _path: string): Promise<string> {
   // Lazy sessions: anonymous GETs set no cookie; tests mint their own sid.
-  return `stator_sid=${crypto.randomUUID()}`
+  return sidCookie(crypto.randomUUID())
 }
 
 async function postIncrement(app: StatorApp, cookie: string, eventId?: string): Promise<Response> {
@@ -191,7 +192,7 @@ describe('/__events replay keeps the status', () => {
       machinesDir: resolve(root, 'machines'),
       routesDir: resolve(root, 'routes'),
     })
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const first = await desk(app, cookie, { type: 'REGISTER', email: 'dup@x' }, 'reg-1')
     assert.equal(first.status, 422)
     const firstBody = await first.text()

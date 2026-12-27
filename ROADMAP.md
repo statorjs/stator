@@ -144,9 +144,10 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 | 1 MiB default request body limit | `requests.maxBodyBytes` opt-in, a warning over 1 MiB | 3.1, done on `next` |
 | `method` removed from `defineApiRoute`; a `GET` export comes from `defineDataRoute` | `defineDataRoute`, `defineApiRoute({ method: 'GET' })` deprecated | 3.1, done on `next` |
 | `zod` removed from the framework's dependencies | hand-written envelope check | 3.2, done on `next` |
-| `Refusal.source` required in the type | optional in the type, set on every refusal Stator produces | 3.2 |
-| Root `media/` convention dir | held back from the images release | 2.11 |
-| A secret is required, and an unsigned session cookie is no longer taken | the session cookie is signed when `secret` is set, a warning in production when it is not, and an unsigned id the store already holds is kept and signed | 3.5 |
+| `Refusal.source` required in the type, with `'route'` for a handler's own refusal | optional in the type, set on every refusal Stator produces | 3.2, done on `next` |
+| A secret is required, and an unsigned session cookie is no longer taken | the session cookie is signed when `secret` is set, a warning in production when it is not, and an unsigned id the store already holds is kept and signed | 3.5, done on `next` |
+
+**Dropped.** A root `media/` directory that turns the image endpoint on by existing. Originals are data an app writes while it runs, and a build copies every root directory into `dist`, so a deployed app points `images.dir` at a volume and the convention would only ever apply in development. Images stay enabled by `images` in the config.
 
 **Committed with no non-breaking form.** Both are tried under the `next` tag before 4.0 is final.
 

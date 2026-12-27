@@ -123,7 +123,7 @@ type Sender<T = unknown> = { system: true } | { system: false; claims: T | undef
 
 interface Refusal {
   code: string                  // the machine's own vocabulary: 'duplicate', 'full'
-  source?: 'schema' | 'guard'   // who refused; set on every refusal Stator produces (3.2+)
+  source: 'schema' | 'guard' | 'route'   // who refused
   message?: string              // a sentence for a person
   issues?: RefusalIssue[]       // per-field problems
 }

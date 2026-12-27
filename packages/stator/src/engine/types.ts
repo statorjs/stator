@@ -60,8 +60,8 @@ export interface RefusalIssue {
   message: string
 }
 
-/** Why a guard refused an event: transient data on one dispatch's result,
- *  never machine state. Recorded by `helpers.refuse(...)` in a guard. */
+/** Why an event or a request was refused: transient data on one result,
+ *  never machine state. A guard records one with `helpers.refuse(...)`. */
 export interface Refusal<Code extends string = string> {
   /** The machine's own vocabulary (`'duplicate'`, `'full'`). Stable; what code
    *  branches on. `'invalid'` is the conventional code for "the payload is
@@ -71,10 +71,9 @@ export interface Refusal<Code extends string = string> {
    *  `'schema'`: the payload failed the event's schema before the machine was
    *  asked, and `code` is `'invalid'`. A guard may also say `'invalid'`, so
    *  this is what tells "the payload is malformed" from "the machine said no".
-   *  Every refusal Stator produces has it. Optional in the type until 4.0, so
-   *  that a refusal written by hand (a test's fixture, a mocked response)
-   *  still typechecks. */
-  source?: 'schema' | 'guard'
+   *  `'route'`: a command route's handler refused on its own account, with a
+   *  refusal it wrote and not one a machine gave it. */
+  source: 'schema' | 'guard' | 'route'
   /** A sentence for a person. Optional: a client may own the wording and key
    *  it by `code`. */
   message?: string

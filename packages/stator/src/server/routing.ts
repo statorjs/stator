@@ -1,4 +1,4 @@
-import type { RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
+import type { Refusal, RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import type { SendAs } from './app-dispatch.ts'
@@ -166,7 +166,12 @@ export type { Directive } from '../wire/index.ts'
 /** Envelope shape API route handlers return when they want the framework
  *  to synthesize an HTTP response. Returning a raw Response is also OK.
  *  Same shape as the wire envelope the client receives. */
-export type ApiRouteEnvelope = WireEnvelope
+/** A refusal as a handler returns it. One it writes itself needs no `source`:
+ *  it goes out as `'route'`. One a `dispatch` gave it is passed on as it is. */
+export type HandlerRefusal = Omit<Refusal, 'source'> & { source?: Refusal['source'] }
+
+/** What a command route's handler returns in place of a `Response`. */
+export type ApiRouteEnvelope = Omit<WireEnvelope, 'refusal'> & { refusal?: HandlerRefusal }
 
 export type ApiRouteResult = Response | ApiRouteEnvelope
 

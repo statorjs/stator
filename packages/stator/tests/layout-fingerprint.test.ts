@@ -1,4 +1,5 @@
 // @env happy-dom
+
 import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
@@ -13,12 +14,14 @@ import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import type { DiscoveredRoute } from '../src/server/route-discovery.ts'
 import { sortRoutes } from '../src/server/route-discovery.ts'
 import { defineRoute } from '../src/server/routing.ts'
+import { appSecret } from '../src/server/secret.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { activeConnectionCount } from '../src/server/sse.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { classList, defer, each, html, match, read, when } from '../src/template/index.ts'
 import type { HtmlFragment } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, 'fixtures/layout-fingerprint')
@@ -82,7 +85,7 @@ class Browser {
       .map((c) => /stator_sid=([^;]+)/.exec(c)?.[1])
       .filter(Boolean)
       .at(-1)
-    if (sid) this.cookie = `stator_sid=${sid}`
+    if (sid) this.cookie = sidCookie(sid)
   }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -253,7 +256,7 @@ class Dom {
 /** Another visitor bumps the board: total +1, members +100. */
 async function bumpFromElsewhere(app: App, path: string): Promise<void> {
   const other = new Browser(app)
-  other.cookie = `stator_sid=${crypto.randomUUID()}`
+  other.cookie = sidCookie(crypto.randomUUID())
   await other.event({ path, html: '', build: undefined, layout: undefined }, 'other')
 }
 
@@ -342,7 +345,7 @@ async function ownEventAfter(
   const browser = new Browser(app)
   if (opts.before) await browser.post(opts.before)
   // A non-live page has no channel to establish the session; give the jar one.
-  if (!browser.cookie) browser.cookie = `stator_sid=${crypto.randomUUID()}`
+  if (!browser.cookie) browser.cookie = sidCookie(crypto.randomUUID())
   const held = await browser.load(path)
   const dom = new Dom()
   dom.load(held.html)
@@ -554,7 +557,7 @@ describe('Back to a page kept from before sign-in', () => {
   it('page that is not live: its next event is answered with the reload', async () => {
     const app = await boot()
     const browser = new Browser(app)
-    browser.cookie = `stator_sid=${crypto.randomUUID()}`
+    browser.cookie = sidCookie(crypto.randomUUID())
     const held = await browser.load('/shift-static')
     await browser.post('/login')
     const own = await browser.event(held, 'tab1')
@@ -582,7 +585,7 @@ describe('pages that are never checked', () => {
   it('a client that sends no fingerprint is patched as before, on /__sse and /__events', async () => {
     const app = await boot()
     const browser = new Browser(app)
-    browser.cookie = `stator_sid=${crypto.randomUUID()}`
+    browser.cookie = sidCookie(crypto.randomUUID())
     const held = await browser.load('/shift')
     await browser.post('/login-norotate')
 
@@ -610,7 +613,7 @@ describe('pages that are never checked', () => {
   it('a matching page sees no reload and no extra frame', async () => {
     const app = await boot()
     const browser = new Browser(app)
-    browser.cookie = `stator_sid=${crypto.randomUUID()}`
+    browser.cookie = sidCookie(crypto.randomUUID())
     const page = await browser.load('/shift')
     assert.match(page.layout!, /^[0-9a-f]{8}$/)
     const channel = await browser.sse(page, 'tab1')
@@ -682,12 +685,13 @@ describe('cascading routes', () => {
 
   const boot = (routes: DiscoveredRoute[]) =>
     buildHonoApp({
+      secret: appSecret(undefined),
       routes: sortRoutes(routes),
       store: new MachineStore([Counter], new InMemoryStore()),
     })
   type Hono = Awaited<ReturnType<typeof boot>>
 
-  const cookie = () => `stator_sid=${crypto.randomUUID()}`
+  const cookie = () => sidCookie(crypto.randomUUID())
   const load = async (app: Hono, path: string, sid: string) =>
     (await app.fetch(new Request(`http://localhost${path}`, { headers: { Cookie: sid } }))).text()
   const bump = async (

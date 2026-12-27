@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * The native (Vite-free) dev server — the default since the Vite exit —
@@ -303,7 +304,7 @@ describe('native dev server: .stator end to end, no Vite', () => {
     const page = await get('/tally')
     assert.equal(page.status, 200)
     // Lazy sessions: the app-machine page sets no cookie; mint a sid.
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const abort = new AbortController()
     const res = await get(`/__sse?route=${encodeURIComponent('GET /tally')}`, {
       headers: { Cookie: cookie },

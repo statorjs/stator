@@ -20,7 +20,7 @@ export interface CliContext {
   routesDir?: string
 }
 
-const COMMANDS = ['dev', 'build', 'start', 'check', 'test', 'build:lib'] as const
+const COMMANDS = ['dev', 'build', 'start', 'check', 'test', 'build:lib', 'secret'] as const
 type Command = (typeof COMMANDS)[number]
 
 const HELP = `stator — the Stator toolchain CLI
@@ -35,6 +35,7 @@ Commands:
                    dir narrows the .stator files checked (a library's src)
   test             Run the test suite
   build:lib [dir]  Check, then compile a component library for publishing (default dir: src)
+  secret           Print a new secret, for STATOR_SECRET where the app is deployed
 
 Options:
   --root <dir>        App root (default: current directory)

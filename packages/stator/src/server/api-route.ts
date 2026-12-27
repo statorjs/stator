@@ -387,8 +387,9 @@ function synthesizeResponse(
     return c.body(null, 204)
   }
 
-  // A handler that passes a refusal on (a guard's, from `dispatch`) answers
-  // as `/__events` refuses: a 422 the posting form shows beside its fields.
+  // A handler's refusal answers as `/__events` refuses: a 422 the posting
+  // form shows beside its fields. One it passed on from `dispatch` says who
+  // refused, and one it wrote itself is the route's own.
   if (envelope.refusal) {
     refusedRequests.add(c.req.raw)
     return c.json(
@@ -396,7 +397,7 @@ function synthesizeResponse(
         patches: envelope.patches ?? [],
         directives: envelope.directives ?? [],
         committed: false,
-        refusal: envelope.refusal,
+        refusal: { ...envelope.refusal, source: envelope.refusal.source ?? 'route' },
       },
       422,
     )

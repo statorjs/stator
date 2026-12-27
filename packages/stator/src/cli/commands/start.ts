@@ -86,7 +86,8 @@ export async function run(ctx: CliContext): Promise<void> {
   if (process.env.NODE_ENV !== 'production') {
     process.stderr.write(
       `stator start: NODE_ENV is "${process.env.NODE_ENV}", not production — session cookies ` +
-        `are sent without Secure unless STATOR_SECURE_COOKIE=1, and production warnings are off\n`,
+        `are sent without Secure unless STATOR_SECURE_COOKIE=1, production warnings are off, ` +
+        `and with no secret set sessions end when this process does\n`,
     )
   }
 

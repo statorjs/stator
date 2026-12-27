@@ -8,6 +8,7 @@ import { validateEvent } from '../src/server/validate-event.ts'
 import { calls } from './fixtures/event-schemas/lib/schema.ts'
 import Desk from './fixtures/event-schemas/machines/desk.ts'
 import Ledger from './fixtures/event-schemas/machines/ledger.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * Where an event comes in from outside, its payload is checked against the
@@ -28,7 +29,7 @@ const boot = (extra: Record<string, unknown> = { events: { gate: 'off' } }): Pro
 
 /** One browser session against one app. */
 function session(app: StatorApp) {
-  const cookie = `stator_sid=${crypto.randomUUID()}`
+  const cookie = sidCookie(crypto.randomUUID())
   const post = async (body: unknown): Promise<[number, any]> => {
     const res = await app.fetch(
       new Request('http://localhost/__events', {
@@ -338,9 +339,11 @@ describe('the unvalidated send', () => {
   })
 })
 
-// A refusal written by hand, as a 3.1 test fixture would, still typechecks.
-const byHand: Refusal = { code: 'full' }
-void byHand
+// A refusal says what refused, so one written by hand names it.
+const byHand: Refusal = { source: 'guard', code: 'full' }
+// @ts-expect-error a refusal with no source
+const sourceless: Refusal = { code: 'full' }
+void [byHand, sourceless]
 
 // A door is typed by what a schema accepts.
 void (async (app: StatorApp) => {

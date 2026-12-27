@@ -52,7 +52,12 @@ async function serve(args: string[], port: number): Promise<Served> {
   const output: string[] = []
   const child = spawn(process.execPath, [bin, ...args, '--port', String(port)], {
     cwd: root,
-    env: { ...process.env, LOG_LEVEL: 'info', NO_COLOR: '1' },
+    env: {
+      ...process.env,
+      LOG_LEVEL: 'info',
+      NO_COLOR: '1',
+      STATOR_SECRET: 'a-secret-for-this-test-and-nothing-else',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout!.on('data', (b) => output.push(String(b)))
@@ -81,7 +86,11 @@ async function serve(args: string[], port: number): Promise<Served> {
 async function run(args: string[]): Promise<string> {
   const child = spawn(process.execPath, [bin, ...args], {
     cwd: root,
-    env: { ...process.env, NO_COLOR: '1' },
+    env: {
+      ...process.env,
+      NO_COLOR: '1',
+      STATOR_SECRET: 'a-secret-for-this-test-and-nothing-else',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''

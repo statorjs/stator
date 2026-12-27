@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * A GET that reads claims carries no derived `Cache-Control`, whatever the
@@ -37,7 +38,7 @@ before(async () => {
     .map((c) => /stator_sid=([^;]+)/.exec(c)?.[1])
     .filter(Boolean)
     .at(-1)
-  memberCookie = `stator_sid=${sid}`
+  memberCookie = sidCookie(sid)
 })
 
 const get = (path: string, headers: Record<string, string> = {}) =>
@@ -46,7 +47,7 @@ const get = (path: string, headers: Record<string, string> = {}) =>
 /** The three visitors a claims read can meet. */
 const visitors = (): [string, Record<string, string>][] => [
   ['anonymous', {}],
-  ['cookied without claims', { Cookie: `stator_sid=${crypto.randomUUID()}` }],
+  ['cookied without claims', { Cookie: sidCookie(crypto.randomUUID()) }],
   ['signed in', { Cookie: memberCookie }],
 ]
 

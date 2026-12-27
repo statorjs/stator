@@ -37,14 +37,28 @@ after(async () => {
   mock.restoreAll()
 })
 
-const cookie = `stator_sid=${crypto.randomUUID()}`
-const page = async () => (await app.fetch(new Request('http://test/', { headers: { Cookie: cookie } }))).text()
+// The session cookie the first page answers with. The server signs it, and
+// takes back only a session id it signed.
+let cookie = ''
+const session = async () => {
+  if (!cookie) {
+    const first = await app.fetch(new Request('http://test/'))
+    cookie = first.headers.get('set-cookie')!.split(';')[0]!
+  }
+  return cookie
+}
+const page = async () =>
+  (await app.fetch(new Request('http://test/', { headers: { Cookie: await session() } }))).text()
 // `X-Stator-Route` names the page the event comes from.
-const send = (machine: string, event: object) =>
+const send = async (machine: string, event: object) =>
   app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /', Cookie: cookie },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Stator-Route': 'GET /',
+        Cookie: await session(),
+      },
       body: JSON.stringify({ machine, event }),
     }),
   )

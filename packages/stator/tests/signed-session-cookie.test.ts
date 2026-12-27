@@ -6,8 +6,8 @@ import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
 /**
- * With a secret configured the session cookie carries a signature, and the
- * server takes only an id it signed. A client cannot make up a session id.
+ * The session cookie carries a signature, and the server takes only an id it
+ * signed. A client cannot make up a session id.
  */
 
 const here = resolve(new URL('.', import.meta.url).pathname)
@@ -80,52 +80,52 @@ describe('a signed session cookie', () => {
   })
 })
 
-describe('a session from before the app had a secret', () => {
-  it('is kept, and its cookie is set again with a signature, when the store holds it', async () => {
+describe('a session id with no signature', () => {
+  it('is not taken, even when the store holds that session', async () => {
     for (const held of ['__claims', 'CounterMachine']) {
       const session = new InMemoryStore()
       await session.set(MADE_UP, held, { n: 1 }, { ttlSeconds: 60 })
       const app = await boot({ secret: SECRET, session })
-      assert.equal(await touch(app, MADE_UP), sign(MADE_UP, SECRET), held)
+      const issued = await touch(app, MADE_UP)
+      assert.ok(issued && !issued.startsWith(MADE_UP), held)
     }
-  })
-
-  it('is not kept when the store has never seen it', async () => {
-    const session = new InMemoryStore()
-    await session.set(
-      '0a0b0c0d-1e0f-4a9b-8c7d-6e5f4a3b2c1d',
-      '__claims',
-      { n: 1 },
-      { ttlSeconds: 60 },
-    )
-    const app = await boot({ secret: SECRET, session })
-    const issued = await touch(app, MADE_UP)
-    assert.ok(issued && !issued.startsWith(MADE_UP))
-  })
-
-  it('makes the response that adopts it private to that visitor', async () => {
-    const session = new InMemoryStore()
-    await session.set(MADE_UP, '__claims', { n: 1 }, { ttlSeconds: 60 })
-    const app = await boot({ secret: SECRET, session })
-    const res = await app.fetch(
-      new Request('http://localhost/board', {
-        headers: { Accept: 'text/html', Cookie: `stator_sid=${MADE_UP}` },
-      }),
-    )
-    assert.ok(res.headers.getSetCookie().some((c) => c.startsWith(`stator_sid=${MADE_UP}.`)))
-    assert.doesNotMatch(res.headers.get('cache-control') ?? '', /public/)
   })
 })
 
-describe('with no secret', () => {
-  it('takes a well-formed id as it always has', async () => {
+describe('an app with no secret configured', () => {
+  it('signs with a secret of its own outside production', async () => {
     const app = await boot()
-    assert.equal(await touch(app, MADE_UP), undefined)
-    assert.match((await touch(app)) ?? '', /^[0-9a-f-]{36}$/)
+    assert.match((await touch(app)) ?? '', /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/)
+    const issued = await touch(app, MADE_UP)
+    assert.ok(issued && !issued.startsWith(MADE_UP), 'a made-up id is still not taken')
   })
 
-  it('still reads the id out of a cookie that was signed earlier', async () => {
-    const app = await boot()
-    assert.equal(await touch(app, sign(MADE_UP, SECRET)), undefined)
+  it('does not start in production, and says what to set', async () => {
+    const before = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      await assert.rejects(
+        boot(),
+        /no secret is set, and this app is running in production.*STATOR_SECRET/s,
+      )
+    } finally {
+      if (before === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = before
+    }
+  })
+
+  it('starts in production when STATOR_SECRET is set', async () => {
+    const before = { env: process.env.NODE_ENV, secret: process.env.STATOR_SECRET }
+    process.env.NODE_ENV = 'production'
+    process.env.STATOR_SECRET = SECRET
+    try {
+      const app = await boot()
+      assert.match((await touch(app)) ?? '', /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/)
+    } finally {
+      if (before.env === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = before.env
+      if (before.secret === undefined) delete process.env.STATOR_SECRET
+      else process.env.STATOR_SECRET = before.secret
+    }
   })
 })
