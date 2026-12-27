@@ -1,15 +1,16 @@
 ---
+import type { Entry as Row } from '@statorjs/stator/collection'
 import type { Entry } from '../machines/book.ts'
 import { fmtWhen } from '../lib/format.ts'
 
-const { entry } = Stator.props<{ entry: Entry }>()
+const { entry } = Stator.props<{ entry: Row<Entry> }>()
 ---
 <li>
   <div>
-    <cite>{entry.name}</cite>
-    <time>{fmtWhen(entry.signedAt)}</time>
+    <cite>{read(entry, (e) => e.name)}</cite>
+    <time>{read(entry, (e) => fmtWhen(e.signedAt))}</time>
   </div>
-  <p>{entry.message}</p>
+  <p>{read(entry, (e) => e.message)}</p>
 </li>
 
 <style>

@@ -17,10 +17,10 @@ const badge = (kind: string) =>
       read(mentions, (m) => m.approvedFor(slug)),
       (mention) => (
         <li>
-          <span data-kind={mention.kind}>{badge(mention.kind)}</span>
-          <a href={mention.authorUrl ?? mention.source}>{mention.authorName}</a>
-          {mention.excerpt ? <q>{mention.excerpt}</q> : null}
-          <a data-source href={mention.source}>source</a>
+          <span data-kind={read(mention, (m) => m.kind)}>{read(mention, (m) => badge(m.kind))}</span>
+          <a href={read(mention, (m) => m.authorUrl ?? m.source)}>{read(mention, (m) => m.authorName)}</a>
+          {when(read(mention, (m) => m.excerpt), () => <q>{read(mention, (m) => m.excerpt)}</q>)}
+          <a data-source href={read(mention, (m) => m.source)}>source</a>
         </li>
       ),
       { key: (mention) => mention.id },

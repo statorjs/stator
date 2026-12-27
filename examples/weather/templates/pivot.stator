@@ -14,14 +14,14 @@ const { weather, settings } = Stator.props<{
   {each(
     read(weather, (w) => w.places),
     (p) => (
-      <button class="pivot-item" data-id={p.id}>
-        <span class="pivot-name">{p.name}</span>
-        <span class="pivot-temp num">{read([forecasts.entry(p.id), settings], (f, s) => panelVM(f, s).temp)}</span>
+      <button class="pivot-item" data-id={p.key}>
+        <span class="pivot-name">{read(p, (place) => place.name)}</span>
+        <span class="pivot-temp num">{read([forecasts.entry(p.key), settings], (f, s) => panelVM(f, s).temp)}</span>
         <span
           class="pivot-remove"
           role="button"
           aria-label="Remove location"
-          on:click={() => weather.send({ type: 'REMOVE_PLACE', id: p.id })}
+          on:click={() => weather.send({ type: 'REMOVE_PLACE', id: p.key })}
         ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" /></svg></span>
       </button>
     ),

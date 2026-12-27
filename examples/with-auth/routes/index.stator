@@ -58,7 +58,7 @@ const isMember = auth.isAuthenticated
       <ul>
         {each(
           read(board, (b) => b.visibleTo(isMember)),
-          (notice) => <NoticeCard notice={notice} board={board} auth={auth} />,
+          (notice) => <NoticeCard notice={notice} auth={auth} />,
           { key: (notice: Notice) => notice.id },
         )}
       </ul>

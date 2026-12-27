@@ -28,14 +28,14 @@ const { polls } = Stator.props<{ polls: InstanceOf<typeof PollsMachine> }>()
 
     <ul>
       {/* Keyed, so a new poll is one inserted row and a vote is one patched
-          number: the count is the row's only live field, read from the row. */}
+          number. */}
       {each(
         read(polls, (p) => p.summaries),
         (poll) => (
           <li>
-            <a href={`/p/${poll.id}`}>
-              <strong>{poll.question}</strong>
-              <small>{poll.options} options · {read(poll, (p) => p.votes)} votes</small>
+            <a href={`/p/${poll.key}`}>
+              <strong>{read(poll, (p) => p.question)}</strong>
+              <small>{read(poll, (p) => p.options)} options · {read(poll, (p) => p.votes)} votes</small>
             </a>
           </li>
         ),

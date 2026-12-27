@@ -316,7 +316,7 @@ describe('SSE: fan-out unit behavior', () => {
         () =>
           html`<ul>${each(
             read(proxy, (m) => (m as unknown as { rows: Row[] }).rows),
-            (r: Row) => html`<li>${r.label}</li>`,
+            (r) => html`<li>${read(r, (x) => x.label)}</li>`,
             { key: (r: Row) => r.id },
           )}</ul>`,
       )
@@ -338,7 +338,7 @@ describe('SSE: fan-out unit behavior', () => {
       assert.equal(resets.length, 1)
       assert.partialDeepStrictEqual(resets[0], {
         op: 'html',
-        value: '<li data-stator-key="2">row2</li>',
+        value: '<li data-stator-key="2"><span data-slot="s0:k2:s0">row2</span></li>',
       })
       // Wholesale, never positional: a positional op assumes a DOM row set the
       // page cannot vouch for.

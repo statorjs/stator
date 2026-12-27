@@ -29,6 +29,6 @@ each(
 // A list of the app's own objects is an ordinary list, with its own key.
 each(
   read(places, (c) => c.members.map((m) => ({ id: m.key, label: m.value.name }))),
-  (row) => html`<li>${row.label}</li>`,
+  (row) => html`<li>${read(row, (r) => r.label)}</li>`,
   { key: (row) => row.id },
 )

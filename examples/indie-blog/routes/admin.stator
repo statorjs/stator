@@ -54,20 +54,20 @@ const [owner, mentions, outbox] = Stator.machines([OwnerMachine, MentionsMachine
           (mention) => (
             <li>
               <div>
-                <strong>{mention.authorName}</strong>
-                <span>{mention.kind} · <a href={mention.source}>{mention.source}</a></span>
-                {mention.excerpt ? <q>{mention.excerpt}</q> : null}
+                <strong>{read(mention, (m) => m.authorName)}</strong>
+                <span>{read(mention, (m) => m.kind)} · <a href={read(mention, (m) => m.source)}>{read(mention, (m) => m.source)}</a></span>
+                {when(read(mention, (m) => m.excerpt), () => <q>{read(mention, (m) => m.excerpt)}</q>)}
               </div>
               <button
                 type="button"
-                on:click={() => owner.send({ type: 'APPROVE_MENTION', id: mention.id })}
+                on:click={() => owner.send({ type: 'APPROVE_MENTION', id: mention.key })}
               >
                 approve
               </button>
               <button
                 type="button"
                 data-reject
-                on:click={() => owner.send({ type: 'REJECT_MENTION', id: mention.id })}
+                on:click={() => owner.send({ type: 'REJECT_MENTION', id: mention.key })}
               >
                 reject
               </button>
@@ -83,16 +83,16 @@ const [owner, mentions, outbox] = Stator.machines([OwnerMachine, MentionsMachine
           read(outbox, (o) => o.entries),
           (entry) => (
             <li>
-              <span data-status={entry.status}>{entry.status}</span>
+              <span data-status={read(entry, (e) => e.status)}>{read(entry, (e) => e.status)}</span>
               <code>{entry.key}</code>
-              {entry.status === 'failed' ? (
+              {when(read(entry, (e) => e.status === 'failed'), () => (
                 <button
                   type="button"
                   on:click={() => owner.send({ type: 'RETRY_TARGET', key: entry.key })}
                 >
                   retry
                 </button>
-              ) : null}
+              ))}
             </li>
           ),
           { key: (entry) => entry.key },

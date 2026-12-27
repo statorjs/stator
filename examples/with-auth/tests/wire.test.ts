@@ -160,7 +160,7 @@ describe('the auth arc', () => {
       await app.fetch(new Request('http://test/', { headers: { Cookie: `stator_sid=${authed}` } }))
     ).text()
     assert.ok(html.includes('Mooring fees'))
-    assert.ok(html.includes('— Wendell'))
+    assert.match(html, /— <span data-slot="[^"]+">Wendell<\/span>/)
 
     // devtools forgery attempts, none committed. The page offers neither
     // POST_NOTICE nor LOGIN (both go through forms), so the wire refuses them.

@@ -1,0 +1,41 @@
+---
+import type { Entry } from '@statorjs/stator/collection'
+import type { InstanceOf } from '@statorjs/stator/template'
+import type InventoryMachine from '../machines/inventory.ts'
+import type { Row } from '../machines/inventory.ts'
+
+const { inventory, row } = Stator.props<{
+  inventory: InstanceOf<typeof InventoryMachine>
+  row: Entry<Row>
+}>()
+---
+<tr>
+  <td class="sku">{read(row, (r) => r.sku)}</td>
+  <td>{read(row, (r) => r.name)}</td>
+  <td class="num">{read(row, (r) => r.onHand)}</td>
+  <td>
+    <div role="group" aria-label="Set quantity">
+      <button on:click={() => inventory.send({ type: 'ADJUST', id: row.key, delta: -1 })}>−</button>
+      <span>{read(row, (r) => r.draft)}</span>
+      <button on:click={() => inventory.send({ type: 'ADJUST', id: row.key, delta: 1 })}>+</button>
+    </div>
+  </td>
+  <td>
+    <button on:click={() => inventory.send({ type: 'SAVE', id: row.key })}>Save</button>
+  </td>
+  {/*
+    The save phase is NOT a field of `row` — it lives in a separate
+    `ctx.saves` map (a flat machine can't put the per-record workflow in
+    the chart), so this must be a machine read keyed by id, not the clean
+    `read(row, …)` above. That asymmetry is the point the example makes.
+  */}
+  <td class="save-status">
+    {read(inventory, (i) => i.saveOf(row.key).phase)}
+    {when(read(inventory, (i) => i.saveOf(row.key).message), () => (
+      <span class="msg"> — {read(inventory, (i) => i.saveOf(row.key).message)}</span>
+    ))}
+  </td>
+  <td>
+    <button on:click={() => inventory.send({ type: 'REMOVE', id: row.key })}>Remove</button>
+  </td>
+</tr>

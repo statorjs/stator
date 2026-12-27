@@ -1,10 +1,10 @@
 import {
   type Collection,
   type CollectionView,
-  collectionOf,
   type Entry,
   isCollection,
   isEntry,
+  originOf,
   viewOf,
 } from '../collection/collection.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
@@ -13,6 +13,7 @@ import {
   allocSlotId,
   bindSource,
   type ErasedSelector,
+  type RowRef,
   requireCurrentRenderState,
   type SlotId,
   type SourceRef,
@@ -41,20 +42,35 @@ export function isReadResult(v: unknown): v is ReadResult {
 
 /** What a selector is given for one source of a read of several. */
 export type SourceValue<TSource> =
-  TSource extends Entry<infer T>
+  TSource extends ReadResult<infer T>
     ? T
-    : TSource extends Collection<infer V>
-      ? CollectionView<V>
-      : TSource
+    : TSource extends Entry<infer T>
+      ? T
+      : TSource extends Collection<infer V>
+        ? CollectionView<V>
+        : TSource
 
 export function read<TDef extends AnyMachineDef, TResult>(
   instance: InstanceOf<TDef>,
   selector: (instance: InstanceOf<TDef>) => TResult,
 ): ReadResult<TResult>
 /**
- * A record in a collection: `read(forecasts.entry(id), (f) => f?.temp)`. The
- * selector is given the value under the entry's key, and the read is run again
- * when that key changes and for no other change to the collection.
+ * A read of a read: `read(colorway, (c) => plateStyle(c))`, where `colorway`
+ * is a read a component was given as a prop. The selector is given the value
+ * of that read, and the result is live on whatever that read is live on. It is
+ * how a component computes from a value it was handed without knowing which
+ * machine, row or record the value comes from.
+ */
+export function read<T, TResult>(
+  source: ReadResult<T>,
+  selector: (value: T) => TResult,
+): ReadResult<TResult>
+/**
+ * One record: `read(forecasts.entry(id), (f) => f?.temp)` for a key of a
+ * collection, or `read(row, (r) => r.name)` for a row of a keyed list. The
+ * selector is given the record's value, and the read is run again when that
+ * record changes and for no other change to its collection or list. It is
+ * live wherever the entry has been passed, a component included.
  */
 export function read<T, TResult>(
   entry: Entry<T>,
@@ -109,9 +125,8 @@ export function read(
 ): ReadResult {
   const state = requireCurrentRenderState()
   if (Array.isArray(instance)) return readSeveral(state, instance, selector)
-  if (isEntry(instance)) {
-    return readSource(state, { collection: collectionOf(instance), key: instance.key }, selector)
-  }
+  if (isReadResult(instance)) return readOfRead(state, instance, selector)
+  if (isEntry(instance)) return readSource(state, refOfEntry(instance), selector)
   if (isCollection(instance)) {
     return readSource(state, { collection: instance }, (c: Collection<unknown>) =>
       selector(viewOf(c)),
@@ -123,7 +138,7 @@ export function read(
     // of an each() callback's row to itemBind, so any other value that gets
     // here was never a row the compiler could see.
     throw new Error(
-      'stator: read() was given a value that is not a machine, an entry or a collection. ' +
+      'stator: read() was given a value that is not a machine, an entry, a collection or a read. ' +
         'A row is read live only inside its own each(list, (row) => …) callback, and that ' +
         'does not carry into a component the row is passed to. `stator check` reports the line.',
     )
@@ -146,6 +161,42 @@ export function read(
   }
 }
 
+/** A read of another read's value. It is bound to what that read is bound to,
+ *  and each run takes that read's selector first. */
+function readOfRead(
+  state: ReturnType<typeof requireCurrentRenderState>,
+  inner: ReadResult,
+  // biome-ignore lint/suspicious/noExplicitAny: erased — the value type is the inner read's
+  selector: (value: any) => unknown,
+): ReadResult {
+  return {
+    [READ_RESULT]: true,
+    slotId: allocSlotId(state),
+    machineName: inner.machineName,
+    dependsOn: inner.dependsOn,
+    selector: (source: unknown) => selector(inner.selector(source)),
+    instance: inner.instance,
+    value: selector(inner.value),
+  }
+}
+
+/** What a read's selector is run on now: nothing for a read of several
+ *  sources, which resolves its own, and else its one source's current value. */
+function inputOf(state: ReturnType<typeof requireCurrentRenderState>, r: ReadResult): unknown {
+  if (r.dependsOn) return undefined
+  const source = state.sources.get(r.machineName)
+  if (source) return sourceValue(source)
+  return state.currentRuntime?.proxyFor(r.machineName) ?? r.instance
+}
+
+/** What an entry's reads are bound to: its key of its collection, or its row. */
+function refOfEntry(entry: Entry<unknown>): SourceRef {
+  const origin = originOf(entry)
+  return isCollection(origin)
+    ? { collection: origin, key: String(entry.key) }
+    : { row: origin as RowRef }
+}
+
 /** A read bound to a collection source. Shared by `read(entry, …)` and by
  *  `each(collection, …)`, which binds the collection as a whole. */
 export function readSource(
@@ -160,7 +211,7 @@ export function readSource(
     slotId: allocSlotId(state),
     machineName: id,
     selector: selector as ErasedSelector,
-    instance: ref.collection,
+    instance: 'row' in ref ? ref.row : ref.collection,
     value: selector(sourceValue(ref)),
   }
 }
@@ -180,8 +231,13 @@ function readSeveral(
   const ids: string[] = []
   const values: Array<() => unknown> = []
   sources.forEach((source, i) => {
+    if (isReadResult(source)) {
+      ids.push(...(source.dependsOn ?? [source.machineName]))
+      values.push(() => source.selector(inputOf(state, source)))
+      return
+    }
     if (isEntry(source)) {
-      const ref = { collection: collectionOf(source), key: source.key }
+      const ref = refOfEntry(source)
       ids.push(bindSource(state, ref))
       values.push(() => sourceValue(ref))
       return
@@ -195,7 +251,7 @@ function readSeveral(
       typeof source === 'object' && source !== null ? defForProxy(source as object) : undefined
     if (!def) {
       throw new Error(
-        `stator: read([…]) source ${i} is not a machine, a collection or a collection entry`,
+        `stator: read([…]) source ${i} is not a machine, a collection, an entry or a read`,
       )
     }
     ids.push(def.name)

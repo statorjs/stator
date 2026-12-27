@@ -98,8 +98,14 @@ const refused = query.refused ?? ''
               read(cart, (c) => c.display),
               (line) => (
                 <li>
-                  <span>{line.qty}× {line.name} — {line.colorwayLabel}, {line.size === 'one-size' ? 'one size' : `EU ${line.size}`}</span>
-                  <span class="mono">{formatPrice(line.lineTotal)}</span>
+                  <span>
+                    {read(
+                      line,
+                      (l) =>
+                        `${l.qty}× ${l.name} — ${l.colorwayLabel}, ${l.size === 'one-size' ? 'one size' : `EU ${l.size}`}`,
+                    )}
+                  </span>
+                  <span class="mono">{read(line, (l) => formatPrice(l.lineTotal))}</span>
                 </li>
               ),
               { key: (line) => line.sku },

@@ -69,18 +69,18 @@ const skuLabel = (sku: string): string => {
                 read(inventory, (i) => i.lowSkus.map((sku) => ({ sku }))),
                 (row) => (
                   <li class="admin-row">
-                    <span class="admin-row-name">{skuLabel(row.sku)}</span>
+                    <span class="admin-row-name">{skuLabel(row.key)}</span>
                     <span class="mono">
-                      {read(inventory, (i) => `${i.stock[row.sku] ?? 0} left`)}
+                      {read(inventory, (i) => `${i.stock[row.key] ?? 0} left`)}
                     </span>
                     <Button
                       variant="ghost"
                       class="admin-restock"
                       type="button"
-                      disabled={read(inventory, (i) => i.isPending(row.sku))}
-                      on:click={() => admin.send({ type: 'REQUEST_RESTOCK', sku: row.sku })}
+                      disabled={read(inventory, (i) => i.isPending(row.key))}
+                      on:click={() => admin.send({ type: 'REQUEST_RESTOCK', sku: row.key })}
                     >
-                      {read(inventory, (i) => (i.isPending(row.sku) ? 'On its way…' : 'Order restock'))}
+                      {read(inventory, (i) => (i.isPending(row.key) ? 'On its way…' : 'Order restock'))}
                     </Button>
                   </li>
                 ),
@@ -101,9 +101,9 @@ const skuLabel = (sku: string): string => {
                 read(orders, (o) => o.recent),
                 (order) => (
                   <li class="admin-row">
-                    <span class="mono">{order.receiptId}</span>
-                    <span class="admin-row-name">{order.summary}</span>
-                    <span class="mono">{formatPrice(order.amountCents)}</span>
+                    <span class="mono">{order.key}</span>
+                    <span class="admin-row-name">{read(order, (o) => o.summary)}</span>
+                    <span class="mono">{read(order, (o) => formatPrice(o.amountCents))}</span>
                   </li>
                 ),
                 { key: (order) => order.receiptId },

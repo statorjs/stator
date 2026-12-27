@@ -40,30 +40,25 @@ const [desk, roster] = Stator.machines([DeskMachine, RosterMachine])
   <section aria-label="Roster">
     <h2>on the roster · {read(roster, (r) => r.count)}</h2>
     <ol>
-      {/* Every field an edit can change is an item read, so an UPDATE patches
-          the row in place on every open desk. Item reads only work inline in
-          the each(), which is why the row is not its own component. */}
+      {/* Every field is read from the row, so an UPDATE patches the row in
+          place on every open desk. */}
       {each(
         read(roster, (r) => r.attendees),
         (attendee) => (
           <li>
             <div>
-              <strong><a href={`/edit/${attendee.id}`}>{read(attendee, (a) => a.name)}</a></strong>
-              <span>{read(attendee, (a) => a.email)} · <code>{attendee.id}</code></span>
+              <strong><a href={`/edit/${attendee.key}`}>{read(attendee, (a) => a.name)}</a></strong>
+              <span>{read(attendee, (a) => a.email)} · <code>{attendee.key}</code></span>
             </div>
             <small data-ticket={read(attendee, (a) => a.ticket)}>{read(attendee, (a) => a.ticket)}</small>
-            {/* An island's live attr takes a machine read; an item read can't
-                cross into the island. */}
-            <RowSeats
-              rid={attendee.id}
-              seats={read(roster, (r) => r.attendees.find((a) => a.id === attendee.id)?.seats ?? 0)}
-            />
-            <a data-edit href={`/edit/${attendee.id}`} aria-label={read(attendee, (a) => `Edit ${a.name}`)}>✎</a>
+            {/* The island takes the row's seat count as a live attribute. */}
+            <RowSeats rid={attendee.key} seats={read(attendee, (a) => a.seats)} />
+            <a data-edit href={`/edit/${attendee.key}`} aria-label={read(attendee, (a) => `Edit ${a.name}`)}>✎</a>
             <button
               type="button"
               data-remove
               aria-label={read(attendee, (a) => `Remove ${a.name}`)}
-              on:click={() => desk.send({ type: 'REMOVE', id: attendee.id })}
+              on:click={() => desk.send({ type: 'REMOVE', id: attendee.key })}
             >
               ×
             </button>

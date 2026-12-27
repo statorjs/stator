@@ -1,6 +1,7 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import InventoryMachine from '../machines/inventory.ts'
+import StockRow from './stock-row.stator'
 
 const { inventory } = Stator.props<{ inventory: InstanceOf<typeof InventoryMachine> }>()
 ---
@@ -20,39 +21,7 @@ const { inventory } = Stator.props<{ inventory: InstanceOf<typeof InventoryMachi
     {each(
       read(inventory, (i) => i.rows),
       (row) => (
-        <tr>
-          <td class="sku">{row.sku}</td>
-          <td>{row.name}</td>
-          {/* live cell — an item read, updates in place when SAVE_OK commits.
-              This is why the whole table (each + rows) is ONE component: an item
-              read only works inline in its each, not across a component boundary. */}
-          <td class="num">{read(row, (r) => r.onHand)}</td>
-          <td>
-            <div role="group" aria-label="Set quantity">
-              <button on:click={() => inventory.send({ type: 'ADJUST', id: row.id, delta: -1 })}>−</button>
-              <span>{read(row, (r) => r.draft)}</span>
-              <button on:click={() => inventory.send({ type: 'ADJUST', id: row.id, delta: 1 })}>+</button>
-            </div>
-          </td>
-          <td>
-            <button on:click={() => inventory.send({ type: 'SAVE', id: row.id })}>Save</button>
-          </td>
-          {/*
-            The save phase is NOT a field of `row` — it lives in a separate
-            `ctx.saves` map (a flat machine can't put the per-record workflow in
-            the chart), so this must be a machine read keyed by id, not the clean
-            `read(row, …)` above. That asymmetry is the point the example makes.
-          */}
-          <td class="save-status">
-            {read(inventory, (i) => i.saveOf(row.id).phase)}
-            {when(read(inventory, (i) => i.saveOf(row.id).message), () => (
-              <span class="msg"> — {read(inventory, (i) => i.saveOf(row.id).message)}</span>
-            ))}
-          </td>
-          <td>
-            <button on:click={() => inventory.send({ type: 'REMOVE', id: row.id })}>Remove</button>
-          </td>
-        </tr>
+        <StockRow inventory={inventory} row={row} />
       ),
       { key: (row) => row.id },
     )}

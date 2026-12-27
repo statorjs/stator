@@ -1,5 +1,7 @@
 import { renderBranchBody } from '../template/conditional.ts'
 import { coerceKeys, renderKeyedItem, renderListBody } from '../template/each.ts'
+import { escapeText } from '../template/parser.ts'
+import { isHtmlFragment } from '../template/types.ts'
 import { attrValue, sanitizeAttr, textValue } from '../wire/attr-value.ts'
 import type { Patch } from '../wire/index.ts'
 import {
@@ -83,18 +85,32 @@ export function recompute(
 }
 
 function recomputeInner(state: RenderState, machineName: string, runtime: SessionRuntime): Patch[] {
-  // A collection source is read from the collection. A key that is not there
-  // reads as `undefined`, which is a value and not a missing machine.
-  const source = state.sources.get(machineName)
-  const proxy = source ? sourceValue(source) : runtime.proxyFor(machineName)
-  if (!source && !proxy) return []
-
   const pending: PendingPatch[] = []
   // Keyed-list scopes torn down this pass (removed rows) — any patch already
   // emitted for a slot inside one targets DOM the remove op deletes.
   const removedScopes: string[] = []
-  const slotIds = state.byMachine.get(machineName)
-  if (!slotIds) return []
+  collect(state, machineName, runtime, pending, removedScopes)
+  return subsumeScopes(pending, removedScopes)
+}
+
+/** Run every binding indexed under `name` again, adding a patch for each
+ *  whose value changed. A keyed list of rows calls this for each row whose
+ *  item changed, so one pass covers the list and the rows under it. */
+function collect(
+  state: RenderState,
+  name: string,
+  runtime: SessionRuntime,
+  pending: PendingPatch[],
+  removedScopes: string[],
+): void {
+  // A collection source is read from the collection, and a row from its
+  // list. A key that is not there reads as `undefined`, which is a value and
+  // not a missing machine.
+  const source = state.sources.get(name)
+  const proxy = source ? sourceValue(source) : runtime.proxyFor(name)
+  if (!source && !proxy) return
+  const slotIds = state.byMachine.get(name)
+  if (!slotIds) return
 
   for (const slotId of [...slotIds]) {
     const binding = state.bindings.get(slotId)
@@ -102,7 +118,23 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
 
     const newValue = binding.selector(proxy)
 
-    if (binding.kind === 'text') {
+    if (binding.kind === 'text' && binding.markup) {
+      // A value that is not markup is shown as text, escaped like any other.
+      const markup = isHtmlFragment(newValue) ? newValue.html : escapeText(textValue(newValue))
+      if (markup !== binding.lastValue) {
+        pending.push({
+          patch: { target: { kind: 'slot', id: slotId }, op: 'html', value: markup },
+          sourceSlot: slotId,
+        })
+        binding.lastValue = markup
+      }
+    } else if (binding.kind === 'text') {
+      if (isHtmlFragment(newValue)) {
+        throw new Error(
+          'stator: a read() gave text at first and markup on a later change. A read that ' +
+            "can give markup gives it every time, so return raw('') where there is none.",
+        )
+      }
       if (!valuesEqual(newValue, binding.lastValue)) {
         pending.push({
           patch: {
@@ -170,6 +202,8 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
       const newKeys = coerceKeys(newArray, binding.keyFn, slotId)
       const oldKeys = binding.lastKeys
       const rowsByKey = binding.rowsByKey
+      const rowRefs = binding.rowRefs
+      const oldArray = binding.lastValue as readonly unknown[]
       if (!stringArraysEqual(newKeys, oldKeys)) {
         const target = { kind: 'slot', id: slotId } as const
         const newKeySet = new Set(newKeys)
@@ -186,6 +220,7 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
           removedScopes.push(`${scope}:`)
           unregisterBindingsForScope(state, scope)
           rowsByKey.delete(key)
+          rowRefs?.delete(key)
           work.splice(i, 1)
         }
         // Settle each position left-to-right: an existing key moves up, a new
@@ -231,8 +266,23 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
         const key = newKeys[i]!
         if (!oldKeySet.has(key)) continue
         const row = rowsByKey.get(key)
-        if (!row?.length) continue
-        diffItemBindings(pending, row, newArray[i], i)
+        if (row?.length) diffItemBindings(pending, row, newArray[i], i)
+      }
+      // A row that stayed and whose item changed has its own reads run again,
+      // and no other row's are.
+      if (rowRefs) {
+        const oldIndex = new Map<string, number>()
+        for (let i = 0; i < oldKeys.length; i++) oldIndex.set(oldKeys[i]!, i)
+        for (let i = 0; i < newKeys.length; i++) {
+          const ref = rowRefs.get(newKeys[i]!)
+          const was = oldIndex.get(newKeys[i]!)
+          if (!ref || was === undefined) continue
+          const item = newArray[i]
+          ref.item = item
+          if (!contentEqual(item, oldArray[was])) {
+            collect(state, ref.id, runtime, pending, removedScopes)
+          }
+        }
       }
       binding.lastValue = newArray
     } else if (binding.kind === 'branch') {
@@ -253,8 +303,6 @@ function recomputeInner(state: RenderState, machineName: string, runtime: Sessio
       }
     }
   }
-
-  return subsumeScopes(pending, removedScopes)
 }
 
 /** Positional string-array equality — the keyed diff's "did anything change". */

@@ -1,21 +1,33 @@
 ---
+import type { Entry } from '@statorjs/stator/collection'
 import { formatPrice, type Product } from '../lib/catalog-data.ts'
 import { COLORWAYS } from '../lib/colorways.ts'
 import Plate from './plate.stator'
 
-const { product } = Stator.props<{ product: Product }>()
+const { product } = Stator.props<{ product: Entry<Product> }>()
 ---
-<a href={`/p/${product.slug}`}>
-  <Plate silhouette={product.silhouette} colorway={product.colorways[0]!} />
+<a href={`/p/${product.key}`}>
+  <Plate
+    silhouette={read(product, (p) => p.silhouette)}
+    colorway={read(product, (p) => p.colorways[0]!)}
+  />
   <div class="row">
-    <h3 class="name">{product.name}</h3>
-    <span class="price">{formatPrice(product.price)}</span>
+    <h3 class="name">{read(product, (p) => p.name)}</h3>
+    <span class="price">{read(product, (p) => formatPrice(p.price))}</span>
   </div>
-  <p class="blurb">{product.blurb}</p>
+  <p class="blurb">{read(product, (p) => p.blurb)}</p>
   <div class="dots">
-    {each(product.colorways, (c) => (
-      <span class="dot" style={`background:${COLORWAYS[c].swatch}`} title={COLORWAYS[c].label}></span>
-    ))}
+    {each(
+      read(product, (p) => p.colorways),
+      (c) => (
+        <span
+          class="dot"
+          style={read(c, (k) => `background:${COLORWAYS[k].swatch}`)}
+          title={read(c, (k) => COLORWAYS[k].label)}
+        ></span>
+      ),
+      { key: (c) => c },
+    )}
   </div>
 </a>
 

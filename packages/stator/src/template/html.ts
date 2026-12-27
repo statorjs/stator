@@ -153,6 +153,21 @@ function handleRead(
   r: ReadResult,
   pos: ValuePosition,
 ): void {
+  if (pos.kind === 'text' && isHtmlFragment(r.value)) {
+    // Markup has no element of its own to live in. Comment markers bound the
+    // region, as for a `when` arm, and a change replaces what is between them.
+    registerBinding(state, {
+      slotId: r.slotId,
+      machineName: r.machineName,
+      dependsOn: r.dependsOn,
+      selector: r.selector,
+      lastValue: r.value.html,
+      kind: 'text',
+      markup: true,
+    })
+    builder.pushRaw(`<!--s:${r.slotId}-->${r.value.html}<!--/s:${r.slotId}-->`)
+    return
+  }
   if (pos.kind === 'text') {
     registerBinding(state, {
       slotId: r.slotId,

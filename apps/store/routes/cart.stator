@@ -18,30 +18,33 @@ const [cart] = Stator.machines([CartMachine])
       <p class="empty">Nothing aboard yet. <a class="link" href="/c/all">Browse the chandlery.</a></p>
     ))}
 
-    {/* Item reads — read(line, …) — bind a row's live cells to ITS array
-        entry, no re-lookup through the machine. An item read only works
-        inline in its each, which is why the row lives here and not in a
-        child component. */}
+    {/* A row is an entry. Its fields are read with read(line, …), and a
+        change to one line runs that line's reads and no other's. */}
     <ul>
       {each(
         read(cart, (c) => c.display),
         (line) => (
           <li>
-            <a href={`/p/${line.slug}`}>
-              <Plate silhouette={line.silhouette} colorway={line.colorway} />
+            <a href={read(line, (l) => `/p/${l.slug}`)}>
+              <Plate
+                silhouette={read(line, (l) => l.silhouette)}
+                colorway={read(line, (l) => l.colorway)}
+              />
             </a>
             <div class="info">
-              <p class="name">{line.name}</p>
-              <p class="variant">{line.colorwayLabel} · {line.size === 'one-size' ? 'One size' : `EU ${line.size}`}</p>
-              <button type="button" on:click={() => cart.send({ type: 'REMOVE', sku: line.sku })}>Remove</button>
+              <p class="name">{read(line, (l) => l.name)}</p>
+              <p class="variant">
+                {read(line, (l) => `${l.colorwayLabel} · ${l.size === 'one-size' ? 'One size' : `EU ${l.size}`}`)}
+              </p>
+              <button type="button" on:click={() => cart.send({ type: 'REMOVE', sku: line.key })}>Remove</button>
             </div>
             <div class="qty">
-              <button type="button" on:click={() => cart.send({ type: 'DECREMENT', sku: line.sku })}>−</button>
+              <button type="button" on:click={() => cart.send({ type: 'DECREMENT', sku: line.key })}>−</button>
               <span>{read(line, (l) => l.qty)}</span>
               <button
                 type="button"
-                disabled={read(cart, (c) => c.atCeiling(line.sku))}
-                on:click={() => cart.send({ type: 'INCREMENT', sku: line.sku })}
+                disabled={read(cart, (c) => c.atCeiling(line.key))}
+                on:click={() => cart.send({ type: 'INCREMENT', sku: line.key })}
               >+</button>
             </div>
             <p class="total">{read(line, (l) => formatPrice(l.lineTotal))}</p>

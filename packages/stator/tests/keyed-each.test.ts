@@ -62,7 +62,7 @@ function renderKeyedList(
     () =>
       html`<ul>${each(
         read(list, (l) => l.rows),
-        (r) => html`<li>${r.label}</li>`,
+        (r) => html`<li>label-${r.key}</li>`,
         { key: (r) => r.id },
       )}</ul>`,
   )
@@ -88,7 +88,7 @@ describe('keyed each: render', () => {
           html`<ul>${each(
             read(list, (l) => l.rows),
             (r) =>
-              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.id)?.label ?? '')}</li>`,
+              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.key)?.label ?? '')}</li>`,
             { key: (r) => r.id },
           )}</ul>`,
       )
@@ -288,7 +288,7 @@ describe('keyed each: diff ops', () => {
           html`<ul>${each(
             read(list, (l) => l.rows),
             (r) =>
-              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.id)?.label ?? '')}</li>`,
+              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.key)?.label ?? '')}</li>`,
             { key: (r) => r.id },
           )}</ul>`,
       )
@@ -313,7 +313,7 @@ describe('keyed each: diff ops', () => {
           html`<ul>${each(
             read(list, (l) => l.rows),
             (r) =>
-              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.id)?.label ?? '')}</li>`,
+              html`<li>${read(list, (l) => l.rows.find((x) => x.id === r.key)?.label ?? '')}</li>`,
             { key: (r) => r.id },
           )}</ul>`,
       )

@@ -25,7 +25,7 @@ import { commitStock, loadStock, removeStock, type StockRecord } from '../lib/in
  *     composition direction (a per-record workflow as its own machine).
  */
 
-type Row = {
+export type Row = {
   id: string
   sku: string
   name: string
