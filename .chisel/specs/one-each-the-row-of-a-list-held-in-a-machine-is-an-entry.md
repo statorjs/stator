@@ -100,6 +100,14 @@ A component that is handed a value from a row is handed a read of it, since a ro
 - It drives a `when`, a `match` and an `each` like any other read.
 - The component does not know where the value comes from, and does not need to.
 
+### A read that gives markup
+
+Rendered content is state like any other, so it goes through `read` too: `{read(post, (p) => raw(renderContent(p.content)))}`.
+
+- A read in text position whose selector returns `raw(…)` or a fragment renders that markup with no element around it. Comment markers bound it, as for a `when` arm, and a change replaces what is between them.
+- Which of the two a read is, text or markup, is settled by what it returns at the first render. A markup read that later returns something else shows it as escaped text. A text read that later returns markup throws, and the message says to return `raw('')` where there is none.
+- The markup is inert. A `read` inside it is not bound.
+
 A component used by a live list and by a list rendered from a machine in frontmatter is the same case from the other side. The second list is a static render of machine state, so it becomes a keyed live list and the component takes an entry from both.
 
 ### A shorthand for one field
@@ -123,6 +131,7 @@ With every field a read, the commonest line in a row is `read(row, (r) => r.sku)
 - **On a component it sets a prop.** `<Plate read:colorway={line.colorway} />` is `colorway={read(line, (line) => line.colorway)}`, checked against the component's declared props. Every `read:x` on a component is the prop `x`, `text` included.
 - **A bare name is a source when it is a prop or a callback's parameter.** `read:style={plateStyle(colorway)}` in a component whose prop is `colorway` is `read(colorway, (colorway) => plateStyle(colorway))`. A frontmatter constant is still not one.
 - The checker sees the expanded call, so a wrong field is the same error at the same place.
+- **`read:html={expr}` is the same for markup.** It expands to the child `read(source, (source) => raw(expr))`, so `<div class="e-content" read:html={renderContent(post.content)}></div>` is the element's whole content, as markup. The expression gives a string, and the directive is what says it is trusted, as `raw` does in the long form.
 - **It is an attribute, so it belongs to an element.** `read:text` is the element's whole content. A value inside a sentence needs an element of its own, or the long form in text position: `<p>Total: <b read:text={cart.total}></b></p>` or `<p>Total: {read(cart, (c) => c.total)}</p>`.
 - The prefix is `read:` because it expands to `read` and goes one way. `bind:` reads as two-way, and stays the compile error it has been since 2.0.
 
@@ -178,12 +187,6 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 - Lists in a client island.
 - Families.
 
-## Parked
-
-| What | Trigger |
-| --- | --- |
-| `read:html`, a read whose value is markup | enough cases where a `match` on the read does not serve |
-
 ## Alternatives Considered
 
 - **A non-breaking form first**: a row that is both the item and a handle, typed `T & Entry<T>`, with a warning on a direct field. This was the plan and the first draft of this spec, and the spike builds it. Dropped. It needs a proxy over the item, cannot wrap a string or a class instance, collides with an item that has a `key` field, and keeps the stale field writable for another major.
@@ -197,12 +200,11 @@ One fix does not wait for 4.0. The compiler refuses `read(entry, …)` inside an
 
 ## Open Questions
 
-Closed with the author on 2026-12-26: a live list's callback is given the row alone, a plain array takes no options, a row's key is a string, a row's value cannot be taken once, and a read takes a read.
+Closed with the author on 2026-12-26: a live list's callback is given the row alone, a plain array takes no options, a row's key is a string, a row's value cannot be taken once, a read takes a read, and a read gives markup in the long form and as `read:html`.
 
 Still open:
 
 - **A machine's field read in frontmatter and rendered plainly.** `{cart.total}` and `const all = catalog.all` type-check and render once. A frontmatter read is right for control flow, so it cannot be a type error. A `stator check` warning for a machine's value that reaches markup outside a `read` would close it, and needs a spike.
-- **A read whose value is markup.** `read(s, (s) => raw(svg(s)))` in text position renders `[object Object]`. It should be an error at render until `read:html` exists. The store's plate uses `match` on the read with an arm for each drawing.
 - **A constant handed to a component that takes a read.** `<Plate silhouette="boot" />` has no form. Left until a real case turns up.
 
 ## Implementation Notes

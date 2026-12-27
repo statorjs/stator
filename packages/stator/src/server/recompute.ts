@@ -1,5 +1,7 @@
 import { renderBranchBody } from '../template/conditional.ts'
 import { coerceKeys, renderKeyedItem, renderListBody } from '../template/each.ts'
+import { escapeText } from '../template/parser.ts'
+import { isHtmlFragment } from '../template/types.ts'
 import { attrValue, sanitizeAttr, textValue } from '../wire/attr-value.ts'
 import type { Patch } from '../wire/index.ts'
 import {
@@ -116,7 +118,23 @@ function collect(
 
     const newValue = binding.selector(proxy)
 
-    if (binding.kind === 'text') {
+    if (binding.kind === 'text' && binding.markup) {
+      // A value that is not markup is shown as text, escaped like any other.
+      const markup = isHtmlFragment(newValue) ? newValue.html : escapeText(textValue(newValue))
+      if (markup !== binding.lastValue) {
+        pending.push({
+          patch: { target: { kind: 'slot', id: slotId }, op: 'html', value: markup },
+          sourceSlot: slotId,
+        })
+        binding.lastValue = markup
+      }
+    } else if (binding.kind === 'text') {
+      if (isHtmlFragment(newValue)) {
+        throw new Error(
+          'stator: a read() gave text at first and markup on a later change. A read that ' +
+            "can give markup gives it every time, so return raw('') where there is none.",
+        )
+      }
       if (!valuesEqual(newValue, binding.lastValue)) {
         pending.push({
           patch: {

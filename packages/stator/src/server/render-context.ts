@@ -33,6 +33,10 @@ interface BindingBase {
 
 export interface TextBinding extends BindingBase {
   kind: 'text'
+  /** The read gives markup (`raw(…)` or a fragment), so its place in the page
+   *  is a region whose content is replaced, and `lastValue` is that markup's
+   *  text. Settled at the first render by what the selector returned. */
+  markup?: true
 }
 
 export interface AttrBinding extends BindingBase {

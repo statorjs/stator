@@ -1,17 +1,14 @@
 ---
 import type { ColorwayKey, Product } from '../lib/catalog-data.ts'
 import { plateStyle } from '../lib/colorways.ts'
-import { plateSvg, SILHOUETTES } from '../lib/plates.ts'
+import { plateSvg } from '../lib/plates.ts'
 import { type ReadResult, raw } from '@statorjs/stator/template'
 
 const { silhouette, colorway } = Stator.props<{
   silhouette: ReadResult<Product['silhouette']>
   colorway: ReadResult<ColorwayKey>
 }>()
-
-// One arm per silhouette, so the drawing is swapped as markup when the read changes.
-const svgs = Object.fromEntries(SILHOUETTES.map((s) => [s, () => raw(plateSvg(s))]))
 ---
 <div class="plate" style={read(colorway, (c) => plateStyle(c))} data-plate>
-  {match(silhouette, svgs)}
+  {read(silhouette, (s) => raw(plateSvg(s)))}
 </div>
