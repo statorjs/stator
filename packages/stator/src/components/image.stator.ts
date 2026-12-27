@@ -1,4 +1,4 @@
-/* @stator contract=1 compiler=3.7.0 */
+/* @stator contract=2 compiler=3.7.0 */
 import {
   classList,
   defer,
@@ -7,9 +7,11 @@ import {
   itemBind,
   match,
   on,
+  ownContent,
   read,
   spreadAttrs,
   styleList,
+  trustedMarkup,
   when,
 } from '@statorjs/stator/template'
 import { getImage, type ImageProps } from './images.ts'
