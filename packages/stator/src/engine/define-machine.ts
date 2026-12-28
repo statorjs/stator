@@ -1,4 +1,4 @@
-import { isUnlisted, readEvents } from './events.ts'
+import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
 import type {
   AnyMachineDef,
   Capabilities,
@@ -20,6 +20,12 @@ import type {
   SubscribeEntry,
 } from './types.ts'
 
+/** The event union where it is used and must not be inferred: the handlers,
+ *  timers and effects of a chart are typed by what `events` declared and add
+ *  nothing to it. (`NoInfer` cannot do this here: a union inside it does not
+ *  distribute, so a handler's event would narrow to `never`.) */
+type Declared<E> = E & {}
+
 export interface DefineMachineConfig<
   C extends object,
   E extends EventObject,
@@ -39,23 +45,12 @@ export interface DefineMachineConfig<
   /** Emits of other machines, and changes to keyed collections, delivered to
    *  this machine as events. */
   subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
-  /** The machine's events. Pass `events({ ... })`, a map of payload schemas
-   *  keyed by event type: the event union is inferred from it, and a host
-   *  validates with it where an event comes in from outside. `{} as MyEvents`
-   *  still types the machine and declares no schemas. Actions/guards narrow
-   *  per transition either way. */
+  /** The machine's events: `events({ ... })`, a map of payload schemas keyed
+   *  by event type. It is the only way a machine is given events. Guards,
+   *  actions and effects are typed from the map, a handler for an event the
+   *  map does not declare is an error, and a host validates with it where an
+   *  event comes in from outside. A machine with no `events` handles none. */
   events?: E
-  /** Event types no client may dispatch to `/__events`: effect completions
-   *  (`CHARGE_APPROVED`), timer/`after:` events, cross-machine internals. A
-   *  client POST of one is refused with 403. Typed against the event union,
-   *  so a name that isn't a real event is a compile error.
-   *
-   *  @deprecated Mark the event in the `events()` map instead:
-   *  `CHARGE_APPROVED: serverOnly<{ receiptId: string }>()`, or
-   *  `serverOnly(schema)` when server code builds it from outside data. The
-   *  list keeps working through 3.x, for a machine that still declares its
-   *  events as a type, and is removed in a later major. */
-  serverOnly?: readonly E['type'][]
   /** Typed refusal vocabulary. Pass `{} as 'invalid' | 'duplicate'` — a
    *  phantom carrier like `events`, read only for its type. `refuse`'s code in
    *  this machine's guards is then checked against it, and so is
@@ -83,14 +78,14 @@ export interface DefineMachineConfig<
    *  Without that, `to:` string literals become competing inference
    *  candidates, and whenever they don't happen to cover every state the
    *  union silently collapses to the covered subset. */
-  states: Record<S, StateNode<C, E, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>>
+  states: Record<S, StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>>
   /** Machine-level transitions: handlers that apply in ANY state, consulted only
    *  when the current state does not declare the event (a state-scoped handler
    *  always wins). The home for a completion event whose handling must not depend
    *  on an unrelated machine-wide state — e.g. a per-record save completing while
    *  the machine is busy reloading the collection. Without this, such a
    *  completion is dropped wherever the current state has no handler for it. */
-  on?: OnMap<C, E, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
+  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
   selectors?: Sel
   /** APP machines only: persist this machine's snapshot through the AppStore
    *  so its state survives restarts. Opt-in — caches and other
@@ -171,9 +166,9 @@ function requireDeclared(
     states: Record<string, { on?: object; after?: Array<{ send: { type: string } }> }>
     on?: object
     subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
-    serverOnly?: readonly string[]
   },
   declared: Record<string, unknown>,
+  hasMap: boolean,
 ): void {
   const named = new Set<string>(Object.keys(config.on ?? {}))
   for (const state of Object.values(config.states)) {
@@ -185,13 +180,17 @@ function requireDeclared(
     if (typeof s.dispatch === 'function') continue
     named.add(typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type)
   }
-  for (const type of config.serverOnly ?? []) named.add(type)
   const missing = [...named].filter((type) => !Object.hasOwn(declared, type)).sort()
   if (missing.length > 0) {
+    const names = missing.map((t) => `"${t}"`).join(', ')
     throw new Error(
-      `stator: machine "${config.name}" names ${missing.map((t) => `"${t}"`).join(', ')} ` +
-        `but its events() map does not declare ${missing.length === 1 ? 'it' : 'them'}. ` +
-        'Add each to the map (null for an event with no payload).',
+      hasMap
+        ? `stator: machine "${config.name}" names ${names} but its events() map does not ` +
+            `declare ${missing.length === 1 ? 'it' : 'them'}. Add each to the map (null for an ` +
+            'event with no payload).'
+        : `stator: machine "${config.name}" names ${names} and declares no events. Give it ` +
+            'events: events({ … }), with a schema for each event, null for one with no ' +
+            'payload, or serverOnly<T>() for one only server code raises.',
     )
   }
 }
@@ -237,7 +236,7 @@ function collectionSubscribes(
 
 export function defineMachine<
   C extends object,
-  E extends EventObject = EventObject,
+  E extends EventObject = never,
   S extends string = string,
   Name extends string = string,
   const TReads extends readonly Peer[] = readonly [],
@@ -245,7 +244,7 @@ export function defineMachine<
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc>,
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc> & DeclaredOnly<E>,
 ): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
   const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
@@ -274,12 +273,31 @@ export function defineMachine<
         `seed starts a SESSION machine from its claims, which an app machine does not have.`,
     )
   }
-  const events = readEvents(config.events, config.serverOnly ?? [])
-  if (events && !isUnlisted(events)) requireDeclared(config, events)
-  const marked = Object.entries(events ?? {}).flatMap(([type, e]) =>
+  const given = (config as { events?: unknown }).events
+  const read = readEvents(given)
+  if (given !== undefined && read === undefined) {
+    throw new Error(
+      `stator: machine "${config.name}" was given events that events() did not make. A ` +
+        "machine's events are declared with events({ … }) from '@statorjs/stator/machine': " +
+        'a type alone (`{} as Events`) gives the server nothing to check a payload against.',
+    )
+  }
+  const events = read ?? noEvents()
+  if (!isUnlisted(events)) requireDeclared(config, events, read !== undefined)
+  const serverOnly = Object.entries(events).flatMap(([type, e]) =>
     e.trust === 'server' ? [type] : [],
   )
-  const serverOnly = [...new Set([...(config.serverOnly ?? []), ...marked])]
+  // The list a 3.x machine named its server-only events in. A def spread back
+  // in carries the one it was given, which says nothing new.
+  const listed = (config as { serverOnly?: readonly string[] }).serverOnly ?? []
+  const unmarked = listed.filter((type) => !serverOnly.includes(type))
+  if (unmarked.length > 0) {
+    throw new Error(
+      `stator: machine "${config.name}" lists ${unmarked.map((t) => `"${t}"`).join(', ')} in ` +
+        'serverOnly, which was removed in 4.0. Mark the event in its events() map instead: ' +
+        'serverOnly<{ … }>(), or serverOnly(schema) to keep a schema.',
+    )
+  }
   const def = {
     __isStatorMachine: true as const,
     name: config.name,
@@ -290,7 +308,7 @@ export function defineMachine<
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
     collectionSubscribes: collectionSubscribes(config.name, config.subscribes ?? []),
     serverOnly,
-    ...(events ? { events } : {}),
+    events,
     ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
     emits: normalizeEmits<C, E>(config.emits),
     selectors: (config.selectors ?? {}) as Sel,

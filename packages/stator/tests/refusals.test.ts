@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, type RefusalIssue } from '../src/engine/index.ts'
+import { createActor, defineMachine, events, type RefusalIssue } from '../src/engine/index.ts'
+import { payload } from './helpers/payload.ts'
 
 // Refused-dispatch reasons, engine half: a guard calls `helpers.refuse(code, …)`,
 // which returns false; `send()` returns `{ committed, refusal? }`. A reason is
 // transient data on the result, never machine state.
-
-type Events =
-  | { type: 'REGISTER'; email: string; seats: number }
-  | { type: 'NOOP' }
-  | { type: 'ELSEWHERE' }
 
 const roster = ['ada@example.com']
 const capacity = 4
@@ -17,7 +13,11 @@ const capacity = 4
 const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({
+    REGISTER: payload<{ email: string; seats: number }>(),
+    NOOP: null,
+    ELSEWHERE: null,
+  }),
   context: { taken: 0 },
   initial: 'open',
   states: {
@@ -103,11 +103,10 @@ describe('engine: refusal reasons', () => {
   })
 
   it('the first refusal recorded wins: across candidates and within one guard', () => {
-    type E = { type: 'GO' }
     const M = defineMachine({
       name: 'FirstWins',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: null }),
       context: {},
       initial: 'a',
       states: {
@@ -135,11 +134,10 @@ describe('engine: refusal reasons', () => {
   })
 
   it('a later candidate that passes drops the earlier refusal', () => {
-    type E = { type: 'GO' }
     const M = defineMachine({
       name: 'LaterPasses',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: null }),
       context: { took: '' },
       initial: 'a',
       states: {
@@ -168,11 +166,10 @@ describe('engine: refusal reasons', () => {
   })
 
   it('refuse() then return true commits with no refusal', () => {
-    type E = { type: 'GO' }
     const M = defineMachine({
       name: 'ChangedMind',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: null }),
       context: {},
       initial: 'a',
       states: {
@@ -196,11 +193,10 @@ describe('engine: refusal reasons', () => {
   })
 
   it('composes as a boolean: refuse(...) && true is false', () => {
-    type E = { type: 'GO'; n: number }
     const M = defineMachine({
       name: 'Composed',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: payload<{ n: number }>() }),
       context: {},
       initial: 'a',
       states: {
@@ -228,12 +224,11 @@ describe('engine: refusal reasons', () => {
   })
 
   it('actions get no refuse helper', () => {
-    type E = { type: 'GO' }
     let seen: unknown = 'unset'
     const M = defineMachine({
       name: 'ActionHelpersOnly',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: null }),
       context: {},
       initial: 'a',
       states: {
@@ -254,11 +249,10 @@ describe('engine: refusal reasons', () => {
   })
 
   it('guards keep the host-provided helpers beside refuse', () => {
-    type E = { type: 'GO' }
     const M = defineMachine({
       name: 'WithReads',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ GO: null }),
       context: {},
       initial: 'a',
       states: {
@@ -300,11 +294,10 @@ describe('engine: refusal reasons', () => {
       }),
     })
 
-    type E = { type: 'SUBMIT' }
     const M = defineMachine({
       name: 'Schema',
       lifecycle: 'session',
-      events: {} as E,
+      events: events({ SUBMIT: null }),
       context: {},
       initial: 'a',
       states: {

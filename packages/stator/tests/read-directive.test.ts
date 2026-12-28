@@ -6,7 +6,7 @@ import { CompileError } from '../src/compiler/diagnostics.ts'
 import { lowerTemplate } from '../src/compiler/lower.ts'
 import { expandReadDirectives, notSourcesIn, propsIn } from '../src/compiler/read-directive.ts'
 import { toVirtualCode } from '../src/compiler/virtual-code.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -16,6 +16,7 @@ import { html, ownContent, trustedMarkup } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
+import { payload } from './helpers/payload.ts'
 
 const FM =
   "const { colorway, row } = Stator.props<{}>()\nconst labels = { a: 'A' }\nconst fmt = (n: number) => String(n)\n"
@@ -170,7 +171,7 @@ describe('the expansion keeps positions', () => {
 const Notes = defineMachine({
   name: 'NotesMachine',
   lifecycle: 'session',
-  events: {} as { type: 'NOTE'; note: string },
+  events: events({ NOTE: payload<{ note: string }>() }),
   context: { note: 'hi' },
   initial: 'idle',
   states: {

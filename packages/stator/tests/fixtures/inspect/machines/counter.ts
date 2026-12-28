@@ -1,6 +1,4 @@
-import { defineMachine } from '../../../../src/engine/define-machine.ts'
-
-type Events = { type: 'INCREMENT' } | { type: 'RESET' } | { type: 'SYNCED'; at: number }
+import { defineMachine, events, serverOnly } from '../../../../src/engine/index.ts'
 
 // Session machine exercising the describe surface: a plain transition with an
 // emit, an ordered guarded candidate list, a bare-function handler, and a
@@ -8,8 +6,7 @@ type Events = { type: 'INCREMENT' } | { type: 'RESET' } | { type: 'SYNCED'; at: 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  serverOnly: ['SYNCED'],
+  events: events({ INCREMENT: null, RESET: null, SYNCED: serverOnly<{ at: number }>() }),
   emits: ['counted'],
   context: { count: 0, syncedAt: 0 },
   initial: 'idle',

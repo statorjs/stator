@@ -1,11 +1,5 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-type Events =
-  | { type: 'REGISTER'; email: string }
-  | { type: 'PROBE' }
-  | { type: 'AUDIT_OK' }
-  | { type: 'CLOSE' }
-  | { type: 'BOOM' }
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 /** A desk whose guard says why it refuses. `dup@x` is refused with a reason,
  *  `quiet@x` is refused without one, anything else registers. `PROBE` is
@@ -14,8 +8,13 @@ type Events =
 export default defineMachine({
   name: 'DeskMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  serverOnly: ['AUDIT_OK'],
+  events: events({
+    REGISTER: payload<{ email: string }>(),
+    PROBE: null,
+    AUDIT_OK: serverOnly(),
+    CLOSE: null,
+    BOOM: null,
+  }),
   emits: { registered: null },
   context: { count: 0 },
   initial: 'open',

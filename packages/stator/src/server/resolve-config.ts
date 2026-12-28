@@ -63,6 +63,14 @@ export function resolveAppConfig(config: NestedReads): ResolvedAppConfig {
     )
   }
 
+  if ((config as { events?: { schemas?: unknown } }).events?.schemas !== undefined) {
+    throw new Error(
+      'stator: events.schemas was removed in 4.0. Every event of a defineMachine machine is ' +
+        'declared in its events() map, so there is nothing left to switch on or off. Remove ' +
+        'the key.',
+    )
+  }
+
   return {
     session: config.persistence?.session,
     app: config.persistence?.app,

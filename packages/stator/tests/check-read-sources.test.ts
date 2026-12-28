@@ -26,9 +26,9 @@ const TSCONFIG = JSON.stringify({
 })
 
 const MACHINE = (name: string, context: string, selectors: string) =>
-  "import { defineMachine } from '@statorjs/stator/machine'\n" +
+  "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
   `export default defineMachine({\n  name: '${name}',\n  lifecycle: 'session',\n` +
-  `  events: {} as { type: 'GO' },\n  context: ${context},\n  initial: 'idle',\n` +
+  `  events: events({ GO: null }),\n  context: ${context},\n  initial: 'idle',\n` +
   `  states: { idle: {} },\n  selectors: ${selectors},\n})\n`
 
 const HEAD =

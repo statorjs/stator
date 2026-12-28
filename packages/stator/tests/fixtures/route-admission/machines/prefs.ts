@@ -1,13 +1,10 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-/** A session machine the public page dispatches to. Its action stores the
- *  event's fields as they arrive. */
-type Events = { type: 'SET'; theme: string }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'PrefsMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ SET: payload<{ theme: string }>() }),
   context: { theme: 'light' },
   initial: 'ready',
   states: {

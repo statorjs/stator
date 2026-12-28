@@ -1,11 +1,9 @@
-import { defineMachine } from '../../../src/server/define-machine.ts'
-
-type Events = { type: 'INCREMENT' } | { type: 'DECREMENT' }
+import { defineMachine, events } from '../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ INCREMENT: null, DECREMENT: null }),
   context: { count: 0 },
   initial: 'idle',
   states: {

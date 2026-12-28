@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { describeMachine } from '../src/engine/describe.ts'
+import { unlistedEvents } from '../src/engine/events.ts'
 import {
   type AnyMachineDef,
   createActor,
@@ -34,11 +35,10 @@ describe('events(): what a def carries', () => {
     lifecycle: 'session',
     events: events({
       ADD: add,
-      RESET: null,
+      RESET: serverOnly(),
       LOADED: serverOnly<{ n: number }>(),
       HOOK: serverOnly(hook),
     }),
-    serverOnly: ['RESET', 'HOOK'],
     context: { n: 0 },
     initial: 'a',
     states: {
@@ -62,8 +62,8 @@ describe('events(): what a def carries', () => {
     assert.deepEqual(Object.keys(Counter.events ?? {}), ['ADD', 'RESET', 'LOADED', 'HOOK'])
     assert.deepEqual(Counter.events?.ADD, { schema: add, payload: true, trust: 'client' })
     assert.equal(Counter.events?.ADD?.schema, add)
-    // No payload, and named in the `serverOnly` list.
-    assert.deepEqual(Counter.events?.RESET, { schema: null, payload: false, trust: 'server' })
+    // `serverOnly()`: typed with no payload, and nothing to check it against.
+    assert.deepEqual(Counter.events?.RESET, { schema: null, payload: true, trust: 'server' })
     // `serverOnly<T>()`: a payload, typed, with no schema to run.
     assert.deepEqual(Counter.events?.LOADED, { schema: null, payload: true, trust: 'server' })
     assert.deepEqual(Counter.events?.HOOK, { schema: hook, payload: true, trust: 'server' })
@@ -73,15 +73,7 @@ describe('events(): what a def carries', () => {
     assert.deepEqual([...Counter.serverOnly].sort(), ['HOOK', 'LOADED', 'RESET'])
   })
 
-  it('holds nothing when the events are a type only, or absent', () => {
-    const Typed = defineMachine({
-      name: 'Typed',
-      lifecycle: 'session',
-      events: {} as { type: 'GO' },
-      context: {},
-      initial: 'a',
-      states: { a: {} },
-    })
+  it('holds an empty record when a machine declares no events', () => {
     const Bare = defineMachine({
       name: 'Bare',
       lifecycle: 'session',
@@ -89,17 +81,46 @@ describe('events(): what a def carries', () => {
       initial: 'a',
       states: { a: {} },
     })
-    assert.equal(Typed.events, undefined)
-    assert.equal('events' in Typed, false)
-    assert.equal(Bare.events, undefined)
-    assert.deepEqual(Typed.serverOnly, [])
+    assert.deepEqual(Bare.events, {})
+    assert.deepEqual(Bare.serverOnly, [])
   })
 
-  it('declares an empty map with no argument', () => {
+  it('refuses events that events() did not make, as a type with no map is at runtime', () => {
+    assert.throws(
+      () =>
+        defineMachine({
+          name: 'Typed',
+          lifecycle: 'session',
+          // @ts-expect-error events are declared with events()
+          events: {} as { type: 'GO' },
+          context: {},
+          initial: 'a',
+          states: { a: {} },
+        }),
+      /machine "Typed" was given events that events\(\) did not make/,
+    )
+  })
+
+  it('refuses a handler on a machine that declares no events', () => {
+    assert.throws(
+      () =>
+        defineMachine({
+          name: 'Handles',
+          lifecycle: 'session',
+          context: {},
+          initial: 'a',
+          // @ts-expect-error GO is not declared
+          states: { a: { on: { GO: () => {} } } },
+        }),
+      /machine "Handles" names "GO" and declares no events/,
+    )
+  })
+
+  it('declares no events with an empty map', () => {
     const Empty = defineMachine({
       name: 'Empty',
       lifecycle: 'session',
-      events: events(),
+      events: events({}),
       context: {},
       initial: 'a',
       states: { a: {} },
@@ -142,14 +163,18 @@ describe('events(): what a def carries', () => {
       () => define({ subscribes: [{ from: Counter, event: 'x', dispatch: 'HEARD' }] }),
       /names "HEARD"/,
     )
-    assert.throws(() => define({ serverOnly: ['DONE'] }), /names "DONE"/)
+    // The list 3.x named server-only events in is gone, and says so.
+    assert.throws(
+      () => define({ serverOnly: ['DONE'] }),
+      /lists "DONE" in serverOnly, which was removed in 4\.0/,
+    )
   })
 
   it('does not check a machine whose map was taken out, as an island bundle’s is', () => {
     const Stripped = defineMachine({
       name: 'Stripped',
       lifecycle: 'session',
-      events: events(),
+      events: unlistedEvents(),
       context: { n: 0 },
       initial: 'a',
       states: {

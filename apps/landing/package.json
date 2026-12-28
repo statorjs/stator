@@ -18,7 +18,8 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.2.0",
     "@fontsource-variable/space-grotesk": "^5.2.0",
-    "@statorjs/stator": "workspace:*"
+    "@statorjs/stator": "workspace:*",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

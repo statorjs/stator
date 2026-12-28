@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -8,6 +8,7 @@ import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * Reads-aware selectors: a machine's selectors receive the same `{ peers }`
@@ -20,7 +21,7 @@ import { read } from '../src/template/read.ts'
 const Stock = defineMachine({
   name: 'StockMachine',
   lifecycle: 'app',
-  events: {} as { type: 'SET'; sku: string; qty: number },
+  events: events({ SET: payload<{ sku: string; qty: number }>() }),
   context: { stock: { widget: 2 } as Record<string, number> },
   initial: 'ready',
   states: {
@@ -40,7 +41,7 @@ const Stock = defineMachine({
 const Basket = defineMachine({
   name: 'BasketMachine',
   lifecycle: 'session',
-  events: {} as { type: 'ADD'; sku: string },
+  events: events({ ADD: payload<{ sku: string }>() }),
   peers: [Stock],
   context: { lines: {} as Record<string, number> },
   initial: 'open',

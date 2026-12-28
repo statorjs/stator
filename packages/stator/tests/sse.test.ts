@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { withDispatchContext } from '../src/server/dispatch-context.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { initialSyncPatches } from '../src/server/recompute.ts'
@@ -26,6 +26,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import Board from './fixtures/machines/board.ts'
 import { waitFor } from './helpers/mocks.ts'
+import { payload } from './helpers/payload.ts'
 import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -240,7 +241,7 @@ describe('SSE: fan-out unit behavior', () => {
     const Machine = defineMachine({
       name: 'PushMachine',
       lifecycle: 'session',
-      events: {} as { type: 'INC' },
+      events: events({ INC: null }),
       context: { n: 0 },
       initial: 'idle',
       states: {
@@ -286,7 +287,7 @@ describe('SSE: fan-out unit behavior', () => {
     const List = defineMachine({
       name: 'IssueList',
       lifecycle: 'app',
-      events: {} as { type: 'SET'; rows: Row[] },
+      events: events({ SET: payload<{ rows: Row[] }>() }),
       context: { rows: [] as Row[] },
       initial: 'idle',
       states: {
@@ -401,7 +402,7 @@ describe('SSE: fan-out unit behavior', () => {
     const Machine = defineMachine({
       name: 'QueueMachine',
       lifecycle: 'app',
-      events: {} as { type: 'INC' },
+      events: events({ INC: null }),
       context: { n: 0 },
       initial: 'idle',
       states: {

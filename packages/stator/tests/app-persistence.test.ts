@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { InMemoryAppStore } from '../src/server/app-store.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { waitFor } from './helpers/mocks.ts'
+import { payload } from './helpers/payload.ts'
 
 type TallyEvents = { type: 'BUMP'; by: number } | { type: 'SETTLED'; total: number }
 
@@ -16,7 +17,7 @@ function makeTally(opts?: { persist?: boolean }) {
     name: 'TallyMachine',
     lifecycle: 'app',
     persist: opts?.persist ?? true,
-    events: {} as TallyEvents,
+    events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
     context: { count: 0, settled: 0 },
     initial: 'ready',
     states: {
@@ -101,7 +102,7 @@ describe('app-machine persistence', () => {
     const Clicker = defineMachine({
       name: 'ClickerMachine',
       lifecycle: 'session',
-      events: {} as { type: 'CLICK' },
+      events: events({ CLICK: null }),
       emits: { clicked: null },
       context: { n: 0 },
       initial: 'idle',
@@ -124,7 +125,7 @@ describe('app-machine persistence', () => {
       lifecycle: 'app',
       persist: true,
       subscribes: [{ from: Clicker, event: 'clicked', dispatch: { type: 'BUMP', by: 1 } }],
-      events: {} as TallyEvents,
+      events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
       states: {
@@ -167,7 +168,7 @@ describe('app-plane effects (stage 2)', () => {
       name: 'SettlerMachine',
       lifecycle: 'app',
       persist: true,
-      events: {} as TallyEvents,
+      events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
       states: {
@@ -212,7 +213,7 @@ describe('app-plane effects (stage 2)', () => {
     const Sess = defineMachine({
       name: 'SessMachine',
       lifecycle: 'session',
-      events: {} as { type: 'X' },
+      events: events({ X: null }),
       context: { n: 0 },
       initial: 'idle',
       states: { idle: {} },
@@ -236,7 +237,7 @@ describe('dispatchToApp reports committed', () => {
     const Gate = defineMachine({
       name: 'GateAppMachine',
       lifecycle: 'app',
-      events: {} as { type: 'OPEN'; key: string },
+      events: events({ OPEN: payload<{ key: string }>() }),
       context: { open: false },
       initial: 'ready',
       states: {

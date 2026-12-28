@@ -4,7 +4,7 @@
 // (the DOM matches the new state) and for granularity (the patch ops emitted).
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -16,6 +16,7 @@ import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 type Alert = {
   id: string
@@ -30,7 +31,7 @@ function makeAlerts() {
   return defineMachine({
     name: 'AlertsTable',
     lifecycle: 'session',
-    events: {} as { type: 'SET'; alerts: Alert[] },
+    events: events({ SET: payload<{ alerts: Alert[] }>() }),
     context: { alerts: [] as Alert[] },
     initial: 'idle',
     states: {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineElement, StatorElement } from '../src/client/element.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -14,6 +14,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import { createHtmlFragment, type InstanceOf } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * The sanctioned channel for live server state flowing INTO an island:
@@ -44,7 +45,7 @@ describe('island live attrs', () => {
     const Inv = defineMachine({
       name: 'InvMachine',
       lifecycle: 'app',
-      events: {} as { type: 'SET'; qty: number },
+      events: events({ SET: payload<{ qty: number }>() }),
       context: { qty: 3 },
       initial: 'ready',
       states: {
@@ -91,7 +92,7 @@ describe('island live attrs', () => {
     const Inv = defineMachine({
       name: 'ArmInv',
       lifecycle: 'app',
-      events: {} as { type: 'SET'; qty: number } | { type: 'EDIT' },
+      events: events({ SET: payload<{ qty: number }>(), EDIT: null }),
       context: { qty: 3, editing: false },
       initial: 'ready',
       states: {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { lowerTemplate } from '../src/compiler/lower.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -14,6 +14,7 @@ import { html } from '../src/template/html.ts'
 import { once } from '../src/template/once.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
+import { payload } from './helpers/payload.ts'
 
 const FM = 'const { row } = Stator.props<{}>()\nconst attendee = roster.byId(id)\nconst total = 3\n'
 const lower = (template: string): string => lowerTemplate(template, { frontmatter: FM })
@@ -80,7 +81,10 @@ type Row = { id: string; title: string }
 const Todos = defineMachine({
   name: 'OnceTodos',
   lifecycle: 'session',
-  events: {} as { type: 'RENAME'; id: string; title: string } | { type: 'EDIT'; id: string | null },
+  events: events({
+    RENAME: payload<{ id: string; title: string }>(),
+    EDIT: payload<{ id: string | null }>(),
+  }),
   context: { rows: [{ id: 'a', title: 'first' }] as Row[], editing: null as string | null },
   initial: 'idle',
   states: {

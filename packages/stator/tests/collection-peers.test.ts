@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { createActor } from '../src/engine/index.ts'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { type AnyMachineDef, defineMachine } from '../src/server/define-machine.ts'
+import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -15,6 +15,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * A collection in `peers`: a guard, an action and a selector read it through a
@@ -34,7 +35,7 @@ describe('a machine reads a collection through peers', () => {
       name: 'Alerts',
       lifecycle: 'app',
       peers: [robots],
-      events: {} as { type: 'CHECK'; id: string } | { type: 'TAMPER' },
+      events: events({ CHECK: payload<{ id: string }>(), TAMPER: null }),
       context: { checked: [] as string[] },
       initial: 'on',
       states: {
@@ -98,7 +99,7 @@ describe('a machine reads a collection through peers', () => {
       name: 'Probe',
       lifecycle: 'app',
       peers: [robots],
-      events: {} as { type: 'LOOK' },
+      events: events({ LOOK: null }),
       context: {},
       initial: 'on',
       states: {
@@ -129,7 +130,7 @@ describe('a machine reads a collection through peers', () => {
     const Loader = defineMachine({
       name: 'Loader',
       lifecycle: 'app',
-      events: {} as { type: 'LOAD' } | { type: 'LOADED' },
+      events: events({ LOAD: null, LOADED: null }),
       context: {},
       initial: 'idle',
       states: {

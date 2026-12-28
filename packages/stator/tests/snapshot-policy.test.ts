@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { InMemoryAppStore } from '../src/server/app-store.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { setCodeHash } from '../src/server/machine-hash.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -14,21 +14,13 @@ import {
   stampSnapshot,
 } from '../src/server/snapshot-policy.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-
-/**
- * "Sessions never outlive the code that made them": a persisted snapshot is
- * hydrated only by a machine whose code hash matches the one stamped on it.
- * Unit cases over the policy, then the two real paths — a session machine
- * through SessionRuntime, an app machine through bootAppMachines.
- */
-
-type Events = { type: 'INCREMENT' } | { type: 'BUMP'; by: number }
+import { payload } from './helpers/payload.ts'
 
 const makeCounter = () =>
   defineMachine({
     name: 'CounterMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ INCREMENT: null, BUMP: payload<{ by: number }>() }),
     context: { count: 0 },
     initial: 'idle',
     states: {
@@ -48,7 +40,7 @@ const makeTally = () =>
     name: 'TallyMachine',
     lifecycle: 'app',
     persist: true,
-    events: {} as Events,
+    events: events({ INCREMENT: null, BUMP: payload<{ by: number }>() }),
     context: { count: 0 },
     initial: 'ready',
     states: {

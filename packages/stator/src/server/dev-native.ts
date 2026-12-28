@@ -34,7 +34,7 @@ import { isPrunedDevPath } from './dev-watch.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
-import { appEventsReporter, eventSchemaReporter } from './event-schema-report.ts'
+import { appEventsReporter } from './event-schema-report.ts'
 import { buildHonoApp, contentTypeFor } from './http.ts'
 import { resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -438,17 +438,9 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const handle = (request: Request): Response | Promise<Response> =>
     serveDev(request) ?? app.fetch(request)
 
-  // Unset, the list is a warning at dev start. Under `stator test` every test
-  // file boots a dev app of its own, so the same list would print once per
-  // file and bury the results: there the default says nothing. A mode the
-  // config names is kept as written, `'warn'` included.
-  const eventSchemasMode =
-    config.events?.schemas ?? (process.env.NODE_ENV === 'test' ? 'off' : 'warn')
-  const reportEventSchemas = eventSchemaReporter(eventSchemasMode, (text, level) =>
-    level === 'error' ? console.error(text) : console.warn(text),
-  )
-  // App machine events with no `serverOnly` mark. Left out under `stator
-  // test` for the same reason as the list above.
+  // App machine events with no `serverOnly` mark. Under `stator test` every
+  // test file boots a dev app of its own, so the same list would print once
+  // per file and bury the results: there it says nothing.
   const reportAppEvents =
     process.env.NODE_ENV === 'test' ? () => {} : appEventsReporter((text) => console.warn(text))
 
@@ -476,9 +468,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
           `with a staleness guard — see the effects guide, "Who owns the clock".`,
       )
     }
-    // Events with no schema: said at boot, and again only when an edit
-    // changes the list.
-    reportEventSchemas(defs)
+    // Said at boot, and again only when an edit changes the list.
     reportAppEvents(defs)
     return changed.map((d) => d.name)
   }

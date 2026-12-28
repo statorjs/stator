@@ -23,12 +23,20 @@ const here = dirname(fileURLToPath(import.meta.url))
 const dir = resolve(here, '.tmp-compiled-typecheck')
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-const MACHINE = `import { defineMachine } from '@statorjs/stator/machine'
+const MACHINE = `import { defineMachine, events, type StandardSchemaV1 } from '@statorjs/stator/machine'
+
+const productId: StandardSchemaV1<{ productId: string }, { productId: string }> = {
+  '~standard': {
+    version: 1,
+    vendor: 'test',
+    validate: (value) => ({ value: value as { productId: string } }),
+  },
+}
 
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as { type: 'ADD'; productId: string },
+  events: events({ ADD: productId }),
   context: { items: [] as string[] },
   initial: 'idle',
   states: { idle: { on: { ADD: (ctx, ev) => { ctx.items.push(ev.productId) } } } },

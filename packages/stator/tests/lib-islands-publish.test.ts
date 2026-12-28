@@ -19,12 +19,12 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, 'fixtures/.tmp-lib-islands')
 after(() => rmSync(root, { recursive: true, force: true }))
 
-const MACHINE = `import { defineMachine } from '@statorjs/stator/machine'
+const MACHINE = `import { defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as { type: 'INCREMENT' },
+  events: events({ INCREMENT: null }),
   context: { count: 0 },
   initial: 'idle',
   states: { idle: { on: { INCREMENT: (ctx) => { ctx.count += 1 } } } },
@@ -231,7 +231,7 @@ describe('the machine stub rewrite', () => {
   it('stubs a machine defined through a namespace import of @statorjs/stator/server', async () => {
     const dir = scaffold(STUBBED, {
       'machines/counter.ts': MACHINE.replace(
-        "import { defineMachine } from '@statorjs/stator/machine'",
+        "import { defineMachine, events } from '@statorjs/stator/machine'",
         "import * as S from '@statorjs/stator/machine'",
       ).replace('export default defineMachine(', 'export default S.defineMachine('),
     })

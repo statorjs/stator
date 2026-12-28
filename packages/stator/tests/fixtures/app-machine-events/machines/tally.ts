@@ -1,9 +1,9 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'TallyMachine',
   lifecycle: 'app',
-  events: {} as { type: 'BUMP' },
+  events: events({ BUMP: null }),
   context: { count: 0 },
   initial: 'idle',
   states: {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { InMemoryAppStore } from '../src/server/app-store.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
@@ -17,8 +17,6 @@ import { APP_SCOPE, cancelAfterTimers, MAX_TIMEOUT_MS } from '../src/server/time
 const DAY = 86_400_000
 const TRIAL_MS = 30 * DAY
 
-type Events = { type: 'START' } | { type: 'EXPIRE' } | { type: 'CANCEL' }
-
 let n = 0
 const trialMachine = (opts: { persist?: boolean } = {}) =>
   defineMachine({
@@ -26,7 +24,7 @@ const trialMachine = (opts: { persist?: boolean } = {}) =>
     name: `LongTrialMachine${++n}`,
     lifecycle: 'app',
     persist: opts.persist ?? false,
-    events: {} as Events,
+    events: events({ START: null, EXPIRE: null, CANCEL: null }),
     context: { expired: 0 },
     initial: 'idle',
     states: {

@@ -1,11 +1,9 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-type Events = { type: 'FLIP' }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'ToggleMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ FLIP: null }),
   context: { status: 'loading' as 'loading' | 'ready' },
   initial: 'idle',
   states: {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import { payload } from './helpers/payload.ts'
 
 describe('MachineStore + SessionRuntime', () => {
   it('builds an app-lifecycle machine and exposes selectors via the proxy', async () => {
@@ -36,14 +37,13 @@ describe('MachineStore + SessionRuntime', () => {
     type CartItem = { productId: string; quantity: number; unitPrice: number }
     type CartContext = { items: CartItem[] }
 
-    type CartEvents =
-      | { type: 'ADD_ITEM'; productId: string; unitPrice: number }
-      | { type: 'REMOVE_ITEM'; productId: string }
-
     const CartMachine = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      events: {} as CartEvents,
+      events: events({
+        ADD_ITEM: payload<{ productId: string; unitPrice: number }>(),
+        REMOVE_ITEM: payload<{ productId: string }>(),
+      }),
       emits: ['ITEM_ADDED'],
       context: { items: [] } as CartContext,
       initial: 'idle',
@@ -124,7 +124,7 @@ describe('MachineStore + SessionRuntime', () => {
     const CartMachine = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      events: {} as { type: 'ADD'; id: string },
+      events: events({ ADD: payload<{ id: string }>() }),
       context: { items: [] as { id: string }[] },
       initial: 'idle',
       states: {

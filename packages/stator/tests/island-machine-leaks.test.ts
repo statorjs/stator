@@ -20,14 +20,15 @@ after(() => rmSync(base, { recursive: true, force: true }))
 
 const SECRET =
   "export const KEY = 'sk_live_SECRETMARKER'\nexport const charge = async () => KEY.length\n"
-const machine = (dir: string) => `import { defineMachine } from '@statorjs/stator/machine'
+const machine = (dir: string) => `import { defineMachine, events } from '@statorjs/stator/machine'
 import { charge } from '${dir}/lib/secret.ts'
 
-export type CartEvents = { type: 'ADD' } | { type: 'PAID' }
+const Events = events({ ADD: null, PAID: null })
+export type CartEvents = typeof Events
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as CartEvents,
+  events: Events,
   context: { n: 0, marker: 'MACHINEBODY' },
   initial: 'idle',
   states: { idle: { on: { ADD: { do: (ctx) => { ctx.n++ }, effect: async () => { await charge(); return { type: 'PAID' } } }, PAID: () => {} } } },

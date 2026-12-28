@@ -1,3 +1,4 @@
+import { isUnlisted } from '../engine/events.ts'
 import type {
   AnyMachineDef,
   EventObject,
@@ -36,7 +37,8 @@ export async function validateEvent(
   def: AnyMachineDef,
   event: IncomingEvent,
 ): Promise<{ event: EventObject; refusal?: undefined } | { refusal: Refusal; event?: undefined }> {
-  if (!def.events) return { event }
+  // A machine whose map was taken out, as an island's is, checks nothing.
+  if (isUnlisted(def.events)) return { event }
   const declared = Object.hasOwn(def.events, event.type) ? def.events[event.type] : undefined
   if (!declared) {
     throw new Error(

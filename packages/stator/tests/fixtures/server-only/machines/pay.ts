@@ -1,4 +1,4 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
 
 // A checkout-shaped machine: the client sends CHARGE (intent); the charge
 // EFFECT is the only legitimate source of the CHARGE_APPROVED completion. A
@@ -12,9 +12,12 @@ type Events =
 export default defineMachine({
   name: 'PayMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({
+    CHARGE: null,
+    CHARGE_APPROVED: serverOnly<{ receiptId: string }>(),
+    CHARGE_DECLINED: serverOnly(),
+  }),
   // Typechecked against the event union — a non-event name here is a compile error.
-  serverOnly: ['CHARGE_APPROVED', 'CHARGE_DECLINED'],
   context: { status: 'idle' as 'idle' | 'charging' | 'paid' | 'declined', receiptId: '' },
   initial: 'idle',
   states: {

@@ -1,12 +1,10 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
 import { STEP } from '../lib/counter-step.ts'
-
-type Events = { type: 'INCREMENT' }
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ INCREMENT: null }),
   context: { count: 0 },
   initial: 'idle',
   states: {

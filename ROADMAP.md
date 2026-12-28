@@ -139,7 +139,7 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 
 | Cutover | Non-breaking form | Ships in |
 | --- | --- | --- |
-| Every `defineMachine` event has a schema: `events.schemas` becomes `require`, `{} as Events` is removed. Client-only `machine()` machines are exempt | `events({ … })` opt-in, `warn` at dev boot | 3.2 |
+| Every `defineMachine` event has a schema: `events.schemas` becomes `require`, `{} as Events` is removed. Client-only `machine()` machines are exempt | `events({ … })` opt-in, `warn` at dev boot | 3.2, done on `next` |
 | Old `reads` names removed (`Stator.reads`, `reads:`, `helpers.reads`); internal fields renamed | `machines` and `peers` aliases, old names deprecated | 3.1, done on `next` |
 | 1 MiB default request body limit | `requests.maxBodyBytes` opt-in, a warning over 1 MiB | 3.1, done on `next` |
 | `method` removed from `defineApiRoute`; a `GET` export comes from `defineDataRoute` | `defineDataRoute`, `defineApiRoute({ method: 'GET' })` deprecated | 3.1, done on `next` |
@@ -162,11 +162,8 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 - **Attribute spread refuses `srcdoc`, `style` and the framework's own attribute names.** `{...rest}` on an element passes all three through today. `srcdoc` is markup the escaping never sees, `style` goes round the scoped styles, and a `data-stator-*` or `data-event-*` name lets a caller's props write the attributes the runtime reads. Refusing them can reject a template that compiles today, so it wants a spec and a warning in 3.x first.
 - **A machine's `send` outside a render throws.** In a template `machine.send(…)` describes an event for the page to send. Called anywhere else on the server it sends for real, outside the dispatch path: nothing is saved or fanned out, `peers` throws, and the sender is a guess. No type offers it, since a data route's `machines` and a machine's `peers` have selectors only, so it is reached with a cast. The candidate is an error that names `dispatch` in a command route and `emit` with `subscribes` between machines.
 
-**Open decisions.** Each is closed before 4.0 is final, for the same reason.
+**Decisions closed on 2026-12-28.** The `serverOnly: [...]` list is removed in 4.0, since an event is marked where it is declared. `events.schemas` is removed, since with every event declared there is nothing left for it to switch. A machine that passes no `events` and still handles events needed no pass in `build` or `check`: the event union comes only from `events()`, so a handler for an undeclared event is a type error and an error when the machine is defined.
 
-- Which major removes the `serverOnly: [...]` list on a machine. It is deprecated in 3.2, now that `serverOnly<T>()` and `serverOnly(schema)` declare the same thing per event, and goes at 4.0 or 5.0, not before `{} as Events` does.
-- What `events.schemas: 'off'` and `'warn'` mean once `require` is the default: removed, or kept as an escape hatch.
-- How `stator build` and `stator check` enforce the schema requirement for a machine that passes no `events` and still handles events. Under `events.schemas: 'require'`, 3.2's `check` (and `build`, which runs it) reports a machine whose events are a type only, read from types without importing a machine; a machine with no `events` key is caught only when the app starts.
 
 ## Sequencing
 

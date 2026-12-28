@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -11,6 +11,7 @@ import { match } from '../src/template/conditional.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * Regression for FINDINGS #3 (spec: conditional-arm-interiors-are-second-class).
@@ -26,7 +27,7 @@ function makeM() {
   return defineMachine({
     name: 'M',
     lifecycle: 'session',
-    events: {} as { type: 'LOADED'; temp: number },
+    events: events({ LOADED: payload<{ temp: number }>() }),
     context: { status: 'loading' as 'loading' | 'ready', temp: 0 },
     initial: 'loading',
     states: {

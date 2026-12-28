@@ -35,9 +35,9 @@ after(() => rm(root, { recursive: true, force: true }))
 
 describe('stator check: how island scripts use machine modules', () => {
   const MACHINE = (name: string, extra = '', reads = '') =>
-    `import { defineMachine } from '@statorjs/stator/machine'\n${extra}\n` +
+    `import { defineMachine, events } from '@statorjs/stator/machine'\n${extra}\n` +
     `export default defineMachine({\n  name: '${name}',\n  lifecycle: 'session',\n${reads}` +
-    "  events: {} as { type: 'ADD' },\n  context: { n: 0 },\n  initial: 'idle',\n" +
+    "  events: events({ ADD: null }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n  selectors: {},\n})\n'
   const ISLAND = (script: string, body: string) =>
     '<cart-panel><button type="button" on:click={go}>go</button></cart-panel>\n\n' +
@@ -256,9 +256,9 @@ describe('stator check: the compiler runs over every .stator file', () => {
     await mkdir(join(root, 'machines'), { recursive: true })
     await writeFile(
       join(root, 'machines/door.ts'),
-      "import { defineMachine } from '@statorjs/stator/machine'\n" +
+      "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
         "export default defineMachine({\n  name: 'Door',\n  lifecycle: 'session',\n" +
-        "  events: {} as { type: 'SHUT' },\n  context: { open: true },\n  initial: 'idle',\n" +
+        "  events: events({ SHUT: null }),\n  context: { open: true },\n  initial: 'idle',\n" +
         '  states: { idle: { on: { SHUT: (ctx) => { ctx.open = false } } } },\n' +
         '  selectors: { isOpen: (ctx) => ctx.open },\n})\n',
     )
@@ -341,9 +341,9 @@ describe('stator check: global HTML attributes on plain elements', () => {
 
 describe('stator check: events sent to app machines', () => {
   const MACHINE = (lifecycle: string) =>
-    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
     `export default defineMachine({\n  name: 'Tally',\n  lifecycle: '${lifecycle}',\n` +
-    "  events: {} as { type: 'BUMP' },\n  context: { n: 0 },\n  initial: 'idle',\n" +
+    "  events: events({ BUMP: null }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.n += 1 } } } },\n' +
     '  selectors: { n: (ctx) => ctx.n },\n})\n'
   const ROUTE =
@@ -414,7 +414,7 @@ describe('stator check: events sent to app machines', () => {
 
 describe('stator check: uses of deprecated Stator API', () => {
   const PRICES =
-    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Prices',\n  lifecycle: 'app',\n" +
     "  context: { cents: 1 },\n  initial: 'ready',\n  states: { ready: {} },\n" +
     '  selectors: { cents: (ctx) => ctx.cents },\n})\n'
@@ -450,26 +450,6 @@ describe('stator check: uses of deprecated Stator API', () => {
     const text = (m: typeof stderr) => m.mock.calls.map((c) => String(c.arguments[0])).join('')
     return { err: text(stderr), out: text(stdout) }
   }
-
-  it('warns at a deprecated spelling and still passes', async () => {
-    await app(
-      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.machines([Prices])\n---\n" +
-        '<p>{read(prices, (p) => p.cents)}</p>\n',
-      {
-        'lib/prices.ts': PRICES,
-        'lib/cart.ts':
-          "import { defineMachine } from '@statorjs/stator/machine'\n" +
-          "export default defineMachine({\n  name: 'Cart',\n  lifecycle: 'session',\n" +
-          "  serverOnly: ['ADD'],\n" +
-          "  events: {} as { type: 'ADD' },\n  context: { n: 0 },\n  initial: 'open',\n" +
-          '  states: { open: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n' +
-          '  selectors: {},\n})\n',
-      },
-    )
-    const { err, out } = await run()
-    assert.ok(err.includes("lib/cart.ts:5:3 - warning: 'serverOnly' is deprecated"), err)
-    assert.match(out, /, 1 warning\n/)
-  })
 
   it('fails a name that was removed, where it is written', async () => {
     await app(
@@ -509,7 +489,7 @@ describe('stator check: uses of deprecated Stator API', () => {
   })
 })
 
-describe('stator check: events.schemas "require"', () => {
+describe('stator check: a machine’s events are declared', () => {
   const TYPED =
     "import { defineMachine } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Typed',\n  lifecycle: 'session',\n" +
@@ -522,7 +502,7 @@ describe('stator check: events.schemas "require"', () => {
     "  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 }, DONE: (ctx, ev) => { ctx.n = ev.n } } } },\n})\n'
   const BARE =
-    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({ name: 'Bare', lifecycle: 'app', context: {}, initial: 'a', states: { a: {} } })\n"
 
   async function app(machines: Record<string, string>): Promise<void> {
@@ -554,46 +534,26 @@ describe('stator check: events.schemas "require"', () => {
     await app({ 'typed.ts': TYPED, 'mapped.ts': MAPPED, 'bare.ts': BARE })
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(
-      checkStack(root, { eventSchemas: 'require' }),
-      /typecheck failed with 1 error/,
-    )
-    const printed = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
-    assert.match(
-      printed,
-      /machines\/typed\.ts:2:\d+ - error: machine "Typed" declares its events as a type only, and events\.schemas is "require"/,
-    )
-    assert.doesNotMatch(printed, /Mapped|Bare/)
+    await assert.rejects(checkStack(root), /typecheck failed/)
+    const err = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(err, /machines\/typed\.ts/)
+    assert.match(err, /a machine’s events are declared with events\(\{ … \}\)/)
+    assert.doesNotMatch(err, /machines\/mapped\.ts/)
+    assert.doesNotMatch(err, /machines\/bare\.ts/)
   })
 
-  it('passes when every machine uses events(), or has no events', async () => {
+  it('passes a machine with a map, and one with no events at all', async () => {
     await app({ 'mapped.ts': MAPPED, 'bare.ts': BARE })
     mock.method(process.stdout, 'write', () => true)
-    assert.equal(await checkStack(root, { eventSchemas: 'require' }), undefined)
-  })
-
-  it('reads only files directly under machines/, as discovery does', async () => {
-    await app({ 'mapped.ts': MAPPED, 'nested/typed.ts': TYPED })
-    mock.method(process.stdout, 'write', () => true)
-    assert.equal(await checkStack(root, { eventSchemas: 'require' }), undefined)
-  })
-
-  it('says nothing about schemas under warn, off or no setting', async () => {
-    await app({ 'typed.ts': TYPED })
-    const stderr = mock.method(process.stderr, 'write', () => true)
-    mock.method(process.stdout, 'write', () => true)
     assert.equal(await checkStack(root), undefined)
-    assert.equal(await checkStack(root, { eventSchemas: 'warn' }), undefined)
-    assert.equal(await checkStack(root, { eventSchemas: 'off' }), undefined)
-    assert.doesNotMatch(stderr.mock.calls.map((c) => String(c.arguments[0])).join(''), /schema/)
   })
 })
 
 describe('stator check: a read of a row', () => {
   const MACHINE =
-    "import { defineMachine } from '@statorjs/stator/machine'\n" +
+    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Rows',\n  lifecycle: 'session',\n" +
-    "  events: {} as { type: 'BUMP' },\n" +
+    '  events: events({ BUMP: null }),\n' +
     "  context: { rows: [{ id: 1, seats: 2 }] },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.rows[0]!.seats += 1 } } } },\n' +
     '  selectors: { rows: (ctx) => ctx.rows },\n})\n'

@@ -42,7 +42,6 @@ const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
   events: DeskEvents,
-  serverOnly: ['CHARGE_OK'],
   context: { names: [] as string[], at: null as Date | null, receipt: '' },
   initial: 'open',
   states: {
@@ -214,21 +213,6 @@ const App = defineMachine({
 void dispatch(App, { type: 'TICK' })
 is<EventInputOf<typeof App>, { type: 'TICK' }>()
 
-// --- a type-only union is typed as before -----------------------------------
-
-type OldEvents = { type: 'GO'; n: number } | { type: 'STOP' }
-const Old = defineMachine({
-  name: 'Old',
-  lifecycle: 'session',
-  events: {} as OldEvents,
-  context: {},
-  initial: 'a',
-  states: { a: { on: { GO: (_ctx, ev) => void ev.n } } },
-})
-is<EventOf<typeof Old>, OldEvents>()
-is<EventInputOf<typeof Old>, OldEvents>()
-is<BrowserEventOf<typeof Old>, OldEvents>()
-
 // --- a client machine is typed as before ------------------------------------
 
 const Counter = machine({ n: 0 }, { on: { INC: (ctx) => void ctx.n++ } })
@@ -257,4 +241,4 @@ type Declares<E> = [E] extends [never]
       : false
     : never
 is<Declares<DeskEvent>, true>()
-is<Declares<OldEvents>, false>()
+is<Declares<{ type: 'GO'; n: number } | { type: 'STOP' }>, false>()

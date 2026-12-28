@@ -1,7 +1,8 @@
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
 import {
   addItem,
-  type CartEvents,
+  CATALOG,
   type CartItem,
   canCheckout,
   countOf,
@@ -17,7 +18,11 @@ import {
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as CartEvents,
+  events: events({
+    ADD: v.object({ productId: v.picklist(CATALOG.map((p) => p.id)) }),
+    CHECKOUT: null,
+    BACK: null,
+  }),
   context: { items: [] as CartItem[] },
   initial: 'idle',
   states: {

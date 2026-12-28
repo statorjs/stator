@@ -1,11 +1,9 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-type Events = { type: 'PING' }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'PingMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ PING: null }),
   emits: { pinged: null },
   context: { sent: 0 },
   initial: 'idle',

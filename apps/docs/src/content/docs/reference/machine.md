@@ -96,7 +96,7 @@ A schema is any [Standard Schema](https://standardschema.dev) validator whose ou
 
 For most schemas the two are the same type.
 
-**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a subscription's delivery. It replaces the `serverOnly: [...]` list on `defineMachine`, which is deprecated as of 3.2, still works through 3.x and is removed in a later major; an entry marked in the map does not need to be in the list as well. See [Server-only events](/recipes/server-only-events/).
+**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a subscription's delivery, and `serverOnly(schema)` to keep a schema for one built from outside data. See [Server-only events](/recipes/server-only-events/).
 
 **Naming the union.** An effect's return annotation needs the union by name, and `EventOf<typeof Machine>` cannot be used inside the machine's own definition. Declare the map as a `const` above the machine and take its type, as above. A machine with no effect can pass `events({ … })` inline.
 
@@ -108,7 +108,7 @@ For most schemas the two are the same type.
 
 **Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not; a major does.
 
-**`events: {} as MyEvents`** is the form before 3.2 and keeps working through 3.x: the events are typed and nothing is checked at runtime. It is removed in 4.0. `stator dev` lists the events of machines still declared this way when it starts; [`events.schemas`](/reference/config/) sets whether that is a warning, an error or silent. `stator test` leaves the list out unless the config sets a mode, since every test file starts an app of its own. A client `machine()` is not affected: its events never come from outside.
+**`events()` is the only way a machine is given events.** A union written as a type (`events: {} as MyEvents`) is a type error, and `defineMachine` throws for it, because it gives the server nothing to check a payload against. A machine with no `events` handles none. The value `events()` returns is still the event union, so `type CartEvent = typeof CartEvents` names it for an effect's return type. A client `machine()` is not affected: its events never come from outside, so `events: {} as MyEvents` there is a type and nothing more.
 
 ### Refusing with a reason
 

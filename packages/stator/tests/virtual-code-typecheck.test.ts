@@ -25,14 +25,20 @@ after(() => {
 })
 
 const CART_MACHINE = `
-import { defineMachine } from '@statorjs/stator/machine'
+import { defineMachine, events, type StandardSchemaV1 } from '@statorjs/stator/machine'
 
-type Events = { type: 'ADD'; productId: string }
+const productId: StandardSchemaV1<{ productId: string }, { productId: string }> = {
+  '~standard': {
+    version: 1,
+    vendor: 'test',
+    validate: (value) => ({ value: value as { productId: string } }),
+  },
+}
 
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ ADD: productId }),
   context: { items: [] as string[] },
   initial: 'idle',
   states: { idle: { on: { ADD: (ctx, ev) => { ctx.items.push(ev.productId) } } } },

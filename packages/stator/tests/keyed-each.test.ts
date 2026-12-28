@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, keyToken, runInRender } from '../src/server/render-context.ts'
@@ -13,15 +13,15 @@ import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 type Row = { id: string; label: string }
 
 function makeList() {
-  type Events = { type: 'SET'; rows: Row[] }
   return defineMachine({
     name: 'ListMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ SET: payload<{ rows: Row[] }>() }),
     context: { rows: [] as Row[] },
     initial: 'idle',
     states: {

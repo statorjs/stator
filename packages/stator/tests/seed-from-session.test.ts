@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation, EffectSession } from '../src/engine/types.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { setCodeHash } from '../src/server/machine-hash.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { CLAIMS_KEY } from '../src/server/session.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { stampSnapshot } from '../src/server/snapshot-policy.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * `seed`: where a session machine starts when it has no usable snapshot — a
@@ -25,7 +26,7 @@ const Auth = (hash = 'auth-v1') => {
   const def = defineMachine({
     name: 'AuthMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ LOGIN: payload<{ userId: string }>(), LOGOUT: null }),
     context: { userId: '', role: '', entered: [] as string[] },
     initial: 'anonymous',
     seed: (s) => {
@@ -171,7 +172,7 @@ describe('server: seed on a fresh start', () => {
     const def = defineMachine({
       name: 'AuthMachine',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ LOGIN: payload<{ userId: string }>(), LOGOUT: null }),
       context: { userId: '' },
       initial: 'anonymous',
       seed: (s) => {

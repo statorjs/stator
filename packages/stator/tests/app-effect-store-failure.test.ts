@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import pino from 'pino'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { InMemoryAppStore } from '../src/server/app-store.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { logger, setLogLevel } from '../src/server/logger.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
@@ -66,7 +66,7 @@ describe('app entry effect: a failed settle write', () => {
       name: 'FlakyLoaderMachine',
       lifecycle: 'app',
       persist: true,
-      events: {} as Events,
+      events: events({ START: null, LOADED: null, PING: null }),
       context: {},
       initial: 'idle',
       states: {

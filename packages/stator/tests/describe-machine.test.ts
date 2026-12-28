@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/engine/define-machine.ts'
 import { describeMachine } from '../src/engine/describe.ts'
+import { defineMachine, events, serverOnly } from '../src/engine/index.ts'
 
-type SourceEvents = { type: 'PING' }
 const Source = defineMachine({
   name: 'SourceMachine',
   lifecycle: 'app',
-  events: {} as SourceEvents,
+  events: events({ PING: null }),
   emits: ['pinged'],
   context: {},
   initial: 'idle',
@@ -24,8 +23,13 @@ type Events =
 const Machine = defineMachine({
   name: 'DescribedMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  serverOnly: ['DONE'],
+  events: events({
+    START: null,
+    STOP: null,
+    DONE: serverOnly<{ result: string }>(),
+    POKED: null,
+    EXPIRE: null,
+  }),
   emits: { started: { payload: (ctx) => ({ at: ctx.startedAt }) }, stopped: null },
   peers: [Source],
   subscribes: [
@@ -82,8 +86,7 @@ describe('describeMachine', () => {
     assert.equal(d.persist, false)
     assert.equal(d.initial, 'idle')
     assert.deepStrictEqual(d.serverOnly, ['DONE'])
-    // Its events are a type only, so it declares none.
-    assert.equal(d.declared, null)
+    assert.deepStrictEqual(d.declared, ['DONE', 'EXPIRE', 'POKED', 'START', 'STOP'])
     assert.deepStrictEqual(d.emits.sort(), ['started', 'stopped'])
     assert.deepStrictEqual(d.selectors, ['runs'])
     assert.deepStrictEqual(d.peers, ['SourceMachine'])

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Entry } from '../src/collection/collection.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -14,6 +14,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { HtmlFragment, InstanceOf } from '../src/template/types.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 type Line = { sku: string; qty: number }
 type Order = { id: string; label: string; open: boolean; status: 'new' | 'paid'; lines: Line[] }
@@ -23,7 +24,7 @@ let selectorRuns = 0
 const Orders = defineMachine({
   name: 'OrdersMachine',
   lifecycle: 'session',
-  events: {} as { type: 'SET'; orders: Order[] } | { type: 'UNITS'; units: string },
+  events: events({ SET: payload<{ orders: Order[] }>(), UNITS: payload<{ units: string }>() }),
   context: { orders: [] as Order[], units: 'ea' },
   initial: 'idle',
   states: {
@@ -50,7 +51,7 @@ const Orders = defineMachine({
 const Other = defineMachine({
   name: 'OtherMachine',
   lifecycle: 'session',
-  events: {} as { type: 'FLIP' },
+  events: events({ FLIP: null }),
   context: { on: false },
   initial: 'idle',
   states: {

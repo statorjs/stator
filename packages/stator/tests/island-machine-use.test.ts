@@ -20,12 +20,12 @@ after(() => rmSync(base, { recursive: true, force: true }))
 
 /** A machine whose body is recognisable in a bundle by `marker`. */
 const machine = (name: string, marker: string, extra = '') =>
-  `import { defineMachine } from '@statorjs/stator/machine'
+  `import { defineMachine, events } from '@statorjs/stator/machine'
 ${extra}
 export default defineMachine({
   name: '${name}',
   lifecycle: 'session',
-  events: {} as { type: 'TOGGLE' },
+  events: events({ TOGGLE: null }),
   context: { on: false, marker: '${marker}' },
   initial: 'idle',
   states: { idle: { on: { TOGGLE: (ctx) => { ctx.on = !ctx.on } } } },
@@ -107,13 +107,13 @@ describe('an island that runs a machine', () => {
 
   it('bundles a machine factory and what it produces', async () => {
     const code = await bundle({
-      'lib/toggle.ts': `import { defineMachine } from '@statorjs/stator/machine'
+      'lib/toggle.ts': `import { defineMachine, events } from '@statorjs/stator/machine'
 
 export const makeToggle = (name: string) =>
   defineMachine({
     name,
     lifecycle: 'session',
-    events: {} as { type: 'TOGGLE' },
+    events: events({ TOGGLE: null }),
     context: { on: false, marker: 'factory-body' },
     initial: 'idle',
     states: { idle: { on: { TOGGLE: (ctx) => { ctx.on = !ctx.on } } } },

@@ -1,3 +1,4 @@
+import { unlistedEvents } from '../engine/events.ts'
 import { defineMachine, type MachineDef } from '../engine/index.ts'
 
 /**
@@ -109,8 +110,8 @@ export function machine<
 ): MachineDef<C, never, 'active', S>
 export function machine(
   first: Record<string, unknown>,
-  // Loose impl signature: the overloads above are the contract. `events` is a
-  // type-only phantom (`{} as E`) — the runtime never reads it.
+  // Loose impl signature: the overloads above are the contract. `events` is
+  // read for its type alone.
   rawBehavior?: unknown,
 ): MachineDef {
   const behavior = rawBehavior as (ClientBehavior<never> & { events?: unknown }) | undefined
@@ -121,7 +122,7 @@ export function machine(
   return defineMachine({
     name: name ?? 'ClientMachine',
     lifecycle: 'session',
-    events: {} as ClientEvent,
+    events: unlistedEvents(),
     context,
     initial: 'active',
     states: { active: { on: on as never } },

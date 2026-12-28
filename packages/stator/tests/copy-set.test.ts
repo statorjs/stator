@@ -347,7 +347,7 @@ describe('copy set: untraceable dynamic imports', () => {
     await writeFile(
       join(app, 'machines/counter.ts'),
       `import { defineMachine } from '${engine}'\n` +
-        `export default defineMachine({ name: 'CounterMachine', lifecycle: 'session', events: {} as { type: 'X' }, context: {}, initial: 'idle', states: { idle: {} } })\n`,
+        `export default defineMachine({ name: 'CounterMachine', lifecycle: 'session', events: events({ X: null }), context: {}, initial: 'idle', states: { idle: {} } })\n`,
     )
     await writeFile(
       join(app, 'routes/index.ts'),

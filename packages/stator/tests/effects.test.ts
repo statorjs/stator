@@ -4,8 +4,9 @@ import { describe, it, mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createActor, type EffectInvocation } from '../src/engine/index.ts'
 import { createApp } from '../src/server/create-app.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { waitFor } from './helpers/mocks.ts'
+import { payload } from './helpers/payload.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -21,7 +22,11 @@ function makeMachine(effectSpy?: (id: string) => void) {
   return defineMachine({
     name: 'FxMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({
+      GO: payload<{ fail?: boolean }>(),
+      OK: payload<{ id: string }>(),
+      NOPE: payload<{ reason: string }>(),
+    }),
     context: { result: '' },
     initial: 'idle',
     states: {
@@ -84,7 +89,7 @@ describe('engine effects: local default scheduling (client plane / unit tests)',
     const machine = defineMachine({
       name: 'ThrowMachine',
       lifecycle: 'session',
-      events: {} as { type: 'GO' } | { type: 'OK' },
+      events: events({ GO: null, OK: null }),
       context: { n: 0 },
       initial: 'idle',
       states: {
@@ -142,7 +147,7 @@ describe('engine effects: local default scheduling (client plane / unit tests)',
     const machine = defineMachine({
       name: 'StaleMachine',
       lifecycle: 'session',
-      events: {} as { type: 'GO' } | { type: 'OK' } | { type: 'RESET' },
+      events: events({ GO: null, OK: null, RESET: null }),
       context: { n: 0 },
       initial: 'idle',
       states: {
