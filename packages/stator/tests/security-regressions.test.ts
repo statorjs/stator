@@ -8,6 +8,7 @@ import { match, when } from '../src/template/conditional.ts'
 import { defer } from '../src/template/defer.ts'
 import { html, raw } from '../src/template/html.ts'
 import { createHtmlFragment, type HtmlFragment } from '../src/template/types.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * Regressions from the 3.0 security audit (`.chisel/docs/security-audit-3.0.md`).
@@ -86,14 +87,14 @@ describe('audit #7: a raw Response keeps what the context gathered', () => {
     const raw = await app.fetch(
       new Request('http://localhost/login?raw=1', {
         method: 'POST',
-        headers: { Cookie: 'stator_sid=0b9e4c1a-7d2f-4a6b-9e8c-1f2a3b4c5d6e' },
+        headers: { Cookie: sidCookie('0b9e4c1a-7d2f-4a6b-9e8c-1f2a3b4c5d6e') },
       }),
     )
     assert.equal(raw.status, 303)
     assert.equal(raw.headers.get('location'), '/')
     const cookie = raw.headers.get('set-cookie') ?? ''
     assert.match(cookie, /^stator_sid=/)
-    assert.ok(!cookie.startsWith('stator_sid=0b9e4c1a-7d2f-4a6b-9e8c-1f2a3b4c5d6e'))
+    assert.ok(!cookie.startsWith(sidCookie('0b9e4c1a-7d2f-4a6b-9e8c-1f2a3b4c5d6e')))
   })
 })
 
@@ -177,7 +178,7 @@ describe('audit #5: the anonymous placeholder is not a lock a client can hold', 
           headers: {
             'Content-Type': 'application/json',
             'X-Stator-Route': 'GET /landing',
-            Cookie: `stator_sid=${sid}`,
+            Cookie: sidCookie(sid),
           },
           body: JSON.stringify({ machine: 'PrefsMachine', event: { type: 'SET', theme: 'dark' } }),
         }),

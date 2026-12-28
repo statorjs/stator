@@ -65,6 +65,15 @@ export async function run(ctx: CliContext): Promise<void> {
         ' (see `persistence.session`, or `sessionStore({ redisUrl: process.env.REDIS_URL })`)\n',
     )
   }
+  // The same kind of notice about the secret. The build cannot know what the
+  // place this runs in will set, so it says what that place needs whenever
+  // the config holds no secret of its own and none is set where it was built.
+  if (!config.secret && !process.env.STATOR_SECRET) {
+    process.stdout.write(
+      '  note: no secret is set here — where this app runs it needs STATOR_SECRET, and' +
+        ' `stator start` will not start in production without it (`stator secret` prints one)\n',
+    )
+  }
   if (copySet.unused.length > 0) {
     process.stdout.write(
       `  not copied: ${copySet.unused.join(', ')} — nothing in the app imports or opens them` +

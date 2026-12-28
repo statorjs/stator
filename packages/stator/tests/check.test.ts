@@ -102,7 +102,7 @@ describe('stator check: how island scripts use machine modules', () => {
       'machines/cart.ts': MACHINE(
         'CartMachine',
         "import Prices from './prices.ts'\n",
-        '  reads: [Prices],\n',
+        '  peers: [Prices],\n',
       ),
       'templates/cart-panel.stator': ISLAND(
         "  import Cart from '../machines/cart.ts'",
@@ -249,7 +249,7 @@ describe('stator check: the compiler runs over every .stator file', () => {
 
   it('a plain conditional on a machine snapshot warns, located, and still passes', async () => {
     await scaffold(
-      "---\nimport Door from '../machines/door.ts'\nconst [door] = Stator.reads([Door])\n" +
+      "---\nimport Door from '../machines/door.ts'\nconst [door] = Stator.machines([Door])\n" +
         'const open = door.isOpen\n---\n' +
         "<p>{open ? <button on:click={() => door.send({ type: 'SHUT' })}>shut</button> : <b>shut</b>}</p>\n",
     )
@@ -347,7 +347,7 @@ describe('stator check: events sent to app machines', () => {
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.n += 1 } } } },\n' +
     '  selectors: { n: (ctx) => ctx.n },\n})\n'
   const ROUTE =
-    "---\nimport Tally from '../machines/tally.ts'\nconst [tally] = Stator.reads([Tally])\n---\n" +
+    "---\nimport Tally from '../machines/tally.ts'\nconst [tally] = Stator.machines([Tally])\n---\n" +
     "<p>{read(tally, (t) => t.n)}</p>\n<button on:click={() => tally.send({ type: 'BUMP' })}>bump</button>\n"
   const ISLAND =
     '<bump-button><button type="button" on:click={go}>go</button></bump-button>\n\n' +
@@ -451,47 +451,40 @@ describe('stator check: uses of deprecated Stator API', () => {
     return { err: text(stderr), out: text(stdout) }
   }
 
-  it('warns at each old spelling, in .ts and in .stator, and still passes', async () => {
+  it('warns at a deprecated spelling and still passes', async () => {
     await app(
-      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.reads([Prices])\n---\n" +
+      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.machines([Prices])\n---\n" +
         '<p>{read(prices, (p) => p.cents)}</p>\n',
       {
         'lib/prices.ts': PRICES,
         'lib/cart.ts':
           "import { defineMachine } from '@statorjs/stator/machine'\n" +
-          "import Prices from './prices.ts'\n" +
           "export default defineMachine({\n  name: 'Cart',\n  lifecycle: 'session',\n" +
-          '  reads: [Prices],\n' +
+          "  serverOnly: ['ADD'],\n" +
           "  events: {} as { type: 'ADD' },\n  context: { n: 0 },\n  initial: 'open',\n" +
-          '  states: { open: { on: { ADD: { when: (_c, _e, { reads }) => reads.Prices.cents > 0,\n' +
-          '    do: (ctx, _e, helpers) => { ctx.n = helpers.reads.Prices.cents } } } } },\n' +
+          '  states: { open: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n' +
           '  selectors: {},\n})\n',
-        'lib/routes.ts':
-          "import { defineApiRoute, defineDataRoute, defineRoute } from '@statorjs/stator/server'\n" +
-          "import Prices from './prices.ts'\n" +
-          "export const page = defineRoute({ reads: [Prices], render: () => '' as never })\n" +
-          "export const post = defineApiRoute({ reads: [Prices], handler: () => new Response('') })\n" +
-          "export const data = defineDataRoute({ reads: [Prices], handler: () => 'x' })\n" +
-          "export const get = defineApiRoute({ method: 'GET', handler: () => 'x' })\n",
       },
     )
     const { err, out } = await run()
-    const warned = (at: string, what: string) =>
-      assert.ok(err.includes(`${at} - warning: '${what}' is deprecated`), `${at} ${what}\n${err}`)
-    warned('routes/index.stator:3:25', 'Stator.reads')
-    assert.ok(err.includes('Renamed Stator.machines. Removed in 4.0.'))
-    warned('lib/cart.ts:6:3', 'reads')
-    warned('lib/cart.ts:10:51', 'reads')
-    warned('lib/cart.ts:11:49', 'helpers.reads')
-    warned('lib/routes.ts:3:35', 'reads')
-    warned('lib/routes.ts:4:38', 'reads')
-    warned('lib/routes.ts:5:39', 'reads')
-    assert.ok(
-      err.includes('lib/routes.ts:6:20 - warning: this form of defineApiRoute() is deprecated'),
-      err,
+    assert.ok(err.includes("lib/cart.ts:5:3 - warning: 'serverOnly' is deprecated"), err)
+    assert.match(out, /, 1 warning\n/)
+  })
+
+  it('fails a name that was removed, where it is written', async () => {
+    await app(
+      "---\nimport Prices from '../lib/prices.ts'\nconst [prices] = Stator.reads([Prices])\n---\n" +
+        '<p>{read(prices, (p) => p.cents)}</p>\n',
+      { 'lib/prices.ts': PRICES },
     )
-    assert.ok(err.includes('Use `defineDataRoute({ machines, handler, revision })`'))
-    assert.match(out, /, 8 warnings\n/)
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    mock.method(process.stdout, 'write', () => true)
+    await assert.rejects(checkStack(root), /typecheck failed/)
+    const err = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(
+      err,
+      /routes\/index\.stator.*Property 'reads' does not exist on type 'StatorMacros'/s,
+    )
   })
 
   it('says nothing about the new spellings, or about non-Stator deprecations', async () => {

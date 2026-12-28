@@ -26,6 +26,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import Board from './fixtures/machines/board.ts'
 import { waitFor } from './helpers/mocks.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -42,7 +43,7 @@ async function boot(): Promise<StatorApp> {
 async function cookieFor(_app: StatorApp, _path: string): Promise<string> {
   // Lazy sessions: anonymous page GETs no longer set cookies. A presented
   // sid resumes verbatim (pre-existing semantics), so tests mint their own.
-  return `stator_sid=${crypto.randomUUID()}`
+  return sidCookie(crypto.randomUUID())
 }
 
 /** Open the SSE stream and return an accumulating reader. `close()` aborts

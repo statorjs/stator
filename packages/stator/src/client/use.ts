@@ -10,19 +10,16 @@ import {
 } from '../engine/index.ts'
 
 /** The helpers an island machine's selectors receive. Client machines have no
- *  peers; one proxy serves `peers` and its deprecated old name `reads`, as the
- *  server's helpers do, and throws on any access. */
+ *  peers, so the map throws on any access. */
 const CLIENT_PEERS = new Proxy(
   {},
   {
     get(_t, prop: string) {
-      throw new Error(
-        `stator: client machines have no peers (accessed peers.${prop}, or its old name reads.${prop})`,
-      )
+      throw new Error(`stator: client machines have no peers (accessed peers.${prop})`)
     },
   },
 )
-const CLIENT_HELPERS = { peers: CLIENT_PEERS, reads: CLIENT_PEERS } as never
+const CLIENT_HELPERS = { peers: CLIENT_PEERS } as never
 
 /** Event names sendable as a bare string: only members whose shape is
  *  satisfied by `{ type }` alone — an event with a required payload must be

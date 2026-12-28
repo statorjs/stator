@@ -101,7 +101,7 @@ describe('command route body schema', () => {
     assert.equal(calls.handler, 0)
   })
 
-  it('a refusal the handler returns is a 422 in the same shape', async () => {
+  it('a refusal the handler passes on is a 422 in the same shape, with the source it had', async () => {
     const app = await boot()
     const res = await post(app, '/taken', json({}), asJson)
     assert.equal(res.status, 422)
@@ -114,6 +114,18 @@ describe('command route body schema', () => {
         source: 'guard',
         issues: [{ path: ['email'], message: 'Already in use.' }],
       },
+    })
+  })
+
+  it('a refusal the handler wrote itself goes out with the route as its source', async () => {
+    const app = await boot()
+    const res = await post(app, '/own-refusal', json({}), asJson)
+    assert.equal(res.status, 422)
+    assert.deepEqual(await res.json(), {
+      patches: [],
+      directives: [],
+      committed: false,
+      refusal: { code: 'not-signed-in', message: 'Sign in first.', source: 'route' },
     })
   })
 

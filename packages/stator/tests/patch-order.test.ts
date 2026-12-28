@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import type { WireEnvelope } from '../src/wire/index.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * What the server sends a live page is numbered, across both channels: the
@@ -91,7 +92,7 @@ const text = (e: WireEnvelope) => (e.patches?.[0] as { value?: string } | undefi
 describe('one order across the event stream and dispatch answers', () => {
   it('a connection opens with message 0 of its own stream', async () => {
     const app = await boot()
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const stream = await openStream(app, cookie, 'tab-a')
     try {
       const [open] = await stream.take(1)
@@ -105,7 +106,7 @@ describe('one order across the event stream and dispatch answers', () => {
 
   it("the page's own answer and another tab's patch are numbered in the order they committed", async () => {
     const app = await boot()
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const stream = await openStream(app, cookie, 'tab-a')
     try {
       const [open] = await stream.take(1)
@@ -134,7 +135,7 @@ describe('one order across the event stream and dispatch answers', () => {
 
   it('a replayed answer keeps its place', async () => {
     const app = await boot()
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const stream = await openStream(app, cookie, 'tab-a')
     try {
       await stream.take(1)
@@ -153,7 +154,7 @@ describe('one order across the event stream and dispatch answers', () => {
 
   it('a page that is not live gets an answer with no place', async () => {
     const app = await boot()
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const own = await ping(app, cookie, 'tab-a')
     assert.equal(own.committed, true)
     assert.equal(own.stream, undefined)

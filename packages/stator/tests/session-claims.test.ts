@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -66,7 +67,7 @@ describe('session claims', () => {
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Origin: 'http://localhost',
-          Cookie: `stator_sid=${sidA}`,
+          Cookie: sidCookie(sidA),
         },
         body: new URLSearchParams(),
       }),
@@ -75,7 +76,7 @@ describe('session claims', () => {
     assert.notEqual(rotatedSid, sidA)
     assert.ok(rotatedSid)
     const r2 = await app.fetch(
-      new Request('http://localhost/', { headers: { Cookie: `stator_sid=${rotatedSid}` } }),
+      new Request('http://localhost/', { headers: { Cookie: sidCookie(rotatedSid) } }),
     )
     assert.deepStrictEqual(JSON.parse(r2.headers.get('x-claims') ?? 'null'), { userId: 'u1' })
   })
@@ -96,7 +97,7 @@ describe('session claims', () => {
     )
     const freshSid = sidOf(r2)
     assert.ok(freshSid)
-    assert.notEqual(`stator_sid=${freshSid}`, cookie)
+    assert.notEqual(sidCookie(freshSid), cookie)
     // The fresh id carries no claims, and the old id was deleted.
     assert.equal(r2.headers.get('x-claims'), null)
     const r3 = await app.fetch(new Request('http://localhost/', { headers: { Cookie: cookie } }))

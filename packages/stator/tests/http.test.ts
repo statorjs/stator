@@ -4,6 +4,7 @@ import { before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
 import { httpLog } from '../src/server/http.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -166,7 +167,7 @@ describe('HTTP layer', () => {
 describe('/__events statuses with refusals', () => {
   const root = resolve(fixtures, 'refusals')
   let app: Awaited<ReturnType<typeof createApp>>
-  const cookie = `stator_sid=${crypto.randomUUID()}`
+  const cookie = sidCookie(crypto.randomUUID())
 
   before(async () => {
     app = await createApp({
@@ -366,7 +367,7 @@ describe('API-route dispatch result', () => {
       machinesDir: resolve(root, 'machines'),
       routesDir: resolve(root, 'routes'),
     })
-    const cookie = `stator_sid=${crypto.randomUUID()}`
+    const cookie = sidCookie(crypto.randomUUID())
     const send = async (email: string) => {
       const res = await app.fetch(
         new Request('http://localhost/register', {

@@ -59,13 +59,6 @@ describe('signed cookies', () => {
     assert.equal(r2.headers.get('x-sealed'), null)
   })
 
-  it('throws a clear error when no secret is configured', async () => {
-    const app = await boot(undefined) // no secret, no STATOR_SECRET
-    const res = await app.fetch(new Request('http://localhost/', { headers: { 'x-seal': 'nope' } }))
-    // The middleware's setSigned throws → the request fails (not a silent pass).
-    assert.ok(res.status >= 500)
-  })
-
   it('reads the secret from STATOR_SECRET when config.secret is unset', async () => {
     process.env.STATOR_SECRET = 'from-the-environment-secret'
     try {

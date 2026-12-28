@@ -57,8 +57,6 @@ export interface MachineDescription {
   selectors: string[]
   /** Names of the machines declared in `peers:`. */
   peers: string[]
-  /** @deprecated The same list as `peers`, under its old name. Removed in 4.0. */
-  reads: string[]
   /** Names of the keyed collections declared in `peers:`. */
   collectionPeers: string[]
   subscribes: Array<{ from: string; event: string; dispatch: string }>
@@ -131,7 +129,6 @@ export function describeMachine(def: AnyMachineDef): MachineDescription {
     emits: Object.keys(def.emits),
     selectors: Object.keys(def.selectors),
     peers: def.peers.map((d) => d.name),
-    reads: def.peers.map((d) => d.name),
     subscribes: def.subscribes.map((s) => ({
       from: s.from.name,
       event: s.event,

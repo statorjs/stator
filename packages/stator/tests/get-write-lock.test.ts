@@ -8,6 +8,7 @@ import { withSessionLock } from '../src/server/session-lock.ts'
 import { InMemoryStore, type Store } from '../src/server/store.ts'
 import { slow } from './fixtures/get-write-lock/routes/slow.ts'
 import { waitFor } from './helpers/mocks.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures/get-write-lock')
@@ -87,7 +88,7 @@ async function boot() {
 }
 type App = Awaited<ReturnType<typeof boot>>['app']
 
-const newCookie = () => `stator_sid=${randomUUID()}`
+const newCookie = () => sidCookie(randomUUID())
 const sidOf = (cookie: string) => cookie.split('=')[1]!
 
 const get = async (app: App, path: string, cookie?: string) =>

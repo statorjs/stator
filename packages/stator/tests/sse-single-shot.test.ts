@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import Tally from './fixtures/sse-probe/machines/tally.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * Single-shot fan-out: ONE dispatch, one live connection, one push expected.
@@ -31,7 +32,7 @@ async function cycle(a: StatorApp, expected: number, budgetMs: number): Promise<
   const abort = new AbortController()
   const res = await a.fetch(
     new Request(`http://localhost/__sse?route=${encodeURIComponent('GET /tally')}`, {
-      headers: { Cookie: `stator_sid=${crypto.randomUUID()}` },
+      headers: { Cookie: sidCookie(crypto.randomUUID()) },
       signal: abort.signal,
     }),
   )

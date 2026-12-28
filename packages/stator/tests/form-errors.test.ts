@@ -25,6 +25,7 @@ describe('showRefusal', () => {
   it("puts a field's message in its element and shows it", () => {
     const f = form(FIELDS)
     showRefusal(f, {
+      source: 'guard',
       code: 'duplicate',
       issues: [{ path: ['email'], message: 'That email is already registered.' }],
     })
@@ -38,6 +39,7 @@ describe('showRefusal', () => {
   it('marks the control invalid, describes it by the message and focuses the first', () => {
     const f = form(FIELDS)
     showRefusal(f, {
+      source: 'guard',
       code: 'invalid',
       issues: [
         { path: ['email'], message: 'Not an email.' },
@@ -58,7 +60,11 @@ describe('showRefusal', () => {
     const f = form(
       `<input name="email" aria-describedby="hint"><p id="hint">Work address</p><p id="e" data-stator-error-for="email" hidden></p>`,
     )
-    showRefusal(f, { code: 'invalid', issues: [{ path: ['email'], message: 'Bad.' }] })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'invalid',
+      issues: [{ path: ['email'], message: 'Bad.' }],
+    })
     assert.equal($('[name=email]').getAttribute('aria-describedby'), 'hint e')
     clearErrors(f)
     assert.equal($('[name=email]').getAttribute('aria-describedby'), 'hint')
@@ -70,6 +76,7 @@ describe('showRefusal', () => {
   it('shows the first issue when a field has several', () => {
     const f = form(FIELDS)
     showRefusal(f, {
+      source: 'guard',
       code: 'invalid',
       issues: [
         { path: ['email'], message: 'First.' },
@@ -83,7 +90,11 @@ describe('showRefusal', () => {
     const f = form(`<input name="seats" type="number">`)
     const seats = $<HTMLInputElement>('[name=seats]')
     const report = mock.method(seats, 'reportValidity', () => false)
-    showRefusal(f, { code: 'full', issues: [{ path: ['seats'], message: 'Only 2 left.' }] })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'full',
+      issues: [{ path: ['seats'], message: 'Only 2 left.' }],
+    })
     assert.equal(seats.validationMessage, 'Only 2 left.')
     assert.equal(seats.getAttribute('aria-invalid'), 'true')
     assert.equal(report.mock.calls.length, 1)
@@ -95,7 +106,7 @@ describe('showRefusal', () => {
 
   it('puts the refusal message in the form element', () => {
     const f = form(FIELDS)
-    showRefusal(f, { code: 'closed', message: 'Registration has closed.' })
+    showRefusal(f, { source: 'guard', code: 'closed', message: 'Registration has closed.' })
     const slot = $('[data-stator-error-form]')
     assert.equal(slot.textContent, 'Registration has closed.')
     assert.equal(slot.hasAttribute('hidden'), false)
@@ -103,7 +114,7 @@ describe('showRefusal', () => {
 
   it('shows a default in the form element when there is nothing else to show', () => {
     const f = form(FIELDS)
-    showRefusal(f, { code: 'closed' })
+    showRefusal(f, { source: 'guard', code: 'closed' })
     assert.equal($('[data-stator-error-form]').textContent, 'That could not be submitted.')
     showRefusal(f, undefined)
     assert.equal($('[data-stator-error-form]').textContent, 'That could not be submitted.')
@@ -113,21 +124,29 @@ describe('showRefusal', () => {
     const f = form(`<input name="name"><p data-stator-error-form hidden>Please try again.</p>`)
     clearErrors(f)
     assert.equal($('[data-stator-error-form]').textContent, '')
-    showRefusal(f, { code: 'closed' })
+    showRefusal(f, { source: 'guard', code: 'closed' })
     assert.equal($('[data-stator-error-form]').textContent, 'Please try again.')
-    showRefusal(f, { code: 'closed', message: 'Closed.' })
+    showRefusal(f, { source: 'guard', code: 'closed', message: 'Closed.' })
     assert.equal($('[data-stator-error-form]').textContent, 'Closed.')
   })
 
   it('shows no default when a field message was shown', () => {
     const f = form(FIELDS)
-    showRefusal(f, { code: 'invalid', issues: [{ path: ['name'], message: 'Required.' }] })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'invalid',
+      issues: [{ path: ['name'], message: 'Required.' }],
+    })
     assert.equal($('[data-stator-error-form]').hasAttribute('hidden'), true)
   })
 
   it('puts an issue the form has no field for in the form element', () => {
     const f = form(FIELDS)
-    showRefusal(f, { code: 'invalid', issues: [{ path: ['coupon'], message: 'Unknown coupon.' }] })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'invalid',
+      issues: [{ path: ['coupon'], message: 'Unknown coupon.' }],
+    })
     assert.equal($('[data-stator-error-form]').textContent, 'Unknown coupon.')
   })
 
@@ -137,6 +156,7 @@ describe('showRefusal', () => {
         `<input name="tags[]"><p id="t" data-stator-error-for="tags" hidden></p>`,
     )
     showRefusal(f, {
+      source: 'guard',
       code: 'invalid',
       issues: [
         { path: ['address', 'city'], message: 'Unknown city.' },
@@ -150,8 +170,16 @@ describe('showRefusal', () => {
 
   it('a second refusal replaces the first', () => {
     const f = form(FIELDS)
-    showRefusal(f, { code: 'invalid', issues: [{ path: ['name'], message: 'Required.' }] })
-    showRefusal(f, { code: 'invalid', issues: [{ path: ['email'], message: 'Bad.' }] })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'invalid',
+      issues: [{ path: ['name'], message: 'Required.' }],
+    })
+    showRefusal(f, {
+      source: 'schema',
+      code: 'invalid',
+      issues: [{ path: ['email'], message: 'Bad.' }],
+    })
     assert.equal($('#n').textContent, '')
     assert.equal($('#n').hasAttribute('hidden'), true)
     assert.equal($('[name=name]').hasAttribute('aria-invalid'), false)

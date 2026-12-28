@@ -1,4 +1,4 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineDataRoute } from '@statorjs/stator/server'
 import AuthMachine from '../../machines/auth.ts'
 import BoardMachine from '../../machines/board.ts'
 
@@ -9,8 +9,7 @@ import BoardMachine from '../../machines/board.ts'
  *  absent from the body, not hidden in it. Consequence worth knowing:
  *  bodies (and ETags) vary per viewer, so a shared cache in front of this
  *  URL must treat it as private. */
-export const GET = defineApiRoute({
-  method: 'GET',
+export const GET = defineDataRoute({
   machines: [AuthMachine, BoardMachine],
   handler: (_request, { machines }) => {
     const member = machines.AuthMachine.isAuthenticated

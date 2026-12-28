@@ -75,10 +75,7 @@ export interface CreateActorOptions<C> {
   /** Host-provided resolver for the action/guard/selector `peers` helper. The
    *  server wires this to the active dispatch context; the client omits it (a
    *  peer-free machine never dereferences it). This injection is what keeps
-   *  the engine isomorphic — it imports no server-only module. The map may be
-   *  returned under `peers` or under its old name `reads`; the actor hands the
-   *  same map to the machine under both keys, so a stub written with either
-   *  name works with a machine that uses the other. */
+   *  the engine isomorphic — it imports no server-only module. */
   resolveHelpers?: () => ResolvedHelpers
   /** Host-provided source of the claims a guard reads with `helpers.claims()`.
    *  The server wires it to the session the actor belongs to. Left out, a
@@ -112,17 +109,8 @@ export interface CreateActorOptions<C> {
   ) => void
 }
 
-/** What a host's `resolveHelpers` returns: the peers map under `peers`, or
- *  under its old name `reads` (deprecated; removed in 4.0). */
-export type ResolvedHelpers =
-  | { peers: Record<string, unknown>; reads?: Record<string, unknown> }
-  | { reads: Record<string, unknown>; peers?: Record<string, unknown> }
-
-/** Put one peers map under both keys. */
-function mirrorHelpers(resolved: ResolvedHelpers): ActionHelpers {
-  const map = resolved.peers ?? resolved.reads ?? {}
-  return { peers: map, reads: map }
-}
+/** What a host's `resolveHelpers` returns: the peers map. */
+export type ResolvedHelpers = { peers: Record<string, unknown> }
 
 /** Look `key` up in an author-supplied map by OWN property only. Event types
  *  and state names can come from outside the machine (a dispatched event, a
@@ -142,21 +130,20 @@ function newEffectId(): string {
 
 /** Helpers that throw on any `peers` access — used when no resolver is wired
  *  (e.g. a client actor, or a direct unit-test send). A machine that ignores
- *  peers keeps working; one that dereferences them gets a clear error. One
- *  proxy serves both keys. */
+ *  peers keeps working; one that dereferences them gets a clear error. */
 function throwingHelpers(machineName: string, collections: Record<string, unknown>): ActionHelpers {
   const peers = new Proxy({} as Record<string, unknown>, {
     get(_t, prop) {
       // A collection is the same wherever it is read, so it needs no resolver.
       if (typeof prop === 'string' && Object.hasOwn(collections, prop)) return collections[prop]
       throw new Error(
-        `stator: "${machineName}" accessed peers.${String(prop)} (helpers.peers, or its old ` +
-          `name helpers.reads) with no peers resolver — actions/guards that use peers must ` +
-          `run through the server dispatch path.`,
+        `stator: "${machineName}" accessed peers.${String(prop)} (helpers.peers) with no ` +
+          `peers resolver — actions/guards that use peers must run through the server ` +
+          `dispatch path.`,
       )
     },
   })
-  return { peers, reads: peers }
+  return { peers }
 }
 
 export function createActor<C extends object, E extends EventObject, S extends string>(
@@ -181,7 +168,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
 
   const helpers = (): ActionHelpers => {
     const resolved = opts.resolveHelpers?.()
-    return resolved ? mirrorHelpers(resolved) : throwingHelpers(def.name, collectionPeersOf(def))
+    return resolved ?? throwingHelpers(def.name, collectionPeersOf(def))
   }
 
   let commits = 0

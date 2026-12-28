@@ -1,4 +1,4 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineDataRoute } from '@statorjs/stator/server'
 import Polls from '../../machines/polls.ts'
 
 /** The poll's results as JSON — the data twin of the /p/[id] page. The
@@ -6,8 +6,7 @@ import Polls from '../../machines/polls.ts'
  *  browsers watch the page over SSE while programs poll this URL (and get
  *  304s between votes — the framework stamps an ETag). voterSessions stays
  *  server-side: sessions are not public. */
-export const GET = defineApiRoute({
-  method: 'GET',
+export const GET = defineDataRoute({
   machines: [Polls],
   handler: (request, { machines }) => {
     const poll = machines.PollsMachine.byId(request.params.id ?? '')

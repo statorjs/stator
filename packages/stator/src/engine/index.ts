@@ -68,7 +68,6 @@ export type {
   NamedPeers,
   Peer,
   PeersMap,
-  ReadsMap,
   Refusal,
   RefusalIssue,
   RefusalOf,

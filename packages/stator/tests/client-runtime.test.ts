@@ -212,7 +212,7 @@ describe('client runtime (3b stage 0)', () => {
     assert.equal(el.attr('missing', Number), undefined)
   })
 
-  it("use() hands an island machine's selectors peers beside reads, one map that throws on access", async () => {
+  it("use() hands an island machine's selectors a peers map that throws on access", async () => {
     const { defineMachine } = await import('../src/engine/index.ts')
     const Panel = defineMachine({
       name: 'Panel',
@@ -221,15 +221,11 @@ describe('client runtime (3b stage 0)', () => {
       initial: 'idle',
       states: { idle: {} },
       selectors: {
-        sameMap: (_ctx, helpers) => helpers.peers === helpers.reads,
         viaPeers: (_ctx, helpers) => (helpers.peers as Record<string, unknown>).Stock,
-        viaReads: (_ctx, helpers) => (helpers.reads as Record<string, unknown>).Stock,
       },
     })
     const panel = use(Panel)
-    assert.equal(panel.sameMap, true)
     assert.throws(() => panel.viaPeers, /client machines have no peers \(accessed peers\.Stock/)
-    assert.throws(() => panel.viaReads, /client machines have no peers \(accessed peers\.Stock/)
   })
 
   it("use()'s send returns the engine's result: committed, or the refusal a guard gave", async () => {

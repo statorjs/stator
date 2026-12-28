@@ -36,9 +36,6 @@ export interface DefineMachineConfig<
    *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
    *  or a collection's read-only view). */
   peers?: TReads & NamedPeers<TReads>
-  /** @deprecated Renamed `peers` (same meaning). Removed in 4.0. Declaring
-   *  both is an error. */
-  reads?: TReads
   /** Emits of other machines, and changes to keyed collections, delivered to
    *  this machine as events. */
   subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
@@ -119,44 +116,20 @@ function normalizeEmits<C, E extends EventObject>(
   return out
 }
 
-// The peers array each def owns. A def's deprecated `reads` alias is not
-// enumerable, so a def spread back into `defineMachine` brings its array under
-// `peers` only.
-const carriedPeers = new WeakSet<object>()
-
 /**
- * The peers a config declares, under `peers` or its deprecated old name
- * `reads`, copied so the def owns its array.
- *
- * Both names set to different arrays is an error when the author wrote both.
- * It is not one when `peers` holds a def's own array: that came from a spread
- * (`{ ...Base, reads: [Other] }`, the 3.0 way to override), so `reads` is
- * what the author wrote. `{ ...Base, peers: anything }` sets one name and
- * never gets here, whatever array it passes.
+ * The peers a config declares, copied so the def owns its array. `reads` was
+ * the name before 3.1 and is gone: a config that still has it is told so,
+ * since a plain JavaScript app has no type to say it.
  */
-function declaredPeers(
-  name: string,
-  peers: readonly Peer[] | undefined,
-  reads: readonly Peer[] | undefined,
-): Peer[] {
-  let declared = peers ?? reads ?? []
-  if (peers !== undefined && reads !== undefined && peers !== reads) {
-    if (carriedPeers.has(peers)) declared = reads
-    else if (!carriedPeers.has(reads)) {
-      throw new Error(
-        `stator: machine "${name}" got both peers and reads — keep peers (reads is its old name).`,
-      )
-    }
+function declaredPeers(name: string, config: { peers?: readonly Peer[] }): Peer[] {
+  if ('reads' in config) {
+    throw new Error(
+      `stator: machine "${name}" declares reads, which was renamed peers in 3.1 and removed ` +
+        'in 4.0. Rename the key: peers: [...]. In an action, guard or selector, helpers.reads ' +
+        'is helpers.peers.',
+    )
   }
-  const own = [...declared]
-  carriedPeers.add(own)
-  return own
-}
-
-/** Make a def's deprecated alias non-enumerable: still readable as
- *  `def.reads`, but `{ ...def }` copies the new name alone. */
-function hideAlias<T extends object>(def: T, key: keyof T & string): T {
-  return Object.defineProperty(def, key, { enumerable: false })
+  return [...(config.peers ?? [])]
 }
 
 /**
@@ -274,10 +247,8 @@ export function defineMachine<
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc>,
 ): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
-  const declared = declaredPeers(config.name, config.peers, config.reads)
+  const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
-  // The def's own array, which a spread def carries back in: narrowed in
-  // place so it stays the array `declaredPeers` knows.
   const reads = declared as AnyMachineDef[]
   for (let i = reads.length - 1; i >= 0; i--) {
     if (isCollectionSource(reads[i])) reads.splice(i, 1)
@@ -315,7 +286,6 @@ export function defineMachine<
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
     peers: reads,
-    reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
     collectionSubscribes: collectionSubscribes(config.name, config.subscribes ?? []),
@@ -332,5 +302,5 @@ export function defineMachine<
     __context: undefined as unknown as C,
     __event: undefined as unknown as E,
   }
-  return hideAlias(def, 'reads')
+  return def
 }

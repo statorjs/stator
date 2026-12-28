@@ -29,20 +29,13 @@ export interface CookieJar {
   getSigned(name: string): Promise<string | undefined>
   /** Write a signed cookie — the value is tamper-evident, not encrypted (still
    *  readable by the client, so don't put secrets *in* it; put a nonce it can't
-   *  forge). Throws if no secret is configured. */
+   *  forge). */
   setSigned(name: string, value: string, options?: RouteCookieOptions): Promise<void>
 }
 
-/** Read the configured signing secret, or throw a fix-it error. */
+/** The signing secret. An app always has one. */
 function requireSecret(c: Context): string {
-  const secret = c.get('statorSecret')
-  if (!secret) {
-    throw new Error(
-      'stator: signed cookies require a secret — set `secret` in stator.config.ts ' +
-        'or `STATOR_SECRET` in the environment (e.g. .env.local).',
-    )
-  }
-  return secret
+  return c.get('statorSecret')
 }
 
 /** Build the cookie jar bound to a request context. Shared by `stator(c)`

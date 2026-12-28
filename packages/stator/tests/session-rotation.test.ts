@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * rotateSession — the fixation defense. Login-shaped rotation MOVES the
@@ -37,7 +38,7 @@ function post(app: StatorApp, path: string, sid: string) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        Cookie: `stator_sid=${sid}`,
+        Cookie: sidCookie(sid),
       },
       body: new URLSearchParams(),
     }),
@@ -46,7 +47,7 @@ function post(app: StatorApp, path: string, sid: string) {
 
 function page(app: StatorApp, sid: string) {
   return app.fetch(
-    new Request('http://localhost/submitter', { headers: { Cookie: `stator_sid=${sid}` } }),
+    new Request('http://localhost/submitter', { headers: { Cookie: sidCookie(sid) } }),
   )
 }
 

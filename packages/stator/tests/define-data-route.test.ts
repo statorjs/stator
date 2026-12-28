@@ -14,7 +14,7 @@ import Board from './fixtures/machines/board.ts'
 
 /**
  * `defineDataRoute` builds the same definition as the deprecated
- * `defineApiRoute({ method: 'GET' })`, so discovery, serving, the revision
+ * `defineDataRoute({ })`, so discovery, serving, the revision
  * ledger and derived caching treat the two alike.
  */
 
@@ -32,47 +32,47 @@ const get = (app: StatorApp, path: string, headers: Record<string, string> = {})
   app.fetch(new Request(`http://localhost${path}`, { headers }))
 
 describe('defineDataRoute: the definition', () => {
-  it('equals the one defineApiRoute({ method: "GET" }) builds from the same fields', () => {
-    const handler = () => ({ ok: true })
-    const revision = () => 1
-    const fresh = defineDataRoute({ reads: [Board], handler, revision })
-    const legacy = defineApiRoute({ method: 'GET', reads: [Board], handler, revision })
-    assert.deepStrictEqual(fresh, legacy)
-    assert.deepStrictEqual(Object.keys(fresh), Object.keys(legacy))
-    assert.equal(isStatorQueryRoute(fresh), true)
-    assert.equal(isStatorApiRoute(fresh), false)
+  it('is a data route and not a command route', () => {
+    const def = defineDataRoute({
+      machines: [Board],
+      handler: () => ({ ok: true }),
+      revision: () => 1,
+    })
+    assert.equal(isStatorQueryRoute(def), true)
+    assert.equal(isStatorApiRoute(def), false)
   })
 
-  it('defaults reads to an empty list and copies the tuple', () => {
-    const reads = [Board] as const
-    const def = defineDataRoute({ reads, handler: () => ({}) })
-    assert.deepStrictEqual(def.reads, [Board])
-    assert.notEqual(def.reads, reads)
-    assert.deepStrictEqual(defineDataRoute({ handler: () => ({}) }).reads, [])
+  it('defaults machines to an empty list and copies the tuple', () => {
+    const machines = [Board] as const
+    const def = defineDataRoute({ machines, handler: () => ({}) })
+    assert.deepStrictEqual(def.machines, [Board])
+    assert.notEqual(def.machines, machines)
+    assert.deepStrictEqual(defineDataRoute({ handler: () => ({}) }).machines, [])
+  })
+
+  it('tells a config that still says reads, or method, what replaced it', () => {
+    assert.throws(
+      () => defineDataRoute({ reads: [Board], handler: () => ({}) } as never),
+      /defineDataRoute got reads, which was renamed machines in 3\.1 and removed in 4\.0/,
+    )
+    assert.throws(
+      () => defineApiRoute({ method: 'GET', handler: () => ({}) } as never),
+      /defineApiRoute got method, which was removed in 4\.0.*defineDataRoute/s,
+    )
   })
 })
 
 describe('defineDataRoute: served as a data GET', () => {
-  it('serves machine state as JSON through a read proxy, like the old spelling', async () => {
+  it('serves machine state as JSON through a read proxy', async () => {
     const app = await boot()
     await app.dispatchToApp(Board, { type: 'BUMP', by: 7 })
-    const fresh = await get(app, '/board')
-    const legacy = await get(app, '/board-legacy')
-    for (const res of [fresh, legacy]) {
-      assert.equal(res.status, 200)
-      assert.ok(res.headers.get('content-type')!.includes('application/json'))
-      assert.ok(res.headers.get('etag'))
-      assert.equal(res.headers.get('set-cookie'), null)
-      assert.deepStrictEqual(await res.json(), { total: 7 })
-    }
-  })
-
-  it('carries the same derived Cache-Control as the old spelling', async () => {
-    const app = await boot()
-    const fresh = await get(app, '/board')
-    const legacy = await get(app, '/board-legacy')
-    assert.ok(fresh.headers.get('cache-control')!.includes('public'))
-    assert.equal(fresh.headers.get('cache-control'), legacy.headers.get('cache-control'))
+    const res = await get(app, '/board')
+    assert.equal(res.status, 200)
+    assert.ok(res.headers.get('content-type')!.includes('application/json'))
+    assert.ok(res.headers.get('etag'))
+    assert.equal(res.headers.get('set-cookie'), null)
+    assert.deepStrictEqual(await res.json(), { total: 7 })
+    assert.ok(res.headers.get('cache-control')!.includes('public'))
   })
 
   it('answers If-None-Match with a bodyless 304 until the state moves', async () => {
@@ -136,13 +136,11 @@ describe('defineDataRoute: discovery', () => {
     assert.equal(isStatorApiRoute(board.POST), true)
   })
 
-  it('rejects it under a mutation method with the message a method: "GET" definition gets', async () => {
+  it('rejects it under a mutation method', async () => {
     await assert.rejects(
       discoverRoutes(resolve(fixtures, 'data-route-as-delete')),
       (err: Error) => {
         assert.match(err.message, /exports DELETE as a data route, which only answers GET/)
-        // The file never wrote `method`, so the message must not claim it did.
-        assert.doesNotMatch(err.message, /method: 'GET'/)
         return true
       },
     )

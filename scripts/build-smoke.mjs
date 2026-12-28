@@ -129,7 +129,12 @@ for (const app of APPS) {
     const server = spawn(process.execPath, [bin, 'start', '--port', String(port)], {
       cwd: root,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NO_COLOR: '1', LOG_LEVEL: 'warn' },
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        LOG_LEVEL: 'warn',
+        STATOR_SECRET: 'a-secret-for-the-smoke-test-only',
+      },
     })
     let serverOut = ''
     server.stdout.on('data', (b) => {

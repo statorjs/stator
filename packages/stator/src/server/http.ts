@@ -40,7 +40,6 @@ import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
 import { isStatorQueryRoute, type RouteDefinition } from './routing.ts'
 import {
-  adoptUnsignedSession,
   CLAIMS_KEY,
   claimsNow,
   getOrCreateSessionId,
@@ -61,17 +60,6 @@ import {
   unregisterConnection,
 } from './sse.ts'
 import { validateEvent } from './validate-event.ts'
-
-/** Whether the store holds anything for a session id: its claims, or the
- *  snapshot of any session machine. One read per machine, made only for a
- *  cookie that arrived unsigned while the app signs its session cookie. */
-async function sessionIsKnown(store: MachineStore, sid: string): Promise<boolean> {
-  if (await store.persistence.has(sid, CLAIMS_KEY)) return true
-  for (const def of store.allDefs()) {
-    if (def.lifecycle === 'session' && (await store.persistence.has(sid, def.name))) return true
-  }
-  return false
-}
 
 /** Every event type a machine's chart handles anywhere (any state's `on`, or
  *  machine-level `on`), computed once per definition. */
@@ -129,9 +117,8 @@ export interface HttpConfig {
   sameSite?: 'Lax' | 'Strict'
   /** Canonical app origin, exposed to middleware via `stator(c).origin`. */
   origin?: string
-  /** Signed-cookie signing key (`config.secret` ?? `STATOR_SECRET`). Stashed on
-   *  the request context so `cookies.setSigned`/`getSigned` can reach it. */
-  secret?: string
+  /** The key the session cookie and signed cookies are signed with. */
+  secret: string
   /** Build identifier — per-boot in dev, per-build in prod. Emitted into live
    *  pages as `<meta name="stator-build">`; the client echoes it on /__sse
    *  connect, and a mismatch reloads the page (its slot map may be stale). */
@@ -432,12 +419,11 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     })
     // Stash the store so middleware session ops (rotate/clear) can act now.
     c.set('statorStore', config.store)
-    // Stash the signing key so the cookie jar's signed methods can reach it.
-    if (config.secret !== undefined) c.set('statorSecret', config.secret)
+    // Stash the signing key, for the session cookie and the cookie jar's
+    // signed methods.
+    c.set('statorSecret', config.secret)
     sessionUse(c)
-    const resumed =
-      resumeSession(c) ??
-      (await adoptUnsignedSession(c, (sid) => sessionIsKnown(config.store, sid)))
+    const resumed = resumeSession(c)
     if (resumed) {
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
       resumed.claimsSaved = JSON.stringify(resumed.claims)

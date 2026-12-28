@@ -90,14 +90,15 @@ const refusedSuccess: DispatchResult = {
   ok: true,
   committed: false,
   patchCount: 0,
-  refusal: { code: 'full', issues: [{ path: ['seats'], message: 'Too many.' }] },
+  refusal: { source: 'guard', code: 'full', issues: [{ path: ['seats'], message: 'Too many.' }] },
 }
+const full: Refusal = { source: 'guard', code: 'full' }
 // @ts-expect-error a committed event carries no refusal
 const refusedCommitted: DispatchResult = {
   ok: true,
   committed: true,
   patchCount: 0,
-  refusal: { code: 'full' },
+  refusal: full,
 }
 // @ts-expect-error a failure carries an error, never a refusal
 const refusedFailure: DispatchResult = {
@@ -105,7 +106,7 @@ const refusedFailure: DispatchResult = {
   committed: false,
   patchCount: 0,
   error: { phase: 'http', status: 422 },
-  refusal: { code: 'full' },
+  refusal: full,
 }
 void [
   missingError,

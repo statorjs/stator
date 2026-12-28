@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/index.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
  * The cacheable read path, layers 1+3 (spec: the-cacheable-read-path-…):
@@ -89,7 +90,7 @@ describe('layer 1 — lazy establishment', () => {
     assert.ok(anonymous.headers.get('set-cookie'))
     assert.ok(anonymous.headers.get('set-cookie')!.includes('stator_sid='))
 
-    const resumed = await post(`stator_sid=${crypto.randomUUID()}`)
+    const resumed = await post(sidCookie(crypto.randomUUID()))
     assert.equal(resumed.status, 200)
     assert.equal(resumed.headers.get('set-cookie'), null)
   })
@@ -138,7 +139,7 @@ describe('layer 3 — derived Cache-Control', () => {
   })
 
   it('a returning visitor with a cookie still gets the cacheable response uncookied', async () => {
-    const res = await get(app, '/board', { Cookie: `stator_sid=${crypto.randomUUID()}` })
+    const res = await get(app, '/board', { Cookie: sidCookie(crypto.randomUUID()) })
     assert.equal(res.headers.get('set-cookie'), null)
     assert.ok(res.headers.get('cache-control'))
     assert.ok(res.headers.get('cache-control')!.includes('public'))
@@ -215,7 +216,7 @@ describe('layer 3 — the proof is precise', () => {
     assert.equal(anonymous.headers.get('set-cookie'), null)
     assert.equal(anonymous.headers.get('cache-control'), null)
 
-    const cookied = await get(app, '/whoami', { Cookie: `stator_sid=${crypto.randomUUID()}` })
+    const cookied = await get(app, '/whoami', { Cookie: sidCookie(crypto.randomUUID()) })
     assert.ok((await cookied.text()).includes('anonymous'))
     assert.equal(cookied.headers.get('set-cookie'), null)
     assert.equal(cookied.headers.get('cache-control'), null)
@@ -232,7 +233,7 @@ describe('layer 3 — the proof is precise', () => {
         body: new URLSearchParams(),
       }),
     )
-    const res = await get(app, '/whoami', { Cookie: `stator_sid=${lastSid(login)}` })
+    const res = await get(app, '/whoami', { Cookie: sidCookie(lastSid(login)) })
     assert.ok((await res.text()).includes('u1'))
     assert.equal(res.headers.get('cache-control'), null)
   })

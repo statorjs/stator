@@ -30,14 +30,14 @@ export interface StatorConfig {
    *  (redirects, SSE reconnect, OG tags) and as a spoof-proof same-origin
    *  anchor. Exposed to middleware via `stator(c).origin`. */
   origin?: string
-  /** Signing secret. With one set, the session cookie is signed: the server
-   *  takes back only a session id it issued, so a client cannot make one up.
+  /** Signing secret. The session cookie is signed with it: the server takes
+   *  back only a session id it issued, so a client cannot make one up.
    *  It also signs `cookies.setSigned`/`getSigned`, the sealed short-lived
    *  state primitive (OAuth `state`/PKCE, a magic-link token, a WebAuthn
    *  challenge). Falls back to `process.env.STATOR_SECRET`. Use a long random
    *  string (≥32 chars) and keep it out of source: set it in `.env.local` or a
-   *  platform secret. Absent, the session cookie is unsigned (a warning in
-   *  production) and the signed-cookie methods throw. Required in 4.0. */
+   *  platform secret. An app does not start in production without one. In
+   *  development the dev server makes one and keeps it in `.stator/dev-secret`. */
   secret?: string
   /** The swappable persistence adapters, grouped by concern. Both optional —
    *  default to in-memory (restart-wipe). Neither is a machine-graph entry

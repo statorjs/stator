@@ -75,30 +75,21 @@ Set `live: true` and the rendered page opens an SSE channel that receives patche
 
 `RouteDefinition`, `RouteRequest`, `RouteRenderContext`, `RouteResponseContext`, and `RouteCookieOptions` are all exported.
 
-**`machines` is the new name for `reads`** (3.1), on `defineRoute`, `defineApiRoute` and `defineDataRoute` alike, and `Stator.machines([...])` is the new name for `Stator.reads([...])` in a `.stator` route. The old names keep working through 3.x with the same meaning, are marked `@deprecated` (struck through in the editor, and listed with file and line by `stator check`), and are removed in 4.0. Declaring both `machines` and `reads` on one route throws when the route is defined. The definitions carry the list as `machines` and, until 4.0, as `reads`.
-
 ## defineApiRoute
 
 ```ts
-function defineApiRoute(config: DefineApiRouteConfig): ApiRouteDefinition     // commands
-/** @deprecated use defineDataRoute */
-function defineApiRoute(config: DefineQueryRouteConfig): QueryRouteDefinition  // method: 'GET'
+function defineApiRoute(config: DefineApiRouteConfig): ApiRouteDefinition
 
 interface DefineApiRouteConfig {
   maxBodyBytes?: number   // largest request body, in bytes; overrides requests.maxBodyBytes
   body?: StandardSchemaV1 // checked before the handler runs; its output is request.body
-  machines?: MachineDef[] // 3.1+
-  reads?: MachineDef[]    // deprecated: the old name of machines, removed in 4.0
+  machines?: MachineDef[]
   handler: (request: CommandRequest<Body>, helpers: ApiRouteHelpers) => ApiRouteResult | Promise<ApiRouteResult>
 }
 
 // RouteRequest for a route with no body schema.
 // RouteRequest & { readonly body: Body } for a route with one.
 type CommandRequest<Body = undefined>
-
-interface DefineQueryRouteConfig extends DefineDataRouteConfig {
-  method: 'GET'
-}
 ```
 
 Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives?, refusal? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def — type-checked against that machine's event union, session-lifecycle only, and the machine must be in the route's `machines` graph. The event is sent for the person whose request it is, and a third argument `{ as: system }` or `{ as: claims }` [says otherwise](/reference/machine/#reading-who-sent-the-event). It resolves `{ committed, refusal? }`, with `refusal` present when the machine's guard refused with `refuse()`; the handler decides what the reason becomes. An envelope with a `refusal` is answered `422` with `{ patches, directives, committed: false, refusal }` to a caller that accepts JSON, the shape `/__events` refuses with, so a form posted with `data-stator-enhance` shows it. The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, `string` when it declares none.
@@ -127,8 +118,6 @@ function formList<T extends string = string>(): FormField<T[]>
 - `formList()` turns a field that was not posted into `[]` and a single value into a list of one, and leaves a list as it is.
 
 A value that is not a string is passed through by `formNumber()` and `formBoolean()`, so a JSON body with real numbers and booleans checks against the same route. A field that a reader leaves with no value is handed to the schema as `undefined`. A body that is not an object goes to the schema as it is. See [reading what a form posts](/guides/forms-and-inputs/#reading-what-a-form-posts).
-
-**Deprecated:** `defineApiRoute({ method: 'GET', … })` builds a data route, the same definition `defineDataRoute` builds from the same fields. It keeps working through 3.x and is removed in 4.0; write `defineDataRoute` instead.
 
 Command helpers also carry **`rotateSession(opts?: { clear?: boolean })`** — the session-fixation defense for privilege changes. Call it on login (state moves to a fresh session id; a captured old id becomes worthless) and on logout with `{ clear: true }` (the old session's state is deleted and the browser starts anonymous). It applies after the handler returns: state persists under the new id and the response carries the new cookie. Requires a store with `renameSession` — all built-in stores have it. See the [authentication recipe](/recipes/authentication/).
 

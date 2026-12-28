@@ -8,6 +8,7 @@ import { init, initLiveChannel } from '../src/client/runtime.ts'
 import { createApp } from '../src/server/create-app.ts'
 import { activeConnectionCount } from '../src/server/sse.ts'
 import { stubGlobal, unstubAllGlobals, useFakeTimers } from './helpers/mocks.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = resolve(here, 'fixtures')
@@ -98,7 +99,7 @@ function openTab(origin: Fetch, cdn: (reload: boolean) => Response | Promise<Res
     private async pump() {
       const res = await origin(
         new Request(`http://localhost${this.url}`, {
-          headers: { Cookie: `stator_sid=${crypto.randomUUID()}` },
+          headers: { Cookie: sidCookie(crypto.randomUUID()) },
         }),
       )
       this.reader = res.body!.getReader()

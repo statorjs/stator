@@ -86,7 +86,7 @@ describe('describeMachine', () => {
     assert.equal(d.declared, null)
     assert.deepStrictEqual(d.emits.sort(), ['started', 'stopped'])
     assert.deepStrictEqual(d.selectors, ['runs'])
-    assert.deepStrictEqual(d.reads, ['SourceMachine'])
+    assert.deepStrictEqual(d.peers, ['SourceMachine'])
     assert.deepStrictEqual(d.context, { startedAt: 0, runs: 0 })
   })
 

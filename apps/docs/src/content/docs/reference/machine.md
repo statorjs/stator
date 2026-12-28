@@ -41,8 +41,6 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 
 Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
-**`peers` is the new name for `reads`** (3.1). `peers: [...]` on `defineMachine` and `helpers.peers` in actions, guards and selectors are the same list and the same map as `reads: [...]` and `helpers.reads`, which keep working through 3.x, are marked `@deprecated`, and are removed in 4.0. Every helpers object carries the map under both keys, so a machine can move one use at a time. Declaring both `peers` and `reads` on one machine throws at definition. A test stub passed to `createActor`'s `resolveHelpers` may use either key; a helpers object built by hand and typed as `ActionHelpers` needs both. `MachineDef` and `describeMachine()` carry `peers` beside `reads`. `persist: true` on a session machine is an error; sessions always persist through the session `Store`.
-
 **A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be an app machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
 
 **Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken), and a snapshot whose hash no longer matches the running machine is discarded at hydration — the machine starts fresh. Machine state is working state, not persistence; see [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
@@ -125,7 +123,7 @@ type Sender<T = unknown> = { system: true } | { system: false; claims: T | undef
 
 interface Refusal {
   code: string                  // the machine's own vocabulary: 'duplicate', 'full'
-  source?: 'schema' | 'guard'   // who refused; set on every refusal Stator produces (3.2+)
+  source: 'schema' | 'guard' | 'route'   // who refused
   message?: string              // a sentence for a person
   issues?: RefusalIssue[]       // per-field problems
 }
@@ -364,7 +362,7 @@ Type-level plumbing, exported for tooling and advanced typing:
 - `EventDef` — what a def records per declared event: `{ schema, payload, trust }`, under `def.events`.
 - `StandardSchemaV1` — the Standard Schema interface an `events()` entry implements.
 - `InstanceOf<Def>` — a machine's instance shape (each selector as a typed property).
-- `PeersMap<Peers>` — the typed `helpers.peers` map built from a `peers` tuple. `ReadsMap` is its deprecated old name.
+- `PeersMap<Peers>` — the typed `helpers.peers` map built from a `peers` tuple.
 - `Snapshot<C>` — `{ value: string[]; context: C; enteredAt?: number; pendingEntry?: { effectId: string } }`; serializes to the Store and seeds a client island on upgrade. `enteredAt` lets a restoring host re-arm `after` timers with elapsed credit; `pendingEntry` marks an entry effect whose completion never settled, so the host re-invokes it.
 - `Action`, `Guard`, `ActionHelpers`, `GuardHelpers` — the function shapes transitions are built from; `GuardHelpers` adds `refuse`.
 - `Refusal`, `RefusalIssue`, `SendResult` — what `actor.send` returns, and the reason a guard gave (see [Refusing with a reason](#refusing-with-a-reason)).

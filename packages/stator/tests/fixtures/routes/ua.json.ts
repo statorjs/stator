@@ -1,7 +1,6 @@
-import { defineApiRoute } from '../../../src/server/routing.ts'
+import { defineDataRoute } from '../../../src/server/routing.ts'
 
 /** A data route that reads a request header. */
-export const GET = defineApiRoute({
-  method: 'GET',
+export const GET = defineDataRoute({
   handler: (request) => ({ ua: request.headers.get('user-agent') ?? null }),
 })

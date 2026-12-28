@@ -1,9 +1,8 @@
-import { defineApiRoute } from '../../../src/server/routing.ts'
+import { defineApiRoute, defineDataRoute } from '../../../src/server/routing.ts'
 import Board from '../machines/board.ts'
 
 // Data GET route: extensionless URL, plain-value return → JSON.
-export const GET = defineApiRoute({
-  method: 'GET',
+export const GET = defineDataRoute({
   machines: [Board],
   handler: (_request, { machines }: any) => ({
     total: machines.BoardMachine.total,

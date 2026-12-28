@@ -46,6 +46,7 @@ import { resolveAppConfig } from './resolve-config.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { isStatorQueryRoute } from './routing.ts'
+import { devSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
 import { revokeSession, type Sessions } from './sessions.ts'
 import { drainAndClose } from './shutdown.ts'
@@ -504,7 +505,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
       trustedOrigins: resolved.trustedOrigins,
       sameSite: resolved.sameSite,
       origin: resolved.origin,
-      secret: resolved.secret,
+      secret: devSecret(resolved.secret, root),
       buildId,
       cors: resolved.cors,
       middleware,

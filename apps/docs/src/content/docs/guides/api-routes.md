@@ -103,7 +103,7 @@ export const POST = defineApiRoute({
 
 A body over its limit is answered `413` with `{ "error": "request body exceeds N bytes" }`. When the client sends a `Content-Length` over the limit, the handler never runs. When it does not (a chunked upload), the body is counted as the handler reads it: the read (`formData()`, `json()`, `text()`, `arrayBuffer()` or `request.raw`) rejects with a `BodyTooLargeError` and the response is the 413, whatever the handler does with the error. Read the body before you dispatch or write anything, so a refused upload leaves nothing half-done. A route that never reads its body is refused only by `Content-Length`.
 
-`Infinity` accepts any size. With neither key set, 3.x refuses nothing and logs a warning the first time a route receives a body over 1 MiB; 4.0 will default the limit to 1 MiB. `/__events` has its own limit, `events.maxBytes`. See [config](/reference/config/).
+`Infinity` accepts any size. With neither key set, the limit is 1 MiB. `/__events` has its own limit, `events.maxBytes`. See [config](/reference/config/).
 
 ## Mutate with dispatch
 
@@ -111,7 +111,7 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 `dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 
-Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`:
+Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`. It needs no `source`: a refusal the handler wrote goes out with `source: 'route'`, and one it passes on from `dispatch` keeps the `'schema'` or `'guard'` it came with:
 
 ```ts
 const { committed, refusal } = await dispatch(DeskMachine, { type: 'UPDATE', id, ...request.body })
@@ -166,7 +166,7 @@ Dynamic segments compose with the extension: `routes/p/[id].json.ts` serves `/p/
 
 Data routes serve no HTML: no client runtime is injected, `live:` does not exist for them, and `/__events` refuses route keys that target them.
 
-Before 3.1 a data route was written `defineApiRoute({ method: 'GET', … })`. That spelling still works and builds the same route; it is deprecated and is removed in 4.0.
+`defineApiRoute` has no `method` field. The export name is the method, and a `GET` that returns data is a `defineDataRoute`.
 
 ## Return value
 

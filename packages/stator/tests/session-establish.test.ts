@@ -3,12 +3,14 @@ import { describe, it } from 'node:test'
 import type { Context } from 'hono'
 import type { AnyMachineDef } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
+import { appSecret } from '../src/server/secret.ts'
 import { getOrCreateSessionId } from '../src/server/session.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import { sidCookie } from './helpers/session-cookie.ts'
 
 /** Minimal Hono-context stand-in that satisfies `hono/cookie` + the var map. */
 function fakeContext(cookie?: string) {
-  const vars = new Map<string, unknown>()
+  const vars = new Map<string, unknown>([['statorSecret', appSecret(undefined)]])
   const setCookies: string[] = []
   const headers = new Headers()
   if (cookie) headers.set('Cookie', cookie)
@@ -36,14 +38,14 @@ describe('establish-once session', () => {
 
   it('reads an existing cookie without re-issuing', () => {
     const sid = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'
-    const c = fakeContext(`stator_sid=${sid}`)
+    const c = fakeContext(sidCookie(sid))
     assert.deepStrictEqual(getOrCreateSessionId(c), { sessionId: sid, isNew: false })
     assert.equal(c.setCookies.length, 0)
   })
 
   it('issues a fresh id for a cookie the server could not have issued', () => {
     for (const chosen of ['chosen-by-the-client', '@anonymous', '@app', 'x'.repeat(36)]) {
-      const c = fakeContext(`stator_sid=${chosen}`)
+      const c = fakeContext(sidCookie(chosen))
       const { sessionId, isNew } = getOrCreateSessionId(c)
       assert.equal(isNew, true, chosen)
       assert.notEqual(sessionId, chosen)

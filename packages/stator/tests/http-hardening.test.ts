@@ -150,7 +150,7 @@ describe('session cookie flags', () => {
     const app = await boot()
     const res = await app.fetch(new Request('http://localhost/'))
     const cookie = res.headers.get('set-cookie')!
-    assert.match(cookie, /^stator_sid=[0-9a-f-]{36};/)
+    assert.match(cookie, /^stator_sid=[0-9a-f-]{36}\.[A-Za-z0-9_-]{43};/)
     assert.ok(cookie.includes('HttpOnly'))
     assert.ok(cookie.includes('SameSite=Lax'))
     assert.ok(cookie.includes('Path=/'))

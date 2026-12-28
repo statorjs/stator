@@ -21,6 +21,7 @@ import { discoverMiddleware } from './middleware.ts'
 import { type Presence, presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
 import { discoverRoutes } from './route-discovery.ts'
+import { appSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
 import { revokeSession, type Sessions } from './sessions.ts'
 import { drainAndClose } from './shutdown.ts'
@@ -235,13 +236,9 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     logger.error({ collection: name, err: String(err) }, 'a collection listener threw'),
   )
   setSessionSameSite(resolved.sameSite ?? 'Lax')
-  if (resolved.secret === undefined && process.env.NODE_ENV === 'production') {
-    logger.warn(
-      'The session cookie is not signed, because no secret is set. A client can send a session id ' +
-        'of its own making and be given a session under it. Set `secret` in stator.config.ts or ' +
-        'STATOR_SECRET in the environment. A secret is required in 4.0.',
-    )
-  }
+  // Before anything is loaded: an app with no secret does not start in
+  // production.
+  const secret = appSecret(resolved.secret)
   const { defs } = await discoverMachines(machinesDir, undefined, {
     ...(config.machineHashes ? { hashes: config.machineHashes } : {}),
   })
@@ -280,7 +277,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     trustedOrigins: resolved.trustedOrigins,
     sameSite: resolved.sameSite,
     origin: resolved.origin,
-    secret: resolved.secret,
+    secret,
     buildId: config.buildId,
     cors: resolved.cors,
     middleware,
