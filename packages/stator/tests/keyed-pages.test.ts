@@ -74,6 +74,21 @@ const page = route('/orgs/:org', ['org'], {
   }),
 })
 
+/** The visitor's own organisation, taken from their claims. */
+const mine = route('/mine', [], {
+  GET: defineRoute({
+    machines: [Orders],
+    render: (ctx: any, request: any) => {
+      const orders = instanceAt<any>(Orders.at(request.claims()?.org))
+      if (!request.canReach(orders)) {
+        ctx.response.status = 403
+        return html`<!doctype html><html><body><p id="no">not yours</p></body></html>`
+      }
+      return html`<!doctype html><html><body><p id="n">${read(orders, (o: any) => o.count)}</p></body></html>`
+    },
+  }),
+})
+
 /** A page that reads without asking. */
 const careless = route('/raw/:org', ['org'], {
   GET: defineRoute({
@@ -137,7 +152,7 @@ before(async () => {
   wireAppEffects(store)
   await store.bootSharedMachines()
   app = await buildHonoApp({
-    routes: sortRoutes([page, careless, login, add, count]),
+    routes: sortRoutes([page, mine, careless, login, add, count]),
     store,
     secret: appSecret(undefined),
     eventGate: 'off',
@@ -237,6 +252,15 @@ describe('a page that names an instance', () => {
   it('starts no instance for a visitor who may not reach it', async () => {
     await get('/orgs/initech', acme)
     assert.equal(store.sharedInstance('Orders["initech"]'), undefined)
+  })
+
+  it('names nothing when there is no key to give, and the page decides', async () => {
+    // A visitor with no claims has no organisation: the page asks, is told
+    // no, and answers as it does for anyone who may not reach the instance.
+    const res = await get('/mine')
+    assert.equal(res.status, 403)
+    assert.match(await res.text(), /not yours/)
+    assert.equal(shown(await (await get('/mine', acme)).text()) !== undefined, true)
   })
 
   it('is not found for a key that does not fit', async () => {

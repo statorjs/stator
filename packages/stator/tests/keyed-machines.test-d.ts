@@ -47,7 +47,10 @@ Docs.at(42)
 Orders.at(42)
 // @ts-expect-error — no key, so no instances to name
 Single.at('x')
-is<ReturnType<typeof Orders.at>['key'], InstanceKey>()
+is<ReturnType<typeof Orders.at>['key'], InstanceKey | null | undefined>()
+// With no key to give, it still names the machine, and nothing is reachable.
+Orders.at(undefined)
+Orders.at(null)
 
 // The key reaches `access` and an effect's `meta` typed as the schema gives it.
 declare const Branded: StandardSchemaV1<string, string & { readonly __brand: 'OrgId' }>

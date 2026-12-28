@@ -10,6 +10,7 @@ A shared machine can have an instance per key.
 - **A page is patched by its own instance.** Fan-out is by instance, so a change to one key reaches the pages that show that key.
 - **A page's events go to the instance it named.** An event for an instance the page's render did not reach is refused.
 - A key that does not fit its schema is a page that is not found, and a refusal with `code: 'invalid'` from `dispatch`.
+- `at(undefined)` and `at(null)` name nothing, for a key read from claims a visitor may not have. The page's `canReach` says no.
 - A route written with `defineRoute` names an instance in its `render` with `instanceAt(Machine.at(key))`, from `@statorjs/stator/template`.
 - A machine's name cannot hold a `[`.
 

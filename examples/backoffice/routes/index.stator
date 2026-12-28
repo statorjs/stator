@@ -10,7 +10,7 @@ import Layout from '../templates/layout.stator'
 // The list is the organisation's, and the organisation is the one the
 // session signed in to. The page asks before it reads: a session that may
 // not reach this organisation's customers is sent to sign in.
-const org = Stator.request.claims<StaffClaims>()?.org ?? ''
+const org = Stator.request.claims<StaffClaims>()?.org
 const [staff, editor, customers] = Stator.machines([StaffMachine, EditorMachine, OrgCustomers.at(org)])
 if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
@@ -80,7 +80,7 @@ const sortHref = (q: ListQuery, sort: Sort) =>
         {each(
           read(customers, (c) => c.page(query).rows),
           (row) => <CustomerRow row={row} customers={customers} once:canEdit={staff.canEdit} />,
-          { key: (customer) => String(customer.id) },
+          { key: (customer) => customer.id },
         )}
       </tbody>
     </table>

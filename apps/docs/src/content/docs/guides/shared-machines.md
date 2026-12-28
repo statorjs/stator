@@ -137,6 +137,7 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 
 - **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
+- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(Stator.request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
 - **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code. Its entry effect is how it fills itself, and effects are handed the key as `meta.key`.
 - **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
 - **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.
@@ -171,6 +172,14 @@ CLOSE: {
   to: 'closed',
 },
 ```
+
+:::danger[A guard is the only thing that decides who may send an event]
+`access` lets a session reach the machine. After that, every event not marked `serverOnly` can be sent by every session it lets in, whatever the page draws. Hiding a button does not withhold the event: anyone can post it by hand.
+
+So an event that only some of those people may send needs a guard that reads `sender()` and refuses the rest. Write the guard first, and treat the button as decoration. Nothing in the framework can tell that a guard is missing, because an event with no guard is a legitimate thing to write.
+
+Check each event of a shared machine against three questions. Should a browser send it at all? If not, mark it `serverOnly`. May everyone the machine lets in send it? If not, guard it on `sender()`. Does it name a record? Then the guard checks that the record is one this sender may change.
+:::
 
 `stator check` and the editor report a `machine.send(…)` or an island `dispatch(Machine, …)` aimed at a shared machine with no `access` as a type error at the call.
 

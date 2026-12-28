@@ -408,7 +408,9 @@ export function defineMachine<
 /** A definition as `defineMachine` returns it: with `at(key)` when it has a key. */
 export type Defined<D, K extends KeySchema | undefined> = [K] extends [KeySchema]
   ? D & {
-      /** One instance of this machine: `Orders.at(orgId)`. */
-      at(key: StandardSchemaV1.InferInput<K>): MachineAt<D>
+      /** One instance of this machine: `Orders.at(orgId)`. With no key to
+       *  give, as for a visitor whose claims name none, it names nothing: a
+       *  page that names it may reach nothing, and `canReach` says no. */
+      at(key: StandardSchemaV1.InferInput<K> | null | undefined): MachineAt<D>
     }
   : D

@@ -58,7 +58,7 @@ An admin can add or remove a seat, and pause or resume a customer, from the list
 on:click={() => customers.send({ type: 'SEATS', id, by: 1 })}
 ```
 
-- **The guard is where the data is.** It reads who sent the event, so a viewer who sends it anyway is refused there, with the reason, and the answer goes back to the page that pressed.
+- **The guard is the security, and the button is not.** A viewer's page draws no buttons, and a viewer can still post the event by hand: `access` lets everyone in the organisation reach the list, and an event is open to everyone it lets in. The guard reads who sent it and refuses a viewer there, with the reason. Without that guard a viewer could change any row.
 - **One cell is patched.** The page that pressed is sent the seat count and nothing else. A row is an entry of the list, so each cell is a read of that customer.
 - **Everyone looking is in step.** Another person with the list open gets the same patch. If their list is ordered by seats, the row also moves to its new place, and a page that does not show that customer is sent nothing.
 - **The write follows the change.** The machine changes its copy of the row and an effect writes the table. A write that fails reads the rows again.

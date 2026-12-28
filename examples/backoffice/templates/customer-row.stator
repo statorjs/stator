@@ -11,7 +11,9 @@ const { row, customers, canEdit } = Stator.props<{
   canEdit: boolean
 }>()
 
-const id = Number(row.key)
+// The row's key is its id as text. The id itself is read off the customer,
+// once: it is what the row is, so it cannot change under the handlers.
+const id = once(row, (c) => c.id)
 const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 ---
 {/* One customer in the list. The row is an entry of the organisation's

@@ -166,6 +166,9 @@ export async function renderRoute(
         `stator: machine "${def.name}" has no key, so it has one instance and is named by itself.`,
       )
     }
+    // No key to name an instance with, so there is nothing this visitor
+    // could reach: the machine is handed over closed, and the page decides.
+    if (at.key === null || at.key === undefined) return closedTo(def)
     const checked = checkKey(def.key, at.key)
     if ('refused' in checked) {
       effects.status = 404

@@ -18,7 +18,9 @@ export type InstanceKey = string | number
 export interface MachineAt<D = unknown> {
   readonly __statorMachineAt: true
   readonly def: D
-  readonly key: InstanceKey
+  /** The key as it was given, to be checked against the machine's schema.
+   *  `null` or `undefined` when there was none to give. */
+  readonly key: InstanceKey | null | undefined
 }
 
 export function isMachineAt(value: unknown): value is MachineAt {

@@ -339,11 +339,13 @@ A row is a component again (entry 37), since a row is an entry.
 
 An instance starts when its first reader names it, and its entry effect loads the rows after that render. So the first person in an organisation to open the list is sent a page with no rows and "Loading customers…", and the live connection then inserts every row. A page that is not live would stay empty until it was loaded again. The example's tests had to wait for the load before reading the list.
 
-**Would help**: `load`, which rebuilds an instance before the read that needs it. It is in the spec for a later step, and this is the case for it.
+**Decided (2026-12-28)**: a route's render stays synchronous, so nothing can wait for an instance to fill before the read that needs it. The page is given good placeholder content and the live connection fills it in, which is the app's job. `load`, where it is built, is a way to fill instances ahead of their first reader, at start, and not a wait inside a render. The spec's description of `load` as rebuilding an instance before a read needs rewriting to match.
 
 ### 43. A page must name a key even when it has none (rough edge)
 
-The list page takes the organisation from the session's claims, and writes `OrgCustomers.at(claims?.org ?? '')`. The middleware has already sent a visitor with no claims to sign in, so the empty key is never used, but the page cannot say "there is nobody here" where it names the machine. The empty string does not fit the key's schema, so the page would be not found, which is not what a signed-out visitor should get.
+The list page takes the organisation from the session's claims, and wrote `OrgCustomers.at(claims?.org ?? '')`. The empty string does not fit the key's schema, so a visitor with no claims would have been told the page is not found.
+
+**Since**: `at()` takes `undefined` and `null`. With no key it names nothing, the machine is handed over closed, and the page's `canReach` says no, so the page answers as it does for anyone who may not reach the instance. The page is `OrgCustomers.at(claims?.org)`.
 
 ### 44. A write that goes round the machine still leaves the list stale (entry 40, not closed)
 
@@ -351,11 +353,15 @@ The form routes write the table and then tell the instance, with `SAVED` and `RE
 
 ### 45. A key in a list is a string, and an id is a number (rough edge)
 
-`each` wants a string key, so the list keys a row by `String(customer.id)`, and the row component turns `row.key` back into a number to put in its event. The id crosses the same boundary twice in ten lines.
+The first version keyed a row by `String(customer.id)` and the row component turned `row.key` back into a number for its event. The first half was a mistake of mine: `each`'s `key` takes a number. The second half is real: a row's `key` is always text.
+
+Keeping the key's own type on the row was tried and set aside. The row function comes before the options in `each(list, row, { key })`, so the type checker settles the row's type before it has seen what `key` returns, and the row's key came out as `string | number`. That is no better to use than text.
+
+**What to write**: `const id = once(row, (c) => c.id)` in the row. It reads the id off the customer, typed as the number it is. The key is for the framework to find the row again, and the record is where the id lives.
 
 ### 46. Three guesses that were wrong (notes)
 
-Written from memory and corrected by the error each time: there is no `class:name` directive, the `Entry` type is exported from `/collection` and not `/template`, and the `read:` shorthand does not take a pair. Each error said what was wrong and none said what to write.
+Written from memory and corrected by the error each time: there is no `class:name` directive (there is `class:list`, which takes objects, arrays and strings together), the `Entry` type is exported from `/collection` and not `/template`, and the `read:` shorthand does not take a pair. Each error said what was wrong and none said what to write.
 
 ### 47. The event gate lets a viewer's forged event through (note)
 
