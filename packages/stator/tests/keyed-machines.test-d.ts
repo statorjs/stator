@@ -49,6 +49,67 @@ Orders.at(42)
 Single.at('x')
 is<ReturnType<typeof Orders.at>['key'], InstanceKey>()
 
+// The key reaches `access` and an effect's `meta` typed as the schema gives it.
+declare const Branded: StandardSchemaV1<string, string & { readonly __brand: 'OrgId' }>
+type OrgIdOut = string & { readonly __brand: 'OrgId' }
+defineMachine({
+  name: 'Typed',
+  lifecycle: 'shared',
+  key: Branded,
+  // The rule's `key` is written out, and must be what the schema gives.
+  access: (claims: { org: OrgIdOut } | undefined, key: OrgIdOut) => claims?.org === key,
+  events: events({ LOADED: null, SAVE: null }),
+  context: { n: 0 },
+  initial: 'loading',
+  states: {
+    loading: {
+      entry: async (_ctx, meta) => {
+        is<typeof meta.key, OrgIdOut>()
+        return { type: 'LOADED' as const }
+      },
+      on: { LOADED: { to: 'ready' } },
+    },
+    ready: {
+      on: {
+        SAVE: {
+          effect: async (_ctx, _ev, meta) => {
+            is<typeof meta.key, OrgIdOut>()
+            return null
+          },
+        },
+      },
+    },
+  },
+})
+defineMachine({
+  name: 'NumberKeyed',
+  lifecycle: 'shared',
+  key: DocId,
+  // @ts-expect-error — the key is a number, as the schema gives it
+  access: (_claims: unknown, key: string) => key === 'x',
+  events: events({}),
+  context: {},
+  initial: 'a',
+  states: { a: {} },
+})
+// A machine with one instance has no key in its effects.
+defineMachine({
+  name: 'NoKey',
+  lifecycle: 'shared',
+  events: events({ DONE: null }),
+  context: {},
+  initial: 'a',
+  states: {
+    a: {
+      entry: async (_ctx, meta) => {
+        // @ts-expect-error — no key
+        void meta.key
+        return null
+      },
+    },
+  },
+})
+
 // Server code sends to an instance, and not to the machine as a whole.
 export async function sends() {
   await app.dispatch(Orders.at('acme'), { type: 'ADD' })

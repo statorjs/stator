@@ -76,6 +76,7 @@ export type {
   Guard,
   GuardHelpers,
   InstanceOf,
+  KeyOf,
   Lifecycle,
   MachineDef,
   NamedPeers,

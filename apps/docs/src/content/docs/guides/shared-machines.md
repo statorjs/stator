@@ -103,7 +103,7 @@ export default defineMachine({
   name: 'OrgCustomers',
   lifecycle: 'shared',
   key: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
-  access: (claims: Member | undefined, key) => claims?.orgId === key,
+  access: (claims: Member | undefined, key: string) => claims?.orgId === key,
   events: events({
     SEATS: v.object({ id: v.string(), by: v.picklist([1, -1]) }),
     LOADED: serverOnly<{ rows: Customer[] }>(),
@@ -135,7 +135,7 @@ if (!Stator.request.canReach(customers)) return Stator.response.notFound()
 await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 ```
 
-- **`access` is given the key.** It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
+- **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
 - **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code. Its entry effect is how it fills itself, and effects are handed the key as `meta.key`.
 - **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.

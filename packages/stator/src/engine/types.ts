@@ -123,18 +123,36 @@ export type Guard<
  *  aborts when the owning state is exited (entry effects only — command-role
  *  transition effects are never aborted); wire it into fetch/etc. to stop
  *  wasted work at the source. */
-export interface EffectMeta {
+interface EffectMetaBase {
   effectId: string
   signal?: AbortSignal
-  /** For a machine with a key: the key of the instance the effect runs for.
-   *  `loadRows(meta.key)` in an entry effect is how an instance fills itself. */
-  key?: InstanceKey
   /** The session this effect runs for — set by the server host for SESSION
    *  machines only (shared machines and client islands have none). Lets an entry
    *  effect reload a durable fact by identity after a fresh start or a
    *  snapshot reset, with no client round trip: `loadCart(meta.session.claims<Me>().userId)`. */
   session?: EffectSession
 }
+
+/**
+ * What an effect is handed beside the context. For a machine with a key it
+ * carries `key`, the key of the instance the effect runs for, typed as the
+ * key's schema gives it: `loadRows(meta.key)` in an entry effect is how an
+ * instance fills itself. A machine with one instance has no `key`.
+ *
+ * Written with no argument, as in `(ctx, meta: EffectMeta) => …`, it fits an
+ * effect of either kind of machine, and `key` is there or not.
+ */
+export type EffectMeta<Key = unknown> = EffectMetaBase &
+  (unknown extends Key
+    ? { key?: InstanceKey }
+    : [Key] extends [undefined]
+      ? // biome-ignore lint/complexity/noBannedTypes: nothing more for a machine with no key
+        {}
+      : { key: Key })
+
+/** The type of a machine's key as its schema gives it, `undefined` for a
+ *  machine with one instance. */
+export type KeyOf<K> = K extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<K> : undefined
 
 /** The session an effect runs for. `claims` mirrors `stator(c).claims<T>()`:
  *  the app-defined claims as of the moment the effect started, or `undefined`. */
@@ -175,11 +193,12 @@ export interface Seed<C, S extends string = string> {
  * typecheck (loudly — never silently unchecked). The annotation restores full
  * checking: an undeclared completion event type is a compile error.
  */
-export type Effect<C, E extends EventObject, EAll extends EventObject = EventObject> = (
-  ctx: C,
-  ev: E,
-  meta: EffectMeta,
-) => Promise<EAll | null>
+export type Effect<
+  C,
+  E extends EventObject,
+  EAll extends EventObject = EventObject,
+  Key = unknown,
+> = (ctx: C, ev: E, meta: EffectMeta<Key>) => Promise<EAll | null>
 
 /**
  * A state ENTRY effect: async I/O the host schedules when a state is *entered* —
@@ -193,9 +212,9 @@ export type Effect<C, E extends EventObject, EAll extends EventObject = EventObj
  * has no triggering event). Returns the completion event to dispatch (annotate
  * the return with your machine's event union, exactly as for `Effect`), or null.
  */
-export type EntryEffect<C, EAll extends EventObject = EventObject> = (
+export type EntryEffect<C, EAll extends EventObject = EventObject, Key = unknown> = (
   ctx: C,
-  meta: EffectMeta,
+  meta: EffectMeta<Key>,
 ) => Promise<EAll | null>
 
 /**
@@ -236,6 +255,7 @@ export interface TransitionConfig<
   R = Record<string, any>,
   EAll extends EventObject = EventObject,
   Rc extends string = string,
+  Key = unknown,
 > {
   /** Target state. Omit for a self-transition (action only, no state change). */
   to?: S
@@ -247,7 +267,7 @@ export interface TransitionConfig<
   /** Declared emit(s) to fire after the action commits. */
   emit?: string | string[]
   /** Async I/O, host-scheduled after commit. See `Effect`. */
-  effect?: Effect<C, E, EAll>
+  effect?: Effect<C, E, EAll, Key>
 }
 
 export type Transition<
@@ -257,7 +277,8 @@ export type Transition<
   R = Record<string, any>,
   EAll extends EventObject = EventObject,
   Rc extends string = string,
-> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll, Rc>
+  Key = unknown,
+> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll, Rc, Key>
 
 /** The `on` map: each event type maps to a transition (or an ordered array of
  *  guarded candidates — first whose `when` passes wins) whose action/guard see
@@ -268,14 +289,15 @@ export type OnMap<
   S extends string,
   R = Record<string, any>,
   Rc extends string = string,
+  Key = unknown,
 > = [E] extends [never]
   ? // A machine that declares no events handles none: any key here is an
     // event that is not in an `events()` map.
     { [type: string]: never }
   : {
       [K in E['type']]?:
-        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc>
-        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc>>
+        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key>
+        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key>>
     }
 
 export interface StateNode<
@@ -284,13 +306,14 @@ export interface StateNode<
   S extends string,
   R = Record<string, any>,
   Rc extends string = string,
+  Key = unknown,
 > {
-  on?: OnMap<C, E, S, R, Rc>
+  on?: OnMap<C, E, S, R, Rc, Key>
   /** Async I/O run on *entering* this state (a fresh start at the initial state,
    *  or a value-changing transition — never on hydration), host-scheduled like a
    *  transition effect. `EAll` is the machine's full event union. See
    *  `EntryEffect`. */
-  entry?: EntryEffect<C, E>
+  entry?: EntryEffect<C, E, Key>
   /** State timeouts: each fires `send` after its `delay` ms in this state
    *  (armed on entry, cancelled on exit). See `AfterEntry`. */
   after?: AfterEntry<C, E>[]

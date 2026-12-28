@@ -2,7 +2,6 @@ import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts
 import type { KeySchema, MachineAt } from './instance.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
-  AccessRule,
   AnyMachineDef,
   Capabilities,
   CollectionSource,
@@ -11,6 +10,7 @@ import type {
   EmitDeclaration,
   EmitsConfig,
   EventObject,
+  KeyOf,
   Lifecycle,
   MachineDef,
   NamedPeers,
@@ -38,7 +38,8 @@ export interface DefineMachineConfig<
   Sel extends SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  Acc extends AccessRule | undefined = undefined,
+  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
+  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
 > {
   name: Name
@@ -96,14 +97,17 @@ export interface DefineMachineConfig<
    *  Without that, `to:` string literals become competing inference
    *  candidates, and whenever they don't happen to cover every state the
    *  union silently collapses to the covered subset. */
-  states: Record<S, StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>>
+  states: Record<
+    S,
+    StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
+  >
   /** Machine-level transitions: handlers that apply in ANY state, consulted only
    *  when the current state does not declare the event (a state-scoped handler
    *  always wins). The home for a completion event whose handling must not depend
    *  on an unrelated machine-wide state — e.g. a per-record save completing while
    *  the machine is busy reloading the collection. Without this, such a
    *  completion is dropped wherever the current state has no handler for it. */
-  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
+  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
   selectors?: Sel
   /** SHARED machines only: persist this machine's snapshot through the SharedStore
    *  so its state survives restarts. Opt-in — caches and other
@@ -261,7 +265,8 @@ export function defineMachine<
   Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  Acc extends AccessRule | undefined = undefined,
+  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
+  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K> & DeclaredOnly<E>,
