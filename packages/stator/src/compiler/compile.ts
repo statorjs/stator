@@ -482,6 +482,8 @@ interface FrontmatterParts {
   /** Route only: the machine identifiers from `Stator.machines([...])` (or
    *  its deprecated old name `Stator.reads`). */
   reads: string[]
+  /** Route only: the page names an instance with `Machine.at(key)`. */
+  usesInstanceAt?: boolean
   /** Route only: pragma flags (`// @stator live`). */
   pragmas: Set<string>
 }
@@ -518,6 +520,7 @@ function processFrontmatter(
   const reads: string[] = []
   // Which spelling the fence used first; mixing the two is an error.
   let machinesMacro: 'machines' | 'reads' | undefined
+  let usesInstanceAt = false
 
   const locInFm = (node: ts.Node): DiagnosticLocation =>
     locAt(source, fmStart + node.getStart(sf), file)
@@ -602,14 +605,34 @@ function processFrontmatter(
             locInFm(n),
           )
         }
-        const ids = arg.elements.map((el) => el.getText(sf))
+        // `Machine.at(key)` names one instance of a machine with a key. The
+        // route lists the machine, and the instance is reached as the page
+        // renders, where the key is known.
+        const instanceOf = (el: ts.Expression): ts.Expression | undefined =>
+          ts.isCallExpression(el) &&
+          ts.isPropertyAccessExpression(el.expression) &&
+          el.expression.name.text === 'at' &&
+          el.arguments.length === 1
+            ? el.expression.expression
+            : undefined
+        // The key is often read off the request, which this replacement
+        // would otherwise leave as the marker it was written with.
+        const keyed = (el: ts.Expression): string =>
+          el
+            .getText(sf)
+            .replace(/\bStator\.request\b/g, '__req')
+            .replace(/\bStator\.response\b/g, '__ctx.response')
+        const ids = arg.elements.map((el) => (instanceOf(el) ?? el).getText(sf))
         reads.push(...ids)
+        if (arg.elements.some((el) => instanceOf(el))) usesInstanceAt = true
         // Typed as the editor types them, so compiled output a package ships
         // typechecks in the consuming app. The cast is erased at runtime.
         const handle = (el: ts.Expression, id: string): string =>
-          ts.isIdentifier(el) || ts.isPropertyAccessExpression(el)
-            ? `__ctx[${id}.name] as __InstanceOf<typeof ${id}>`
-            : `__ctx[${id}.name]`
+          instanceOf(el)
+            ? `__instanceAt(${keyed(el)}) as __InstanceOf<typeof ${id}>`
+            : ts.isIdentifier(el) || ts.isPropertyAccessExpression(el)
+              ? `__ctx[${id}.name] as __InstanceOf<typeof ${id}>`
+              : `__ctx[${id}.name]`
         const bound = `[${arg.elements.map((el, i) => handle(el, ids[i]!)).join(', ')}]`
         repls.push([n.getStart(sf), n.getEnd(), bound])
         return
@@ -673,6 +696,7 @@ function processFrontmatter(
     body: body.join('\n'),
     propsType,
     reads,
+    usesInstanceAt,
     pragmas,
   }
 }
@@ -910,6 +934,9 @@ function emitRoute(fm: FrontmatterParts, htmlExpr: string, _meta: LowerMeta): st
   const lines = [PRIMITIVES_IMPORT, "import { defineRoute } from '@statorjs/stator/server'"]
   if (fm.reads.length > 0) {
     lines.push("import type { InstanceOf as __InstanceOf } from '@statorjs/stator/template'")
+  }
+  if (fm.usesInstanceAt) {
+    lines.push("import { instanceAt as __instanceAt } from '@statorjs/stator/template'")
   }
   if (fm.hoisted) lines.push(fm.hoisted)
   lines.push('')

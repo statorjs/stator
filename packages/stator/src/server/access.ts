@@ -17,6 +17,8 @@ export function mayReach(c: Context, def: AnyMachineDef, key?: InstanceKey): boo
   if (def.lifecycle === 'session') return true
   const rule = def.access
   if (!rule) return false
+  // A page that names an instance by key is this visitor's own answer.
+  if (key !== undefined) sessionUse(c).varied = true
   if (rule.length === 0) return rule(undefined, key) === true
   sessionUse(c).claimsRead = true
   return rule(claimsNow(c)(), key) === true

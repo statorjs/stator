@@ -34,6 +34,39 @@ const [cart, products] = Stator.reads([CartMachine, ProductsMachine])
     assert.ok(serverCode.includes('return html`'))
   })
 
+  it('lowers Machine.at(key) to an instance reached as the page renders', () => {
+    const src = `---
+import Cart from '../machines/cart.ts'
+import Orders from '../machines/orders.ts'
+
+const [cart, orders] = Stator.machines([Cart, Orders.at(Stator.request.params.org)])
+---
+<p>{read(orders, (o) => o.count)}</p>`
+    const { serverCode } = compile(src, { id: 'routes/orgs/[org].stator', kind: 'route' })
+    // The route lists the machine. The instance is named in the render.
+    assert.ok(serverCode.includes('machines: [Cart, Orders],'))
+    assert.ok(
+      serverCode.includes("import { instanceAt as __instanceAt } from '@statorjs/stator/template'"),
+    )
+    assert.ok(
+      serverCode.includes(
+        'const [cart, orders] = [__ctx[Cart.name] as __InstanceOf<typeof Cart>, ' +
+          '__instanceAt(Orders.at(__req.params.org)) as __InstanceOf<typeof Orders>]',
+      ),
+      serverCode,
+    )
+  })
+
+  it('imports nothing more for a page that names no instance', () => {
+    const src = `---
+import Cart from '../machines/cart.ts'
+const [cart] = Stator.machines([Cart])
+---
+<p>{read(cart, (c) => c.count)}</p>`
+    const { serverCode } = compile(src, { id: 'routes/index.stator', kind: 'route' })
+    assert.ok(!serverCode.includes('__instanceAt'))
+  })
+
   it('emits live: true for the // @stator live pragma', () => {
     const src = `---
 // @stator live

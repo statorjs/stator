@@ -1,4 +1,4 @@
-import type { AnyMachineDef } from '../engine/index.ts'
+import { type AnyMachineDef, checkKey, type InstanceKey, instanceId } from '../engine/index.ts'
 import { deferSentinel } from '../template/defer.ts'
 import { isHtmlFragment } from '../template/types.ts'
 import { isLocalPath, isSafeNavigationUrl } from '../wire/safe-url.ts'
@@ -136,7 +136,7 @@ export interface RenderRouteOptions {
   /** Whether the session behind this render may reach a machine. Absent for
    *  a render no person is behind. A machine it may not reach is handed to
    *  the route closed: reading it refuses the request. */
-  mayReach?: (def: AnyMachineDef) => boolean
+  mayReach?: (def: AnyMachineDef, key?: InstanceKey) => boolean
 }
 
 export async function renderRoute(
@@ -155,12 +155,39 @@ export async function renderRoute(
     response: responseCtx,
   } as RouteRenderContext
 
+  // `Machine.at(key)`, named by the page as it renders. The key is checked
+  // first, then whether the visitor may reach that instance, and only then is
+  // it started: a key that does not fit is a page that is not found, and a
+  // visitor who may not reach it never brings an instance into being.
+  state.reach = (at) => {
+    const def = at.def as AnyMachineDef
+    if (!def.key) {
+      throw new Error(
+        `stator: machine "${def.name}" has no key, so it has one instance and is named by itself.`,
+      )
+    }
+    const checked = checkKey(def.key, at.key)
+    if ('refused' in checked) {
+      effects.status = 404
+      throw new StopSignal()
+    }
+    if (opts.mayReach && !opts.mayReach(def, checked.key)) return closedTo(def)
+    const reached = runtime.reachShared(def, checked.key)
+    if ('refused' in reached) {
+      throw new Error(`stator: machine "${def.name}" cannot start an instance: ${reached.refused}`)
+    }
+    state.reached.add(instanceId(def.name, checked.key))
+    return reached.proxy
+  }
+
   for (const def of route.machines) {
     if (def.name === 'response') {
       throw new Error(
         'stator: a machine cannot be named "response"; the render context reserves that key',
       )
     }
+    // An instance of a machine with a key is named as the page renders.
+    if (def.key) continue
     const proxy = opts.mayReach && !opts.mayReach(def) ? closedTo(def) : runtime.proxyFor(def.name)
     if (!proxy) {
       throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)

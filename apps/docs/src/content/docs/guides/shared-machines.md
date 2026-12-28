@@ -94,6 +94,60 @@ handler: (request, { machines }) => {
 - **What a visitor sees** is the page's choice. A selector takes what it needs to know about the viewer as an argument, as in `read(board, (b) => b.visibleTo(isMember))`.
 - **What a visitor may send** is each event's own matter, below.
 
+## An instance per key
+
+A shared machine has one instance. Give it a `key` and it has one per key: an organisation's customers, a document's editors, a room's messages. The key is a schema, as an event's payload is, and it gives a string or a number:
+
+```ts title="machines/org-customers.ts"
+export default defineMachine({
+  name: 'OrgCustomers',
+  lifecycle: 'shared',
+  key: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
+  access: (claims: Member | undefined, key) => claims?.orgId === key,
+  events: events({
+    SEATS: v.object({ id: v.string(), by: v.picklist([1, -1]) }),
+    LOADED: serverOnly<{ rows: Customer[] }>(),
+  }),
+  context: { rows: [] as Customer[] },
+  initial: 'loading',
+  states: {
+    loading: {
+      entry: async (_ctx, meta) => ({ type: 'LOADED', rows: await loadRows(meta.key) }),
+      on: { LOADED: { to: 'ready', do: (ctx, ev) => { ctx.rows = ev.rows } } },
+    },
+    ready: { on: { SEATS: adjustSeats } },
+  },
+})
+```
+
+**`Machine.at(key)` names an instance**, wherever a machine is named:
+
+```astro title="routes/orgs/[org]/customers.stator"
+---
+const [customers] = Stator.machines([OrgCustomers.at(Stator.request.params.org)])
+if (!Stator.request.canReach(customers)) return Stator.response.notFound()
+---
+<ul>{each(read(customers, (c) => c.rows), (row) => <CustomerRow row={row} />, { key: (r) => r.id })}</ul>
+```
+
+```ts
+// a route, a webhook, boot
+await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
+```
+
+- **`access` is given the key.** It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
+- **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
+- **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code. Its entry effect is how it fills itself, and effects are handed the key as `meta.key`.
+- **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
+- **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.
+- **A number stays a number.** A schema that turns the `'42'` in a URL into `42` names instance `42`, and `at('42')` and `at(42)` are the same instance.
+
+A machine named without a key where it has one is a type error, in a page and in `dispatch`.
+
+:::caution[What an instance per key does not do yet]
+Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
+:::
+
 ## What a browser may send
 
 A browser the rule lets in may send the machine any event that is not marked `serverOnly`. So an event only server code should send carries the mark, in the [`events()` map](/reference/machine/#declaring-events):
