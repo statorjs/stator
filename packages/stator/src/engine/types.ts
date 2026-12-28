@@ -571,6 +571,42 @@ export type SharedMachineClosed =
  */
 export type AccessRule = (claims: any) => boolean
 
+declare const NOT_CHECKED: unique symbol
+declare const NOT_REACHABLE: unique symbol
+
+/**
+ * A machine a request has named and not yet asked about. Its `access` rule
+ * reads the visitor's claims, so it may refuse this one, and nothing can be
+ * read from it until the request has asked: `request.canReach(machine)`
+ * narrows it to the machine itself where the answer is yes.
+ */
+export interface AskCanReachFirst {
+  readonly [NOT_CHECKED]: 'Ask request.canReach(machine) before reading this machine: its access rule may refuse this visitor'
+}
+
+/** A shared machine with no `access` rule, as a request sees it: nothing can
+ *  be read from it, and there is no question to ask. */
+export interface NoAccessRule {
+  readonly [NOT_REACHABLE]: 'This shared machine has no access rule, so no page or route reads it: give it access: (claims) => … to say who may'
+}
+
+/**
+ * What a request holds for a machine it names, given what it would hold with
+ * no rule in the way (`Open`):
+ *   - a session machine, or a shared machine whose rule takes no argument
+ *     (`access: () => true`), is that, at once
+ *   - a shared machine whose rule reads the claims is that or `AskCanReachFirst`,
+ *     until the request asks
+ *   - a shared machine with no rule is `NoAccessRule`
+ */
+export type Reached<D extends AnyMachineDef, Open> = D extends { lifecycle: 'shared' }
+  ? [D['access']] extends [undefined]
+    ? NoAccessRule
+    : D['access'] extends () => boolean
+      ? Open
+      : Open | AskCanReachFirst
+  : Open
+
 /** The state-name union a machine declares (the keys of its `states`). Threads
  *  the literal names into `instance.state` so a template comparison
  *  (`read(m, s => s.state === 'ready')`) autocompletes and a typo is a compile

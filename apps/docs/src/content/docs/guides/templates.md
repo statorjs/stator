@@ -76,7 +76,7 @@ A machine's value in markup is in a `read` or a `once`. Anything else is the err
 ```astro
 ---
 import SearchForm from '../templates/search-form.stator'
-const q = Stator.request.query.get('q') ?? ''
+const q = Stator.request.query.q ?? ''
 ---
 <SearchForm query={q} />
 ```

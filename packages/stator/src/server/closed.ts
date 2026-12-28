@@ -10,6 +10,11 @@ export function markClosed(standIn: object, refusal: () => Error): void {
   closed.set(standIn, refusal)
 }
 
+/** Whether a value is one of those stand-ins. */
+export function isClosed(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && closed.has(value)
+}
+
 /** Throws the refusal for a stand-in, and does nothing for anything else. */
 export function refuseIfClosed(value: unknown): void {
   if (typeof value !== 'object' || value === null) return

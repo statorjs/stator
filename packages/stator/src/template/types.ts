@@ -1,6 +1,7 @@
 import type {
   AnyMachineDef,
   BrowserEventOf,
+  Reached,
   InstanceOf as SelectorsOf,
   StateNameOf,
 } from '../engine/index.ts'
@@ -17,6 +18,10 @@ import { HTML_FRAGMENT, hasBrand } from './brand.ts'
  */
 export type InstanceOf<TDef extends AnyMachineDef> = SelectorsOf<TDef> &
   InstanceCommon<StateNameOf<TDef>, BrowserEventOf<TDef>>
+
+/** What a page holds for a machine it names: the instance, once the page may
+ *  read it. See `Reached`. */
+export type HandleOf<TDef extends AnyMachineDef> = Reached<TDef, InstanceOf<TDef>>
 
 export interface InstanceCommon<
   TStateKey extends string = string,

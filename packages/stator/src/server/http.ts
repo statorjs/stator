@@ -320,12 +320,18 @@ function resolvePageRoute(
   matchers: RouteMatcher[],
   literalPath: string,
   pattern: string | undefined,
+  statusMatchers: RouteMatcher[] = [],
 ): PathMatch | 'stale' | null {
   if (!pattern) return matchPath(matchers, literalPath)
   const candidates = passCandidates(
     matchAllPaths(matchers, literalPath).filter((m) => !!m.route.GET),
   )
-  return candidates.find((m) => m.route.urlPath === pattern) ?? 'stale'
+  return (
+    candidates.find((m) => m.route.urlPath === pattern) ??
+    // The page shown for a status names itself the same way.
+    matchAllPaths(statusMatchers, literalPath).find((m) => m.route.urlPath === pattern) ??
+    'stale'
+  )
 }
 
 /** The reload sent to a page whose `pattern` names no route for its path. Its
@@ -446,7 +452,14 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   // SSE/POST resolution all go through `matchPath`, so rest params (`*name`) and
   // specificity ordering behave identically everywhere. Hono only routes the
   // fixed framework endpoints (static exact paths it prioritizes over `*`).
-  const matchers: RouteMatcher[] = config.routes.map(compileMatcher)
+  //
+  // A page for a status other than 404 is kept apart. It answers no request by
+  // its path, and is looked up only for a response that carries its status.
+  const isStatusOnly = (route: DiscoveredRoute) => !!route.statusPage && !route.isNotFoundFallback
+  const matchers: RouteMatcher[] = config.routes
+    .filter((route) => !isStatusOnly(route))
+    .map(compileMatcher)
+  const statusMatchers: RouteMatcher[] = config.routes.filter(isStatusOnly).map(compileMatcher)
 
   // Security defaults (unless the app opted out via dangerouslyDefineMiddleware),
   // then the app's own middleware — all ahead of route matching, so a guard here
@@ -622,7 +635,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (parsed?.method !== 'GET') {
       return c.text(`malformed route key "${routeKey}"`, 400)
     }
-    const matched = resolvePageRoute(getMatchers, parsed.path, c.req.query('pattern'))
+    const matched = resolvePageRoute(
+      getMatchers,
+      parsed.path,
+      c.req.query('pattern'),
+      statusMatchers,
+    )
     if (matched === 'stale') {
       return streamSSE(c, async (stream) => {
         await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
@@ -801,7 +819,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (parsed?.method !== 'GET') {
       return c.json({ error: `malformed route key "${routeKey}"` }, 400)
     }
-    const matched = resolvePageRoute(getMatchers, parsed.path, c.req.header('X-Stator-Pattern'))
+    const matched = resolvePageRoute(
+      getMatchers,
+      parsed.path,
+      c.req.header('X-Stator-Pattern'),
+      statusMatchers,
+    )
     if (matched === 'stale') {
       return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
     }
@@ -1061,6 +1084,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   //
   // When every route passed, the request is not found: `404.stator` again, or
   // a bare 404 with none.
+  //
+  // Any other status from 400 to 599 works the same way for a page that
+  // answers with it: `403.stator`, `410.stator`, `503.stator`. The nearest one
+  // above the path is shown under that status, and with none the route's own
+  // response goes out. A page that reads a machine its visitor may not reach
+  // answers 403.
   app.get('*', async (c, next) => {
     // An admission probe got past the middleware: that is its whole answer.
     if (admissionProbes.has(c.req.raw)) {
@@ -1079,7 +1108,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (candidates.length === 0) return next()
 
     const fallback = candidates.find((m) => m.route.isNotFoundFallback)
-    const page = (matched: (typeof candidates)[number]) =>
+    const page = (matched: PathMatch) =>
       renderGetCandidate(
         c,
         matched.route,
@@ -1092,6 +1121,35 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         imagesInfo,
         matched === candidates[0] ? undefined : matched.route.urlPath,
       )
+    // The app's page for a status a route answered with, or the route's own
+    // response when there is none or that page passes.
+    const forStatus = async (candidate: GetCandidate): Promise<Response> => {
+      if (candidate.status === 404) return notFound(candidate.commit)
+      const shown =
+        candidate.status >= 400
+          ? matchAllPaths(statusMatchers, c.req.path).find(
+              (m) => m.route.statusPage === candidate.status,
+            )
+          : undefined
+      if (!shown) return candidate.commit()
+      try {
+        const get = shown.route.GET
+        if (get && isStatorQueryRoute(get)) {
+          return await runQueryRoute(
+            c,
+            shown.route,
+            get,
+            config.store,
+            shown.params,
+            config.caching,
+          )
+        }
+        return (await page(shown)).commit()
+      } catch (err) {
+        if (!isPass(err)) throw err
+        return candidate.commit()
+      }
+    }
     const notFound = async (own?: () => Response): Promise<Response> => {
       if (fallback) {
         try {
@@ -1131,7 +1189,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           )
         }
         const candidate = await page(matched)
-        return candidate.status === 404 ? await notFound(candidate.commit) : candidate.commit()
+        return await forStatus(candidate)
       } catch (err) {
         if (!isPass(err)) throw err
       }
@@ -1313,7 +1371,7 @@ async function renderGetCandidate(
     try {
       result = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images,
-        status: discovered.isNotFoundFallback ? 404 : undefined,
+        status: discovered.statusPage ?? (discovered.isNotFoundFallback ? 404 : undefined),
         mayReach: (def) => mayReach(c, def),
       })
     } catch (err) {

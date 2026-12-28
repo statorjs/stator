@@ -48,6 +48,12 @@ export interface DiscoveredRoute {
    *  matched first — could actually serve the request (a 404 cascades by
    *  default; see the GET dispatch loop in http.ts). */
   isNotFoundFallback?: boolean
+  /** The status this file is the page for: `403.stator` is 403. A page that
+   *  answers with that status is shown this one in its place. Set for every
+   *  file named for a status from 400 to 599, `404` included. The others are
+   *  never matched against a request's path as `404` is: they are shown only
+   *  for a response. */
+  statusPage?: number
 }
 
 /**
@@ -150,13 +156,24 @@ export async function discoverRoutes(
       )
     }
 
-    const { urlPath, paramNames, isNotFoundFallback } = filePathToRoute(absDir, filePath)
+    const { urlPath, paramNames, isNotFoundFallback, statusPage } = filePathToRoute(
+      absDir,
+      filePath,
+    )
+    if (statusPage && !get) {
+      throw new Error(
+        `stator: ${filePath} is the page for status ${statusPage} and exports no GET. ` +
+          'A file named for a status is shown when a page answers with it, so it is a ' +
+          '.stator page or a .ts file that exports GET.',
+      )
+    }
     routes.push({
       urlPath,
       paramNames,
       filePath,
       ...(get ? { getFilePath: filePath } : {}),
       ...(isNotFoundFallback ? { isNotFoundFallback } : {}),
+      ...(statusPage ? { statusPage } : {}),
       GET: get,
       POST: post,
       PUT: put,
@@ -220,9 +237,9 @@ export function sortRoutes(routes: DiscoveredRoute[]): DiscoveredRoute[] {
       )
 
   return [...routes].sort((a, b) => {
-    const aFallback = !!a.isNotFoundFallback
-    const bFallback = !!b.isNotFoundFallback
-    if (aFallback !== bFallback) return aFallback ? 1 : -1 // 404 fallback always last
+    const aFallback = !!a.isNotFoundFallback || !!a.statusPage
+    const bFallback = !!b.isNotFoundFallback || !!b.statusPage
+    if (aFallback !== bFallback) return aFallback ? 1 : -1 // status pages always last
 
     const ka = kinds(a.urlPath)
     const kb = kinds(b.urlPath)
@@ -276,7 +293,7 @@ async function walkRouteFiles(dir: string): Promise<string[]> {
 export function filePathToRoute(
   absDir: string,
   filePath: string,
-): { urlPath: string; paramNames: string[]; isNotFoundFallback: boolean } {
+): { urlPath: string; paramNames: string[]; isNotFoundFallback: boolean; statusPage?: number } {
   const ext = extname(filePath)
   const rel = relative(absDir, filePath)
   const dirSegments = dirname(rel)
@@ -292,10 +309,20 @@ export function filePathToRoute(
   // forces it below a real `[...name]` at the same depth; this alone would
   // just be an ordinary (if oddly-named) catch-all.
   const isNotFoundFallback = fileBase === '404'
+  // A file named for any other status from 400 to 599 covers the same
+  // subtree, for a page under it that answers with that status.
+  const statusPage = /^[45]\d\d$/.test(fileBase) ? Number(fileBase) : undefined
   const segments =
     fileBase === 'index'
       ? dirSegments
-      : [...dirSegments, isNotFoundFallback ? '[...__stator_notfound__]' : fileBase]
+      : [
+          ...dirSegments,
+          isNotFoundFallback
+            ? '[...__stator_notfound__]'
+            : statusPage
+              ? `[...__stator_status_${statusPage}__]`
+              : fileBase,
+        ]
 
   if (segments.length === 0) return { urlPath: '/', paramNames: [], isNotFoundFallback }
 
@@ -327,5 +354,10 @@ export function filePathToRoute(
     return seg
   })
 
-  return { urlPath: `/${urlSegments.join('/')}`, paramNames, isNotFoundFallback }
+  return {
+    urlPath: `/${urlSegments.join('/')}`,
+    paramNames,
+    isNotFoundFallback,
+    ...(statusPage ? { statusPage } : {}),
+  }
 }

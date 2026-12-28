@@ -332,10 +332,13 @@ describe('stator check: global HTML attributes on plain elements', () => {
     config.include = ['lib', '.stator/check/**/*.tsx']
     await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config))
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return (
       stderr.mock.calls
         .map((c) => String(c.arguments[0]))
@@ -415,21 +418,25 @@ describe('stator check: events sent to shared machines', () => {
       await writeFile(join(root, path), text)
     }
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
   }
 
   const CLOSED = "lifecycle: 'shared'"
   const OPEN = "lifecycle: 'shared',\n  access: () => true"
 
-  it('fails a template send to a shared machine with no access rule, located', async () => {
+  it('fails a page that reads and sends to a shared machine with no access rule, located', async () => {
     await app(CLOSED, ROUTE)
-    const out = await errorsOf()
+    const out = await errorsOf(2)
+    assert.match(out, /routes\/index\.stator.*5/)
     assert.match(out, /routes\/index\.stator.*6/)
-    assert.match(out, /This shared machine has no access rule/)
+    assert.match(out, /NoAccessRule/)
   })
 
   it('fails an island dispatch to one', async () => {
@@ -633,10 +640,13 @@ describe('stator check: a read of a row', () => {
     await writeFile(join(root, 'machines/rows.ts'), MACHINE)
     await writeFile(join(root, 'templates/row.stator'), row)
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
   }
   const LIST = (item: string) =>

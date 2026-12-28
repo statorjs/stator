@@ -12,6 +12,8 @@ const [auth, board, prefs] = Stator.machines([AuthMachine, BoardMachine, PrefsMa
 // over it. (A login/logout navigates, so the closure can't go stale.)
 const uid = auth.userId
 const isMember = auth.isAuthenticated
+// Watch lists are members' only, so the page asks before it reads them.
+const watches = Stator.request.canReach(prefs)
 ---
 <!doctype html>
 <html lang="en">
@@ -66,7 +68,7 @@ const isMember = auth.isAuthenticated
         <p class="empty">The wall is bare. First notice takes the best spot.</p>
       ))}
 
-      {when(read(auth, (a) => a.isAuthenticated), () => (
+      {watches && when(read(auth, (a) => a.isAuthenticated), () => (
         <footer>
           <span class="watch-label">watching:</span>
           {read(prefs, (p) => {

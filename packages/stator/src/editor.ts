@@ -18,21 +18,23 @@
  */
 
 import type { AnyMachineDef } from './engine/index.ts'
-import type { InstanceOf, StatorIntrinsicElements } from './template/index.ts'
+import type { RouteRequest } from './server/routing.ts'
+import type { HandleOf, StatorIntrinsicElements } from './template/index.ts'
 
 /** The `Stator.*` macros a `.stator` frontmatter can use. The compiler
  *  rewrites each one; these types are what the editor checks them against. */
 export interface StatorMacros {
   /** A component's props, typed by `P`. */
   props<P>(): P
-  /** A route's machine bindings, one instance per def, in order. */
+  /** A route's machine bindings, one per def, in order. A shared machine
+   *  whose `access` rule reads the claims is not readable until the page has
+   *  asked `Stator.request.canReach(machine)`. */
   machines<const T extends readonly AnyMachineDef[]>(
     defs: T,
-  ): { -readonly [K in keyof T]: InstanceOf<T[K]> }
+  ): { -readonly [K in keyof T]: HandleOf<T[K]> }
   /** A directive a parent forwarded onto this component (`on:*` only). */
   forwarded(name: `on:${string}`): (() => unknown) | undefined
-  // biome-ignore lint/suspicious/noExplicitAny: the route request is untyped in the editor today, as in the bundled shape
-  request: any
+  request: RouteRequest
   response: {
     status: number
     headers: Headers

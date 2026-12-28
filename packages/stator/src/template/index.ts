@@ -32,5 +32,5 @@ export type {
 export { once } from './once.ts'
 export type { ReadResult } from './read.ts'
 export { isReadResult, read } from './read.ts'
-export type { HtmlFragment, InstanceOf } from './types.ts'
+export type { HandleOf, HtmlFragment, InstanceOf } from './types.ts'
 export { createHtmlFragment, isHtmlFragment } from './types.ts'

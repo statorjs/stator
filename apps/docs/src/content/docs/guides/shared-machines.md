@@ -39,7 +39,7 @@ The rule covers every way a browser reaches a machine, and gives one answer for 
 
 | A browser | Without access |
 | --- | --- |
-| loads a page that reads the machine | `403` |
+| loads a page that reads the machine | `403`, shown as the app's `403.stator` when it has one |
 | asks a [data route](/guides/routing/) that reads it | `403` |
 | sends it an event | `403`, and the machine does not see the event |
 | holds a live connection to a page that reads it | the page is told to load again |
@@ -48,20 +48,44 @@ Read the claims and nothing else. The rule is asked on every request, and a fact
 
 **Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatchToApp` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
 
-### A page for more than one kind of visitor
+### Asking before reading
 
-A page lists its machines once, for every visitor. `access` is asked when the page **reads** the machine, so a page for guests and members alike can name a members' machine and read it only in the part a member sees:
+A page that reads a machine its visitor may not reach is refused whole, with a `403`. So a page asks first, with `Stator.request.canReach(machine)`, and decides what such a visitor gets:
 
-```astro
+```astro title="routes/desk.stator"
 ---
-const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
+const [board] = Stator.machines([BoardMachine])
+if (!Stator.request.canReach(board)) return Stator.response.redirect('/login', 303)
 ---
-{when(read(auth, (a) => a.isAuthenticated), () => (
-  <footer>watching: {read(prefs, (p) => p.watchedBy(auth.userId).length)}</footer>
-))}
+<p>{read(board, (b) => b.open)} open tickets</p>
 ```
 
-A guest's page never reads `PrefsMachine`, so it renders. A page that does read a machine its visitor may not reach is refused whole.
+**The types hold you to it.** A machine whose `access` reads the claims cannot be read until the page has asked. A `read`, a `send` or a property of it before the question is a type error in the editor and in `stator check`, and the error names `AskCanReachFirst`. After the question the machine is typed as itself. A machine with `access: () => true` reaches everyone, so it needs no question.
+
+A page lists its machines once, for every visitor, so a page for guests and members alike names a members' machine for both. Ask in the frontmatter, keep the answer, and read the machine only where it is yes:
+
+```astro title="routes/index.stator"
+---
+const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
+const watches = Stator.request.canReach(prefs)
+---
+{watches && (
+  <footer>watching: {read(prefs, (p) => p.watchedBy(auth.userId).length)}</footer>
+)}
+```
+
+A guest's page never reads `PrefsMachine`, so it renders. The answer is the request's, taken once: a visitor whose access changes sees the difference when the page next loads.
+
+A data route asks the same way, with its handler's `request`:
+
+```ts
+handler: (request, { machines }) => {
+  if (!request.canReach(machines.BoardMachine)) return new Response(null, { status: 403 })
+  return { open: machines.BoardMachine.open }
+}
+```
+
+**What a refused visitor sees.** A page that reads without asking, in code the types did not check, still answers `403`. The app's [`routes/403.stator`](/guides/routing/#a-page-for-any-other-status) is shown for it when there is one, and that page can redirect to sign-in for the whole app.
 
 ### What the rule does not do
 
