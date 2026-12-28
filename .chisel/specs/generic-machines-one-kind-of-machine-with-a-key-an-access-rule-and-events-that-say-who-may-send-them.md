@@ -2,7 +2,7 @@
 title: 'Generic machines: one kind of machine, with a key, an access rule and events that say who may send them'
 status: draft
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-28
 area: engine
 ---
 
@@ -59,7 +59,7 @@ Earlier evidence, from the keyed machines spec: a flow per account that is slow 
 
 ## Approach
 
-Everything below is a sketch. Names are proposals.
+The names are settled: `lifecycle: 'shared'`, `access` and `Machine.at(key)`.
 
 ### What you write
 
@@ -95,7 +95,7 @@ export default defineMachine({
 ```
 
 - **`lifecycle`** says what an instance's life is tied to. `'session'` is today's session machine: one instance per session, reached by its owner, gone when the session ends. `'shared'` is everything else, and it takes the place of `'app'`.
-- **`access`** is required on a shared machine. It is given the session's claims, or `undefined` for a visitor with none, and the key. A machine anyone may reach says so: `access: () => true`.
+- **`access`** says who may reach an instance from a browser. It is given the session's claims, or `undefined` for a visitor with none, and the key. A machine anyone may reach says so: `access: () => true`. Whether a machine with no `access` is an error or is closed is an open question, with closed proposed.
 - **`key`** is a schema, as an event's payload is. A key that does not fit it is refused before anything else runs, and a numeric id stays a number.
 - **A machine with one instance** has no key. It is named by its definition alone, as an app machine is today, and `access` is given no key.
 
@@ -134,7 +134,7 @@ Two questions, asked in two places:
 `serverOnly` on the event is the whole rule. A browser may send any event that is not `serverOnly` to any instance its session may reach. The rule that a browser cannot send to an app machine goes.
 
 - This restates a rule made firm in 3.0.3, where a direct send from a browser to an app machine became a 403 and a type error. That rule protected shared state that had no way to say who may change it. There is no longer a special app machine. What a browser may send is limited by the machine's `access`, by `serverOnly` and by the event's guard.
-- The event gate is tightened with it. Today it accepts an event when some page offers its type. For a shared machine it accepts an event for the machine and key the page was rendered with.
+- The event gate is unchanged. It accepts an event when the page offers its type, and `access` is what is asked about the machine and the key, on every event a browser sends. Gating by machine as well was spiked on its own and dropped: across thirteen apps no two machines share a browser-sendable event name.
 - **Migration.** Every event of an app machine is closed to browsers today. A machine moved to `'shared'` with its events unmarked would open them. In 4.0 `lifecycle: 'app'` is a build error that says what changed and links to the migration guide, and the guide's first step is marking those events `serverOnly`. A warning in 3.x on each such event gives the same notice earlier.
 
 ### The server is trusted
@@ -177,7 +177,7 @@ The developer decides, per machine. These carry over from the keyed machines spe
 
 - **In memory** is the default.
 - **`persist`** saves the snapshot to the store after each commit.
-- **`load`** rebuilds an instance from the app's own storage when there is none in memory and no usable snapshot. An entry effect that fetches, as in the sketch above, is the other way to do it. `load` may also answer that there is no such instance. Then nothing is held, a page that names it answers 404 and an event sent to it is refused.
+- **`load`** rebuilds an instance from the app's own storage when there is none in memory and no usable snapshot. An entry effect that fetches, as in the sketch above, is the other way to do it. `load` may also answer that there is no such instance. Then nothing is held, a page that names it is not found, as `Stator.response.notFound()` answers, and an event sent to it is refused.
 - **`idle`** releases an instance nobody has touched, and a `final` state completes one.
 
 An instance stays in memory until its `idle` limit, a `final` state or a restart. One with no `idle` limit stays for the life of the process, which is what a machine with one instance wants and what an app machine does today. A machine with a key and neither `idle` nor `final` gets a warning, since its instances would only ever be added.
@@ -203,7 +203,7 @@ An earlier draft had `boot` name the instances to keep in memory. The `idle` rul
 A live connection is tied to a session. Two things can end what it may see:
 
 - **The session ends**: it expires, is revoked or signs out. The app can send a last directive as the session machine is destroyed, such as a redirect to the sign-in page. If it sends none, the page's live connection is closed. The page runtime raises an event in the browser when that happens, so a page can tell the visitor.
-- **The session goes on but `access` now says no**: its claims changed and it is no longer a member. The connection stops receiving that instance's patches. Proposed: the page is told to load again, so the route's own check decides what the visitor sees next.
+- **The session goes on but `access` now says no**: its claims changed and it is no longer a member. The connection stops receiving that instance's patches, and the page is told to load again, so the route's own check decides what the visitor sees next. To be confirmed against a running app when it is built.
 
 What the server does today, checked against a running app with a page that shows one value only to a signed-in visitor:
 
@@ -216,11 +216,13 @@ What the server does today, checked against a running app with a page that shows
 
 A connection renders with the claims it was opened with and nothing asks again. Only a tab left open and visible is exposed, since a hidden tab's connection is released and the next one is checked. Opening a connection does not extend the session, so a page that is watched and never clicked expires in the store while it is still receiving.
 
-These are gaps in 3.x and do not wait for this spec. Proposed, as a fix of its own:
+These were gaps in 3.x and are fixed there, in 3.5:
 
 - Writing claims closes the session's connections, as rotation does.
-- Deleting a session by id closes them too, and becomes the documented way to revoke one.
+- Deleting a session by id closes them too, and `sessions.revoke` is the documented way to revoke one.
 - Each connection knows when its session is due to expire, moved forward whenever this process extends it. When that time passes the server asks the store once, and closes the connection if the session is gone. A session in use costs no extra reads.
+
+An open connection does not keep a session alive. A session's expiry is an idle limit, moved forward when the visitor does something that saves the session: an event that changes one of its machines, or a write to its claims. A timer, an effect's completion and a tab left open move nothing, so a page that is watched and never touched expires and is sent to load again.
 
 ### Machines that talk to each other
 
@@ -248,20 +250,19 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 ## Stages
 
-**In 3.x, valid under today's model and under this one:**
+All of it is in 4.0. The parts that could be added later without breaking anything, `persist` and `load` for an instance with a key and `peers` and `subscribes` with a key, are built before 4.0 all the same: a part left for later is one that can turn out not to fit the API 4.0 froze, and the point of the release is to leave no queue of breaking changes behind it.
 
-1. Claims readable in a guard, and the sender. Both are built.
-2. `stator check` catching a row's `read` inside a component, which passes today and fails at render (entry 37). Then one `each`, which lets it work.
-3. The warnings: an app machine's event that is not `serverOnly`, and `lifecycle: 'app'`, which becomes a build error in 4.0.
+**Done in 3.x:** claims readable in a guard, the sender, `{ as: system }`, the session-end fixes, and the warning for an app machine's event that is not `serverOnly`.
 
-**In 4.0:**
+**In 4.0, in the order built:**
 
-4. `lifecycle: 'shared'` with `access`, `Machine.at(key)`, sending from a page and a route with the answer, the tightened event gate, and fan-out by key.
-5. `access` checked again when a session changes, with the last directive and the browser event for a connection that is closed.
-6. `persist`, `load`, `idle` and `final` for shared instances.
-7. `subscribes` and `peers` with a key.
+1. `lifecycle: 'shared'` in place of `'app'`, with `access`. A browser may send to a shared machine its session may reach, and gets the answer. `lifecycle: 'app'` is a build error that says what changed.
+2. `Machine.at(key)`, the key's schema, registries by name and key, and fan-out by key.
+3. `access` checked again when a session changes, with the page told to load again.
+4. `idle`, `final` and the cap on instances, then `persist` and `load`.
+5. `peers` and `subscribes` with a key.
 
-`backoffice` is rebuilt on stage 4 before the API is frozen, with a machine per organisation.
+`backoffice` is rebuilt with a machine per organisation after the second step, before anything is frozen, and again at the end.
 
 ## Out of scope
 
@@ -280,12 +281,14 @@ For the number of instances, the keyed machines spec measured 650 to 740 bytes f
 
 ## Open Questions
 
-- **The names**: `'shared'`, `access`, `Machine.at`. Used as they are for now, and looked at again before a release commits to them.
-- **Whether an open connection keeps a session alive.** Today it does not, so a watched page expires after the idle limit. See *When a session ends or loses access*.
-- **`claims()` on a shared machine.** Whether it is a type error there or returns `undefined`.
-- **An effect's completion.** It is sent by the server. A guard on the completion that needs the person who started the effect has to find them in the context or the event.
+Closed with the author on 2026-12-28: the names stand, `claims()` is a type error on a shared machine (it can come back later without breaking anything, if a use turns up), a page whose `access` turned to no is told to load again, an open connection does not keep a session alive, and the event gate is not tightened.
+
+Still open:
+
+- **A shared machine with no `access`.** Proposed: it is closed, and no browser reaches it. The draft made `access` required. Closed when left out keeps the rule that nothing is open by omission, spares a cache or a poller a line that says `() => false`, and makes the move from `'app'` safe as it stands: an app machine renamed to `'shared'` is exactly as closed as it was, and its events become reachable only when someone writes an `access`, which is when they are looking at who may send them.
+- **What a session machine is.** Proposed: it stays the framework's own. A session is the framework's cookie, claims, seed, rotation and expiry, so `lifecycle: 'session'` stays a first-class kind, written as today, and takes no `key` and no `access`. Underneath it is a machine keyed by the session id that only its owner reaches, which is an implementation shared with shared machines and not something an app assembles.
+- **An effect's completion.** It is sent by the system. A guard on the completion that needs the person who started the effect has to find them in the context or the event.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
-- **Whether `access` is also asked for a `'session'` machine**, as a fixed rule the framework supplies, or the two only share an implementation.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
 
 ## Implementation Notes
