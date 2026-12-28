@@ -27,12 +27,20 @@ Only the body is required. A pure presentational component is just a body; a rou
 The `---` fences hold server-side setup: imports (machines are imported **type-only** in components), and the `Stator.*` markers that the compiler rewrites:
 
 - **`Stator.props<P>()`** — a component's typed props. `const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()`.
-- **`Stator.machines([...])`** — a route's live machine instances, in order. Routes only.
+- **`Stator.machines([...])`** — a route's live machine instances, in order. Routes only. For a machine with a key it takes a function of the request, `Stator.machines((request) => [Orders.at(request.params.org)])`, which runs before the rest of the fence. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
 - **`Stator.request` / `Stator.response`** — a route's request context and response surface (status, headers, cookies). Routes only.
 
 The compiler enforces which markers are legal in which kind of file: `Stator.props` in a component, the route markers in a route, and it errors if you cross them.
 
 The markers exist only in the fence. Written in the template, even inside a prop expression like `<Form query={Stator.request.query} />`, they're a located compile error: assign the value to a const in the fence and use the const in the markup.
+
+### The fence reads and decides
+
+A route's fence runs more than once for one visit. It runs for the page, again when a live page connects, and again for every event the page sends, because each of those renders the page afresh to work out what changed. So the fence is for reading and deciding: read the request and the machines, work out what to show, and answer with a status or a redirect.
+
+Anything the fence *does* is done each time. A hit counter in a fence counts a live page's visit several times, and a write to a database there is repeated on every click. A change to state is an event sent to a machine, from a handler or a [command route](/guides/api-routes/), where it happens once and its result reaches every page that shows it.
+
+The function given to `Stator.machines` runs as often, and the compiler holds it to reading: it is an arrow that returns its array directly, and a key in it is made of the request and what is on it, a constant, and `??` for a fallback. Calling anything but the request there is a compile error.
 
 The fence is plain TypeScript, not TSX — no JSX inside it. Conditional markup lives in the template (`when()`/`match()`), and a not-found page is `routes/404.stator`, which a 404 is answered with, and is not returned from the fence; JSX in the fence is a located compile error.
 

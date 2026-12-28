@@ -381,7 +381,8 @@ The list page first named its instance in the middle of the frontmatter. It now 
 
 - **It replaced two lines with one statement**, and the line that read the claims into a variable for the key is gone, since the key is read where the instance is named.
 - **The request has two names in one fence.** Inside the function it is `request`, and four lines later the page asks `Stator.request.canReach(customers)`. That is the cost of the function being a real function with a real argument. Writing `Stator.request` inside it is a compile error that says so.
-- **Using a frontmatter variable for the key is the mistake to expect**, and it is a compile error naming the variable and saying to read from the request. A key computed by a helper that is imported is fine.
+- **Using a frontmatter variable for the key is the mistake to expect**, and it is a compile error naming the variable and saying to read from the request.
+- **The function only reads, and the compiler holds it to that.** It runs for every request the page takes, so it has no body of statements and a key in it calls nothing but the request. A key that needs changing into another shape is changed by the key's schema.
 - **Nothing was needed for a signed-out visitor.** `request.claims()?.org` is `undefined` for one, `at(undefined)` names nothing, and `canReach` says no.
 
 ### What the rebuild says

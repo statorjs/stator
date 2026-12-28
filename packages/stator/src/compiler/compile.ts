@@ -618,12 +618,13 @@ function processFrontmatter(
         // It is lifted out of the page whole, and called before the render
         // starts, so every instance it names is ready first.
         if (arg && (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))) {
-          const list = machinesListOf(arg)
+          const list = ts.isArrowFunction(arg) ? machinesListOf(arg) : undefined
           if (!list) {
             throw new CompileError(
-              `stator: the function given to Stator.${macro} returns an array written in place: ` +
-                `Stator.${macro}((request) => [Cart, Orders.at(request.params.org)]). The page's ` +
-                'machines are read from it when the page is compiled.',
+              `stator: the function given to Stator.${macro} is an arrow that returns its array ` +
+                `directly: Stator.${macro}((request) => [Cart, Orders.at(request.params.org)]). It ` +
+                'has no body of statements. It names the machines the request needs and does ' +
+                'nothing else, and the page reads its machines from it when it is compiled.',
               locInFm(arg),
             )
           }
@@ -646,6 +647,33 @@ function processFrontmatter(
             )
           }
           const heads = list.elements.map((el) => instanceOf(el) ?? el)
+          // It names instances and does nothing else: a key is read from the
+          // request, and nothing but the request is called.
+          const roots = requestNamesOf(arg)
+          for (const el of list.elements) {
+            const head = instanceOf(el) ?? el
+            if (!isMachineReference(head)) {
+              throw new CompileError(
+                `stator: the function given to Stator.${macro} returns machines: each item is a ` +
+                  `machine, or Machine.at(key). "${el.getText(sf)}" is neither.`,
+                locInFm(el),
+              )
+            }
+            if (!instanceOf(el)) continue
+            const call = el as ts.CallExpression
+            const problem =
+              call.arguments.length === 1 ? keyProblem(call.arguments[0]!, roots) : call
+            if (problem) {
+              throw new CompileError(
+                `stator: a key is read from the request, and "${problem.getText(sf)}" is not that. ` +
+                  `The function given to Stator.${macro} runs for every request the page takes, ` +
+                  'so it only reads: the request and what is on it, a constant, and ?? for a ' +
+                  "fallback. A key that needs changing into another shape is the key schema's " +
+                  'job, on the machine.',
+                locInFm(problem),
+              )
+            }
+          }
           const ids = heads.map((el) => el.getText(sf))
           reads.push(...ids)
           machinesFn = arg.getText(sf)
@@ -1080,19 +1108,104 @@ function isStatorMember(e: ts.PropertyAccessExpression, member: string): boolean
   return ts.isIdentifier(e.expression) && e.expression.text === 'Stator' && e.name.text === member
 }
 
-/** The array a machines function returns, when it is written in place: the
- *  body of `(request) => [...]`, or the one `return [...]` of a block. */
-function machinesListOf(
-  fn: ts.ArrowFunction | ts.FunctionExpression,
-): ts.ArrayLiteralExpression | undefined {
+/** The array a machines function returns: the body of `(request) => [...]`.
+ *  A body of statements has none, since statements are what it may not have. */
+function machinesListOf(fn: ts.ArrowFunction): ts.ArrayLiteralExpression | undefined {
   let body: ts.Node = fn.body
   while (ts.isParenthesizedExpression(body)) body = body.expression
-  if (ts.isArrayLiteralExpression(body)) return body
-  if (!ts.isBlock(body)) return undefined
-  const returns = body.statements.filter(ts.isReturnStatement)
-  let returned = returns.length === 1 ? returns[0]!.expression : undefined
-  while (returned && ts.isParenthesizedExpression(returned)) returned = returned.expression
-  return returned && ts.isArrayLiteralExpression(returned) ? returned : undefined
+  return ts.isArrayLiteralExpression(body) ? body : undefined
+}
+
+/** The names a machines function gives the request: its parameter, or what it
+ *  takes out of it, as in `({ params, claims }) => …`. */
+function requestNamesOf(fn: ts.ArrowFunction | ts.FunctionExpression): Set<string> {
+  const names = new Set<string>()
+  const collect = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) names.add(name.text)
+    else for (const el of name.elements) if (!ts.isOmittedExpression(el)) collect(el.name)
+  }
+  for (const param of fn.parameters) collect(param.name)
+  return names
+}
+
+/** A machine as it is named in the list: an import, or a member of one. */
+function isMachineReference(node: ts.Expression): boolean {
+  return (
+    ts.isIdentifier(node) ||
+    (ts.isPropertyAccessExpression(node) && isMachineReference(node.expression))
+  )
+}
+
+/** Whether an expression is the request, or something read off it. */
+function isOnRequest(node: ts.Expression, roots: ReadonlySet<string>): boolean {
+  if (ts.isIdentifier(node)) return roots.has(node.text)
+  if (
+    ts.isPropertyAccessExpression(node) ||
+    ts.isElementAccessExpression(node) ||
+    ts.isCallExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isParenthesizedExpression(node)
+  ) {
+    return isOnRequest(node.expression, roots)
+  }
+  return false
+}
+
+/**
+ * The first part of a key that is more than a read of the request, or
+ * `undefined` when the whole key is one. What a key may be made of: the
+ * request and what is on it, a method of the request such as
+ * `request.claims<T>()`, a constant, a literal, a template of those, and `??`
+ * or `||` between them. Anything else that is called could do work, and the
+ * function runs for every request the page takes.
+ */
+function keyProblem(node: ts.Expression, roots: ReadonlySet<string>): ts.Node | undefined {
+  if (
+    ts.isStringLiteralLike(node) ||
+    ts.isNumericLiteral(node) ||
+    node.kind === ts.SyntaxKind.NullKeyword ||
+    node.kind === ts.SyntaxKind.TrueKeyword ||
+    node.kind === ts.SyntaxKind.FalseKeyword ||
+    ts.isIdentifier(node)
+  ) {
+    return undefined
+  }
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  ) {
+    return keyProblem(node.expression, roots)
+  }
+  if (ts.isPropertyAccessExpression(node)) return keyProblem(node.expression, roots)
+  if (ts.isElementAccessExpression(node)) {
+    return keyProblem(node.expression, roots) ?? keyProblem(node.argumentExpression, roots)
+  }
+  if (ts.isCallExpression(node)) {
+    // Only the request is called: its own methods say what it carries.
+    if (!ts.isPropertyAccessExpression(node.expression) || !isOnRequest(node.expression, roots)) {
+      return node
+    }
+    for (const arg of node.arguments) {
+      const problem = keyProblem(arg, roots)
+      if (problem) return problem
+    }
+    return keyProblem(node.expression.expression, roots)
+  }
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind
+    if (op !== ts.SyntaxKind.QuestionQuestionToken && op !== ts.SyntaxKind.BarBarToken) return node
+    return keyProblem(node.left, roots) ?? keyProblem(node.right, roots)
+  }
+  if (ts.isTemplateExpression(node)) {
+    for (const span of node.templateSpans) {
+      const problem = keyProblem(span.expression, roots)
+      if (problem) return problem
+    }
+    return undefined
+  }
+  return node
 }
 
 /**

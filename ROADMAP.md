@@ -119,6 +119,8 @@ Shipped: the composition-boundary bugs (#20), comment-marker regions and templat
 
 ## Investigations
 
+- **A page's frontmatter runs again for every event it sends** *(noted 2026-12-28, nothing built)*: an event's answer is a diff against a fresh render of the page, and a live connection starts from one too, so a route's frontmatter and its machines function run once per event and once per connection as well as once for the page. A side effect in a fence therefore repeats, which the docs now say. Whether the baseline can be kept and not rendered again, so that a fence runs once a visit, is open: it would also save the render on every event.
+
 **Why this category**: questions with no evidence on either side yet — too broad to be a primitive, too structural to wait for a paper cut. Each earns a design note before any code.
 
 - **Internationalization** *(frozen until forms without the runtime lands; nothing designed)*: Stator has no i18n story — no message catalogs, no locale negotiation, no localized formatting. The server-canonical model is unusually well placed for one: locale is session state, every render is server-side (no per-locale client bundles), and patches are per-session by construction — a locale change is "just" a state change that re-renders. Open questions: where catalogs live, template ergonomics for messages, date/number formatting at the selector level, and whether locale is a session machine or ambient request context. No user demand yet; a scout-before-asked item.
