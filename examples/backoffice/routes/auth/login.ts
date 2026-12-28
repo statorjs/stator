@@ -25,7 +25,12 @@ export const POST = defineApiRoute({
       }
     }
 
-    const claims: StaffClaims = { staffId: person.id, name: person.name, role: person.role }
+    const claims: StaffClaims = {
+      staffId: person.id,
+      name: person.name,
+      org: person.org,
+      role: person.role,
+    }
     await dispatch(StaffMachine, { type: 'SIGNED_IN', ...claims })
     setClaims(claims)
     rotateSession()

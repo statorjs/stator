@@ -72,6 +72,36 @@ async function post(cookie: string, path: string, fields: Record<string, string>
   return { status: res.status, ...((await res.json()) as object) }
 }
 
+/** Send an event the way a page does, and read its answer. */
+async function send(
+  cookie: string,
+  machine: string,
+  event: Record<string, unknown>,
+  path = '/',
+): Promise<Answer & { error?: string; patches?: { op: string; value?: string }[] }> {
+  const res = await app.fetch(
+    new Request('http://test/__events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Stator-Route': `GET ${path}`, Cookie: cookie },
+      body: JSON.stringify({ machine, event }),
+    }),
+  )
+  return { status: res.status, ...((await res.json()) as object) }
+}
+
+/** The list page once its organisation's customers have loaded. An instance
+ *  starts when its first reader arrives, and fills itself just after. */
+async function listPage(cookie: string, path = '/'): Promise<string> {
+  for (let tries = 0; tries < 50; tries++) {
+    const html = await (await page(cookie, path)).text()
+    if (!/Loading customers/.test(html)) return html
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  throw new Error('the customer list never loaded')
+}
+
+const NORTHWIND = 'OrgCustomers["northwind"]'
+
 // What the customer form posts: every value is text, and a ticked box is `on`.
 const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: '3', active: 'on' }
 
@@ -131,16 +161,26 @@ describe('the door', () => {
 describe('the customer list', () => {
   it('searches, sorts and pages from the URL', async () => {
     const cookie = await signIn('viewer@example.test')
-    const html = await (await page(cookie, '/?q=hopper&sort=seats&dir=desc')).text()
+    const html = await listPage(cookie, '/?q=hopper&sort=seats&dir=desc')
     assert.match(html, /\d+ customers · page 1 of \d+/)
     assert.match(html, /aria-sort="descending"/)
-    const names = [...html.matchAll(/href="\/customers\/\d+"[^>]*>([^<]+)<\/a>/g)].map((m) => m[1])
+    const names = [...html.matchAll(/href="\/customers\/\d+"[^>]*>(?:<span[^>]*>)?([^<]+)</g)].map(
+      (m) => m[1],
+    )
     assert.ok(names.length > 0 && names.every((n) => /hopper/i.test(n!)))
     assert.doesNotMatch(html, /New customer/, 'a viewer is not offered the new-customer page')
 
-    const second = await (await page(cookie, '/?page=2')).text()
+    const second = await listPage(cookie, '/?page=2')
     assert.match(second, /240 customers · page 2 of 12/)
     assert.match(second, /rel="prev"/)
+  })
+
+  it('is the organisation the session signed in to, and no other', async () => {
+    const umbra = await listPage(await signIn('admin@umbra.test'))
+    assert.match(umbra, /36 customers · page 1 of 2/)
+    assert.match(umbra, /\.umbra\.example/)
+    const northwind = await listPage(await signIn('admin@example.test'))
+    assert.doesNotMatch(northwind, /\.umbra\.example/)
   })
 })
 
@@ -163,42 +203,125 @@ describe('an action on a row', () => {
     Number(/name="seats"[^>]*value="(\d+)"/.exec(await (await page(cookie, `/customers/${id}`)).text())?.[1])
   const pausedOf = async (cookie: string, id: number) =>
     !/name="active"[^>]*checked/.test(await (await page(cookie, `/customers/${id}`)).text())
+  /** The database is written just after the list, by the event's effect. */
+  const settled = () => new Promise((r) => setTimeout(r, 40))
 
   it('is offered to an admin and not to a viewer', async () => {
-    const admin = await (await page(await signIn('admin@example.test'), '/')).text()
-    assert.match(admin, /action="\/customers\/seats"/)
-    assert.match(admin, /action="\/customers\/active"/)
+    const admin = await listPage(await signIn('admin@example.test'))
+    assert.match(admin, /aria-label="Add a seat"/)
+    assert.match(admin, />Pause</)
 
     const viewer = await signIn('viewer@example.test')
-    assert.doesNotMatch(await (await page(viewer, '/')).text(), /action="\/customers\/(seats|active)"/)
-    const answer = await post(viewer, '/customers/active', { id: '1', active: 'false' })
+    assert.doesNotMatch(await listPage(viewer), /aria-label="Add a seat"|>Pause</)
+    const before = await seatsOf(viewer, 1)
+    // The buttons are not drawn for a viewer, and one who sends the event
+    // anyway is refused by the list's own guard, with the reason.
+    const answer = await send(viewer, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
     assert.equal(answer.status, 422)
     assert.equal(answer.refusal?.code, 'forbidden')
+    assert.match(answer.refusal?.message ?? '', /can view customers but not change them/)
+    await settled()
+    assert.equal(await seatsOf(viewer, 1), before)
   })
 
-  it('changes the row and loads the page again where it stands', async () => {
+  it('is an event to the organisation’s list, answered with the cell that changed', async () => {
     const cookie = await signIn('admin@example.test')
+    await listPage(cookie)
     const before = await seatsOf(cookie, 1)
 
-    const added = await post(cookie, '/customers/seats', { id: '1', by: '1' })
+    const added = await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
     assert.equal(added.status, 200)
-    assert.deepStrictEqual(added.directives, [{ type: 'reload' }])
-    assert.equal(await seatsOf(cookie, 1), before + 1)
-    assert.equal((await post(cookie, '/customers/seats', { id: '1', by: '-1' })).status, 200)
+    assert.equal(added.committed, true)
+    assert.ok(added.patches?.some((p) => p.value === String(before + 1)), JSON.stringify(added))
+    await settled()
+    assert.equal(await seatsOf(cookie, 1), before + 1, 'the effect wrote the row')
+
+    assert.equal((await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: -1 })).committed, true)
+    await settled()
     assert.equal(await seatsOf(cookie, 1), before)
 
     const was = await pausedOf(cookie, 1)
-    assert.equal((await post(cookie, '/customers/active', { id: '1', active: was ? 'true' : 'false' })).status, 200)
+    assert.equal((await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 1 })).committed, true)
+    await settled()
     assert.equal(await pausedOf(cookie, 1), !was)
+    await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 1 })
   })
 
-  it('refuses a step it does not offer, and a customer that has gone', async () => {
+  it('refuses a step it does not offer, and a customer that is not in the list', async () => {
     const cookie = await signIn('admin@example.test')
-    assert.equal((await post(cookie, '/customers/seats', { id: '1', by: '50' })).status, 422)
+    await listPage(cookie)
+    assert.equal((await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: 50 })).status, 422)
+    const gone = await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 99999 })
+    assert.equal(gone.committed, false)
+  })
 
-    const gone = await post(cookie, '/customers/active', { id: '99999', active: 'true' })
-    assert.equal(gone.status, 422)
-    assert.equal(gone.refusal?.code, 'gone')
+  it('patches another person’s open list, and moves the row where the order asks', async () => {
+    const admin = await signIn('admin@example.test')
+    await listPage(admin)
+    const viewer = await signIn('viewer@example.test')
+    // The viewer has the list open, ordered by seats, fewest first: every
+    // customer on its first page holds one seat.
+    const path = '/?sort=seats'
+    const first = /href="\/customers\/(\d+)"/.exec(await listPage(viewer, path))
+    const id = Number(first?.[1])
+    assert.ok(id > 0)
+
+    const abort = new AbortController()
+    const res = await app.fetch(
+      new Request(`http://test/__sse?route=${encodeURIComponent(`GET ${path}`)}&client=viewer-tab`, {
+        headers: { Cookie: viewer },
+        signal: abort.signal,
+      }),
+    )
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const framesSoFar = () => [...buffer.matchAll(/data: (\{.*\})\n/g)].map((m) => JSON.parse(m[1]!))
+    const readUntil = async (enough: () => boolean) => {
+      const deadline = Date.now() + 2000
+      while (!enough() && Date.now() < deadline) {
+        const next = await Promise.race([
+          reader.read(),
+          new Promise<null>((r) => setTimeout(() => r(null), 100)),
+        ])
+        if (next && !next.done) buffer += decoder.decode(next.value, { stream: true })
+      }
+    }
+    try {
+      await readUntil(() => framesSoFar().length >= 1)
+      const connected = framesSoFar().length
+      // The admin gives that customer a second seat, so it no longer belongs
+      // at the top of a list ordered by seats.
+      assert.equal((await send(admin, NORTHWIND, { type: 'SEATS', id, by: 1 })).committed, true)
+      await readUntil(() => framesSoFar().length > connected)
+      const ops = framesSoFar()
+        .slice(connected)
+        .flatMap((f) => (f.patches ?? []) as { op: string }[])
+        .map((p) => p.op)
+      assert.ok(ops.length > 0, 'the viewer’s page was sent the change')
+      assert.ok(
+        ops.some((op) => op !== 'text'),
+        `the row left the first page or moved within it: ${ops.join(', ')}`,
+      )
+    } finally {
+      abort.abort()
+      reader.cancel().catch(() => {})
+      await send(admin, NORTHWIND, { type: 'SEATS', id, by: -1 })
+    }
+  })
+
+  it('cannot be sent to another organisation’s list', async () => {
+    const umbra = await signIn('admin@umbra.test')
+    await listPage(umbra)
+    const northwind = await signIn('admin@example.test')
+    const before = await seatsOf(northwind, 1)
+    // Umbra's page, asked to change a Northwind customer.
+    const answer = await send(umbra, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
+    assert.equal(answer.status, 403)
+    await settled()
+    assert.equal(await seatsOf(northwind, 1), before)
+    // And the edit page for that customer is not found from Umbra.
+    assert.equal((await page(umbra, '/customers/1')).status, 404)
   })
 })
 
@@ -208,7 +331,7 @@ describe('a write', () => {
     const answer = await post(cookie, '/customers/create', fields)
     assert.equal(answer.status, 422)
     assert.equal(answer.refusal?.code, 'forbidden')
-    assert.match(await (await page(cookie, '/?q=wire@test')).text(), /No customers match that search\./)
+    assert.match(await listPage(cookie, '/?q=wire@test'), /No customers match that search\./)
   })
 
   it('creates, edits and deletes a customer, and the list says so each time', async () => {
@@ -217,19 +340,21 @@ describe('a write', () => {
     const created = await post(cookie, '/customers/create', fields)
     assert.equal(created.status, 200)
     assert.deepStrictEqual(created.directives, [{ type: 'navigate', to: '/' }])
-    assert.match(await (await page(cookie, '/?q=wire@test')).text(), /Wire Test was created\./)
+    const listed = await listPage(cookie, '/?q=wire@test')
+    assert.match(listed, /Wire Test was created\./)
+    assert.match(listed, /wire@test\.example/, 'the list was told of the new row')
 
     // A box left clear is not sent at all, and that reads as inactive.
     const { active: _active, ...unticked } = fields
-    const edited = await post(cookie, '/customers/update', { ...unticked, id: '241', name: 'Wire Edited', seats: '9' })
+    const edited = await post(cookie, '/customers/update', { ...unticked, id: '277', name: 'Wire Edited', seats: '9' })
     assert.equal(edited.status, 200)
-    const row = await (await page(cookie, '/customers/241')).text()
+    const row = await (await page(cookie, '/customers/277')).text()
     assert.match(row, /name="name"[^>]*value="Wire Edited"/)
     assert.match(row, /name="seats"[^>]*value="9"/)
     assert.doesNotMatch(row, /name="active"[^>]*checked/)
 
-    assert.equal((await post(cookie, '/customers/delete', { id: '241' })).status, 200)
-    const list = await (await page(cookie, '/?q=wire@test')).text()
+    assert.equal((await post(cookie, '/customers/delete', { id: '277' })).status, 200)
+    const list = await listPage(cookie, '/?q=wire@test')
     assert.match(list, /Wire Edited was deleted\./)
     assert.match(list, /No customers match that search\./)
   })

@@ -1,14 +1,22 @@
 ---
-import { type ListQuery, listCustomers, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
+// @stator live
+import { type ListQuery, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
 import EditorMachine from '../machines/editor.ts'
-import StaffMachine from '../machines/staff.ts'
+import OrgCustomers from '../machines/org-customers.ts'
+import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
 import CustomerRow from '../templates/customer-row.stator'
 import Layout from '../templates/layout.stator'
 
-const [staff, editor] = Stator.machines([StaffMachine, EditorMachine])
+// The list is the organisation's, and the organisation is the one the
+// session signed in to. The page asks before it reads: a session that may
+// not reach this organisation's customers is sent to sign in.
+const org = Stator.request.claims<StaffClaims>()?.org ?? ''
+const [staff, editor, customers] = Stator.machines([StaffMachine, EditorMachine, OrgCustomers.at(org)])
+if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
-// The whole view is in the URL: the search, the order and the page. A link or
-// the search form changes the URL and the page is rendered again.
+// The view is in the URL: the search, the order and the page. A link or the
+// search form changes the URL and the page is rendered again. The rows are
+// the machine's, so they stay current while the page is open.
 const query = parseListQuery(Stator.request.query)
 
 const COLUMNS: { sort: Sort; label: string }[] = [
@@ -48,40 +56,53 @@ const sortHref = (q: ListQuery, sort: Sort) =>
     {query.q ? <a href={listHref(query, { q: '', page: 1 })}>Clear</a> : null}
   </form>
 
-  {/* The query is async, so it cannot run in the frontmatter. `defer` runs it
-      beside the render and fills this region in before the page is sent. */}
-  {defer(() => listCustomers(query), {
-    ready: (found) => (
-      <section>
-        <table>
-          <thead>
-            <tr>
-              {COLUMNS.map((column) => (
-                <th aria-sort={query.sort === column.sort ? (query.dir === 'asc' ? 'ascending' : 'descending') : null}>
-                  <a href={sortHref(query, column.sort)}>{column.label}</a>
-                </th>
-              ))}
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {found.rows.map((customer) => (
-              <CustomerRow customer={customer} once:canEdit={staff.canEdit} />
-            ))}
-          </tbody>
-        </table>
-        {found.total === 0 ? <p class="empty">No customers match that search.</p> : null}
-        <nav aria-label="Pages">
-          <span>
-            {found.total} {found.total === 1 ? 'customer' : 'customers'} · page {found.page} of {found.pages}
-          </span>
-          {found.page > 1 ? <a href={listHref(query, { page: found.page - 1 })} rel="prev">Previous</a> : null}
-          {found.page < found.pages ? <a href={listHref(query, { page: found.page + 1 })} rel="next">Next</a> : null}
-        </nav>
-      </section>
-    ),
-    error: () => <p role="alert">The customer list could not be loaded. Reload to try again.</p>,
-  })}
+  {when(read(customers, (c) => c.failed), () => (
+    <p role="alert">The customer list could not be loaded. Reload to try again.</p>
+  ))}
+
+  {/* The organisation's customers are read from its machine, so this is the
+      list everyone in the organisation is looking at. A change to a row,
+      from this page or anyone's, patches the cells that changed, and moves
+      the row when the list is ordered by what changed. */}
+  <section>
+    <table>
+      <thead>
+        <tr>
+          {COLUMNS.map((column) => (
+            <th aria-sort={query.sort === column.sort ? (query.dir === 'asc' ? 'ascending' : 'descending') : null}>
+              <a href={sortHref(query, column.sort)}>{column.label}</a>
+            </th>
+          ))}
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {each(
+          read(customers, (c) => c.page(query).rows),
+          (row) => <CustomerRow row={row} customers={customers} once:canEdit={staff.canEdit} />,
+          { key: (customer) => String(customer.id) },
+        )}
+      </tbody>
+    </table>
+    {when(read(customers, (c) => c.state === 'loading'), () => (
+      <p class="empty">Loading customers…</p>
+    ))}
+    {when(read(customers, (c) => c.state === 'ready' && c.page(query).total === 0), () => (
+      <p class="empty">No customers match that search.</p>
+    ))}
+    <nav aria-label="Pages">
+      <span>
+        {read(customers, (c) => {
+          const found = c.page(query)
+          return `${found.total} ${found.total === 1 ? 'customer' : 'customers'} · page ${found.page} of ${found.pages}`
+        })}
+      </span>
+      {query.page > 1 ? <a href={listHref(query, { page: query.page - 1 })} rel="prev">Previous</a> : null}
+      {when(read(customers, (c) => query.page < c.page(query).pages), () => (
+        <a href={listHref(query, { page: query.page + 1 })} rel="next">Next</a>
+      ))}
+    </nav>
+  </section>
 </Layout>
 
 <style>

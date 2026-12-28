@@ -17,58 +17,93 @@ after(async () => {
   await closeDatabase()
 })
 
+const ORG = 'northwind'
+const list = async (query: Record<string, string>, org = ORG) =>
+  customers.pageOf(await customers.orgCustomers(org), customers.parseListQuery(query))
+
 describe('the customers table', () => {
-  it('pages through the seeded rows in name order', async () => {
-    const first = await customers.listCustomers(customers.parseListQuery({}))
+  it('holds each organisation its own customers', async () => {
+    assert.equal((await customers.orgCustomers('northwind')).length, 240)
+    assert.equal((await customers.orgCustomers('umbra')).length, 36)
+    assert.equal((await customers.orgCustomers('nobody')).length, 0)
+  })
+
+  it('pages through an organisation in name order', async () => {
+    const first = await list({})
     assert.equal(first.total, 240)
     assert.equal(first.pages, 12)
     assert.equal(first.rows.length, customers.PAGE_SIZE)
     const names = first.rows.map((r) => r.name)
-    assert.deepStrictEqual(names, [...names].sort((a, b) => a.localeCompare(b)))
+    assert.deepStrictEqual(
+      names,
+      [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })),
+    )
 
-    const last = await customers.listCustomers(customers.parseListQuery({ page: '99' }))
+    const last = await list({ page: '99' })
     assert.equal(last.page, 12, 'a page past the end is the last page')
   })
 
   it('searches name and email, and sorts by a listed column only', async () => {
-    const hits = await customers.listCustomers(
-      customers.parseListQuery({ q: 'hopper', sort: 'seats', dir: 'desc' }),
-    )
+    const hits = await list({ q: 'hopper', sort: 'seats', dir: 'desc' })
     assert.ok(hits.total > 0 && hits.total < 240)
     assert.ok(hits.rows.every((r) => /hopper/i.test(r.name + r.email)))
     const seats = hits.rows.map((r) => r.seats)
     assert.deepStrictEqual(seats, [...seats].sort((a, b) => b - a))
 
     assert.equal(customers.parseListQuery({ sort: 'pass_hash; drop table customers' }).sort, 'name')
-    const literal = await customers.listCustomers(customers.parseListQuery({ q: '%' }))
-    assert.equal(literal.total, 0, 'a % in the search matches a % and nothing else')
+    assert.equal((await list({ q: '%' })).total, 0, 'a % in the search matches a % and nothing else')
   })
 
   it('inserts, updates and deletes a row, and reports what the database refused', async () => {
-    const made = await customers.insertCustomer(fields)
+    const made = await customers.insertCustomer(ORG, fields)
     assert.ok(made.ok)
-    assert.deepStrictEqual(await customers.insertCustomer(fields), { ok: false, reason: 'email-taken' })
+    assert.equal(made.row?.email, fields.email)
+    assert.deepStrictEqual(await customers.insertCustomer(ORG, fields), {
+      ok: false,
+      reason: 'email-taken',
+    })
 
-    const changed = await customers.updateCustomer(made.id, { ...fields, seats: 9 })
+    const changed = await customers.updateCustomer(ORG, made.id, { ...fields, seats: 9 })
     assert.ok(changed.ok)
-    assert.equal((await customers.getCustomer(made.id))?.seats, 9)
+    assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 9)
 
-    const other = await customers.listCustomers(customers.parseListQuery({}))
+    const other = await list({})
     assert.deepStrictEqual(
-      await customers.updateCustomer(made.id, { ...fields, email: other.rows[0]!.email }),
+      await customers.updateCustomer(ORG, made.id, { ...fields, email: other.rows[0]!.email }),
       { ok: false, reason: 'email-taken' },
     )
 
-    assert.ok((await customers.setActive(made.id, false)).ok)
-    assert.equal((await customers.getCustomer(made.id))?.active, false)
-    assert.ok((await customers.adjustSeats(made.id, 1, 10)).ok)
-    assert.equal((await customers.getCustomer(made.id))?.seats, 10)
-    assert.ok((await customers.adjustSeats(made.id, 1, 10)).ok)
-    assert.equal((await customers.getCustomer(made.id))?.seats, 10, 'seats stop at the most a customer may hold')
+    assert.ok((await customers.setActive(ORG, made.id, false)).ok)
+    assert.equal((await customers.getCustomer(ORG, made.id))?.active, false)
+    assert.ok((await customers.adjustSeats(ORG, made.id, 1, 10)).ok)
+    assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 10)
+    assert.ok((await customers.adjustSeats(ORG, made.id, 1, 10)).ok)
+    assert.equal(
+      (await customers.getCustomer(ORG, made.id))?.seats,
+      10,
+      'seats stop at the most a customer may hold',
+    )
 
-    assert.ok((await customers.deleteCustomer(made.id)).ok)
-    assert.deepStrictEqual(await customers.deleteCustomer(made.id), { ok: false, reason: 'gone' })
-    assert.deepStrictEqual(await customers.updateCustomer(made.id, fields), { ok: false, reason: 'gone' })
+    // Another organisation's id finds no row, to read or to write.
+    assert.equal(await customers.getCustomer('umbra', made.id), undefined)
+    assert.deepStrictEqual(await customers.setActive('umbra', made.id, true), {
+      ok: false,
+      reason: 'gone',
+    })
+    assert.deepStrictEqual(await customers.deleteCustomer('umbra', made.id), {
+      ok: false,
+      reason: 'gone',
+    })
+
+    assert.ok((await customers.deleteCustomer(ORG, made.id)).ok)
+    assert.deepStrictEqual(await customers.deleteCustomer(ORG, made.id), {
+      ok: false,
+      reason: 'gone',
+    })
+    assert.deepStrictEqual(await customers.updateCustomer(ORG, made.id, fields), {
+      ok: false,
+      reason: 'gone',
+    })
   })
 })
 

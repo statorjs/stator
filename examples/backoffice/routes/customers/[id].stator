@@ -1,19 +1,20 @@
 ---
 import { getCustomer } from '../../lib/customers.ts'
-import StaffMachine from '../../machines/staff.ts'
+import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
 import CustomerForm from '../../templates/customer-form.stator'
 import Layout from '../../templates/layout.stator'
 
 const [staff] = Stator.machines([StaffMachine])
 
 const id = Number(Stator.request.params.id)
+const org = Stator.request.claims<StaffClaims>()?.org ?? ''
 const response = Stator.response
 
 // The frontmatter cannot await, so the query is a function the `defer` below
 // calls. The response is not sent until it resolves, so it can still say that
 // the id has no customer.
 const load = async () => {
-  const customer = Number.isInteger(id) ? await getCustomer(id) : undefined
+  const customer = Number.isInteger(id) ? await getCustomer(org, id) : undefined
   if (!customer) response.status = 404
   return customer
 }
