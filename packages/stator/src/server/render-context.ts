@@ -1,5 +1,4 @@
 import type { Collection } from '../collection/collection.ts'
-import type { MachineAt } from '../engine/index.ts'
 import type { Resource } from '../template/resource.ts'
 import type { HtmlFragment } from '../template/types.ts'
 
@@ -180,9 +179,6 @@ export interface RenderState {
    *  first data arrival (FINDINGS #3). Null on the initial render, where the
    *  closure instance already IS the current proxy. */
   currentRuntime: { proxyFor(name: string): unknown } | null
-  /** How this render reaches one instance of a machine with a key: what
-   *  `Stator.machines([Machine.at(key)])` asks. Set for a route's render. */
-  reach?: (at: MachineAt) => unknown
   /** The ids of the instances this render reached and may read. An event
    *  from the page for an instance of a machine with a key is taken only
    *  for one of these. */

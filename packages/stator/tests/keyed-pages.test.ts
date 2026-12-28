@@ -10,7 +10,6 @@ import { appSecret } from '../src/server/secret.ts'
 import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
-import { instanceAt } from '../src/template/instance-at.ts'
 import { read } from '../src/template/read.ts'
 import { sidCookie } from './helpers/session-cookie.ts'
 
@@ -61,10 +60,9 @@ const route = (urlPath: string, paramNames: string[], rest: Partial<DiscoveredRo
 
 const page = route('/orgs/:org', ['org'], {
   GET: defineRoute({
-    machines: [Orders],
+    machines: (request) => [Orders.at(request.params.org)],
     live: true,
-    render: (ctx: any, request: any) => {
-      const orders = instanceAt<any>(Orders.at(request.params.org))
+    render: (ctx: any, request: any, [orders]) => {
       if (!request.canReach(orders)) {
         ctx.response.status = 403
         return html`<!doctype html><html><head><title>t</title></head><body><p id="no">not yours</p></body></html>`
@@ -77,9 +75,8 @@ const page = route('/orgs/:org', ['org'], {
 /** The visitor's own organisation, taken from their claims. */
 const mine = route('/mine', [], {
   GET: defineRoute({
-    machines: [Orders],
-    render: (ctx: any, request: any) => {
-      const orders = instanceAt<any>(Orders.at(request.claims()?.org))
+    machines: (request) => [Orders.at(request.claims<{ org: string }>()?.org)],
+    render: (ctx: any, request: any, [orders]) => {
       if (!request.canReach(orders)) {
         ctx.response.status = 403
         return html`<!doctype html><html><body><p id="no">not yours</p></body></html>`
@@ -92,9 +89,8 @@ const mine = route('/mine', [], {
 /** A page that reads without asking. */
 const careless = route('/raw/:org', ['org'], {
   GET: defineRoute({
-    machines: [Orders],
-    render: (_ctx: any, request: any) => {
-      const orders = instanceAt<any>(Orders.at(request.params.org))
+    machines: (request) => [Orders.at(request.params.org)],
+    render: (_ctx: any, _request: any, [orders]) => {
       return html`<!doctype html><html><body><p id="n">${read(orders, (o: any) => o.count)}</p></body></html>`
     },
   }),
@@ -329,6 +325,64 @@ describe('a live page of an instance', () => {
     assert.equal(patched.length, 2, JSON.stringify(seen))
     const last = patched.at(-1)!.patches as { value: string }[]
     assert.equal(last[0]!.value, String(countOf('acme')))
+  })
+})
+
+describe('naming an instance', () => {
+  it('is a function of the request, and a list cannot hold one', () => {
+    assert.throws(
+      () => defineRoute({ machines: [Orders.at('acme')] as never, render: () => undefined }),
+      /An instance is named for a\s+request, so the machines are a function of it/,
+    )
+  })
+
+  it('names the machine’s instance before the render runs', async () => {
+    const order: string[] = []
+    const watched = route('/watched/:org', ['org'], {
+      GET: defineRoute({
+        machines: (request) => {
+          order.push('machines')
+          return [Orders.at(request.params.org)]
+        },
+        render: (_ctx: any, request: any, [orders]) => {
+          order.push('render')
+          return html`<!doctype html><html><body>${request.canReach(orders) ? 'yes' : 'no'}</body></html>`
+        },
+      }),
+    })
+    const one = await buildHonoApp({
+      routes: sortRoutes([watched]),
+      store,
+      secret: appSecret(undefined),
+    })
+    const res = await one.fetch(
+      new Request('http://localhost/watched/acme', { headers: { Cookie: acme } }),
+    )
+    assert.match(await res.text(), /yes/)
+    assert.deepStrictEqual(order, ['machines', 'render'], 'named once, and before the render')
+  })
+
+  it('does not run the render for a key that names no instance', async () => {
+    let rendered = false
+    const strict = route('/strict/:org', ['org'], {
+      GET: defineRoute({
+        machines: (request) => [Orders.at(request.params.org)],
+        render: () => {
+          rendered = true
+          return html`<p>never</p>`
+        },
+      }),
+    })
+    const one = await buildHonoApp({
+      routes: sortRoutes([strict]),
+      store,
+      secret: appSecret(undefined),
+    })
+    const res = await one.fetch(
+      new Request('http://localhost/strict/NOPE', { headers: { Cookie: acme } }),
+    )
+    assert.equal(res.status, 404)
+    assert.equal(rendered, false)
   })
 })
 

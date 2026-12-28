@@ -120,15 +120,22 @@ export default defineMachine({
 })
 ```
 
-**`Machine.at(key)` names an instance**, wherever a machine is named:
+**`Machine.at(key)` names an instance.** On a page, which instance depends on the request, so the page's machines are a function of it:
 
 ```astro title="routes/orgs/[org]/customers.stator"
 ---
-const [customers] = Stator.machines([OrgCustomers.at(Stator.request.params.org)])
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.params.org),
+])
 if (!Stator.request.canReach(customers)) return Stator.response.notFound()
 ---
 <ul>{each(read(customers, (c) => c.rows), (row) => <CustomerRow row={row} />, { key: (r) => r.id })}</ul>
 ```
+
+The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. That is why it is a function and not a line of frontmatter: it is given the request, and it uses nothing else the frontmatter declares. A key comes from what the request carries, such as a URL parameter, a query value or the session's claims. It returns the array written in place, so the page's machines are still known when it is compiled. A page whose machines have no key keeps the list: `Stator.machines([StaffMachine, CartMachine])`.
+
+Server code names an instance the same way where it sends:
 
 ```ts
 // a route, a webhook, boot
@@ -137,7 +144,7 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 
 - **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
-- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(Stator.request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
+- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
 - **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code. Its entry effect is how it fills itself, and effects are handed the key as `meta.key`.
 - **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
 - **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.

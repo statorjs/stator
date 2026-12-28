@@ -26,12 +26,28 @@ import type { HandleOf, StatorIntrinsicElements } from './template/index.ts'
 export interface StatorMacros {
   /** A component's props, typed by `P`. */
   props<P>(): P
-  /** A route's machine bindings, one per def, in order. A machine with a key
-   *  is named by one of its instances: `Orders.at(orgId)`. A shared machine
-   *  whose `access` rule reads the claims is not readable until the page has
-   *  asked `Stator.request.canReach(machine)`. */
+  /**
+   * A route's machine bindings, one per machine, in order.
+   *
+   *     const [cart, products] = Stator.machines([CartMachine, ProductsMachine])
+   *
+   * A machine with a key is named by one of its instances, and which one is
+   * the request's to say. So the machines are then a function of the request:
+   *
+   *     const [staff, customers] = Stator.machines((request) => [
+   *       StaffMachine,
+   *       OrgCustomers.at(request.params.org),
+   *     ])
+   *
+   * The function runs before the rest of the frontmatter, so that every
+   * instance it names is ready when the page renders. It is given the request
+   * and uses nothing else the frontmatter declares.
+   *
+   * A shared machine whose `access` rule reads the claims is not readable
+   * until the page has asked `Stator.request.canReach(machine)`.
+   */
   machines<const T extends readonly (AnyMachineDef | MachineAt)[]>(
-    defs: T,
+    machines: T | ((request: RouteRequest) => T),
   ): {
     -readonly [K in keyof T]: T[K] extends MachineAt<infer D extends AnyMachineDef>
       ? HandleOf<D>

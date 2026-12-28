@@ -375,6 +375,15 @@ An organisation's rows stay in memory until the process restarts, and a restart 
 
 The page reads `c.page(query)` for the rows, the count, the empty message and the next link, and each read filters and sorts the organisation's rows. It was not measured in this rebuild. The spec's table from the shared list spike is the measurement there is.
 
+### 50. A page's machines as a function of the request (DX note, 2026-12-28)
+
+The list page first named its instance in the middle of the frontmatter. It now writes `Stator.machines((request) => [StaffMachine, EditorMachine, OrgCustomers.at(request.claims<StaffClaims>()?.org)])`, and the framework calls that before the render. How it reads in this page:
+
+- **It replaced two lines with one statement**, and the line that read the claims into a variable for the key is gone, since the key is read where the instance is named.
+- **The request has two names in one fence.** Inside the function it is `request`, and four lines later the page asks `Stator.request.canReach(customers)`. That is the cost of the function being a real function with a real argument. Writing `Stator.request` inside it is a compile error that says so.
+- **Using a frontmatter variable for the key is the mistake to expect**, and it is a compile error naming the variable and saying to read from the request. A key computed by a helper that is imported is fine.
+- **Nothing was needed for a signed-out visitor.** `request.claims()?.org` is `undefined` for one, `at(undefined)` names nothing, and `canReach` says no.
+
 ### What the rebuild says
 
 The design holds for the case it was drawn from. The example lost a machine and two routes, the permission rule is one line, and the row actions are one line each. What it wants next is `load`, so that the first reader is not sent an empty page, and a release when nobody is looking.

@@ -34,37 +34,99 @@ const [cart, products] = Stator.reads([CartMachine, ProductsMachine])
     assert.ok(serverCode.includes('return html`'))
   })
 
-  it('lowers Machine.at(key) to an instance reached as the page renders', () => {
-    const src = `---
+  describe('machines as a function of the request', () => {
+    const page = (fence: string) => `---
 import Cart from '../machines/cart.ts'
 import Orders from '../machines/orders.ts'
-
-const [cart, orders] = Stator.machines([Cart, Orders.at(Stator.request.params.org)])
+${fence}
 ---
 <p>{read(orders, (o) => o.count)}</p>`
-    const { serverCode } = compile(src, { id: 'routes/orgs/[org].stator', kind: 'route' })
-    // The route lists the machine. The instance is named in the render.
-    assert.ok(serverCode.includes('machines: [Cart, Orders],'))
-    assert.ok(
-      serverCode.includes("import { instanceAt as __instanceAt } from '@statorjs/stator/template'"),
-    )
-    assert.ok(
-      serverCode.includes(
-        'const [cart, orders] = [__ctx[Cart.name] as __InstanceOf<typeof Cart>, ' +
-          '__instanceAt(Orders.at(__req.params.org)) as __InstanceOf<typeof Orders>]',
-      ),
-      serverCode,
-    )
-  })
+    const compiled = (fence: string) =>
+      compile(page(fence), { id: 'routes/orgs/[org].stator', kind: 'route' }).serverCode
 
-  it('imports nothing more for a page that names no instance', () => {
-    const src = `---
+    it('is lifted out of the page as written, and the page is handed its machines in order', () => {
+      const code = compiled(
+        'const [cart, orders] = Stator.machines((request) => [Cart, Orders.at(request.params.org)])',
+      )
+      assert.ok(
+        code.includes('machines: (request) => [Cart, Orders.at(request.params.org)],'),
+        code,
+      )
+      // What the route's machines are known to be before any request.
+      assert.ok(code.includes('__machines: [Cart, Orders],'))
+      assert.ok(code.includes('render: (__ctx, __req, __m) => {'))
+      assert.ok(
+        code.includes(
+          'const [cart, orders] = [__m[0] as __InstanceOf<typeof Cart>, ' +
+            '__m[1] as __InstanceOf<typeof Orders>]',
+        ),
+        code,
+      )
+    })
+
+    it('takes a block that returns the array', () => {
+      const code = compiled(
+        'const [cart, orders] = Stator.machines((request) => {\n' +
+          '  const org = request.params.org\n  return [Cart, Orders.at(org)]\n})',
+      )
+      assert.ok(code.includes('__machines: [Cart, Orders],'))
+    })
+
+    it('refuses one that uses a name the frontmatter declares', () => {
+      assert.throws(
+        () =>
+          compiled(
+            "const org = 'acme'\n" +
+              'const [cart, orders] = Stator.machines(() => [Cart, Orders.at(org)])',
+          ),
+        (err: unknown) =>
+          err instanceof CompileError &&
+          /uses "org", which the frontmatter declares/.test(err.message) &&
+          /Read what it needs from its request/.test(err.message),
+      )
+    })
+
+    it('refuses the request marker inside it, which is its argument there', () => {
+      assert.throws(
+        () =>
+          compiled(
+            'const [cart, orders] = Stator.machines(() => [Cart, Orders.at(Stator.request.params.org)])',
+          ),
+        /uses a Stator marker\. Inside it the request is its argument/,
+      )
+    })
+
+    it('refuses one whose array is not written in place', () => {
+      assert.throws(
+        () => compiled('const [cart, orders] = Stator.machines((request) => listFor(request))'),
+        /returns an array written in place/,
+      )
+    })
+
+    it('says what to write for Machine.at(key) in a list', () => {
+      assert.throws(
+        () =>
+          compiled(
+            'const [cart, orders] = Stator.machines([Cart, Orders.at(Stator.request.params.org)])',
+          ),
+        (err: unknown) =>
+          err instanceof CompileError &&
+          /names an instance for this request/.test(err.message) &&
+          /Stator\.machines\(\(request\) => \[/.test(err.message),
+      )
+    })
+
+    it('leaves a page with a list of machines as it was', () => {
+      const src = `---
 import Cart from '../machines/cart.ts'
 const [cart] = Stator.machines([Cart])
 ---
 <p>{read(cart, (c) => c.count)}</p>`
-    const { serverCode } = compile(src, { id: 'routes/index.stator', kind: 'route' })
-    assert.ok(!serverCode.includes('__instanceAt'))
+      const { serverCode } = compile(src, { id: 'routes/index.stator', kind: 'route' })
+      assert.ok(serverCode.includes('machines: [Cart],'))
+      assert.ok(serverCode.includes('render: (__ctx, __req) => {'))
+      assert.ok(!serverCode.includes('__machines'))
+    })
   })
 
   it('emits live: true for the // @stator live pragma', () => {

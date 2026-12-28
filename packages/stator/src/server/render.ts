@@ -12,11 +12,13 @@ import {
   type RenderState,
   runInRender,
 } from './render-context.ts'
-import type {
-  RouteDefinition,
-  RouteRenderContext,
-  RouteRequest,
-  RouteResponseContext,
+import {
+  machinesFor,
+  type RequestMachine,
+  type RouteDefinition,
+  type RouteRenderContext,
+  type RouteRequest,
+  type RouteResponseContext,
 } from './routing.ts'
 import type { SessionRuntime } from './session-runtime.ts'
 
@@ -137,6 +139,75 @@ export interface RenderRouteOptions {
    *  a render no person is behind. A machine it may not reach is handed to
    *  the route closed: reading it refuses the request. */
   mayReach?: (def: AnyMachineDef, key?: InstanceKey) => boolean
+  /** The route's machines for this request, already made ready. With none
+   *  given they are made ready here. */
+  machines?: PreparedMachines
+  /** The machines the route named for this request, when the caller has
+   *  already asked: the route's function is called once for a request. */
+  named?: ReadonlyArray<RequestMachine>
+}
+
+/** A route's machines for one request, ready to be read. */
+export interface PreparedMachines {
+  /** One per machine the route named, in its order. */
+  entries: Array<{ def: AnyMachineDef; proxy: unknown }>
+  /** The ids of the instances of machines with a key that may be read. */
+  reached: string[]
+  /** A key did not fit its machine's schema: the page is not found. */
+  notFound: boolean
+}
+
+/**
+ * Make ready every machine a request names, before its render starts.
+ *
+ * For `Machine.at(key)` the order is the key, then whether the visitor may
+ * reach that instance, and only then is it started, so a visitor who may not
+ * reach an instance never brings one into being. No key at all names nothing:
+ * the machine is handed over closed and the page decides.
+ */
+export function prepareMachines(
+  named: ReadonlyArray<RequestMachine>,
+  runtime: SessionRuntime,
+  opts: Pick<RenderRouteOptions, 'mayReach'>,
+): PreparedMachines {
+  const prepared: PreparedMachines = { entries: [], reached: [], notFound: false }
+  for (const { def, at } of named) {
+    if (!at) {
+      const proxy =
+        opts.mayReach && !opts.mayReach(def) ? closedTo(def) : runtime.proxyFor(def.name)
+      if (!proxy) {
+        throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)
+      }
+      prepared.entries.push({ def, proxy })
+      continue
+    }
+    if (!def.key) {
+      throw new Error(
+        `stator: machine "${def.name}" has no key, so it has one instance and is named by itself.`,
+      )
+    }
+    if (at.key === null || at.key === undefined) {
+      prepared.entries.push({ def, proxy: closedTo(def) })
+      continue
+    }
+    const checked = checkKey(def.key, at.key)
+    if ('refused' in checked) {
+      prepared.notFound = true
+      prepared.entries.push({ def, proxy: closedTo(def) })
+      continue
+    }
+    if (opts.mayReach && !opts.mayReach(def, checked.key)) {
+      prepared.entries.push({ def, proxy: closedTo(def) })
+      continue
+    }
+    const reached = runtime.reachShared(def, checked.key)
+    if ('refused' in reached) {
+      throw new Error(`stator: machine "${def.name}" cannot start an instance: ${reached.refused}`)
+    }
+    prepared.reached.push(instanceId(def.name, checked.key))
+    prepared.entries.push({ def, proxy: reached.proxy })
+  }
+  return prepared
 }
 
 export async function renderRoute(
@@ -155,53 +226,27 @@ export async function renderRoute(
     response: responseCtx,
   } as RouteRenderContext
 
-  // `Machine.at(key)`, named by the page as it renders. The key is checked
-  // first, then whether the visitor may reach that instance, and only then is
-  // it started: a key that does not fit is a page that is not found, and a
-  // visitor who may not reach it never brings an instance into being.
-  state.reach = (at) => {
-    const def = at.def as AnyMachineDef
-    if (!def.key) {
-      throw new Error(
-        `stator: machine "${def.name}" has no key, so it has one instance and is named by itself.`,
-      )
-    }
-    // No key to name an instance with, so there is nothing this visitor
-    // could reach: the machine is handed over closed, and the page decides.
-    if (at.key === null || at.key === undefined) return closedTo(def)
-    const checked = checkKey(def.key, at.key)
-    if ('refused' in checked) {
-      effects.status = 404
-      throw new StopSignal()
-    }
-    if (opts.mayReach && !opts.mayReach(def, checked.key)) return closedTo(def)
-    const reached = runtime.reachShared(def, checked.key)
-    if ('refused' in reached) {
-      throw new Error(`stator: machine "${def.name}" cannot start an instance: ${reached.refused}`)
-    }
-    state.reached.add(instanceId(def.name, checked.key))
-    return reached.proxy
-  }
-
-  for (const def of route.machines) {
+  // The route's machines were named and made ready before this point. One
+  // the visitor may not reach is handed over closed, and a key that names no
+  // instance makes the page one that is not found, with nothing rendered.
+  const prepared =
+    opts.machines ?? prepareMachines(opts.named ?? machinesFor(route, request), runtime, opts)
+  for (const id of prepared.reached) state.reached.add(id)
+  for (const { def, proxy } of prepared.entries) {
     if (def.name === 'response') {
       throw new Error(
         'stator: a machine cannot be named "response"; the render context reserves that key',
       )
     }
-    // An instance of a machine with a key is named as the page renders.
-    if (def.key) continue
-    const proxy = opts.mayReach && !opts.mayReach(def) ? closedTo(def) : runtime.proxyFor(def.name)
-    if (!proxy) {
-      throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)
-    }
-    ;(renderCtx as Record<string, unknown>)[def.name] = proxy
+    ;(renderCtx as Record<string, unknown>)[def.name] ??= proxy
   }
+  const handles = prepared.entries.map((entry) => entry.proxy)
   // A page that stops, with `notFound()` or a `return` of nothing, has no
   // markup: the response is its status and headers alone.
   let html = ''
   try {
-    html = runInRender(state, () => route.render(renderCtx, request))?.html ?? ''
+    if (prepared.notFound) effects.status = 404
+    else html = runInRender(state, () => route.render(renderCtx, request, handles))?.html ?? ''
   } catch (err) {
     if (!isStop(err)) throw err
   }

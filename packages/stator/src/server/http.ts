@@ -40,7 +40,7 @@ import {
 } from './response-context.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
-import { isStatorQueryRoute, type RouteDefinition } from './routing.ts'
+import { isStatorQueryRoute, machinesFor, type RouteDefinition } from './routing.ts'
 import {
   CLAIMS_KEY,
   claimsNow,
@@ -699,12 +699,18 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       // As a page request does: a machine this connection is the first to
       // load is saved, and its entry effect is scheduled.
-      await hydrateForRead(runtime, config.store, route.machines)
+      const named = machinesFor(route, request)
+      await hydrateForRead(
+        runtime,
+        config.store,
+        named.map((machine) => machine.def),
+      )
       let rendered: RenderResult
       try {
         rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
           images: imagesInfo,
           mayReach: (def, key) => mayReach(c, def, key),
+          named,
         })
       } catch (err) {
         if (!isPass(err) && !isNotReachable(err)) throw err
@@ -975,7 +981,8 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       try {
-        await runtime.loadGraph([...route.machines, originDef])
+        const named = machinesFor(route, request)
+        await runtime.loadGraph([...named.map((machine) => machine.def), originDef])
         runtime.wireSubscriptions()
 
         // Baseline render for the diff runs UNDER the session lock — never
@@ -986,6 +993,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
             resolveDeferred: false,
             images: imagesInfo,
             mayReach: (def, key) => mayReach(c, def, key),
+            named,
           })
         } catch (err) {
           if (!isPass(err) && !isNotReachable(err)) throw err
@@ -1392,17 +1400,20 @@ async function renderGetCandidate(
   // app-only (or read-free) page renders against the resumed sid when a
   // cookie arrived, or an inert placeholder — loadGraph loads session
   // machines only, so the placeholder never reaches the store.
-  const needsSession = route.machines.some((def) => def.lifecycle === 'session')
-  const sessionId = needsSession
-    ? getOrCreateSessionId(c).sessionId
-    : (peekSessionId(c) ?? ANONYMOUS_SID)
-  const literalPath = c.req.path
-  const routeKey = `GET ${literalPath}`
   const request = {
     ...buildRouteRequest(c, discovered.paramNames),
     params,
     ...(error === undefined ? {} : { error }),
   }
+  // The route's machines for this request, named before anything is loaded.
+  const named = machinesFor(route, request)
+  const machines = named.map((machine) => machine.def)
+  const needsSession = machines.some((def) => def.lifecycle === 'session')
+  const sessionId = needsSession
+    ? getOrCreateSessionId(c).sessionId
+    : (peekSessionId(c) ?? ANONYMOUS_SID)
+  const literalPath = c.req.path
+  const routeKey = `GET ${literalPath}`
 
   const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
@@ -1410,13 +1421,14 @@ async function renderGetCandidate(
     // render, whether or not this candidate ends up winning: that it was
     // loaded for the first time is a fact about the machine (shared,
     // cross-cutting state), not about which route's response is served.
-    await hydrateForRead(runtime, store, route.machines)
+    await hydrateForRead(runtime, store, machines)
     let result: RenderResult
     try {
       result = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images,
         status: discovered.statusPage ?? (discovered.isNotFoundFallback ? 404 : undefined),
         mayReach: (def, key) => mayReach(c, def, key),
+        named,
       })
     } catch (err) {
       if (!isNotReachable(err)) throw err

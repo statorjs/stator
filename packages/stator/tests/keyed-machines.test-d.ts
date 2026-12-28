@@ -135,7 +135,7 @@ defineApiRoute({
 
 // A page names an instance, and asks before it reads one whose rule may refuse.
 export function page() {
-  const [orders, single] = Stator.machines([Orders.at('acme'), Single])
+  const [orders, single] = Stator.machines((request) => [Orders.at(request.params.org), Single])
   is<typeof single, InstanceOf<typeof Single>>()
   // @ts-expect-error — not asked
   read(orders, (o) => o.n)

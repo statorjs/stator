@@ -482,8 +482,9 @@ interface FrontmatterParts {
   /** Route only: the machine identifiers from `Stator.machines([...])` (or
    *  its deprecated old name `Stator.reads`). */
   reads: string[]
-  /** Route only: the page names an instance with `Machine.at(key)`. */
-  usesInstanceAt?: boolean
+  /** Route only: the function given to `Stator.machines`, as written, when
+   *  the page's machines depend on the request. */
+  machinesFn?: string
   /** Route only: pragma flags (`// @stator live`). */
   pragmas: Set<string>
 }
@@ -520,7 +521,7 @@ function processFrontmatter(
   const reads: string[] = []
   // Which spelling the fence used first; mixing the two is an error.
   let machinesMacro: 'machines' | 'reads' | undefined
-  let usesInstanceAt = false
+  let machinesFn: string | undefined
 
   const locInFm = (node: ts.Node): DiagnosticLocation =>
     locAt(source, fmStart + node.getStart(sf), file)
@@ -599,41 +600,80 @@ function processFrontmatter(
         }
         machinesMacro = macro
         const arg = n.arguments[0]
-        if (!arg || !ts.isArrayLiteralExpression(arg)) {
-          throw new CompileError(
-            `stator: Stator.${macro}(...) takes an array of machines`,
-            locInFm(n),
-          )
-        }
-        // `Machine.at(key)` names one instance of a machine with a key. The
-        // route lists the machine, and the instance is reached as the page
-        // renders, where the key is known.
+        // `Machine.at(key)` names one instance of a machine with a key.
         const instanceOf = (el: ts.Expression): ts.Expression | undefined =>
           ts.isCallExpression(el) &&
           ts.isPropertyAccessExpression(el.expression) &&
-          el.expression.name.text === 'at' &&
-          el.arguments.length === 1
+          el.expression.name.text === 'at'
             ? el.expression.expression
             : undefined
-        // The key is often read off the request, which this replacement
-        // would otherwise leave as the marker it was written with.
-        const keyed = (el: ts.Expression): string =>
-          el
-            .getText(sf)
-            .replace(/\bStator\.request\b/g, '__req')
-            .replace(/\bStator\.response\b/g, '__ctx.response')
-        const ids = arg.elements.map((el) => (instanceOf(el) ?? el).getText(sf))
-        reads.push(...ids)
-        if (arg.elements.some((el) => instanceOf(el))) usesInstanceAt = true
         // Typed as the editor types them, so compiled output a package ships
         // typechecks in the consuming app. The cast is erased at runtime.
-        const handle = (el: ts.Expression, id: string): string =>
-          instanceOf(el)
-            ? `__instanceAt(${keyed(el)}) as __InstanceOf<typeof ${id}>`
-            : ts.isIdentifier(el) || ts.isPropertyAccessExpression(el)
-              ? `__ctx[${id}.name] as __InstanceOf<typeof ${id}>`
-              : `__ctx[${id}.name]`
-        const bound = `[${arg.elements.map((el, i) => handle(el, ids[i]!)).join(', ')}]`
+        const typed = (el: ts.Expression, value: string, id: string): string =>
+          ts.isIdentifier(el) || ts.isPropertyAccessExpression(el)
+            ? `${value} as __InstanceOf<typeof ${id}>`
+            : value
+
+        // A function of the request: `Stator.machines((request) => [A, B.at(k)])`.
+        // It is lifted out of the page whole, and called before the render
+        // starts, so every instance it names is ready first.
+        if (arg && (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))) {
+          const list = machinesListOf(arg)
+          if (!list) {
+            throw new CompileError(
+              `stator: the function given to Stator.${macro} returns an array written in place: ` +
+                `Stator.${macro}((request) => [Cart, Orders.at(request.params.org)]). The page's ` +
+                'machines are read from it when the page is compiled.',
+              locInFm(arg),
+            )
+          }
+          const outside = frontmatterNameUsedIn(arg, sf)
+          if (outside?.text === 'Stator') {
+            throw new CompileError(
+              `stator: the function given to Stator.${macro} uses a Stator marker. Inside it the ` +
+                'request is its argument: (request) => [Orders.at(request.params.org)]. The ' +
+                'markers belong to the frontmatter, which runs after it.',
+              locInFm(outside),
+            )
+          }
+          if (outside) {
+            throw new CompileError(
+              `stator: the function given to Stator.${macro} uses "${outside.text}", which the ` +
+                'frontmatter declares. It runs before the frontmatter does, to say which machines ' +
+                'the request needs, so it is given the request and takes nothing else from the ' +
+                'page. Read what it needs from its request.',
+              locInFm(outside),
+            )
+          }
+          const heads = list.elements.map((el) => instanceOf(el) ?? el)
+          const ids = heads.map((el) => el.getText(sf))
+          reads.push(...ids)
+          machinesFn = arg.getText(sf)
+          const bound = `[${heads.map((el, i) => typed(el, `__m[${i}]`, ids[i]!)).join(', ')}]`
+          repls.push([n.getStart(sf), n.getEnd(), bound])
+          return
+        }
+
+        if (!arg || !ts.isArrayLiteralExpression(arg)) {
+          throw new CompileError(
+            `stator: Stator.${macro}(...) takes an array of machines, or a function of the ` +
+              'request that returns one',
+            locInFm(n),
+          )
+        }
+        const keyed = arg.elements.find((el) => instanceOf(el))
+        if (keyed) {
+          throw new CompileError(
+            `stator: ${keyed.getText(sf)} names an instance for this request, so the page's ` +
+              `machines are a function of it: Stator.${macro}((request) => [` +
+              `${arg.elements.map((el) => el.getText(sf)).join(', ')}]), with the key read from ` +
+              'request.',
+            locInFm(keyed),
+          )
+        }
+        const ids = arg.elements.map((el) => el.getText(sf))
+        reads.push(...ids)
+        const bound = `[${arg.elements.map((el, i) => typed(el, `__ctx[${ids[i]}.name]`, ids[i]!)).join(', ')}]`
         repls.push([n.getStart(sf), n.getEnd(), bound])
         return
       }
@@ -696,7 +736,7 @@ function processFrontmatter(
     body: body.join('\n'),
     propsType,
     reads,
-    usesInstanceAt,
+    ...(machinesFn ? { machinesFn } : {}),
     pragmas,
   }
 }
@@ -935,15 +975,17 @@ function emitRoute(fm: FrontmatterParts, htmlExpr: string, _meta: LowerMeta): st
   if (fm.reads.length > 0) {
     lines.push("import type { InstanceOf as __InstanceOf } from '@statorjs/stator/template'")
   }
-  if (fm.usesInstanceAt) {
-    lines.push("import { instanceAt as __instanceAt } from '@statorjs/stator/template'")
-  }
   if (fm.hoisted) lines.push(fm.hoisted)
   lines.push('')
   lines.push('export const GET = defineRoute({')
-  lines.push(`  machines: [${fm.reads.join(', ')}],`)
+  if (fm.machinesFn) {
+    lines.push(`  machines: ${fm.machinesFn},`)
+    lines.push(`  __machines: [${fm.reads.join(', ')}],`)
+  } else {
+    lines.push(`  machines: [${fm.reads.join(', ')}],`)
+  }
   if (fm.pragmas.has('live')) lines.push('  live: true,')
-  lines.push('  render: (__ctx, __req) => {')
+  lines.push(fm.machinesFn ? '  render: (__ctx, __req, __m) => {' : '  render: (__ctx, __req) => {')
   if (fm.body) lines.push(fm.body)
   lines.push(`    return ${htmlExpr}`)
   lines.push('  },')
@@ -1036,4 +1078,77 @@ function isStatorCall(call: ts.CallExpression, member: string): boolean {
 
 function isStatorMember(e: ts.PropertyAccessExpression, member: string): boolean {
   return ts.isIdentifier(e.expression) && e.expression.text === 'Stator' && e.name.text === member
+}
+
+/** The array a machines function returns, when it is written in place: the
+ *  body of `(request) => [...]`, or the one `return [...]` of a block. */
+function machinesListOf(
+  fn: ts.ArrowFunction | ts.FunctionExpression,
+): ts.ArrayLiteralExpression | undefined {
+  let body: ts.Node = fn.body
+  while (ts.isParenthesizedExpression(body)) body = body.expression
+  if (ts.isArrayLiteralExpression(body)) return body
+  if (!ts.isBlock(body)) return undefined
+  const returns = body.statements.filter(ts.isReturnStatement)
+  let returned = returns.length === 1 ? returns[0]!.expression : undefined
+  while (returned && ts.isParenthesizedExpression(returned)) returned = returned.expression
+  return returned && ts.isArrayLiteralExpression(returned) ? returned : undefined
+}
+
+/**
+ * The first name a machines function reads that the frontmatter declares, or
+ * a `Stator` marker inside it. The function is lifted out of the page and
+ * called before the frontmatter runs, so neither exists where it does.
+ */
+function frontmatterNameUsedIn(
+  fn: ts.ArrowFunction | ts.FunctionExpression,
+  sf: ts.SourceFile,
+): ts.Identifier | undefined {
+  const declared = new Set<string>(['Stator'])
+  const collect = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) declared.add(name.text)
+    else for (const el of name.elements) if (!ts.isOmittedExpression(el)) collect(el.name)
+  }
+  for (const stmt of sf.statements) {
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) collect(decl.name)
+    } else if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name) {
+      declared.add(stmt.name.text)
+    }
+  }
+  // Names the function declares for itself hide the frontmatter's.
+  const own = new Set<string>()
+  const collectOwn = (node: ts.Node): void => {
+    if (ts.isParameter(node) || ts.isVariableDeclaration(node)) {
+      const names: string[] = []
+      const walk = (name: ts.BindingName): void => {
+        if (ts.isIdentifier(name)) names.push(name.text)
+        else for (const el of name.elements) if (!ts.isOmittedExpression(el)) walk(el.name)
+      }
+      walk(node.name)
+      for (const name of names) own.add(name)
+    }
+    ts.forEachChild(node, collectOwn)
+  }
+  collectOwn(fn)
+
+  let found: ts.Identifier | undefined
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent
+      const isMemberName =
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        ts.isTypeReferenceNode(parent) ||
+        ts.isQualifiedName(parent)
+      if (!isMemberName && declared.has(node.text) && !own.has(node.text)) found = node
+      return
+    }
+    // Types name nothing at runtime.
+    if (ts.isTypeNode(node)) return
+    ts.forEachChild(node, visit)
+  }
+  visit(fn.body)
+  return found
 }

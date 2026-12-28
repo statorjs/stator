@@ -8,10 +8,16 @@ import CustomerRow from '../templates/customer-row.stator'
 import Layout from '../templates/layout.stator'
 
 // The list is the organisation's, and the organisation is the one the
-// session signed in to. The page asks before it reads: a session that may
-// not reach this organisation's customers is sent to sign in.
-const org = Stator.request.claims<StaffClaims>()?.org
-const [staff, editor, customers] = Stator.machines([StaffMachine, EditorMachine, OrgCustomers.at(org)])
+// session signed in to. Which instance that is depends on the request, so
+// the page's machines are a function of it, run before anything else here.
+const [staff, editor, customers] = Stator.machines((request) => [
+  StaffMachine,
+  EditorMachine,
+  OrgCustomers.at(request.claims<StaffClaims>()?.org),
+])
+
+// The page asks before it reads: a session that may not reach this
+// organisation's customers is sent to sign in.
 if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
 // The view is in the URL: the search, the order and the page. A link or the

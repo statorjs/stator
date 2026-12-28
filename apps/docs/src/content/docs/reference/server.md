@@ -71,6 +71,8 @@ interface DefineRouteConfig {
 
 Defines a GET page. `machines` declares the machines the page renders from; `render` receives a context keyed by machine name plus a reserved `response` object (`status`, `headers`, and a `cookies.set`/`cookies.delete` helper) for response-level concerns. `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query`, and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries `claims<T>()`, the session's claims, and `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading) and narrows its type so it can be read. In [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status) it carries `error`, what the page it stands in for threw. In a `.stator` page it is `Stator.request`, typed as this same object.
 
+`machines` is a list, or a function of the request for a machine with a key: `machines: (request) => [StaffMachine, OrgCustomers.at(request.params.org)]`. The function runs before `render` and only names instances. `render` is handed the route's machines in that order as its third argument, `render: (ctx, request, [staff, customers]) => …`, as well as by name on its context.
+
 Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `machines` change — from any session, not just the viewer's own POSTs. Without it, the route operates purely on request/response.
 
 `RouteDefinition`, `RouteRequest`, `RouteRenderContext`, `RouteResponseContext`, and `RouteCookieOptions` are all exported.
