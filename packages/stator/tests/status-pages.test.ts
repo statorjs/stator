@@ -160,3 +160,63 @@ describe('a page that reads a machine its visitor may not reach', () => {
     assert.equal(res.text, 'Forbidden')
   })
 })
+
+describe('a page that throws', () => {
+  const broken: DiscoveredRoute = {
+    urlPath: '/broken',
+    paramNames: [],
+    filePath: '<test>/broken',
+    GET: defineRoute({
+      machines: [],
+      render: () => {
+        throw new Error('the ledger is unreadable')
+      },
+    }),
+  }
+  const errorPage = (render: (request: any) => unknown): DiscoveredRoute => ({
+    ...statusFile('500.ts', ''),
+    GET: defineRoute({
+      machines: [],
+      render: (_ctx: any, request: any) => render(request) as never,
+    }),
+  })
+
+  it('is shown the 500 page, which is handed what was thrown', async () => {
+    const app = await appWith([
+      broken,
+      errorPage((request) => body(`failed: ${(request.error as Error).message}`)),
+    ])
+    const res = await get(app, '/broken')
+    assert.equal(res.status, 500)
+    assert.match(res.text, /failed: the ledger is unreadable/)
+  })
+
+  it('answers as it did before when the app has no 500 page', async () => {
+    const app = await appWith([broken, statusFile('403.ts', 'no entry')])
+    const res = await get(app, '/broken')
+    assert.equal(res.status, 500)
+    assert.equal(res.text, 'Internal Server Error')
+  })
+
+  it('answers as it did before when the 500 page throws too', async () => {
+    const app = await appWith([
+      broken,
+      errorPage(() => {
+        throw new Error('and so is this')
+      }),
+    ])
+    const res = await get(app, '/broken')
+    assert.equal(res.status, 500)
+    assert.equal(res.text, 'Internal Server Error')
+  })
+
+  it('hands no error to a 500 page shown for a status a page set', async () => {
+    const app = await appWith([
+      page('/down', 'own', 500),
+      errorPage((request) => body(`error: ${'error' in request}`)),
+    ])
+    const res = await get(app, '/down')
+    assert.equal(res.status, 500)
+    assert.match(res.text, /error: false/)
+  })
+})

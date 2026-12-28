@@ -211,6 +211,19 @@ return Stator.response.redirect('/login', 303)
 ---
 ```
 
+**A page that throws is shown `routes/500.stator`.** The page is handed what was thrown as `Stator.request.error`, so it can say more than "something went wrong" where it knows more:
+
+```astro title="routes/500.stator"
+---
+const error = Stator.request.error
+const busy = error instanceof UpstreamTimeout
+---
+<h1>{busy ? 'The supplier is slow to answer.' : 'Something broke on our side.'}</h1>
+<p>{busy ? 'Try again in a minute.' : 'It has been logged.'}</p>
+```
+
+The error is logged before the page is shown. What the page prints is the app's choice, and a message or a stack shown to a visitor can say more about the server than they should learn. `error` is there only for a throw: a page that sets `status = 500` itself is shown `500.stator` with none. With no `500.stator`, or when it throws as well, the answer is a plain 500. An error in a data route, a command route or an event is answered as JSON or text and is not replaced.
+
 Only `404.stator` answers a path that nothing matched. The others are shown for a response and never by their own path, so `/403` is not a page. A data route's response is never replaced.
 
 ### Handing a request to the next route

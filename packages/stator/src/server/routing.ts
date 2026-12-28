@@ -56,6 +56,9 @@ export interface RouteRequest {
    * In a page's types the machine cannot be read until this has been asked.
    */
   canReach<T>(machine: T): machine is Exclude<T, AskCanReachFirst>
+  /** In `500.stator`, shown because a page threw: what it threw. Absent
+   *  everywhere else, and when a page set the status itself. */
+  readonly error?: unknown
   /** Parsed form body. Throws if the content type doesn't match. */
   formData(): Promise<FormData>
   /** Parsed JSON body. Throws on invalid JSON. */

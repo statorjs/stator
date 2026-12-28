@@ -1089,7 +1089,8 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   // answers with it: `403.stator`, `410.stator`, `503.stator`. The nearest one
   // above the path is shown under that status, and with none the route's own
   // response goes out. A page that reads a machine its visitor may not reach
-  // answers 403.
+  // answers 403, and a page that throws is shown `500.stator`, which reads
+  // what was thrown from `request.error`.
   app.get('*', async (c, next) => {
     // An admission probe got past the middleware: that is its whole answer.
     if (admissionProbes.has(c.req.raw)) {
@@ -1108,7 +1109,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (candidates.length === 0) return next()
 
     const fallback = candidates.find((m) => m.route.isNotFoundFallback)
-    const page = (matched: PathMatch) =>
+    const page = (matched: PathMatch, error?: unknown) =>
       renderGetCandidate(
         c,
         matched.route,
@@ -1120,7 +1121,27 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         config.caching,
         imagesInfo,
         matched === candidates[0] ? undefined : matched.route.urlPath,
+        error,
       )
+    // A page threw. The app's `500.stator` is shown, and is handed the error
+    // as `request.error`. With none, or when that page throws too, the error
+    // goes on as it would have.
+    const failed = async (err: unknown): Promise<Response> => {
+      const shown = matchAllPaths(statusMatchers, c.req.path).find(
+        (m) => m.route.statusPage === 500,
+      )
+      if (!shown?.route.GET || isStatorQueryRoute(shown.route.GET)) throw err
+      httpLog.error(
+        { path: c.req.path, err: err instanceof Error ? (err.stack ?? err.message) : String(err) },
+        'a page threw',
+      )
+      try {
+        return (await page(shown, err)).commit()
+      } catch (second) {
+        httpLog.error({ path: c.req.path, err: String(second) }, 'the 500 page threw as well')
+        throw err
+      }
+    }
     // The app's page for a status a route answered with, or the route's own
     // response when there is none or that page passes.
     const forStatus = async (candidate: GetCandidate): Promise<Response> => {
@@ -1191,7 +1212,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         const candidate = await page(matched)
         return await forStatus(candidate)
       } catch (err) {
-        if (!isPass(err)) throw err
+        if (isPass(err)) continue
+        if (isStatorQueryRoute(getRoute)) throw err
+        return failed(err)
       }
     }
     return notFound()
@@ -1347,6 +1370,8 @@ async function renderGetCandidate(
   images?: ImagesRenderInfo,
   /** Set when this route is not the path's first match: the page names it. */
   pattern?: string,
+  /** Set for the page shown because another threw: what it threw. */
+  error?: unknown,
 ): Promise<GetCandidate> {
   // Lazy layer 1: only a session-machine read forces establishment. An
   // app-only (or read-free) page renders against the resumed sid when a
@@ -1358,7 +1383,11 @@ async function renderGetCandidate(
     : (peekSessionId(c) ?? ANONYMOUS_SID)
   const literalPath = c.req.path
   const routeKey = `GET ${literalPath}`
-  const request = { ...buildRouteRequest(c, discovered.paramNames), params }
+  const request = {
+    ...buildRouteRequest(c, discovered.paramNames),
+    params,
+    ...(error === undefined ? {} : { error }),
+  }
 
   const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
