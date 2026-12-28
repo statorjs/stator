@@ -45,7 +45,7 @@ An entry is an ordinary value. Pass it to a component, read it inside a `when()`
 
 - **The key is what a row is known by.** Use the item's id. Keys are unique within a list, and a duplicate throws at render.
 - **`row.key` is a string.** A list keyed by a number writes `Number(row.key)` where an event wants the number.
-- **A row renders one root element.** Patches address a list's rows by position, so a row with two roots would shift its siblings. The server checks this at render.
+- **A row renders one root element of its own.** Patches address a list's rows by position, so a row with two roots would shift its siblings, and so would a row with none. A `when()` or `match()` goes inside the row's element, as `<li>{when(…)}</li>`, and not in place of it. The server checks this at render.
 - **The callback is given the row alone.** There is no position argument, because a position is right at render and wrong after a row moves. A position an event needs is the key. A position that is shown is a field of the item, or a CSS counter.
 
 A list whose rows have no identity of their own is keyed by position. Map the index onto each item in the selector and key by it:

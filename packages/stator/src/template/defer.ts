@@ -51,6 +51,14 @@ function deferPlaceholder(slotId: SlotId, inner: string): DeferResult {
  */
 export function defer<T>(thunk: () => T | Promise<T>, arms: DeferArms<T>): DeferResult {
   const state = requireCurrentRenderState()
+  if (state.liveDepth > 0) {
+    throw new Error(
+      'stator: defer() is inside a when() or match() arm a machine drives, or a row of each(). ' +
+        'A defer is filled once, as the page is first sent, and an arm or a row is rendered ' +
+        'again later, when it would come back empty. Move the defer outside the arm, or load ' +
+        'the data in a machine and show it with read().',
+    )
+  }
   const slotId = allocSlotId(state)
 
   // `/__events` re-diff baseline (under the session lock): never kick the thunk —

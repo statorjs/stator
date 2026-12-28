@@ -46,10 +46,14 @@ export function renderBranchBody(
   slotId: SlotId,
   armKey: unknown,
   renderer: (() => HtmlFragment) | null,
+  /** Whether a machine drives the branch, so the arm is rendered again when
+   *  it changes. */
+  live: boolean,
 ): string {
   unregisterBindingsForScope(state, slotId)
   if (!renderer) return ''
   state.scopeStack.push(makeScope(`${slotId}:b${keyToken(String(armKey))}`))
+  if (live) state.liveDepth += 1
   try {
     const fragment = renderer()
     if (!isHtmlFragment(fragment)) {
@@ -57,6 +61,7 @@ export function renderBranchBody(
     }
     return fragment.html
   } finally {
+    if (live) state.liveDepth -= 1
     popListScope(state)
   }
 }
@@ -88,7 +93,13 @@ export function when<T>(cond: T | ReadResult<T>, fn: () => HtmlFragment): Branch
   const renderFn = (v: unknown): (() => HtmlFragment) | null => (v ? fn : null)
 
   const activeKey = keyFn(value)
-  const innerHtml = renderBranchBody(state, slotId, activeKey, renderFn(value))
+  const innerHtml = renderBranchBody(
+    state,
+    slotId,
+    activeKey,
+    renderFn(value),
+    machineName !== null,
+  )
 
   if (machineName && selector) {
     registerBinding(state, {
@@ -149,7 +160,13 @@ export function match<TKey extends string>(
     return fn ?? null
   }
 
-  const innerHtml = renderBranchBody(state, slotId, keyFn(value), renderFn(value))
+  const innerHtml = renderBranchBody(
+    state,
+    slotId,
+    keyFn(value),
+    renderFn(value),
+    machineName !== null,
+  )
 
   if (machineName && selector) {
     registerBinding(state, {

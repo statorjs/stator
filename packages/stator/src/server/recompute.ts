@@ -206,7 +206,9 @@ function collect(
       const newKey = binding.branchKeyFn(newValue)
       if (!Object.is(newKey, binding.lastBranchKey)) {
         const renderer = binding.branchRenderFn(newValue)
-        const newInner = runInRender(state, () => renderBranchBody(state, slotId, newKey, renderer))
+        const newInner = runInRender(state, () =>
+          renderBranchBody(state, slotId, newKey, renderer, true),
+        )
         pending.push({
           patch: {
             target: { kind: 'slot', id: slotId },

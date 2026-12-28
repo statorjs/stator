@@ -85,6 +85,7 @@ describe('element-id scoping (FINDINGS #2)', () => {
           's0',
           true,
           () => html`<span class="${read(m, (s) => s.v)}">in</span>`,
+          true,
         ),
       )
     const first = idsOf(renderArm())[0]!
