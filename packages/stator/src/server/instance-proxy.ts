@@ -79,12 +79,17 @@ export function createInstanceProxy<TDef extends MachineDef>(
   Object.defineProperty(proxy, 'send', {
     enumerable: false,
     configurable: false,
-    value: (event: { type: string; [k: string]: unknown }): EventDescriptor | undefined => {
+    value: (event: { type: string; [k: string]: unknown }): EventDescriptor => {
       if (getCurrentRenderState()) {
         return createEventDescriptor(def.name, event)
       }
-      actor.send(event as never)
-      return undefined
+      throw new Error(
+        `stator: ${def.name}.send() was called outside a render. In a template it describes ` +
+          'an event for the page to send, and it does nothing else. Server code sends through ' +
+          'the dispatch path, which saves the result and tells the pages that show it: ' +
+          'dispatch() in a command route, dispatchToApp() for an app machine, and emit with ' +
+          'subscribes between machines.',
+      )
     },
   })
 

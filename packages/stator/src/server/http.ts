@@ -26,6 +26,7 @@ import { layoutFingerprint } from './layout-fingerprint.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import type { MiddlewareDefinition } from './middleware.ts'
+import { isPass } from './pass.ts'
 import { runQueryRoute } from './query-route.ts'
 import { initialSyncPatches, recompute } from './recompute.ts'
 import { type RenderResult, renderRoute } from './render.ts'
@@ -301,7 +302,7 @@ function isSuffixedParamPattern(urlPath: string): boolean {
  *     motivating case) — a catch-all stays cascade-eligible unless the
  *     winning match was itself suffixed.
  */
-function cascadeCandidates<T extends PathMatch>(all: T[]): T[] {
+function passCandidates<T extends PathMatch>(all: T[]): T[] {
   if (all.length === 0) return all
   const winner = all[0]!
   if (isSuffixedParamPattern(winner.route.urlPath)) return [winner]
@@ -320,7 +321,7 @@ function resolvePageRoute(
   pattern: string | undefined,
 ): PathMatch | 'stale' | null {
   if (!pattern) return matchPath(matchers, literalPath)
-  const candidates = cascadeCandidates(
+  const candidates = passCandidates(
     matchAllPaths(matchers, literalPath).filter((m) => !!m.route.GET),
   )
   return candidates.find((m) => m.route.urlPath === pattern) ?? 'stale'
@@ -680,9 +681,19 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       // As a page request does: a machine this connection is the first to
       // load is saved, and its entry effect is scheduled.
       await hydrateForRead(runtime, config.store, route.machines)
-      const rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
-        images: imagesInfo,
-      })
+      let rendered: RenderResult
+      try {
+        rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
+          images: imagesInfo,
+        })
+      } catch (err) {
+        if (!isPass(err)) throw err
+        // The route passes on this request, so the page was rendered by
+        // another and named none: it is not this route's page to patch.
+        runtime.dispose()
+        await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
+        return
+      }
       const { renderState } = rendered
 
       // Layout handshake: the page echoes the fingerprint of the HTML it holds
@@ -939,10 +950,17 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
 
         // Baseline render for the diff runs UNDER the session lock — never
         // resolve defer slots here (that would kick their I/O under the lock).
-        const rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
-          resolveDeferred: false,
-          images: imagesInfo,
-        })
+        let rendered: RenderResult
+        try {
+          rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
+            resolveDeferred: false,
+            images: imagesInfo,
+          })
+        } catch (err) {
+          if (!isPass(err)) throw err
+          // As on /__sse: the page is another route's, and named none.
+          return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
+        }
         const { renderState } = rendered
 
         // The page's root-scope ids match this baseline's only when their
@@ -1023,23 +1041,27 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     })
   }
 
-  // 404 cascades by default: a matched GET route that 404s doesn't
-  // permanently claim the path — a lower-priority `[...name]`/`404`
-  // catch-all (if one exists) gets a turn, same priority order `matchers`
-  // is already sorted in. Only once every candidate 404s does the LAST
-  // (lowest-priority) one's response actually go out — so a route's own
-  // not-found body/headers/status still reach the client, this just stops
-  // the FIRST match from being final when a catch-all could actually
-  // serve it. `cascadeCandidates` (not the full `matchAllPaths` list) is
-  // what narrows "the next matching route" to specifically mean a
-  // catch-all — see its own doc comment for why that boundary matters.
+  // A GET is answered by the first route that matches its path and takes it.
+  //
+  // A route that calls `pass()` does not take it, and the next that matches
+  // is tried: a catch-all, for one. `passCandidates` says which routes those
+  // can be.
+  //
+  // A page that answers 404 has taken the request, and nothing else is tried.
+  // What the visitor is shown is the app's not-found page, `404.stator`, when
+  // there is one, so an app writes that page once. With none, the route's own
+  // markup goes out under the 404. A data route's 404 is its own response
+  // either way: a request for JSON is not answered with a page.
+  //
+  // When every route passed, the request is not found: `404.stator` again, or
+  // a bare 404 with none.
   app.get('*', async (c, next) => {
     // An admission probe got past the middleware: that is its whole answer.
     if (admissionProbes.has(c.req.raw)) {
       admittedProbes.add(c.req.raw)
       return c.body(null, 204)
     }
-    const candidates = cascadeCandidates(
+    const candidates = passCandidates(
       matchAllPaths(matchers, c.req.path).filter(
         (
           m,
@@ -1050,29 +1072,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     )
     if (candidates.length === 0) return next()
 
-    let lastNotFound: (() => Response) | undefined
-    for (const matched of candidates) {
-      const getRoute = matched.route.GET
-      // Brand decides the GET plane: data routes never touch the HTML path
-      // (no client-runtime injection, no live meta — a raw Response out).
-      if (isStatorQueryRoute(getRoute)) {
-        const response = await runQueryRoute(
-          c,
-          matched.route,
-          getRoute,
-          config.store,
-          matched.params,
-          config.caching,
-        )
-        if (response.status !== 404) return response
-        lastNotFound = () => response
-        continue
-      }
-
-      const candidate = await renderGetCandidate(
+    const fallback = candidates.find((m) => m.route.isNotFoundFallback)
+    const page = (matched: (typeof candidates)[number]) =>
+      renderGetCandidate(
         c,
         matched.route,
-        getRoute,
+        matched.route.GET as RouteDefinition,
         matched.params,
         config.store,
         config.headExtras,
@@ -1081,10 +1086,51 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         imagesInfo,
         matched === candidates[0] ? undefined : matched.route.urlPath,
       )
-      if (candidate.status !== 404) return candidate.commit()
-      lastNotFound = candidate.commit
+    const notFound = async (own?: () => Response): Promise<Response> => {
+      if (fallback) {
+        try {
+          const get = fallback.route.GET
+          if (isStatorQueryRoute(get)) {
+            return await runQueryRoute(
+              c,
+              fallback.route,
+              get,
+              config.store,
+              fallback.params,
+              config.caching,
+            )
+          }
+          return (await page(fallback)).commit()
+        } catch (err) {
+          if (!isPass(err)) throw err
+        }
+      }
+      return own ? own() : next().then(() => c.res)
     }
-    return lastNotFound ? lastNotFound() : next()
+
+    for (const matched of candidates) {
+      if (matched === fallback) continue
+      const getRoute = matched.route.GET
+      try {
+        // Brand decides the GET plane: data routes never touch the HTML path
+        // (no client-runtime injection, no live meta — a raw Response out).
+        if (isStatorQueryRoute(getRoute)) {
+          return await runQueryRoute(
+            c,
+            matched.route,
+            getRoute,
+            config.store,
+            matched.params,
+            config.caching,
+          )
+        }
+        const candidate = await page(matched)
+        return candidate.status === 404 ? await notFound(candidate.commit) : candidate.commit()
+      } catch (err) {
+        if (!isPass(err)) throw err
+      }
+    }
+    return notFound()
   })
 
   return app
@@ -1295,10 +1341,13 @@ async function renderGetCandidate(
       bodyHtml.push('<script src="/static/client.js"></script>')
     }
 
-    html = injectIntoDocument(html, {
-      head: headHtml.join(''),
-      bodyEnd: bodyHtml.join(''),
-    })
+    // A page with no markup answers with its status and headers alone.
+    if (html !== '') {
+      html = injectIntoDocument(html, {
+        head: headHtml.join(''),
+        bodyEnd: bodyHtml.join(''),
+      })
+    }
 
     // Layer 3 — derived Cache-Control (`deriveCacheControl` holds the rule,
     // shared with data routes). Computed here but only ever WRITTEN from

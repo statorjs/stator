@@ -9,8 +9,9 @@ import { discoverRoutes } from '../src/server/route-discovery.ts'
 
 /**
  * An island component kept under `routes/`, next to the page that imports it,
- * is not a route: dev and `stator start` both skip it and serve the page with
- * the island's script. The build writes the island's browser entry
+ * has a name that starts with `_`, which says it is not a route: dev and
+ * `stator start` both leave it alone and serve the page with the island's
+ * script. The build writes the island's browser entry
  * (`x.stator.client.ts`) beside its compiled module in `dist/routes/`, and
  * route discovery must not import that entry in Node. Its own fixture, beside
  * the package so the app resolves `@statorjs/stator` as an installed app does.
@@ -23,7 +24,7 @@ const bin = resolve(here, '../src/cli/stator.js')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const PAGE = `---
-import LikeButton from './like-button.stator'
+import LikeButton from './_like-button.stator'
 ---
 <html><head><title>page</title></head><body><LikeButton /></body></html>
 `
@@ -121,7 +122,7 @@ describe('an island component under routes/', { timeout: 120_000 }, () => {
     for (const [path, text] of Object.entries({
       'package.json': JSON.stringify({ name: 'island-under-routes', type: 'module' }),
       'routes/page.stator': PAGE,
-      'routes/like-button.stator': ISLAND,
+      'routes/_like-button.stator': ISLAND,
     })) {
       await mkdir(dirname(join(root, path)), { recursive: true })
       await writeFile(join(root, path), text)
@@ -144,7 +145,7 @@ describe('an island component under routes/', { timeout: 120_000 }, () => {
     await run(['build'])
     // The build writes the browser entry beside the compiled island; this is
     // the file route discovery must leave alone.
-    await stat(join(root, 'dist/routes/like-button.stator.client.ts'))
+    await stat(join(root, 'dist/routes/_like-button.stator.client.ts'))
     const start = await serve(['start'], 58000 + (process.pid % 3000))
     try {
       await assertServes(start.base)
@@ -161,16 +162,32 @@ describe('route discovery: a compiled island browser entry', () => {
     tmp = undefined
   })
 
-  it('is never loaded as a route', async () => {
+  it('a name that starts with an underscore is never loaded, file or directory', async () => {
     tmp = await realpath(await mkdtemp(join(tmpdir(), 'stator-island-routes-')))
-    await writeFile(join(tmp, 'w.stator.client.ts'), 'throw new Error("loaded in Node")\n')
-    await writeFile(join(tmp, 'w.stator.ts'), 'export default () => ""\n')
+    await mkdir(join(tmp, '_parts'), { recursive: true })
+    await writeFile(join(tmp, '_w.stator.ts'), 'throw new Error("loaded in Node")\n')
+    await writeFile(join(tmp, '_parts', 'helper.ts'), 'throw new Error("loaded in Node")\n')
     const loaded: string[] = []
     const routes = await discoverRoutes(tmp, async (file) => {
       loaded.push(file)
       return import(file)
     })
     assert.deepStrictEqual(routes, [])
-    assert.deepStrictEqual(loaded, [join(tmp, 'w.stator.ts')])
+    assert.deepStrictEqual(loaded, [])
+  })
+
+  it('a page’s browser entry is never loaded', async () => {
+    tmp = await realpath(await mkdtemp(join(tmpdir(), 'stator-island-routes-')))
+    await writeFile(join(tmp, 'w.stator.client.ts'), 'throw new Error("loaded in Node")\n')
+    assert.deepStrictEqual(await discoverRoutes(tmp), [])
+  })
+
+  it('any other file that exports no route stops the app, and says the two ways out', async () => {
+    tmp = await realpath(await mkdtemp(join(tmpdir(), 'stator-island-routes-')))
+    await writeFile(join(tmp, 'helper.ts'), 'export const GTE = 1\n')
+    await assert.rejects(
+      discoverRoutes(tmp),
+      /helper\.ts is under routes\/ and exports no route.*check the spelling.*start its name with an underscore/s,
+    )
   })
 })

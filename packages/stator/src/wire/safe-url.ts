@@ -52,18 +52,33 @@ export function safeNavigationUrl(url: string, fallback = '/'): string {
  * so is `/\host`: browsers read a backslash as a slash. This resolves the
  * value the way a browser would and keeps it only if it stayed put.
  */
-export function safeLocalPath(target: string | null | undefined, fallback = '/'): string {
-  if (!target) return fallback
-  if (target[0] !== '/' || target[1] === '/' || target.includes('\\')) return fallback
+export function safeLocalPath(
+  target: string | null | undefined,
+  fallback: LocalPath = '/',
+): LocalPath {
+  return isLocalPath(target) ? target : fallback
+}
+
+/** A path on this site, as a type: what a redirect takes without being told
+ *  the target may be elsewhere. A string written in place is one when it
+ *  starts with `/`. A string from the request is not, until `safeLocalPath`
+ *  has looked at it. */
+export type LocalPath = `/${string}`
+
+/** Whether a value is a path that stays on this site when a browser resolves
+ *  it. */
+export function isLocalPath(target: string | null | undefined): target is LocalPath {
+  if (!target) return false
+  if (target[0] !== '/' || target[1] === '/' || target.includes('\\')) return false
   for (let i = 0; i < target.length; i++) {
     const code = target.charCodeAt(i)
-    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return fallback
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return false
   }
   const base = 'http://local.invalid'
   try {
-    return new URL(target, base).origin === base ? target : fallback
+    return new URL(target, base).origin === base
   } catch {
-    return fallback
+    return false
   }
 }
 

@@ -76,6 +76,17 @@ describe('machine.submit', () => {
     assert.throws(() => render(() => desk.submit('SAVED')), /'SAVED' is serverOnly/)
   })
 
+  it('send, too, is for a template: outside a render it throws and sends nothing', () => {
+    const actor = createActor(Desk)
+    const { proxy } = createInstanceProxy(Desk, actor)
+    const before = actor.getSnapshot()
+    assert.throws(
+      () => proxy.send({ type: 'RENAME', id: 'r1' } as never),
+      /Desk\.send\(\) was called outside a render.*dispatch\(\) in a command route/s,
+    )
+    assert.deepEqual(actor.getSnapshot(), before)
+  })
+
   it('refuses to be called outside a render', () => {
     assert.throws(() => desk.submit('REGISTER'), /outside a render/)
   })

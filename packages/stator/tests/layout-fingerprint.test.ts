@@ -667,7 +667,7 @@ describe('cascading routes', () => {
       machines: [Counter],
       live: true,
       render: ({ CounterMachine: c, response }: any, request) => {
-        if (request.params.slug !== 'known') response.status = 404
+        if (request.params.slug !== 'known') response.pass()
         return doc(html`<p>${read(c, (m: any) => m.a)}</p>`)
       },
     }),
@@ -857,11 +857,12 @@ describe('layoutFingerprint', () => {
     },
   })
 
+  let cartRuntime: SessionRuntime
   async function cartProxy() {
     const store = new MachineStore([Cart], new InMemoryStore())
-    const runtime = new SessionRuntime('s1', store)
-    await runtime.loadGraph([Cart])
-    return runtime.proxyFor('CartMachine') as any
+    cartRuntime = new SessionRuntime('s1', store)
+    await cartRuntime.loadGraph([Cart])
+    return cartRuntime.proxyFor('CartMachine') as any
   }
 
   function fingerprint(render: () => HtmlFragment, resolveDeferred = true): string | undefined {
@@ -903,9 +904,9 @@ describe('layoutFingerprint', () => {
         { key: (item: any) => item.id },
       )}</ul><p>${read(cart, (c: any) => c.count)}</p>`
     const closed = fingerprint(page)
-    cart.send({ type: 'OPEN' })
-    cart.send({ type: 'ADD' })
-    cart.send({ type: 'ADD' })
+    cartRuntime.processEvent('CartMachine', { type: 'OPEN' })
+    cartRuntime.processEvent('CartMachine', { type: 'ADD' })
+    cartRuntime.processEvent('CartMachine', { type: 'ADD' })
     assert.equal(fingerprint(page), closed)
   })
 

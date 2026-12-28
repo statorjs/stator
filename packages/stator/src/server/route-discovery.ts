@@ -71,12 +71,13 @@ export interface DiscoveredRoute {
  * the deprecated `defineApiRoute({ method: 'GET' })` builds the same thing);
  * the others are `defineApiRoute` commands.
  *
- * Files that don't export anything under an HTTP-method name are silently
- * skipped. With recursive walking, the routes tree often contains utility
- * files (templates, helpers) that aren't routes, and throwing on them would
- * force separate trees. A file that DOES export an HTTP-method name but with
- * the wrong constructor is a hard error, never a skip — a skip here surfaces
- * as an unexplained 404 and a dev banner counting one route short.
+ * Every file under the routes directory is a route. One that exports nothing
+ * under an HTTP-method name stops the app starting, because the likely cause
+ * is a forgotten or misspelled export, which would otherwise be a 404 with no
+ * explanation. A file or directory whose name starts with `_` is the way out:
+ * it is never loaded and never a route, for the rare helper that has to sit
+ * beside the routes it serves. A file that exports a method name with the
+ * wrong constructor is an error too.
  */
 export async function discoverRoutes(
   dir: string,
@@ -141,7 +142,12 @@ export async function discoverRoutes(
             `but exports no route. Export GET = defineDataRoute({ … }) or rename the file.`,
         )
       }
-      continue
+      throw new Error(
+        `stator: ${filePath} is under routes/ and exports no route. A page is a .stator ` +
+          'file, and a .ts file exports GET, POST, PUT, PATCH or DELETE (check the spelling). ' +
+          'If it is not meant to be a route, move it out of routes/, to templates/ or lib/, ' +
+          'or start its name with an underscore, which routes/ ignores.',
+      )
     }
 
     const { urlPath, paramNames, isNotFoundFallback } = filePathToRoute(absDir, filePath)
@@ -243,6 +249,8 @@ async function walkRouteFiles(dir: string): Promise<string[]> {
     throw e
   })
   for (const e of entries) {
+    // A name that starts with `_` is not a route and is not loaded.
+    if (e.name.startsWith('_')) continue
     const full = resolve(dir, e.name)
     if (e.isDirectory()) {
       out.push(...(await walkRouteFiles(full)))
@@ -253,11 +261,9 @@ async function walkRouteFiles(dir: string): Promise<string[]> {
     // `.stator` route pages compile (via the loader) to a module exporting GET;
     // `.ts`/`.js` carry API handlers (and merge with a same-named page).
     if (ext !== '.ts' && ext !== '.js' && ext !== '.stator') continue
-    // An island kept under routes/ compiles to `x.stator.ts` (no GET, so it
-    // is skipped below like any utility) plus its browser entry
-    // `x.stator.client.ts`, which defines custom elements at top level and
-    // cannot be imported in Node. Never a route; dev never sees one.
-    if (e.name.endsWith(CLIENT_ENTRY_SUFFIX)) continue
+    // A page's browser entry, `x.stator.client.ts`, defines custom elements
+    // at top level and cannot be imported in Node. Never a route.
+    if (e.name.endsWith(CLIENT_ENTRY_SUFFIX) || e.name.endsWith('.d.ts')) continue
     out.push(full)
   }
   return out

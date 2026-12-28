@@ -56,7 +56,7 @@ const load = async () => {
 Three things to know:
 
 - **Read `Stator.response` into a `const` in the frontmatter**, as above, and let the function close over it. Write it as a member read. `const { response } = Stator` is not supported.
-- **It is a route 404 like any other.** The [not-found cascade](/guides/routing/#not-found-the-cascade-and-routes404stator) applies, so with a `routes/404.stator` the visitor gets that page, and without one they get this route's own "No product has that id."
+- **It is a route 404 like any other.** With a [`routes/404.stator`](/guides/routing/#not-found-and-routes404stator) the visitor gets that page, and without one they get this route's own "No product has that id."
 - **Only the response changes, not the page around the `defer`.** The frontmatter has already run by the time the row arrives, so a `<title>` or anything else outside the arm cannot use the row.
 
 ## The three-question test

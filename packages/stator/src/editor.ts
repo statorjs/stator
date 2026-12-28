@@ -38,6 +38,14 @@ export interface StatorMacros {
     headers: Headers
     // biome-ignore lint/suspicious/noExplicitAny: matches the bundled shape
     cookies: any
+    /** Hand this request to the next route that matches, and stop. */
+    pass(): never
+    /** Answer 404 and stop. */
+    notFound(): never
+    /** Send the visitor to a path on this site and stop: 302 for a move that
+     *  may change, 301 for one that will not. */
+    redirect(to: `/${string}`, status: 301 | 302 | 303 | 307 | 308): never
+    redirect(to: string, status: 301 | 302 | 303 | 307 | 308, options: { external: true }): never
   }
 }
 

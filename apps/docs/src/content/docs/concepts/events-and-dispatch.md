@@ -52,7 +52,7 @@ Concurrent events to the same session are **serialized** — a per-session lock 
 
 ## Three faces, one primitive
 
-- **Template handlers** — `instance.send(event)` on a read instance, serialized at render (above). The default for pages.
+- **Template handlers** — `instance.send(event)` on a read instance, serialized at render (above). The default for pages. `send` only describes an event for the page to send: called anywhere else on the server it throws, and server code sends with `dispatch` in a command route, `dispatchToApp` for an app machine, or `emit` and `subscribes` between machines.
 - **Client islands** — `dispatch(Machine, event)` from `@statorjs/stator/client`. The imported server machine collapses to a `{ name }` stub in the bundle; the event types travel, the machine's body never does. Returns the `ok`/`committed`/`patchCount` result explicitly, with `refusal` when a guard gave a reason.
 - **Server code** — `dispatch(Machine, event)` in an [API route](/guides/api-routes/), and [`dispatchToApp`](/guides/app-machines/) for server-originated events (webhooks, cron) with no session attached.
 

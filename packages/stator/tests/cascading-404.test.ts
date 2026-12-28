@@ -3,10 +3,11 @@ import { describe, it } from 'node:test'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { type DiscoveredRoute, sortRoutes } from '../src/server/route-discovery.ts'
-import { defineDataRoute, defineRoute } from '../src/server/routing.ts'
+import { defineDataRoute, defineRoute, type RouteResponseContext } from '../src/server/routing.ts'
 import { appSecret } from '../src/server/secret.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
+import { safeLocalPath } from '../src/wire/safe-url.ts'
 
 /**
  * A GET route's own 404 no longer permanently claims the path — the next-
@@ -57,7 +58,7 @@ function dataRoute(
 
 const pageRoute = dataRoute
 
-describe('cascading 404s', () => {
+describe('matching more than one route', () => {
   it('data route: a more specific match that succeeds wins outright — no cascade needed', async () => {
     const specific = dataRoute(
       '/posts/:slug',
@@ -82,63 +83,6 @@ describe('cascading 404s', () => {
     const res = await app.fetch(new Request('http://localhost/posts/known'))
     assert.equal(res.status, 200)
     assert.equal(await res.text(), 'specific: known post')
-  })
-
-  it('data route: a 404 from the specific match cascades into the catch-all, which succeeds', async () => {
-    const specific = dataRoute(
-      '/posts/:slug',
-      ['slug'],
-      defineDataRoute({
-        handler: (request) =>
-          request.params.slug === 'known'
-            ? new Response('specific: known post', { status: 200 })
-            : new Response('specific: not found', { status: 404 }),
-      }),
-    )
-    const catchAll = dataRoute(
-      '/posts/*rest',
-      ['rest'],
-      defineDataRoute({
-        handler: (request) =>
-          new Response(`catch-all: ${request.params.rest ?? ''}`, { status: 200 }),
-      }),
-    )
-    const app = await appWithRoutes([specific, catchAll])
-
-    const res = await app.fetch(new Request('http://localhost/posts/unknown-slug'))
-    assert.equal(res.status, 200)
-    assert.equal(await res.text(), 'catch-all: unknown-slug')
-  })
-
-  it('data route: every matching candidate 404ing returns the LAST one’s own response, not a generic 404', async () => {
-    const specific = dataRoute(
-      '/dead-end/:slug',
-      ['slug'],
-      defineDataRoute({
-        handler: () =>
-          new Response('specific dead end', {
-            status: 404,
-            headers: { 'X-Candidate': 'specific' },
-          }),
-      }),
-    )
-    const catchAll = dataRoute(
-      '/dead-end/*rest',
-      ['rest'],
-      defineDataRoute({
-        handler: () =>
-          new Response('catch-all dead end', {
-            status: 404,
-            headers: { 'X-Candidate': 'catch-all' },
-          }),
-      }),
-    )
-    const app = await appWithRoutes([specific, catchAll])
-
-    const res = await app.fetch(new Request('http://localhost/dead-end/anything'))
-    assert.equal(res.status, 404)
-    assert.equal(await res.text(), 'catch-all dead end')
-    assert.equal(res.headers.get('x-candidate'), 'catch-all')
   })
 
   it('page route: a more specific match that succeeds wins outright, status 200', async () => {
@@ -180,50 +124,6 @@ describe('cascading 404s', () => {
     assert.ok((await res.text()).includes('specific page: known'))
   })
 
-  it('page route: a 404 from the specific match cascades into the catch-all page — status 200, not stuck at 404', async () => {
-    const specific = pageRoute(
-      '/pages/:slug',
-      ['slug'],
-      defineRoute({
-        machines: [],
-        render: (ctx: any, request: any) => {
-          if (request.params.slug !== 'known') {
-            ctx.response.status = 404
-            return html`<!doctype html>
-              <html>
-                <body>specific page: not found</body>
-              </html>`
-          }
-          return html`<!doctype html>
-            <html>
-              <body>specific page: known</body>
-            </html>`
-        },
-      }),
-    )
-    const catchAll = pageRoute(
-      '/pages/*rest',
-      ['rest'],
-      defineRoute({
-        machines: [],
-        render: () => html`<!doctype html>
-          <html>
-            <body>catch-all page</body>
-          </html>`,
-      }),
-    )
-    const app = await appWithRoutes([specific, catchAll])
-
-    const res = await app.fetch(new Request('http://localhost/pages/unknown-slug'))
-    // The regression this whole feature is named after: without isolating
-    // side effects per candidate, applyRenderedEffects only calls
-    // c.status(...) for a non-200 status, so a losing 404 candidate ahead of
-    // a winning 200 one would leave the final response's status stuck at
-    // 404 even though 200-page content actually went out.
-    assert.equal(res.status, 200)
-    assert.ok((await res.text()).includes('catch-all page'))
-  })
-
   it('a path matching no route at all still 404s normally (no candidates to cascade through)', async () => {
     const app = await appWithRoutes([])
     const res = await app.fetch(new Request('http://localhost/nothing-matches-this'))
@@ -232,45 +132,6 @@ describe('cascading 404s', () => {
 })
 
 describe('the 404 convention (a 404.stator/404.ts file) composes with cascading', () => {
-  it('a real [...name] catch-all that 404s cascades into the 404-fallback route, which is only ever tried last', async () => {
-    // A real, ordinary catch-all a user wrote themselves — it gets first
-    // crack at anything the specific route above it didn't claim.
-    const userCatchAll = dataRoute(
-      '/blog/*slug',
-      ['slug'],
-      defineDataRoute({
-        handler: (request) =>
-          request.params.slug === 'archive'
-            ? new Response('user catch-all: archive index', { status: 200 })
-            : new Response('user catch-all: nothing here either', { status: 404 }),
-      }),
-    )
-    // The 404.stator/404.ts convention route — isNotFoundFallback forces it
-    // below the user's own catch-all above, even though nothing about its
-    // urlPath alone would guarantee that ordering.
-    const notFoundFallback = dataRoute(
-      '/blog/*__stator_notfound__',
-      ['__stator_notfound__'],
-      defineDataRoute({
-        handler: () => new Response('the actual 404 page', { status: 404 }),
-      }),
-      true,
-    )
-    const app = await appWithRoutes([notFoundFallback, userCatchAll])
-
-    // The user's catch-all can still fully serve a request on its own —
-    // the 404 fallback never even runs.
-    const hit = await app.fetch(new Request('http://localhost/blog/archive'))
-    assert.equal(hit.status, 200)
-    assert.equal(await hit.text(), 'user catch-all: archive index')
-
-    // Only once the user's own catch-all ALSO 404s does it cascade past it
-    // into the 404-fallback route.
-    const miss = await app.fetch(new Request('http://localhost/blog/no-such-post'))
-    assert.equal(miss.status, 404)
-    assert.equal(await miss.text(), 'the actual 404 page')
-  })
-
   it('a 404 page answers 404 without setting the status, and is not cacheable', async () => {
     const notFound = pageRoute(
       '/*__stator_notfound__',
@@ -398,5 +259,317 @@ describe('cascading never crosses the suffixed-vs-bare-param boundary', () => {
     assert.ok(res.headers.get('content-type'))
     assert.ok(res.headers.get('content-type')!.includes('json'))
     assert.deepStrictEqual(await res.json(), { error: 'no such poll' })
+  })
+})
+
+const doc = (text: string) => html`<!doctype html>
+  <html>
+    <body>${text}</body>
+  </html>`
+
+describe('pass: a route hands the request to the next that matches', () => {
+  const specific = () =>
+    dataRoute(
+      '/posts/:slug',
+      ['slug'],
+      defineDataRoute({
+        handler: (request, { pass }) =>
+          request.params.slug === 'known' ? new Response('specific: known') : pass(),
+      }),
+    )
+  const catchAll = () =>
+    dataRoute(
+      '/posts/*rest',
+      ['rest'],
+      defineDataRoute({ handler: (request) => new Response(`catch-all: ${request.params.rest}`) }),
+    )
+
+  it('a data route that passes is not the answer, and the catch-all is', async () => {
+    const app = await appWithRoutes([specific(), catchAll()])
+    const res = await app.fetch(new Request('http://localhost/posts/unknown'))
+    assert.equal(res.status, 200)
+    assert.equal(await res.text(), 'catch-all: unknown')
+  })
+
+  it('a page that passes is not the answer, and nothing after the call runs', async () => {
+    let after = 0
+    const page = pageRoute(
+      '/pages/:slug',
+      ['slug'],
+      defineRoute({
+        machines: [],
+        render: (ctx, request) => {
+          if (request.params.slug !== 'known') ctx.response.pass()
+          after++
+          return doc('specific page')
+        },
+      }),
+    )
+    const rest = pageRoute(
+      '/pages/*rest',
+      ['rest'],
+      defineRoute({ machines: [], render: () => doc('catch-all page') }),
+    )
+    const app = await appWithRoutes([page, rest])
+    const res = await app.fetch(new Request('http://localhost/pages/other'))
+    assert.equal(res.status, 200)
+    assert.ok((await res.text()).includes('catch-all page'))
+    assert.equal(after, 0)
+  })
+
+  it('is a bare 404 when every route passes and the app has no not-found page', async () => {
+    const app = await appWithRoutes([specific()])
+    const res = await app.fetch(new Request('http://localhost/posts/unknown'))
+    assert.equal(res.status, 404)
+  })
+
+  it('is the not-found page when every route passes and the app has one', async () => {
+    const notFound = pageRoute(
+      '/*__stator_notfound__',
+      ['__stator_notfound__'],
+      defineRoute({ machines: [], render: () => doc('the not-found page') }),
+      true,
+    )
+    const app = await appWithRoutes([specific(), notFound])
+    const res = await app.fetch(new Request('http://localhost/posts/unknown'))
+    assert.equal(res.status, 404)
+    assert.ok((await res.text()).includes('the not-found page'))
+  })
+})
+
+describe('a 404 is final', () => {
+  const missing = () =>
+    pageRoute(
+      '/pages/:slug',
+      ['slug'],
+      defineRoute({
+        machines: [],
+        render: (ctx) => {
+          ctx.response.status = 404
+          return doc('this page: not found')
+        },
+      }),
+    )
+  const rest = () =>
+    pageRoute(
+      '/pages/*rest',
+      ['rest'],
+      defineRoute({ machines: [], render: () => doc('catch-all page') }),
+    )
+  const notFound = () =>
+    pageRoute(
+      '/*__stator_notfound__',
+      ['__stator_notfound__'],
+      defineRoute({ machines: [], render: () => doc('the not-found page') }),
+      true,
+    )
+
+  it('a page’s 404 does not fall to a catch-all', async () => {
+    const app = await appWithRoutes([missing(), rest()])
+    const res = await app.fetch(new Request('http://localhost/pages/none'))
+    assert.equal(res.status, 404)
+    assert.ok((await res.text()).includes('this page: not found'))
+  })
+
+  it('a page’s 404 is shown by the app’s not-found page when there is one', async () => {
+    const app = await appWithRoutes([missing(), rest(), notFound()])
+    const res = await app.fetch(new Request('http://localhost/pages/none'))
+    assert.equal(res.status, 404)
+    const body = await res.text()
+    assert.ok(body.includes('the not-found page'))
+    assert.ok(!body.includes('this page: not found'))
+  })
+
+  it('a data route’s 404 is its own response, with or without a not-found page', async () => {
+    const data = dataRoute(
+      '/api/:id',
+      ['id'],
+      defineDataRoute({
+        handler: () =>
+          new Response('{"error":"no such thing"}', {
+            status: 404,
+            headers: { 'X-Mine': 'yes' },
+          }),
+      }),
+    )
+    for (const routes of [[data], [data, notFound()]]) {
+      const app = await appWithRoutes(routes)
+      const res = await app.fetch(new Request('http://localhost/api/9'))
+      assert.equal(res.status, 404)
+      assert.equal(res.headers.get('x-mine'), 'yes')
+      assert.equal(await res.text(), '{"error":"no such thing"}')
+    }
+  })
+
+  it('a path nothing matches is the not-found page', async () => {
+    const app = await appWithRoutes([missing(), notFound()])
+    const res = await app.fetch(new Request('http://localhost/elsewhere'))
+    assert.equal(res.status, 404)
+    assert.ok((await res.text()).includes('the not-found page'))
+  })
+})
+
+describe('a page that stops with no markup of its own', () => {
+  const notFoundPage = () =>
+    pageRoute(
+      '/*__stator_notfound__',
+      ['__stator_notfound__'],
+      defineRoute({ machines: [], render: () => doc('the not-found page') }),
+      true,
+    )
+
+  it('notFound() answers 404 and runs nothing after it', async () => {
+    let after = 0
+    const page = pageRoute(
+      '/pages/:slug',
+      ['slug'],
+      defineRoute({
+        machines: [],
+        render: (ctx, request) => {
+          if (request.params.slug !== 'known') return ctx.response.notFound()
+          after++
+          return doc('the page')
+        },
+      }),
+    )
+    const bare = await (await appWithRoutes([page])).fetch(
+      new Request('http://localhost/pages/none'),
+    )
+    assert.equal(bare.status, 404)
+    assert.equal(await bare.text(), '')
+
+    const shown = await (await appWithRoutes([page, notFoundPage()])).fetch(
+      new Request('http://localhost/pages/none'),
+    )
+    assert.equal(shown.status, 404)
+    assert.ok((await shown.text()).includes('the not-found page'))
+    assert.equal(after, 0)
+  })
+
+  it('status = 404 and a return of nothing is the same answer', async () => {
+    const page = pageRoute(
+      '/pages/:slug',
+      ['slug'],
+      defineRoute({
+        machines: [],
+        render: (ctx) => {
+          ctx.response.status = 404
+          return
+        },
+      }),
+    )
+    const res = await (await appWithRoutes([page, notFoundPage()])).fetch(
+      new Request('http://localhost/pages/none'),
+    )
+    assert.equal(res.status, 404)
+    assert.ok((await res.text()).includes('the not-found page'))
+  })
+
+  it('a return of nothing under another status is that status with an empty body', async () => {
+    const page = pageRoute(
+      '/old',
+      [],
+      defineRoute({
+        machines: [],
+        render: (ctx) => {
+          ctx.response.status = 302
+          ctx.response.headers.set('Location', '/new')
+          return
+        },
+      }),
+    )
+    const res = await (await appWithRoutes([page])).fetch(new Request('http://localhost/old'))
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), '/new')
+    assert.equal(await res.text(), '')
+  })
+
+  it('pass() reads the same written with a return', async () => {
+    const data = dataRoute(
+      '/media/:name',
+      ['name'],
+      defineDataRoute({
+        handler: (request, { pass }) => {
+          if (request.params.name !== 'thumb') return pass()
+          return new Response('a thumbnail')
+        },
+      }),
+    )
+    const rest = dataRoute(
+      '/media/*path',
+      ['path'],
+      defineDataRoute({ handler: () => new Response('the original') }),
+    )
+    const app = await appWithRoutes([data, rest])
+    assert.equal(
+      await (await app.fetch(new Request('http://localhost/media/thumb'))).text(),
+      'a thumbnail',
+    )
+    assert.equal(
+      await (await app.fetch(new Request('http://localhost/media/other'))).text(),
+      'the original',
+    )
+  })
+})
+
+describe('redirect(): a page sends the visitor somewhere else', () => {
+  const page = (redirect: (response: RouteResponseContext) => never) =>
+    pageRoute('/go', [], defineRoute({ machines: [], render: (ctx) => redirect(ctx.response) }))
+  const go = async (redirect: (response: RouteResponseContext) => never) =>
+    (await appWithRoutes([page(redirect)])).fetch(new Request('http://localhost/go'))
+
+  it('is the status and the path, with an empty body', async () => {
+    const res = await go((r) => r.redirect('/login?next=%2Fprofile', 302))
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), '/login?next=%2Fprofile')
+    assert.equal(await res.text(), '')
+    assert.equal((await go((r) => r.redirect('/new', 301))).status, 301)
+    assert.equal((await go((r) => r.redirect('/new', 308))).status, 308)
+  })
+
+  it('takes a path built in place, and one safeLocalPath has looked at', async () => {
+    const slug = 'new-name'
+    const built = await go((r) => r.redirect(`/posts/${slug}`, 301))
+    assert.equal(built.headers.get('location'), '/posts/new-name')
+    const next: string | null = 'https://evil.example/x'
+    const checked = await go((r) => r.redirect(safeLocalPath(next, '/home'), 302))
+    assert.equal(checked.headers.get('location'), '/home')
+  })
+
+  it('is a type error for a string that is not known to be a path, or with no status', () => {
+    const next: string = '/anywhere'
+    const calls = (r: RouteResponseContext) => [
+      // @ts-expect-error a string from elsewhere goes through safeLocalPath first
+      () => r.redirect(next, 302),
+      // @ts-expect-error another origin needs { external: true }
+      () => r.redirect('https://accounts.example.com/authorize', 302),
+      // @ts-expect-error the status is said each time
+      () => r.redirect('/login'),
+      // @ts-expect-error 200 is not a redirect
+      () => r.redirect('/login', 200),
+    ]
+    assert.equal(typeof calls, 'function')
+  })
+
+  it('throws for a target that would leave the site, however it got past the types', async () => {
+    for (const target of ['https://evil.example/x', '//evil.example/x', '/\\evil.example']) {
+      const res = await go((r) => r.redirect(target as `/${string}`, 302))
+      assert.equal(res.status, 500, target)
+      assert.equal(res.headers.get('location'), null, target)
+    }
+  })
+
+  it('throws for a status that is not a redirect', async () => {
+    assert.equal((await go((r) => r.redirect('/new', 200 as never))).status, 500)
+  })
+
+  it('goes to another origin when the app says so, and never to a script', async () => {
+    const out = await go((r) =>
+      r.redirect('https://accounts.example.com/authorize?x=1', 302, { external: true }),
+    )
+    assert.equal(out.status, 302)
+    assert.equal(out.headers.get('location'), 'https://accounts.example.com/authorize?x=1')
+    const script = await go((r) => r.redirect('javascript:alert(1)', 302, { external: true }))
+    assert.equal(script.status, 500)
   })
 })
