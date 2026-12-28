@@ -60,12 +60,15 @@ const staleRequested = (
 
 export default defineMachine({
   name: 'ForecastCache',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Forecasts are the same for every visitor.
+  access: () => true,
   events: CacheEvents,
   // The guard consults the records through a view that cannot write.
   peers: [forecasts],
-  // Clients can't reach app machines at all. The refresh path is client →
-  // session machine → emit → this subscription (sourceSessionId injected).
+  // A browser sends this machine nothing: every event is `serverOnly`. The
+  // refresh path is client → session machine → emit → this subscription
+  // (sourceSessionId injected).
   subscribes: [{ from: WeatherMachine, event: 'REFRESH_REQUESTED', dispatch: 'REFRESH' }],
   context: { fetching: [] } as Ctx,
   initial: 'watching',

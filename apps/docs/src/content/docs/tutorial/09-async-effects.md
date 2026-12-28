@@ -334,5 +334,5 @@ When the emit fires, the cart dispatches its own `CLEAR` — the one you built i
 That completes Desksmith — and the tour: typed machines for catalog, cart, and checkout; forms bound to machine events, with refusals shown beside their fields; server rendering with slot patches; layouts via `<children>`; a client-only theme toggle; Redis persistence; live cross-session updates; and async I/O — bounded by a rescue timer — that never leaks into your state logic.
 
 - [Core Concepts](/concepts/state-machines/) — the "why it works this way" behind each piece.
-- [Guides](/guides/templates/) — task-focused pages, including [effects](/guides/effects/) in more depth, [live lists](/guides/keyed-lists/), [app machines](/guides/app-machines/), and [shipping to production](/guides/production/).
+- [Guides](/guides/templates/) — task-focused pages, including [effects](/guides/effects/) in more depth, [live lists](/guides/keyed-lists/), [shared machines](/guides/shared-machines/), and [shipping to production](/guides/production/).
 - [API Reference](/reference/overview/) — every stable export.

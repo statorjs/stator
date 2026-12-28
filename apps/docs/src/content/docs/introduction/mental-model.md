@@ -21,7 +21,7 @@ Machines hold the state your app decides. Two other homes sit beside them: a [ke
 Machines have a **lifecycle** that says how long an instance lives:
 
 - `lifecycle: 'session'` — one instance per browser session (a cart, a form, a wizard). Persisted between requests via the [store](/concepts/sessions-and-state/).
-- `lifecycle: 'app'` — one instance for the whole server process (a live poll tally, feature flags). Shared by every session.
+- `lifecycle: 'shared'` — one instance for the whole server process (a live poll tally, feature flags). Its `access` rule says which sessions reach it.
 
 ```ts
 export default defineMachine({
@@ -32,9 +32,9 @@ export default defineMachine({
 })
 ```
 
-### App-machine persistence caveat
+### Shared-machine persistence caveat
 
-App-lifecycle machines live in process memory and by default re-seed on boot; a machine that must survive restarts opts in with `persist: true` and an [`AppStore`](/guides/app-machines/#surviving-restarts-persist-true). Durable server→session delivery does not exist yet — that's the deferred [inbox](/introduction/why-stator/#what-ships-and-whats-deferred) work.
+Shared-lifecycle machines live in process memory and by default re-seed on boot; a machine that must survive restarts opts in with `persist: true` and an [`AppStore`](/guides/shared-machines/#surviving-restarts-persist-true). Durable server→session delivery does not exist yet — that's the deferred [inbox](/introduction/why-stator/#what-ships-and-whats-deferred) work.
 
 ## Events are the only way state changes
 

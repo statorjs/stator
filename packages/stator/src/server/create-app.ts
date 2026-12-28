@@ -44,7 +44,7 @@ export interface CreateAppConfig {
     /** Session-lifecycle machine state. Defaults to InMemoryStore — fine for
      *  dev, V1 adapters swap in here. */
     session?: Store
-    /** App-lifecycle machine state for `persist: true` machines (no TTL, one
+    /** Shared-lifecycle machine state for `persist: true` machines (no TTL, one
      *  blob per machine). Defaults to in-memory (restart-wipe); pass
      *  RedisAppStore for durable app state. */
     app?: AppStore
@@ -242,7 +242,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     appStore: resolved.app,
   })
   const sessions: Sessions = { revoke: (sessionId) => revokeSession(store, sessionId) }
-  // Wire the effect scheduler BEFORE booting: a fresh app machine fires its
+  // Wire the effect scheduler BEFORE booting: a fresh shared machine fires its
   // initial-state entry effect during boot, and that must have somewhere to go.
   wireAppEffects(store)
   await store.bootAppMachines()

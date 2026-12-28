@@ -9,6 +9,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
+import { isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
 import { applyRenderedEffects, bodyRefusedBySchema, runApiRoute } from './api-route.ts'
 import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
@@ -685,11 +686,15 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       try {
         rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
           images: imagesInfo,
+          mayReach: (def) => mayReach(c, def),
         })
       } catch (err) {
-        if (!isPass(err)) throw err
+        if (!isPass(err) && !isNotReachable(err)) throw err
         // The route passes on this request, so the page was rendered by
-        // another and named none: it is not this route's page to patch.
+        // another and named none. Or the session may no longer reach a
+        // machine the page shows. Either way it is not a page to patch, and
+        // loading it again gets the visitor what they should now see.
+        if (isNotReachable(err)) httpLog.debug({ route: routeKey }, err.message)
         runtime.dispose()
         await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
         return
@@ -857,19 +862,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       return c.json({ error: `unknown machine "${body.machine}"` }, 404)
     }
 
-    // App machines are everyone's shared state, so the wire reaches session
-    // machines only; a session machine forwards to an app machine through an
-    // emit its `subscribes` declares.
-    if (originDef.lifecycle !== 'session') {
-      return c.json(
-        {
-          error:
-            `app machine "${body.machine}" does not take events from the browser: send to a ` +
-            'session machine and forward with an emit the app machine subscribes to',
-        },
-        403,
-      )
-    }
+    // A session machine is the sender's own. A shared machine is reached by
+    // those its `access` rule lets in, and by nobody when it has none.
+    if (!mayReach(c, originDef)) return c.json({ error: NOT_REACHABLE }, 403)
 
     // `serverOnly` events are server-generated — effect completions
     // (`CHARGE_APPROVED`), `after:` timers, cross-machine internals — that no
@@ -955,10 +950,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
             resolveDeferred: false,
             images: imagesInfo,
+            mayReach: (def) => mayReach(c, def),
           })
         } catch (err) {
-          if (!isPass(err)) throw err
-          // As on /__sse: the page is another route's, and named none.
+          if (!isPass(err) && !isNotReachable(err)) throw err
+          // As on /__sse: the page is another route's, or shows what this
+          // session may no longer reach.
           return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
         }
         const { renderState } = rendered
@@ -966,7 +963,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // The page's root-scope ids match this baseline's only when their
         // layout fingerprints do. On a mismatch the event still commits, and
         // the response reloads the page instead of patching it.
-        const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
+        let reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
         const { touched, refusal } = runtime.dispatchEvent(body.machine, event, {
           system: false,
@@ -979,8 +976,17 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         const { all: recomputeSet } = config.store.expandTouchedForRecompute(touched)
         const patches = []
         if (!reload) {
-          for (const name of recomputeSet) {
-            patches.push(...recompute(renderState, name, runtime))
+          try {
+            for (const name of recomputeSet) {
+              patches.push(...recompute(renderState, name, runtime))
+            }
+          } catch (err) {
+            if (!isNotReachable(err)) throw err
+            // The change opened a part of the page that reads a machine this
+            // session may not reach. The event stands, and the page loads
+            // again to show what the session may see.
+            patches.length = 0
+            reload = STALE_ROUTE_RELOAD
           }
         }
 
@@ -1303,10 +1309,19 @@ async function renderGetCandidate(
     // loaded for the first time is a fact about the machine (shared,
     // cross-cutting state), not about which route's response is served.
     await hydrateForRead(runtime, store, route.machines)
-    const result = await renderRoute(route, routeKey, sessionId, runtime, request, {
-      images,
-      status: discovered.isNotFoundFallback ? 404 : undefined,
-    })
+    let result: RenderResult
+    try {
+      result = await renderRoute(route, routeKey, sessionId, runtime, request, {
+        images,
+        status: discovered.isNotFoundFallback ? 404 : undefined,
+        mayReach: (def) => mayReach(c, def),
+      })
+    } catch (err) {
+      if (!isNotReachable(err)) throw err
+      // The page read a machine this session may not reach.
+      httpLog.warn({ path: c.req.path }, err.message)
+      return { status: 403, commit: () => c.text('Forbidden', 403) }
+    }
     let html = result.html
 
     const headHtml: string[] = []

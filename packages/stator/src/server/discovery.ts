@@ -114,10 +114,10 @@ function validateReads(defs: AnyMachineDef[], dir: string): void {
             `discovered in ${dir}. Both must live in the machines directory.`,
         )
       }
-      if (def.lifecycle === 'app' && dep.lifecycle === 'session') {
+      if (def.lifecycle === 'shared' && dep.lifecycle === 'session') {
         throw new Error(
-          `stator: app-lifecycle machine "${def.name}" cannot have the session-lifecycle ` +
-            `machine "${dep.name}" as a peer. App machines exist before any session.`,
+          `stator: shared-lifecycle machine "${def.name}" cannot have the session-lifecycle ` +
+            `machine "${dep.name}" as a peer. Shared machines exist before any session.`,
         )
       }
     }

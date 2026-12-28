@@ -95,7 +95,8 @@ type DeskCodes = 'invalid' | 'duplicate' | 'full'
 // states (the case the `NoInfer` note in define-machine.ts guards).
 const Peer = defineMachine({
   name: 'Peer',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   context: { taken: 0 },
   initial: 'open',
   states: { open: {} },
@@ -301,7 +302,8 @@ defineApiRoute({
 
 const AppDesk = defineMachine({
   name: 'AppDesk',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ PING: payload<{ id: string }>() }),
   refusals: {} as 'duplicate',
   context: {},

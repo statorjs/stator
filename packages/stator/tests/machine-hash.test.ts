@@ -42,7 +42,8 @@ import { defineMachine, events } from '@statorjs/stator/machine'
 import Cart from './cart.ts'
 export default defineMachine({
   name: 'AuditMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ NOTE: null }),
   subscribes: [{ from: Cart, event: 'ADDED', dispatch: 'NOTE' }],
   context: { marker: '${marker}' },

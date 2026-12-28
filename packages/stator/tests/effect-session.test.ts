@@ -15,7 +15,7 @@ import { payload } from './helpers/payload.ts'
  * `meta.session` — the session an effect runs for, so an entry effect can
  * reload a durable fact by identity after a fresh start or a snapshot reset
  * with no client round trip. Set by the server host for session machines;
- * absent for app machines and for the engine's local default scheduling.
+ * absent for shared machines and for the engine's local default scheduling.
  */
 
 type Events = { type: 'LOADED'; who: string } | { type: 'PING' }
@@ -100,11 +100,12 @@ describe('meta.session on effects', () => {
     assert.equal(snap.context.who, 'u1')
   })
 
-  it('server: an app machine effect has no session', async () => {
+  it('server: a shared machine effect has no session', async () => {
     let session: EffectSession | undefined | 'unset' = 'unset'
     const Tally = defineMachine({
       name: 'TallyMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ LOADED: payload<{ who: string }>(), PING: null }),
       context: { n: 0 },
       initial: 'ready',

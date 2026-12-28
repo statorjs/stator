@@ -6,7 +6,7 @@ import { findPollLoops } from '../src/server/dev-lint.ts'
 /**
  * The poll-loop lint flags weather's original sin — an `after`-driven cycle
  * with a data-loading entry effect — and stays quiet for the legitimate
- * shapes: after-rescue, action-only handlers, and app-machine housekeeping.
+ * shapes: after-rescue, action-only handlers, and shared-machine housekeeping.
  */
 
 const pollShaped = () =>
@@ -80,10 +80,11 @@ describe('findPollLoops', () => {
     assert.equal(findPollLoops([M]).length, 0)
   })
 
-  it('does NOT flag app machines (housekeeping is their legitimate niche)', () => {
+  it('does NOT flag shared machines (housekeeping is their legitimate niche)', () => {
     const M = defineMachine({
       name: 'Sweep',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ SWEEP: null, DONE: null }),
       context: {},
       initial: 'idle',

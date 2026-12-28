@@ -15,7 +15,8 @@ type TallyEvents = { type: 'BUMP'; by: number } | { type: 'SETTLED'; total: numb
 function makeTally(opts?: { persist?: boolean }) {
   return defineMachine({
     name: 'TallyMachine',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     persist: opts?.persist ?? true,
     events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
     context: { count: 0, settled: 0 },
@@ -36,7 +37,7 @@ function makeTally(opts?: { persist?: boolean }) {
   })
 }
 
-describe('app-machine persistence', () => {
+describe('shared-machine persistence', () => {
   it('rejects persist: true on a session machine at define time', () => {
     assert.throws(
       () =>
@@ -96,7 +97,7 @@ describe('app-machine persistence', () => {
     assert.equal((snapshot.context as { count: number }).count, 0)
   })
 
-  it('persists app machines touched via session→app subscriptions', async () => {
+  it('persists shared machines touched via session→app subscriptions', async () => {
     const appStore = new InMemoryAppStore()
     const Tally = makeTally()
     const Clicker = defineMachine({
@@ -122,7 +123,8 @@ describe('app-machine persistence', () => {
     })
     const TallyWithSub = defineMachine({
       name: 'TallyMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       subscribes: [{ from: Clicker, event: 'clicked', dispatch: { type: 'BUMP', by: 1 } }],
       events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
@@ -162,11 +164,12 @@ describe('app-machine persistence', () => {
 })
 
 describe('app-plane effects (stage 2)', () => {
-  it('runs an app-machine effect, dispatches its completion, and persists', async () => {
+  it('runs a shared-machine effect, dispatches its completion, and persists', async () => {
     const appStore = new InMemoryAppStore()
     const Settler = defineMachine({
       name: 'SettlerMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
       context: { count: 0, settled: 0 },
@@ -222,7 +225,7 @@ describe('app-plane effects (stage 2)', () => {
     const store = new MachineStore([Sess], new InMemoryStore())
     await store.bootAppMachines()
 
-    await assert.rejects(dispatchToApp(store, Sess, { type: 'X' }), /not app-lifecycle/)
+    await assert.rejects(dispatchToApp(store, Sess, { type: 'X' }), /not shared-lifecycle/)
     const Ghost = { ...Sess, name: 'GhostMachine' }
     await assert.rejects(dispatchToApp(store, Ghost, { type: 'X' }), /unknown machine/)
   })
@@ -236,7 +239,8 @@ describe('dispatchToApp reports committed', () => {
     const { dispatchToApp } = await import('../src/server/app-dispatch.ts')
     const Gate = defineMachine({
       name: 'GateAppMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ OPEN: payload<{ key: string }>() }),
       context: { open: false },
       initial: 'ready',

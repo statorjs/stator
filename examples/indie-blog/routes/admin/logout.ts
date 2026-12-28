@@ -5,7 +5,8 @@ export const POST = defineApiRoute({
   machines: [OwnerMachine],
   handler: async (_request, { dispatch, rotateSession }) => {
     await dispatch(OwnerMachine, { type: 'LOGOUT' })
-    rotateSession()
+    // The old session is deleted, and its claim with it.
+    rotateSession({ clear: true })
     return { directives: [{ type: 'navigate', to: '/' }] }
   },
 })

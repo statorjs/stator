@@ -3,7 +3,8 @@ import { defineMachine, events, serverOnly } from '../../../src/engine/index.ts'
 
 export default defineMachine({
   name: 'LibraryMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ TICK: serverOnly(), DONE: serverOnly<{ n: number }>() }),
   context: { n: 0 },
   initial: 'idle',

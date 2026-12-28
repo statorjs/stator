@@ -3,7 +3,7 @@
  * XState v5 *persisted snapshots* — serializable blobs containing the state
  * name plus context, recoverable via `createActor(machine, { snapshot })`.
  *
- * The framework treats stored values as opaque JSON. App-lifecycle machine
+ * The framework treats stored values as opaque JSON. Shared-lifecycle machine
  * state is held in process (not persisted by this layer).
  *
  * ## TTL semantics — per-session, not per-entry

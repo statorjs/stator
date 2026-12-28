@@ -4,7 +4,8 @@ import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 // machine: no entry effect, and no page sends it an event.
 export default defineMachine({
   name: 'AppCountdownMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ ELAPSED: null }),
   context: { status: 'waiting' },
   initial: 'waiting',

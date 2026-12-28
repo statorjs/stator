@@ -23,7 +23,9 @@ function genId(): string {
  *  the subscription below, and the rules run again on arrival. */
 export default defineMachine({
   name: 'BookMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The guestbook is public.
+  access: () => true,
   persist: true,
   // Delivered by the subscription below and never sent by a browser, so it
   // is `serverOnly`: typed, with no validator to run.

@@ -96,18 +96,19 @@ describe('engine: actor.seed with a state', () => {
 })
 
 describe('defineMachine: seed is session-only', () => {
-  it('rejects seed on an app machine', () => {
+  it('rejects seed on a shared machine', () => {
     assert.throws(
       () =>
         defineMachine({
           name: 'Tally',
-          lifecycle: 'app',
+          lifecycle: 'shared',
+          access: () => true,
           context: { n: 0 },
           initial: 'idle',
           seed: () => ({ context: { n: 1 } }),
           states: { idle: {} },
         }),
-      /declares seed but is app-lifecycle/,
+      /declares seed but is shared-lifecycle/,
     )
   })
 })

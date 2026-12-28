@@ -2,70 +2,75 @@ import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 
-export interface AppMachineOpenEvents {
+export interface OpenMachineryEvents {
   machine: string
-  /** Event types not marked `serverOnly`, sorted. */
+  /** Event types a timer sends or a subscription delivers, not marked
+   *  `serverOnly`, sorted. */
   events: string[]
 }
 
 /**
- * The events of app machines that are not marked `serverOnly`, per machine.
- * A browser cannot send any event to an app machine today, so none of them
- * needs the mark yet. From 4.0 the mark is the only thing that keeps a
- * browser from sending an event, and one left unmarked is open to it.
+ * The events a browser may send that the machine's own machinery sends: on a
+ * shared machine with an `access` rule, each event an `after` timer sends or a
+ * subscription delivers that is not marked `serverOnly`. A browser the rule
+ * lets in may send such an event itself, as though the timer had fired or the
+ * other machine had emitted.
  *
- * Reads the events the def names as data, as `eventsWithoutSchema` does. A
- * machine with every event marked is left out.
+ * An event a person is meant to send is not listed, and neither is anything
+ * on a machine with no rule, which no browser reaches.
  */
-export function appEventsOpenToBrowsers(defs: readonly AnyMachineDef[]): AppMachineOpenEvents[] {
-  const out: AppMachineOpenEvents[] = []
+export function machineryEventsOpenToBrowsers(
+  defs: readonly AnyMachineDef[],
+): OpenMachineryEvents[] {
+  const out: OpenMachineryEvents[] = []
   for (const def of defs) {
-    if (def.lifecycle !== 'app') continue
+    if (def.lifecycle !== 'shared' || !def.access) continue
     const described = describeMachine(def)
-    const known = new Set<string>(described.events)
+    const machinery = new Set<string>()
     for (const state of Object.values(described.states)) {
-      for (const timer of state.after) known.add(timer.send)
+      for (const timer of state.after) machinery.add(timer.send)
     }
-    for (const s of described.subscribes) known.add(s.dispatch)
-    for (const s of described.collectionSubscribes) if (s.dispatch !== null) known.add(s.dispatch)
-    for (const type of Object.keys(def.events ?? {})) known.add(type)
+    for (const s of described.subscribes) machinery.add(s.dispatch)
+    for (const s of described.collectionSubscribes) {
+      if (s.dispatch !== null) machinery.add(s.dispatch)
+    }
     const marked = new Set(described.serverOnly)
-    const open = [...known].filter((type) => !marked.has(type)).sort()
+    const open = [...machinery].filter((type) => !marked.has(type)).sort()
     if (open.length > 0) out.push({ machine: def.name, events: open })
   }
   return out.sort((a, b) => a.machine.localeCompare(b.machine))
 }
 
 /** The report as it is printed, or `undefined` when there is nothing to say. */
-export function formatAppEventsReport(report: readonly AppMachineOpenEvents[]): string | undefined {
+export function formatOpenEventsReport(report: readonly OpenMachineryEvents[]): string | undefined {
   if (report.length === 0) return undefined
   const events = report.reduce((n, m) => n + m.events.length, 0)
   const head =
-    `stator: ${count(events, 'event')} on ${count(report.length, 'app machine')} ` +
-    `${events === 1 ? 'is' : 'are'} not marked serverOnly. A browser cannot send to an app ` +
-    'machine today. 4.0 is planned to let a browser send any event that is not marked, ' +
-    'so mark each one a browser should never send.'
+    `stator: ${count(events, 'event')} on ${count(report.length, 'shared machine')} ` +
+    `${events === 1 ? 'is' : 'are'} sent by a timer or a subscription and not marked ` +
+    'serverOnly, so a browser the access rule lets in may send ' +
+    `${events === 1 ? 'it' : 'them'} too.`
   const lines = report.map((m) => `  ${m.machine}: ${m.events.join(', ')}`)
-  const how =
-    '  Declare each with serverOnly<T>(), or serverOnly(schema) to keep its schema. ' +
-    'The mark changes nothing today.'
+  const how = '  Declare each with serverOnly<T>(), or serverOnly(schema) to keep its schema.'
   return [head, ...lines, how].join('\n')
 }
 
 /**
- * The dev server's reporter for app machine events with no `serverOnly`
- * mark: says the report once, and again only when it has changed.
+ * The dev server's reporter for those events: says the report once, and again
+ * only when it has changed.
  */
-export function appEventsReporter(
+export function openEventsReporter(
   write: (text: string) => void,
 ): (defs: readonly AnyMachineDef[]) => void {
   let last: string | undefined
   return (defs) => {
-    const text = formatAppEventsReport(appEventsOpenToBrowsers(defs))
+    const text = formatOpenEventsReport(machineryEventsOpenToBrowsers(defs))
     if (text === last) return
     const cleared = text === undefined && last !== undefined
     last = text
     if (text !== undefined) write(text)
-    else if (cleared) write('stator: every app machine event is marked serverOnly.')
+    else if (cleared) {
+      write('stator: every event a timer or a subscription sends is marked serverOnly.')
+    }
   }
 }

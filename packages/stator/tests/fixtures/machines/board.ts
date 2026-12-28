@@ -4,7 +4,8 @@ import Ping from './ping.ts'
 
 export default defineMachine({
   name: 'BoardMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   subscribes: [{ from: Ping, event: 'pinged', dispatch: 'BUMP' }],
   events: events({ BUMP: payload<{ by?: number }>() }),
   context: { total: 0 },

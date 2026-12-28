@@ -1,0 +1,15 @@
+---
+"@statorjs/stator": major
+---
+
+An app machine is now a shared machine, it says who may reach it from a browser, and a browser it lets in can send it events.
+
+- **`lifecycle: 'app'` is `lifecycle: 'shared'`.** A machine that still says `'app'` throws when it is defined and says what to write.
+- **`access` says who reaches a shared machine.** `access: (claims) => claims?.role === 'staff'` is given the claims of the session asking, or `undefined` for a visitor with none. It gates a page or data route that reads the machine, a live connection to such a page, and an event sent to the machine by a browser or by a route for a person. A session it refuses gets a `403`.
+- **A shared machine with no `access` is reached by no browser.** A machine a page shows to everyone writes `access: () => true`. Until it does, the page that reads it answers `403`, so every app machine shown on a page needs the line.
+- **A browser sends events to a shared machine it may reach.** `machine.send(…)` in a template and `dispatch(Machine, …)` in an island work as they do for a session machine, with patches in the answer and fan-out to every other page that reads the machine. Any event not marked `serverOnly` is open to a session the rule lets in, so mark each event only server code sends. `stator dev` lists the events a timer or a subscription sends that a browser could send too.
+- **A route's `dispatch(Machine, event)` reaches a shared machine.** It sends for the person whose request it is, so `access` is asked, and a refused dispatch answers the request with a `403`. `{ as: system }` is the app's own authority and is not asked.
+- **Server code is not asked.** `boot`, effects, timers, subscriptions and `dispatchToApp` act as the app itself.
+- `access` is asked where a page reads the machine, so a page for guests and members alike can name a members' machine and read it only in the part a member sees.
+- A rule that takes no argument reads no claims, so a page of machines open to anyone keeps its derived `Cache-Control`.
+- The `BrowserEventOf` refusal type `AppMachineSendRefused` is `SharedMachineClosed`, and applies only to a shared machine with no `access`.

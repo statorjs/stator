@@ -45,7 +45,7 @@ export function buildDispatchEvent(
 }
 
 /**
- * Machine registry + long-lived app-machine actors + persistence adapter.
+ * Machine registry + long-lived shared-machine actors + persistence adapter.
  *
  * Session-lifecycle machine actors are *not* held here anymore — they are
  * created transiently inside a SessionRuntime per request, hydrated from
@@ -74,12 +74,12 @@ export class MachineStore {
    *  sessions expire as a whole. Adapters honor this on `set()`. */
   readonly sessionTtlSeconds: number
 
-  /** Persistence for `persist: true` APP machines (no TTL, one blob per
+  /** Persistence for `persist: true` SHARED machines (no TTL, one blob per
    *  machine). Defaults to in-memory (restart-wipe) — pass RedisAppStore for
    *  durable app state. */
   readonly appStore: AppStore
 
-  /** Host-injected scheduler for app-machine effects (see server/effects.ts
+  /** Host-injected scheduler for shared-machine effects (see server/effects.ts
    *  wireAppEffects). Set after construction to avoid an import cycle;
    *  unwired effects are dropped loudly. */
   private appEffectScheduler: ((invocation: EffectInvocation) => void) | null = null
@@ -202,11 +202,11 @@ export class MachineStore {
   private validateSubscriptions(): void {
     for (const def of this.defs.values()) {
       for (const sub of def.collectionSubscribes) {
-        if (def.lifecycle !== 'app') {
+        if (def.lifecycle !== 'shared') {
           throw new Error(
             `stator: session machine "${def.name}" subscribes to collection "${sub.from.name}". ` +
               'A collection is the same for every visitor, so its changes are delivered to app ' +
-              'machines. Read the collection on the page, or subscribe from an app machine.',
+              'machines. Read the collection on the page, or subscribe from a shared machine.',
           )
         }
       }
@@ -233,9 +233,9 @@ export class MachineStore {
             `stator: machine "${def.name}" subscribes to unknown machine "${sub.from.name}"`,
           )
         }
-        if (sub.from.lifecycle === 'app' && def.lifecycle === 'session') {
+        if (sub.from.lifecycle === 'shared' && def.lifecycle === 'session') {
           throw new Error(
-            `stator: app-lifecycle source "${sub.from.name}" cannot deliver to ` +
+            `stator: shared-lifecycle source "${sub.from.name}" cannot deliver to ` +
               `session-lifecycle target "${def.name}" yet — app→session needs the ` +
               `inbox model (see .chisel/specs/active/app-to-session-subscriptions-via-inbox.md). ` +
               `Use session→app or same-lifecycle subscriptions for now.`,
@@ -268,7 +268,7 @@ export class MachineStore {
 
   async bootAppMachines(): Promise<void> {
     for (const def of this.defs.values()) {
-      if (def.lifecycle === 'app' && !this.appInstances.has(def.name)) {
+      if (def.lifecycle === 'shared' && !this.appInstances.has(def.name)) {
         const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
         const actor = createActor(def, {
           snapshot,
@@ -282,7 +282,7 @@ export class MachineStore {
             else
               storeLog.warn(
                 { machine: invocation.machineName, effectId: invocation.effectId },
-                'app-machine effect dropped — no scheduler wired (call wireAppEffects(store))',
+                'shared-machine effect dropped — no scheduler wired (call wireAppEffects(store))',
               )
           },
           // `after` state timeouts, at app scope: arm on entry, cancel on exit.
@@ -294,7 +294,7 @@ export class MachineStore {
             cancelAfterTimers(APP_SCOPE, def.name, stateKey)
             abortEntryEffects(APP_SCOPE, def.name, stateKey)
           },
-          // A persisted app machine restoring at boot gets the same work-
+          // A persisted shared machine restoring at boot gets the same work-
           // lifetime semantics as a hydrating session machine: timers re-arm
           // with elapsed credit, and an unsettled entry effect re-invokes
           // (fresh process ⇒ nothing can be in flight, but the check keeps the
@@ -311,7 +311,7 @@ export class MachineStore {
         }).start()
         this.appInstances.set(
           def.name,
-          // App machines resolve selector reads among app instances only —
+          // Shared machines resolve selector reads among app instances only —
           // "which session?" has no answer at app scope.
           createInstanceProxy(def, actor, (name) => this.appInstance(name)?.proxy),
         )
@@ -445,7 +445,7 @@ export class MachineStore {
     } catch (err) {
       storeLog.error(
         { machine: name, err: String(err) },
-        'persisted app-machine snapshot unusable — booting fresh',
+        'persisted shared-machine snapshot unusable — booting fresh',
       )
       return undefined
     }
@@ -456,12 +456,12 @@ export class MachineStore {
     this.appEffectScheduler = scheduler
   }
 
-  /** Persist one app machine's snapshot, if it opted in. Safe no-op for
-   *  session machines, non-persist app machines, and unknown names — callers
+  /** Persist one shared machine's snapshot, if it opted in. Safe no-op for
+   *  session machines, non-persist shared machines, and unknown names — callers
    *  pass raw touched-set entries. */
   async persistAppMachine(name: string): Promise<void> {
     const def = this.defs.get(name)
-    if (def?.lifecycle !== 'app' || !def.persist) return
+    if (def?.lifecycle !== 'shared' || !def.persist) return
     const handle = this.appInstances.get(name)
     if (!handle) return
     await this.appStore.saveAppMachine(

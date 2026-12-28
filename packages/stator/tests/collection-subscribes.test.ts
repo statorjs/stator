@@ -17,7 +17,7 @@ import type { Patch } from '../src/wire/index.ts'
 import { payload } from './helpers/payload.ts'
 
 /**
- * A collection as a subscription's source. An app machine is delivered the
+ * A collection as a subscription's source. A shared machine is delivered the
  * keys that changed, once per flush, and reads the records from the
  * collection.
  */
@@ -34,7 +34,8 @@ describe('a machine subscribes to a collection', () => {
   const makeAlerts = (opts: { persist?: boolean } = {}) =>
     defineMachine({
       name: 'Alerts',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: opts.persist ?? false,
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { batches: [] as Keys[], faulty: [] as string[] },
@@ -116,7 +117,8 @@ describe('a machine subscribes to a collection', () => {
   it('a dispatch function maps the change to an event, or to nothing', async () => {
     const Watcher = defineMachine({
       name: 'Alerts',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ FAULT: payload<{ ids: string[] }>() }),
       context: { seen: [] as string[][] },
       initial: 'on',
@@ -147,7 +149,8 @@ describe('a machine subscribes to a collection', () => {
   it('persists a machine that committed, and not one that refused', async () => {
     const Picky = defineMachine({
       name: 'Alerts',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { n: 0 },
@@ -178,7 +181,8 @@ describe('a machine subscribes to a collection', () => {
   it('a machine downstream of the subscriber is reached in the same delivery', async () => {
     const Alerts = defineMachine({
       name: 'Alerts',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: {},
       initial: 'on',
@@ -188,7 +192,8 @@ describe('a machine subscribes to a collection', () => {
     })
     const Pager = defineMachine({
       name: 'Pager',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ PAGE: null }),
       context: { pages: 0 },
       initial: 'on',
@@ -262,7 +267,8 @@ describe('a machine subscribes to a collection', () => {
       () =>
         defineMachine({
           name: 'Alerts',
-          lifecycle: 'app',
+          lifecycle: 'shared',
+          access: () => true,
           events: events({ ROBOTS_CHANGED: null }),
           context: {},
           initial: 'on',

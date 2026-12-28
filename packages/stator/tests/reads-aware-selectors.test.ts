@@ -20,7 +20,8 @@ import { payload } from './helpers/payload.ts'
 
 const Stock = defineMachine({
   name: 'StockMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ SET: payload<{ sku: string; qty: number }>() }),
   context: { stock: { widget: 2 } as Record<string, number> },
   initial: 'ready',

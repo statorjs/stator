@@ -4,11 +4,11 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { createApp } from '../src/server/create-app.ts'
-import CacheMachine from './fixtures/app-lifecycle/machines/cache.ts'
+import CacheMachine from './fixtures/shared-lifecycle/machines/cache.ts'
 import { waitFor } from './helpers/mocks.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const fixtures = resolve(here, 'fixtures/app-lifecycle')
+const fixtures = resolve(here, 'fixtures/shared-lifecycle')
 
 const boot = () =>
   createApp({
@@ -20,7 +20,7 @@ type App = Awaited<ReturnType<typeof boot>>
 const snap = (app: App) => app.store.appInstance('CacheMachine')!.actor.getSnapshot()
 const stateOf = (app: App) => snap(app).value
 
-describe('app-machine lifecycle parity (entry effects + `after`)', () => {
+describe('shared-machine lifecycle parity (entry effects + `after`)', () => {
   it('fires the initial-state entry effect on boot', async () => {
     const app = await boot()
     // boot schedules loading.entry (through the app effect scheduler, wired

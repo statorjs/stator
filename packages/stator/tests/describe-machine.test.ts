@@ -5,7 +5,8 @@ import { defineMachine, events, serverOnly } from '../src/engine/index.ts'
 
 const Source = defineMachine({
   name: 'SourceMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ PING: null }),
   emits: ['pinged'],
   context: {},

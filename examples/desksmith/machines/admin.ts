@@ -37,7 +37,9 @@ function sampleMetrics() {
 
 export default defineMachine({
   name: 'AdminMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The demo's admin page is open to every visitor.
+  access: () => true,
   // Delivered by the subscriptions below, never sent by a browser.
   events: events({
     SESSION_CART_CHANGED: serverOnly<{

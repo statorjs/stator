@@ -34,7 +34,7 @@ import { isPrunedDevPath } from './dev-watch.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
-import { appEventsReporter } from './event-schema-report.ts'
+import { openEventsReporter } from './event-schema-report.ts'
 import { buildHonoApp, contentTypeFor } from './http.ts'
 import { resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -438,11 +438,11 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const handle = (request: Request): Response | Promise<Response> =>
     serveDev(request) ?? app.fetch(request)
 
-  // App machine events with no `serverOnly` mark. Under `stator test` every
+  // Events a browser may send that a timer or a subscription also sends. Under `stator test` every
   // test file boots a dev app of its own, so the same list would print once
   // per file and bury the results: there it says nothing.
   const reportAppEvents =
-    process.env.NODE_ENV === 'test' ? () => {} : appEventsReporter((text) => console.warn(text))
+    process.env.NODE_ENV === 'test' ? () => {} : openEventsReporter((text) => console.warn(text))
 
   // Which machines' code hashes changed across a store rebuild — the sessions
   // of exactly those start fresh on their next request (hydration policy).

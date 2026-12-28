@@ -22,7 +22,8 @@ const trialMachine = (opts: { persist?: boolean } = {}) =>
   defineMachine({
     // Unique per test: the timer registry is process-wide.
     name: `LongTrialMachine${++n}`,
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     persist: opts.persist ?? false,
     events: events({ START: null, EXPIRE: null, CANCEL: null }),
     context: { expired: 0 },

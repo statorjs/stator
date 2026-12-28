@@ -16,7 +16,7 @@ pnpm dev
 
 **Syndication is just more targets.** Publishing queues a webmention to every URL the post links, plus every endpoint in `INDIE_BLOG_SYNDICATE` — point that at Bridgy publish endpoints and POSSE costs zero extra machinery.
 
-**Storage split, by doctrine.** The post archive is reference data → SQLite (`node:sqlite`, Node 24+). The conversation around posts is bounded reactive state → a persisted app machine, which is what makes a mention appear on the page live over SSE.
+**Storage split, by doctrine.** The post archive is reference data → SQLite (`node:sqlite`, Node 24+). The conversation around posts is bounded reactive state → a persisted shared machine, which is what makes a mention appear on the page live over SSE.
 
 ## Configuration
 

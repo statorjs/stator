@@ -13,7 +13,7 @@
  */
 export interface DispatchContext {
   /** Resolves a peer by name. A `SessionRuntime` is one. A delivery with no
-   *  session behind it resolves among app machines alone. */
+   *  session behind it resolves among shared machines alone. */
   runtime: { proxyFor(name: string): unknown }
   touched: Set<string>
 }

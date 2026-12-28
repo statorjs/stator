@@ -152,7 +152,7 @@ Tracked in the gap analysis, unscheduled: a Redis fan-out backplane (multi-repli
 **Committed with no non-breaking form.** Both are tried under the `next` tag before 4.0 is final.
 
 - **One `each`, with the `read:` shorthand.** The row of a live list held in a machine is an entry, and the older row is removed. `read:text={row.sku}` is a read of one source written as a directive. The form that kept the older row was designed and dropped, because it left a stale field writable for another major. Spec: [`one-each`](.chisel/specs/one-each-the-row-of-a-list-held-in-a-machine-is-an-entry.md).
-- **One kind of machine.** A machine has a key and an access rule, its events say who may send them, and a session machine is one use of it. The spec is a draft with names unsettled. Spec: [`generic-machines`](.chisel/specs/generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md).
+- **One kind of machine.** A machine has a key and an access rule, its events say who may send them, and a session machine is one use of it. Built in five steps, all in 4.0. The first is done on `next`: `lifecycle: 'shared'` with `access`, and a browser sends to a shared machine it may reach. Next is `Machine.at(key)`. Spec: [`generic-machines`](.chisel/specs/generic-machines-one-kind-of-machine-with-a-key-an-access-rule-and-events-that-say-who-may-send-them.md).
 
 **Candidates, decided on 2026-12-28.** Each was spiked against the framework's tests and every example before it was decided.
 

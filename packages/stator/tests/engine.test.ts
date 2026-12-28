@@ -249,7 +249,8 @@ describe('engine: defineMachine + createActor', () => {
 
     const Products = defineMachine({
       name: 'ProductsMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       context: { items: [{ id: 'p1', price: 12 }] as Product[] },
       initial: 'ready',
       states: { ready: {} },
@@ -304,7 +305,8 @@ describe('engine: defineMachine + createActor', () => {
   it('tags capabilities: reads-free is portable, reads make it server-pinned', () => {
     const Products = defineMachine({
       name: 'Products',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       context: { items: [] as string[] },
       initial: 'ready',
       states: { ready: {} },

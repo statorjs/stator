@@ -87,7 +87,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
         `stator: ${def.name}.send() was called outside a render. In a template it describes ` +
           'an event for the page to send, and it does nothing else. Server code sends through ' +
           'the dispatch path, which saves the result and tells the pages that show it: ' +
-          'dispatch() in a command route, dispatchToApp() for an app machine, and emit with ' +
+          'dispatch() in a command route, dispatchToApp() for a shared machine, and emit with ' +
           'subscribes between machines.',
       )
     },

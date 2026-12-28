@@ -38,7 +38,8 @@ const makeCounter = () =>
 const makeTally = () =>
   defineMachine({
     name: 'TallyMachine',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     persist: true,
     events: events({ INCREMENT: null, BUMP: payload<{ by: number }>() }),
     context: { count: 0 },
@@ -165,7 +166,7 @@ describe('session machines: hydrate only under the code that wrote the snapshot'
   })
 })
 
-describe('app machines (persist: true): same rule at boot', () => {
+describe('shared machines (persist: true): same rule at boot', () => {
   it('restores under the same hash, boots fresh when the code changed', async () => {
     const appStore = new InMemoryAppStore()
     const v1 = makeTally()

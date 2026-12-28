@@ -14,7 +14,8 @@ type Events =
 // that TICKs to `ticked`, unless PINned first (the cancel path).
 export default defineMachine({
   name: 'CacheMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ LOADED: payload<{ data: string }>(), WATCH: null, TICK: null, PIN: null }),
   context: { data: '', loads: 0 },
   initial: 'loading',

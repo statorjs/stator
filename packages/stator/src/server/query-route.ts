@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
+import { closedTo, isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
 import { isResponseLike } from './api-route.ts'
 import { hydrateForRead } from './hydrate-read.ts'
 import { scopedLogger } from './logger.ts'
@@ -99,11 +100,13 @@ export async function runQueryRoute(
     await hydrateForRead(runtime, store, route.machines)
 
     // Same shape as a page's render context: proxies keyed by machine name.
-    // Session machines come from the hydrated runtime, app machines resolve
+    // Session machines come from the hydrated runtime, shared machines resolve
     // through the long-lived app-instance fallback.
     const machines: RouteContext = {}
     for (const def of route.machines) {
-      const proxy = runtime.proxyFor(def.name)
+      // A data route reads a shared machine for the person asking, as a
+      // page does: one their session may not reach is handed over closed.
+      const proxy = mayReach(c, def) ? runtime.proxyFor(def.name) : closedTo(def)
       if (!proxy) {
         throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)
       }
@@ -121,6 +124,10 @@ export async function runQueryRoute(
     } catch (err) {
       // Not a failure: the dispatch tries the next route.
       if (isPass(err)) throw err
+      if (isNotReachable(err)) {
+        queryLog.warn({ path: c.req.path }, err.message)
+        return c.json({ error: NOT_REACHABLE }, 403)
+      }
       queryLog.error({ err: String(err), path: c.req.path }, 'data route handler threw')
       return c.text('Internal Server Error', 500)
     }

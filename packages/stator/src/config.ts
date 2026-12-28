@@ -46,7 +46,7 @@ export interface StatorConfig {
     /** Session-lifecycle machine state. Default: `InMemoryStore`. Pass a
      *  `RedisStore`/`CachedStore` for durability — the adapter seam. */
     session?: Store
-    /** App-lifecycle machine state for `persist: true` machines (no TTL, one
+    /** Shared-lifecycle machine state for `persist: true` machines (no TTL, one
      *  blob per machine). Advanced — most apps never set it. Default:
      *  in-memory (restart-wipe). Pass a `RedisAppStore` for durable app state. */
     app?: AppStore
@@ -119,7 +119,7 @@ export interface StatorConfig {
   cors?: { origins?: string[]; credentials?: boolean }
   /** Derived Cache-Control (the cacheable read path, layer 3): on GET
    *  responses the framework can PROVE anonymous-identical — every declared
-   *  read app-lifecycle, no session use or claims read while handling — it
+   *  read shared-lifecycle, no session use or claims read while handling — it
    *  emits `Cache-Control: public, s-maxage, stale-while-revalidate` so a
    *  CDN can absorb anonymous traffic. A `Cache-Control` set by middleware
    *  or the handler always wins; pages that read session machines,

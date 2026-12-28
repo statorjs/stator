@@ -17,7 +17,7 @@ pnpm dev
 - The machine's selectors shape what each page needs: the ballot reads `choices`, which has no counts, so other people's votes send a voting page nothing.
 - `tests/polls.test.ts` tests the one-vote rule on the machine alone; `tests/results.test.ts` drives the real app through the form and the JSON route.
 
-Everything is in memory by default. Copy `.env.example` to `.env.local` and set `REDIS_URL`, and both the polls (`persist: true` on the app machine) and each visitor's session survive a restart.
+Everything is in memory by default. Copy `.env.example` to `.env.local` and set `REDIS_URL`, and both the polls (`persist: true` on the shared machine) and each visitor's session survive a restart.
 
 ## Learn more
 

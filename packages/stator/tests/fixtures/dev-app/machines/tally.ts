@@ -3,7 +3,8 @@ import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'TallyMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ BUMP: payload<{ by?: number }>() }),
   context: { total: 0 },
   initial: 'ready',

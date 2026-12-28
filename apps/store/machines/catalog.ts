@@ -8,7 +8,9 @@ import { PRODUCTS } from '../lib/catalog-data.ts'
  */
 export default defineMachine({
   name: 'CatalogMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The catalog is the shop window: anyone may see it.
+  access: () => true,
   context: { products: PRODUCTS },
   initial: 'ready',
   states: { ready: {} },

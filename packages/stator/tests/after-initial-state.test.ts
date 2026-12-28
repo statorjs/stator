@@ -91,7 +91,7 @@ describe('an `after` timer on a fresh machine’s initial state', () => {
     assert.equal(statusOf(await (await get(app, '/both', cookie)).text()), 'elapsed')
   })
 
-  it('fires for an app machine at boot', async () => {
+  it('fires for a shared machine at boot', async () => {
     const app = await boot()
     await elapses(app, '/app')
   })

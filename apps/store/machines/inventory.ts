@@ -22,7 +22,9 @@ type InventoryEvent = typeof InventoryEvents
  */
 export default defineMachine({
   name: 'InventoryMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Stock is shown on every product page.
+  access: () => true,
   persist: true,
   events: InventoryEvents,
   context: { stock: seedStock(), pending: [] as string[] },

@@ -6,7 +6,7 @@ import type { MachineStore } from './machine-store.ts'
 
 const timerLog = scopedLogger('timers')
 
-/** Timer scope for app machines. They're process singletons (one instance per
+/** Timer scope for shared machines. They're process singletons (one instance per
  *  name), so they share one scope and the machine name disambiguates the key —
  *  unlike session machines, which scope by session id. */
 export const APP_SCOPE = '@app'
@@ -72,7 +72,7 @@ const key = (scope: string, machineName: string, stateKey: string): string =>
   `${scope} ${machineName} ${stateKey}`
 
 /** Cancel every `after` timer armed for a (scope, machine, state). `scope` is
- *  the session id for session machines, `APP_SCOPE` for app machines. */
+ *  the session id for session machines, `APP_SCOPE` for shared machines. */
 export function cancelAfterTimers(scope: string, machineName: string, stateKey: string): void {
   const k = key(scope, machineName, stateKey)
   const handles = timers.get(k)
@@ -129,7 +129,7 @@ export function armAfterTimers(
     return setLongTimeout(() => {
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
-        def.lifecycle === 'app'
+        def.lifecycle === 'shared'
           ? sendToApp(store, def, entry.send, { system: true }).then((result) => {
               if (result.refusal) {
                 logRefusal(timerLog, def.name, entry.send.type, result.refusal.code)

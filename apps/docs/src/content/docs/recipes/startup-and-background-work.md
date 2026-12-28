@@ -1,13 +1,13 @@
 ---
 title: Startup work & background sources
-description: "A boot.ts hook runs once when the server starts — the home for a long-lived source that polls or subscribes to an external system and feeds the app-machine graph."
+description: "A boot.ts hook runs once when the server starts — the home for a long-lived source that polls or subscribes to an external system and feeds the shared-machine graph."
 sidebar:
   order: 11
 ---
 
 Some state doesn't come from a request. A fleet's telemetry, an upstream price feed, a queue you drain — these are driven by the *server's* clock, not a user's click, and they should run whether or not anyone is looking. That's what `boot.ts` is for.
 
-A root-level `boot.ts` is auto-discovered (like `middleware.ts`) and runs **once when the server starts listening**. Its job is to install a long-lived *source* — a poll, a subscription — that dispatches events into the app-machine graph.
+A root-level `boot.ts` is auto-discovered (like `middleware.ts`) and runs **once when the server starts listening**. Its job is to install a long-lived *source* — a poll, a subscription — that dispatches events into the shared-machine graph.
 
 ## The pattern: source in, events out
 
@@ -31,7 +31,7 @@ export default defineBoot(async ({ dispatchToApp }) => {
 })
 ```
 
-A source whose data is records, not events for a machine to judge, writes a [keyed collection](/guides/collections/) instead: `robots.set(id, robot)` in the poll, with no machine in between. Pages read the records directly, and an app machine that needs to react [subscribes to the collection](/guides/collections/#reacting-subscribes).
+A source whose data is records, not events for a machine to judge, writes a [keyed collection](/guides/collections/) instead: `robots.set(id, robot)` in the poll, with no machine in between. Pages read the records directly, and a shared machine that needs to react [subscribes to the collection](/guides/collections/#reacting-subscribes).
 
 `boot.ts` runs once per process. A dev restart re-runs it; an in-process rebuild does not; tests that only call `app.fetch` never trigger it (it fires from `listen`). Return a teardown and the framework runs it on `SIGTERM`/`SIGINT`, before closing the server — so a subscription's `unsubscribe` or a timer's `clearInterval` isn't left racing the exit.
 

@@ -7,10 +7,11 @@ import { InMemoryStore } from '../src/server/store.ts'
 import { payload } from './helpers/payload.ts'
 
 describe('MachineStore + SessionRuntime', () => {
-  it('builds an app-lifecycle machine and exposes selectors via the proxy', async () => {
+  it('builds a shared-lifecycle machine and exposes selectors via the proxy', async () => {
     const ProductsMachine = defineMachine({
       name: 'ProductsMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       context: { products: [{ id: 'p1', name: 'Notebook', price: 12 }] },
       initial: 'ready',
       states: { ready: {} },

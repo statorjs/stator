@@ -1,15 +1,15 @@
 ---
 title: Receiving webhooks
-description: "A webhook is a signed, session-less, at-least-once POST. Verify it, dispatch it to an app machine, and let a guard make duplicate delivery a no-op."
+description: "A webhook is a signed, session-less, at-least-once POST. Verify it, dispatch it to a shared machine, and let a guard make duplicate delivery a no-op."
 sidebar:
   order: 7
 ---
 
 A webhook — Stripe telling you a payment cleared, GitHub telling you a branch pushed — is a server-to-server `POST`. It arrives with **no browser and no session cookie**, and providers deliver *at least once*, so the same event can land twice. Two jobs follow from that: prove the request is real, then process it exactly once.
 
-## Where a webhook lands: an app machine
+## Where a webhook lands: a shared machine
 
-[Session machines are addressed by the browser's cookie](/recipes/authentication/) — they *are* the sender's identity. A webhook has no session, so it has no session machine to route into. Its home is an **app-lifecycle machine**: shared across all sessions, long-lived, the place cross-cutting state (billing, inventory, audit) lives. `dispatchToApp` is that machine's entry point for exactly this — webhooks and cron.
+[Session machines are addressed by the browser's cookie](/recipes/authentication/) — they *are* the sender's identity. A webhook has no session, so it has no session machine to route into. Its home is a **shared-lifecycle machine**: shared across all sessions, long-lived, the place cross-cutting state (billing, inventory, audit) lives. `dispatchToApp` is that machine's entry point for exactly this — webhooks and cron.
 
 It isn't on the route helpers (those reach session machines only). You dispatch against the app instance you created:
 

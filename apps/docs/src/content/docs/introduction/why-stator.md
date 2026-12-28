@@ -55,7 +55,7 @@ Reach for something else if you need heavy **offline / local-first** behavior, a
 
 This is the full list of limits. Other pages give a short version and link here.
 
-- **Single replica.** SSE fan-out, app machines and keyed collections live in one process. Horizontal scaling over a Redis backplane is designed and not shipped.
+- **Single replica.** SSE fan-out, shared machines and keyed collections live in one process. Horizontal scaling over a Redis backplane is designed and not shipped.
 - **No offline or local-first mode.** Every change to server state needs the server. A dropped connection is handled (a failed POST retries under an idempotency key, and a live page resyncs when it reconnects), but the app does not work offline.
 - **Not for canvas-heavy client-state apps.** A design tool or a whiteboard keeps nearly all of its state in the browser. Client islands are for the parts of a page that belong there, not for a whole application.
 - **Not a static site generator.** Every page needs a running server. A server-rendered content site is a fit, and a site that must deploy as static files is not.
@@ -69,7 +69,7 @@ This is the full list of limits. Other pages give a short version and link here.
 
 Stator ships today:
 
-- The custom isomorphic engine (with [async effects](/guides/effects/)), typed machine-mediated dispatch, the `.stator` compiler, server rendering with slot patches, [live lists](/guides/keyed-lists/), client islands with a [production build](/guides/production/), [event payload schemas](/guides/dispatching-events/), [keyed collections](/guides/collections/), file-based routing, API routes, per-session persistence (in-memory or Redis), [opt-in app-machine persistence](/guides/app-machines/), server-originated dispatch for webhooks and cron, and **opt-in SSE with cross-session fan-out on a single replica**.
+- The custom isomorphic engine (with [async effects](/guides/effects/)), typed machine-mediated dispatch, the `.stator` compiler, server rendering with slot patches, [live lists](/guides/keyed-lists/), client islands with a [production build](/guides/production/), [event payload schemas](/guides/dispatching-events/), [keyed collections](/guides/collections/), file-based routing, API routes, per-session persistence (in-memory or Redis), [opt-in shared-machine persistence](/guides/shared-machines/), server-originated dispatch for webhooks and cron, and **opt-in SSE with cross-session fan-out on a single replica**.
 - Its own toolchain: the [`stator` CLI](/reference/cli/) with a first-class [`stator.config.ts`](/reference/config/), a [native dev server](/reference/dev-and-build/) that runs your app the way production does, and a dev inspector showing the wire and every machine's live state.
 - The security substrate: a [`middleware.ts` seam](/guides/middleware/) with framework defaults, session identity primitives (claims, rotation, [sealed cookies](/recipes/sealed-state/)), [`serverOnly` events](/recipes/server-only-events/), and a [`boot.ts` hook](/recipes/startup-and-background-work/) for long-lived server sources.
 

@@ -124,7 +124,7 @@ A machine an island only dispatches to collapses to an identity stub (`{ name }`
 - **Data GET routes** — `defineDataRoute` serves JSON/XML/ text computed from the machines a route reads: dispatch-free by construction, content type from the URL's extension (`rss.xml.ts` → `/rss.xml`, `[id].json.ts` → `/:id.json`), strong ETags with bodyless 304s for polling consumers.
 - **Images** — `images: { dir }` in `stator.config.ts` mounts an image endpoint over a directory: the URL's extension picks the delivery format, widths and crop aspect ratios come from allowlists, and variants cache on disk with content-hash ETags behind a swappable `ImageTransformer` (sharp by default). `<Image>`/`<Picture>`/`getImage()` on the `components` subpath render CLS-safe markup with `srcset` and art direction.
 - **Component libraries** — a published package can ship compiled `.stator` components with their own scoped CSS; a consuming app picks the styles up per route, only for the components it actually renders, in dev and in the production build alike.
-- **Persistence** — session machines through a `Store` adapter (`InMemoryStore` default, `RedisStore` + write-through `CachedStore` in-box); app machines opt in with `persist: true` through an `AppStore` (`RedisAppStore` in-box).
+- **Persistence** — session machines through a `Store` adapter (`InMemoryStore` default, `RedisStore` + write-through `CachedStore` in-box); shared machines opt in with `persist: true` through an `AppStore` (`RedisAppStore` in-box).
 - **Typed dispatch** — machines are addressed by imported def, events check against the machine's declared union, on both server and client.
 - **Editor tooling** — a Volar-based language server + VSCode extension (syntax highlighting, TS/CSS intelligence across regions) in [`editors/vscode`](./editors/vscode).
 
@@ -149,7 +149,7 @@ editors/vscode           # VSCode extension (grammar + LSP client)
 examples/minimal         # one machine, one page
 examples/todomvc         # server-owned todos
 examples/desksmith       # the tutorial's companion app (cart/checkout, all .stator)
-examples/live-poll       # shared app-machine state + cross-session SSE
+examples/live-poll       # shared shared-machine state + cross-session SSE
 examples/with-auth       # accounts, guarded login, roles, session rotation
 examples/weather         # live forecasts over SSE, a canvas island
 examples/registration    # the forms pattern
@@ -170,14 +170,14 @@ Where this is going — and why each item earned its place — lives in [ROADMAP
 
 The full list, with the reasoning, is in [Why Stator](./apps/docs/src/content/docs/introduction/why-stator.md#when-not-to-yet). In short:
 
-- **Single replica.** SSE fan-out, app machines and keyed collections are in-process. Horizontal scaling over a Redis backplane is designed and not shipped.
+- **Single replica.** SSE fan-out, shared machines and keyed collections are in-process. Horizontal scaling over a Redis backplane is designed and not shipped.
 - **Flat machines.** No nested, parallel or history states and no `invoke`.
 - **Effects are at-most-once.** A crash between commit and completion loses the effect and the machine stays in its pending state. Durable effects are deferred work.
 - **No optimistic updates.** A server-state event is a round trip. State that must be instant belongs in a client island.
 - **Frontmatter, guards and selectors are synchronous.** A page cannot `await` a query in frontmatter. Read through a synchronous storage API, `defer()` an async region, or load through a machine's entry effect.
 - **Templates must parse as TSX.** This is a permanent design constraint, and it is what keeps the compiler and language server small. There is no modifier syntax (`on:click.prevent`).
 - **Frontmatter is plain TypeScript, not TSX.** No JSX in the fence. Conditional markup lives in the template (`when()`/`match()`), and a not-found page cascades to `routes/404.stator`.
-- **A browser never sends an event to an app machine.** This is a rule, not a gap. Client events go to a session machine, which emits, and the app machine subscribes. Server code uses `dispatchToApp`.
+- **A shared machine is closed until it says who may reach it.** Its `access` rule decides which sessions read it and send to it, and with none no browser does. An event only server code should send is marked `serverOnly`.
 - **A machine-to-machine `subscribes:` entry maps one emitted event to one dispatched event.** It has no predicate or transform.
 - **Machine state is working state.** Sessions never outlive the code that made them: a change to a machine's code resets its sessions at the next hydration, in dev and prod alike. Durable facts belong in your own store, written by effects and reloaded on entry.
 

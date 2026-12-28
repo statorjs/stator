@@ -142,7 +142,7 @@ describe('SSE: /__sse endpoint validation', () => {
 })
 
 describe('SSE: cross-session fan-out', () => {
-  it('pushes patches to a live connection when another session touches the app machine', async () => {
+  it('pushes patches to a live connection when another session touches the shared machine', async () => {
     const app = await boot()
     const before = activeConnectionCount()
 
@@ -286,7 +286,8 @@ describe('SSE: fan-out unit behavior', () => {
     type Row = { id: string; label: string }
     const List = defineMachine({
       name: 'IssueList',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ SET: payload<{ rows: Row[] }>() }),
       context: { rows: [] as Row[] },
       initial: 'idle',
@@ -394,14 +395,15 @@ describe('SSE: fan-out unit behavior', () => {
     }
   })
 
-  /** An app-lifecycle machine, so one fan-out reaches every connection the
+  /** An shared-lifecycle machine, so one fan-out reaches every connection the
    *  test registers without the session rehydrate path. `bump` mutates the
    *  shared instance directly — not through dispatchToApp, whose own fan-out
    *  would get in the way of the one under test. */
   async function appFixture() {
     const Machine = defineMachine({
       name: 'QueueMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ INC: null }),
       context: { n: 0 },
       initial: 'idle',

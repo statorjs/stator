@@ -296,13 +296,10 @@ describe('/__events statuses with refusals', () => {
       { error: 'unknown machine "GhostMachine"' },
     ],
     [
-      'an app machine',
+      'a shared machine with no access rule',
       () => post({ machine: 'RosterMachine', event: { type: 'NOTE' } }),
       403,
-      {
-        error:
-          'app machine "RosterMachine" does not take events from the browser: send to a session machine and forward with an emit the app machine subscribes to',
-      },
+      { error: 'this session may not reach that machine' },
     ],
     [
       'a serverOnly event',

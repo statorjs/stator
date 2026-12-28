@@ -1,0 +1,214 @@
+---
+title: Shared machines
+description: "One instance for the whole app, and a rule for who may reach it: live dashboards, tallies, moderation queues and server-originated events."
+sidebar:
+  order: 13
+---
+
+A `lifecycle: 'session'` machine exists once per visitor. A `lifecycle: 'shared'` machine exists **once per server**, and holds state that more than one session can see. It powers cross-session views: an admin dashboard, a live poll tally, an inventory board.
+
+```ts
+export default defineMachine({
+  name: 'BoardMachine',
+  lifecycle: 'shared',
+  access: () => true,
+  persist: true,
+  events: events({ POST: v.object({ text: v.string() }), SWEEP: serverOnly() }),
+  // …
+})
+```
+
+## Who may reach it: `access`
+
+A session machine belongs to one visitor, so there is nothing to decide about who reaches it. A shared machine holds everyone's state, so it says who may reach it from a browser. `access` is given the claims of the session asking, or `undefined` for a visitor with none, and answers yes or no:
+
+```ts
+// anyone
+access: () => true,
+
+// signed-in members
+access: (claims: Member | undefined) => claims !== undefined,
+
+// staff
+access: (claims: Member | undefined) => claims?.role === 'staff',
+```
+
+**With no `access`, no browser reaches the machine.** It is the app's own: a cache, a rate limiter, a queue only server code touches. Opening a machine is something you write, and leaving the line out never exposes anything.
+
+The rule covers every way a browser reaches a machine, and gives one answer for all of them:
+
+| A browser | Without access |
+| --- | --- |
+| loads a page that reads the machine | `403` |
+| asks a [data route](/guides/routing/) that reads it | `403` |
+| sends it an event | `403`, and the machine does not see the event |
+| holds a live connection to a page that reads it | the page is told to load again |
+
+Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
+
+**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatchToApp` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
+
+### A page for more than one kind of visitor
+
+A page lists its machines once, for every visitor. `access` is asked when the page **reads** the machine, so a page for guests and members alike can name a members' machine and read it only in the part a member sees:
+
+```astro
+---
+const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
+---
+{when(read(auth, (a) => a.isAuthenticated), () => (
+  <footer>watching: {read(prefs, (p) => p.watchedBy(auth.userId).length)}</footer>
+))}
+```
+
+A guest's page never reads `PrefsMachine`, so it renders. A page that does read a machine its visitor may not reach is refused whole.
+
+### What the rule does not do
+
+`access` decides whether a session reaches the machine at all. It does not choose what that session sees of it, or which events it may send:
+
+- **What a visitor sees** is the page's choice. A selector takes what it needs to know about the viewer as an argument, as in `read(board, (b) => b.visibleTo(isMember))`.
+- **What a visitor may send** is each event's own matter, below.
+
+## What a browser may send
+
+A browser the rule lets in may send the machine any event that is not marked `serverOnly`. So an event only server code should send carries the mark, in the [`events()` map](/reference/machine/#declaring-events):
+
+```ts
+events: events({
+  POST: v.object({ text: v.string() }),      // a visitor's
+  SWEEP: serverOnly(),                        // a timer's
+  IMPORTED: serverOnly<{ rows: Row[] }>(),    // an effect's
+}),
+```
+
+`stator dev` lists, when it starts, each event a timer or a subscription sends that a browser could send too. An event that needs more than "may reach the machine" asks in its guard who sent it, with [`sender()`](/reference/machine/#reading-who-sent-the-event):
+
+```ts
+CLOSE: {
+  when: (_ctx, _ev, { sender, refuse }) => {
+    const who = sender<Member>()
+    return who.system || who.claims?.role === 'staff' || refuse('forbidden')
+  },
+  to: 'closed',
+},
+```
+
+`stator check` and the editor report a `machine.send(…)` or an island `dispatch(Machine, …)` aimed at a shared machine with no `access` as a type error at the call.
+
+## Events from the server
+
+**From other machines, through emits.** A machine `emit`s and the shared machine `subscribes`. When the source is a session machine the framework adds `sourceSessionId` to the event, so the shared machine knows which session it came from. This is the path for "every order updates the shared board".
+
+**From server code, through `dispatchToApp`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
+
+```ts
+import Board from './machines/board.ts'
+
+const app = await createApp({ /* … */ })
+
+// e.g. inside a webhook handler or a setInterval:
+await app.dispatchToApp(Board, { type: 'SWEEP' })
+```
+
+`dispatchToApp` sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
+
+## When the authority lives in a session machine
+
+`access` and `sender()` read the session's claims. Sometimes what decides is state a session machine holds, such as a step a visitor has reached in a flow. Then the session machine is the gate: the page sends to it, its guard decides, and the shared machine subscribes to what it emits.
+
+```ts title="machines/checkout.ts"
+export default defineMachine({
+  name: 'CheckoutMachine',
+  lifecycle: 'session',
+  events: events({ PLACE: null }),
+  emits: { orderPlaced: { payload: (ctx) => ({ items: ctx.items }) } },
+  context: { items: [] as Item[], paid: false },
+  initial: 'ready',
+  states: {
+    ready: {
+      on: {
+        PLACE: { when: (ctx) => ctx.paid, emit: 'orderPlaced' },
+      },
+    },
+  },
+})
+```
+
+```ts title="machines/inventory.ts"
+// lifecycle: 'shared', with no access: only the subscription changes it
+events: events({ ORDER_PLACED: serverOnly<{ items: Item[] }>() }),
+subscribes: [{ from: Checkout, event: 'orderPlaced', dispatch: 'ORDER_PLACED' }],
+```
+
+:::caution[The payload comes from context]
+The session machine's events are ordinary browser events, and anyone can send them from devtools. What the emit carries must come from the session's **context**, put there by a guard or a verified handler, and never from fields on the incoming event.
+:::
+
+## Effects and timers on shared machines
+
+[Entry effects and `after` timers](/guides/effects/) work on shared machines exactly as on session machines, with one difference in *when*: they fire on wall clock, with no session attached — a shared machine's clock is process housekeeping, not work done on behalf of a viewer. That makes shared machines the right home for a self-revalidating cache or a circuit breaker:
+
+```ts
+states: {
+  fresh: {
+    after: [{ delay: CACHE_TTL_MS, send: { type: 'EXPIRE' } }],
+    on: { EXPIRE: { to: 'stale' } },
+  },
+  stale: {
+    entry: async (): Promise<Events> => ({ type: 'REFRESHED', data: await fetchUpstream() }),
+    on: { REFRESHED: { to: 'fresh', do: (ctx, ev) => { ctx.data = ev.data } } },
+  },
+},
+```
+
+Completions dispatch back into the machine and fan out to live routes like any other change to a shared machine. The dev server's poll-loop lint skips shared machines: a server clock that need not survive a restart belongs here, not on a session machine.
+
+## Surviving restarts: `persist: true`
+
+Shared machines live in process memory and reset on deploy, which is often correct (a cache should reset). When state must survive, opt in:
+
+```ts
+lifecycle: 'shared',
+persist: true,
+```
+
+Persisted shared machines snapshot through an **AppStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemoryAppStore` is the default. Pass `RedisAppStore` for real durability:
+
+```ts
+import { RedisAppStore } from '@statorjs/stator/server'
+
+const app = await createApp({
+  // …
+  persistence: { app: new RedisAppStore(process.env.REDIS_URL!) },
+})
+```
+
+On boot, a persisted snapshot restores the actor before it starts. An unusable snapshot logs loudly and boots fresh, which is the safe default. Writes are event-driven: whenever a transition touches the machine, the new snapshot is saved.
+
+Setting `persist: true` on a *session* machine is a define-time error: session machines always persist through the session store.
+
+## The single-replica caveat
+
+Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the AppStore assumes a single writer. Run one replica of an app with persisted shared machines.
+
+## Mutual machine relationships
+
+Sometimes two machines relate in both directions: a session cart names the shared inventory in `peers:` (stock-ceiling guards) while inventory `subscribes:` to the cart's `orderPlaced`. Declaring each half in its own module would make the two files import each other, a cycle the module loader resolves by handing one side `undefined`. Stator reports it at boot with a named error.
+
+The pattern: **the importing end owns both halves.** The machine that already imports the other attaches the reverse subscription after definition:
+
+```ts title="machines/cart.ts"
+// already imports inventory for peers:
+const CartMachine = defineMachine({ peers: [InventoryMachine], /* … */ })
+
+InventoryMachine.subscribes.push({
+  from: CartMachine,
+  event: 'orderPlaced',
+  dispatch: 'ORDER_PLACED',
+})
+
+export default CartMachine
+```
+
+The store still validates the emit name at construction, so the wiring stays checked.

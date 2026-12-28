@@ -44,7 +44,7 @@ export interface DevAppConfig {
   persistence?: {
     /** Session-lifecycle machine state. Defaults to InMemoryStore. */
     session?: Store
-    /** App-lifecycle machine state for `persist: true` machines. Defaults to
+    /** Shared-lifecycle machine state for `persist: true` machines. Defaults to
      *  in-memory. */
     app?: AppStore
   }

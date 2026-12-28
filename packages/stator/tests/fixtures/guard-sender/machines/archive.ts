@@ -6,11 +6,12 @@ import Hall from './hall.ts'
 type Staff = { role: 'admin' | 'viewer' }
 type Ctx = { by: string }
 
-// A second app machine, one subscription further from whoever sent the first
+// A second shared machine, one subscription further from whoever sent the first
 // event. It records who it is told sent the hall's news.
 export default defineMachine({
   name: 'ArchiveMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ NOTE: payload<{ name: string }>() }),
   subscribes: [{ from: Hall, event: 'renamed', dispatch: 'NOTE' }],
   context: { by: '' } as Ctx,

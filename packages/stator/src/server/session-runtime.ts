@@ -197,7 +197,7 @@ export class SessionRuntime {
   }
 
   /** Lifecycle of a machine by name, for fan-out applicability decisions. */
-  lifecycleOf(name: string): 'session' | 'app' | undefined {
+  lifecycleOf(name: string): 'session' | 'shared' | undefined {
     return this.store.getDef(name)?.lifecycle
   }
 
@@ -222,7 +222,7 @@ export class SessionRuntime {
    * Install actor.on listeners for every subscription whose source is a
    * session-machine loaded in this runtime. The target may be:
    *   - another session-machine in this runtime (session→session)
-   *   - an app-machine in the long-lived appInstances (session→app)
+   *   - a shared-machine in the long-lived appInstances (session→app)
    * App→session is blocked at validation; app→app is wired at app boot.
    *
    * Cross-lifecycle (session→app) subscriptions inject `sourceSessionId`
@@ -240,7 +240,7 @@ export class SessionRuntime {
         const targetDef = this.store.getDef(sub.targetName)
         if (!targetDef) continue
         const targetHandle =
-          targetDef.lifecycle === 'app'
+          targetDef.lifecycle === 'shared'
             ? this.store.appInstance(sub.targetName)
             : this.actors.get(sub.targetName)
         if (!targetHandle) continue
@@ -322,7 +322,9 @@ export class SessionRuntime {
     event: { type: string; [k: string]: unknown },
     sender: Sender,
   ): { touched: Set<string>; refusal?: Refusal } {
-    const handle = this.actors.get(machineName)
+    // A session machine is this runtime's own. A shared machine is the
+    // store's one instance, and what it emits is wired there.
+    const handle = this.actors.get(machineName) ?? this.store.appInstance(machineName)
     if (!handle) {
       throw new Error(
         `stator: machine "${machineName}" is not loaded into this runtime — ` +
@@ -349,7 +351,7 @@ export class SessionRuntime {
   }
 
   /** Write the current persisted snapshot for each touched machine back to
-   *  its store: session machines to the session Store, app machines (touched
+   *  its store: session machines to the session Store, shared machines (touched
    *  via session→app subscriptions) to the AppStore when they opted in.
    *  `refreshTtl: false` (machine-driven re-entries: timers, effect
    *  completions) persists without extending the session's expiry — only real
@@ -363,7 +365,7 @@ export class SessionRuntime {
     for (const name of touched) {
       const handle = this.actors.get(name)
       if (!handle) {
-        // Not a session machine in this runtime — an app machine reached via
+        // Not a session machine in this runtime — a shared machine reached via
         // subscription. Safe no-op unless it opted into persistence.
         await this.store.persistAppMachine(name)
         continue

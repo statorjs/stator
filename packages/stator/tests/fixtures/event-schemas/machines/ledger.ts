@@ -19,7 +19,8 @@ type LedgerEvent = typeof LedgerEvents
 
 export default defineMachine({
   name: 'SchemaLedger',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: LedgerEvents,
   context: { log: [] as string[] },
   initial: 'ready',

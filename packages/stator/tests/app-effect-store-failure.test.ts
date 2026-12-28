@@ -64,7 +64,8 @@ describe('app entry effect: a failed settle write', () => {
     let pinged = 0
     const Loader = defineMachine({
       name: 'FlakyLoaderMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       events: events({ START: null, LOADED: null, PING: null }),
       context: {},

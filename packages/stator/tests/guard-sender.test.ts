@@ -197,7 +197,7 @@ describe('the sender in a guard: a session machine', () => {
   })
 })
 
-describe('the sender in a guard: an app machine behind a subscription', () => {
+describe('the sender in a guard: a shared machine behind a subscription', () => {
   it('is sent what a session machine passes on as whoever sent the first event', async () => {
     await start()
     const viewer = await signIn('viewer')
@@ -228,7 +228,7 @@ describe('the sender in a guard: an app machine behind a subscription', () => {
     assert.equal(await shown(viewer, 'name'), 'webhook')
   })
 
-  it('keeps the sender across a second subscription, between two app machines', async () => {
+  it('keeps the sender across a second subscription, between two shared machines', async () => {
     await start()
     const admin = await signIn('admin')
     await browser(admin, { type: 'ASK', name: 'first' })
@@ -238,7 +238,7 @@ describe('the sender in a guard: an app machine behind a subscription', () => {
   })
 })
 
-describe('the sender in a guard: an app machine sent to by the system', () => {
+describe('the sender in a guard: a shared machine sent to by the system', () => {
   it('reads the system for dispatchToApp, and a person when one is named', async () => {
     await start()
     const rename = (name: string, opts?: { as?: unknown }) =>

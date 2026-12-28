@@ -118,7 +118,9 @@ const SEED_PRODUCTS: Product[] = [
 
 export default defineMachine({
   name: 'ProductsMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The catalog is the shop window: anyone may see it.
+  access: () => true,
 
   context: { products: SEED_PRODUCTS },
   initial: 'ready',

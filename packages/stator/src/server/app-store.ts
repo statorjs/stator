@@ -1,6 +1,6 @@
 /**
  * Persistence boundary for APP-lifecycle machine state — a sibling of the
- * session `Store`, deliberately not a merger (see the app-machine-state-
+ * session `Store`, deliberately not a merger (see the shared-machine-state-
  * persistence spec): app state is one blob per machine name, has NO TTL
  * (process-equivalent persistence, not user-session storage), and no
  * per-session sharding key.
