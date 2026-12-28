@@ -11,7 +11,7 @@ Routes are files under `routes/`. A `.stator` file is a page; a `.ts` file is an
 
 `routes/index.stator` → `/`, `routes/cart.stator` → `/cart`. Discovery is automatic.
 
-A file under `routes/` that exports no route, such as a helper or a component (a client component included) kept next to the page that imports it, gets no URL and works as an ordinary import, in dev and in a build.
+Every file under `routes/` is a route. One that exports none stops the app when it starts and names the file, since the usual cause is a forgotten or misspelled export, which would otherwise be a 404 with nothing to explain it. Keep components, islands and helpers out of `routes/`, in `templates/` and `lib/`. For the rare file that has to sit beside the routes it serves, start its name with an underscore: a file or directory named `_…` under `routes/` is never loaded and never a route.
 
 ## Path params
 
@@ -110,18 +110,107 @@ const found = catalog.bySlug(String(params.slug))
 
 Set a real status code where it matters (crawlers): `Stator.response.status = 404` in the frontmatter's not-found path. When the lookup is async and lives in a `defer`, the function it calls can set the status instead. See [A missing row is a 404](/recipes/defer-vs-machine/#a-missing-row-is-a-404).
 
-## Not found: the cascade and `routes/404.stator`
+## Not found, and `routes/404.stator`
 
-A route's own 404 doesn't end the request. When a GET route answers 404 — `Stator.response.status = 404` on a page, a raw `Response` with status 404 from a data route — the request cascades to the next-most-specific route that also matches, in the same priority order discovery already sorts by. Only when every matching candidate has 404'd does the response go out, using the last candidate's own body and headers. A stale `[slug]` can therefore fall through to a `[...rest]` that serves the path. A page reached this way keeps its events and live updates on the route that rendered it.
+A GET is answered by the first route that matches its path. When that route answers 404, the request is over: nothing else is tried.
 
-`routes/404.stator` (or `routes/404.ts`) is the last resort: sugar for a `[...name]` catch-all at that position, forced below even a real catch-all you write yourself at the same depth. It renders once nothing else could serve the request, so a not-found page needs no bracket-rest trick and no branching inside the route that missed. Its response starts at status 404, so the page needs no status line of its own; set `Stator.response.status` only to answer with something else, such as 410:
+A page says so with `Stator.response.notFound()`, which sets the status and stops the route:
+
+```astro title="routes/posts/[slug].stator"
+---
+const [posts] = Stator.machines([PostsMachine])
+const slug = String(Stator.request.params.slug)
+if (!posts.has(slug)) return Stator.response.notFound()
+---
+<h1 read:text={posts.bySlug(slug)!.title}></h1>
+```
+
+Nothing after the call runs, so the markup below it needs no guard for a missing post. The `return` is not required, since `notFound()` stops the route by itself, and it is worth writing: it says at a glance that the route ends there.
+
+What the visitor sees depends on whether the app has a not-found page. `routes/404.stator` is that page, written once for the whole app. With one, every page 404 is answered by it. With none, the response is a bare 404. A path that no route matches gets the same answer.
+
+`notFound()` is a shorthand. Setting the status yourself works as it always has, and a frontmatter can `return` at any point to end the route with no markup of its own:
+
+```astro
+---
+if (!posts.has(slug)) {
+  Stator.response.status = 404
+  return
+}
+---
+```
+
+That is the same answer as `notFound()`. A page that sets `status = 404` and does not return goes on to render, which is how a route draws its own not-found markup in its own layout: with no `404.stator`, that markup is what goes out. A `return` with no value ends a page under any status.
+
+### Redirecting
+
+`Stator.response.redirect(to, status)` sends the visitor somewhere else and stops the route. You say which redirect it is each time: 302 for a move that may change, 301 for one that will not.
+
+```astro
+---
+if (!claims) return Stator.response.redirect('/login', 302)
+if (slug === 'old-name') return Stator.response.redirect('/posts/new-name', 301)
+---
+```
+
+The target is a path on this site, and the type checks it. A string you write in place is one when it starts with `/`, a template such as `` `/posts/${slug}` `` included. A value that came from the request, such as `?next=`, is the visitor's to choose, so it is not accepted until `safeLocalPath` has looked at it, which gives back the path when it stays on this site and a fallback when it does not:
+
+```astro
+---
+import { safeLocalPath } from '@statorjs/stator/server'
+
+const next = Stator.request.query.get('next')
+if (claims) return Stator.response.redirect(safeLocalPath(next, '/'), 302)
+---
+```
+
+For another origin the app chose itself, such as a sign-in provider, pass `{ external: true }` after the status:
+
+```astro
+---
+return Stator.response.redirect(authorizeUrl, 302, { external: true })
+---
+```
+
+An external URL without it is a type error where it is written, in the editor and in `stator check`. A target that would leave the site and got past the types anyway, through a cast or from plain JavaScript, throws.
+
+A browser caches a 301, so use it only for a move that will not be undone. 303, 307 and 308 are taken as well. A page is asked for with GET, where they behave as 302 and 301 do, so they are for a route that knows it needs one.
 
 ```astro title="routes/404.stator"
 ---
-// routes/404.stator — reached only after every matching route returned 404
+// Shown for every page 404, and for every path nothing matches.
 ---
 <h1>Never stocked that.</h1>
 <p><a href="/">Back to the shop.</a></p>
 ```
+
+Its response starts at status 404, so the page needs no status line of its own. Set `Stator.response.status` only to answer with something else, such as 410.
+
+A data route's 404 is its own response, with or without a not-found page: a request for JSON is not answered with a page.
+
+### Handing a request to the next route
+
+Two routes can match one path, a `[slug]` and a `[...rest]` for one. A route that finds the request is not its own to answer says so with `pass()`, and the next route that matches is tried:
+
+```astro title="routes/docs/[slug].stator"
+---
+const [docs] = Stator.machines([DocsMachine])
+const slug = String(Stator.request.params.slug)
+// Not one of the guides this route serves: the catch-all may have it.
+if (!docs.has(slug)) return Stator.response.pass()
+---
+```
+
+```ts title="routes/media/[name].ts"
+export const GET = defineDataRoute({
+  handler: (request, { pass }) => {
+    // Only thumbnails are this route's. The catch-all serves the rest.
+    if (!isThumbnail(request.params.name)) return pass()
+    return thumbnail(request.params.name)
+  },
+})
+```
+
+`pass()` stops the route where it is called, so nothing after it runs, with or without the `return` in front of it. It is not a 404. A 404 says the thing does not exist. `pass()` says only that this route is not the one to ask, and when every route that matches passes, the request is not found. A page a later route rendered keeps its events and live updates on that route.
 
 The `when()` idiom above still has its place when a page wants to render its own not-found state in its own layout.

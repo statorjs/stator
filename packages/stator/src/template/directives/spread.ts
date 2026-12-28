@@ -21,6 +21,8 @@ import { type DirectiveInvocation, defineDirective, invoke, isDirectiveInvocatio
 export type SpreadAttrs = Record<string, unknown>
 
 const ATTRIBUTE_NAME = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/
+/** Names a spread refuses: `srcdoc`, and the attributes the runtime reads. */
+const REFUSED = /^(?:srcdoc|data-slot|data-ref|data-stator-.*|data-event-.*)$/i
 
 const spreadDirective = defineDirective<SpreadAttrs>({
   name: 'spread',
@@ -31,6 +33,16 @@ const spreadDirective = defineDirective<SpreadAttrs>({
       // A spread bag can be data (a query string, stored JSON), so its keys
       // are checked: only valid attribute names, and never an event handler.
       if (!ATTRIBUTE_NAME.test(name) || /^on/i.test(name)) continue
+      if (REFUSED.test(name)) {
+        throw new Error(
+          `stator: {...spread} was given "${name}", which a spread does not carry. ` +
+            (name.toLowerCase() === 'srcdoc'
+              ? 'srcdoc is a whole document as markup, which escaping an attribute does not ' +
+                'make safe. Set it on the element itself, from a value the app trusts.'
+              : 'It is one of the attributes the page runtime reads, so a caller could ' +
+                'address or send for an element that is not its own. Stator sets it.'),
+        )
+      }
       if (isDirectiveInvocation(value)) {
         throw new Error(
           `stator: a directive (class:list / style:list / on:) can't be a {...spread} value ` +

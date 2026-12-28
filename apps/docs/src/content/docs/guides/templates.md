@@ -184,7 +184,7 @@ const { label, ...rest } = Stator.props<{ label: string } & HTMLAttributes<'butt
 <button {...rest}>{label}</button>
 ```
 
-Machine reads inside the bag become live attribute bindings. Directives can't ride a spread — `on:`/`ref:` stay explicit attributes.
+Machine reads inside the bag become live attribute bindings. Directives can't ride a spread — `on:`/`ref:` stay explicit attributes. `style` and `class` spread like any other attribute. Two kinds of name are refused, with an error: `srcdoc`, which is a whole document as markup, and the attributes the page runtime reads (`data-stator-*`, `data-event-*`, `data-slot`, `data-ref`), which Stator sets itself.
 
 ### Typed native attributes
 

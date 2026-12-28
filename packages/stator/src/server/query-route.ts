@@ -4,6 +4,7 @@ import { isResponseLike } from './api-route.ts'
 import { hydrateForRead } from './hydrate-read.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
+import { isPass, pass } from './pass.ts'
 import {
   type DerivedCachingConfig,
   deriveCacheControl,
@@ -115,8 +116,11 @@ export async function runQueryRoute(
       // guarantee is for the user's handler, recovered at their call site.
       result = await route.handler(request, {
         machines: machines as QueryRouteHelpers['machines'],
+        pass,
       })
     } catch (err) {
+      // Not a failure: the dispatch tries the next route.
+      if (isPass(err)) throw err
       queryLog.error({ err: String(err), path: c.req.path }, 'data route handler threw')
       return c.text('Internal Server Error', 500)
     }

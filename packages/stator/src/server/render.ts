@@ -1,5 +1,7 @@
 import { deferSentinel } from '../template/defer.ts'
 import { isHtmlFragment } from '../template/types.ts'
+import { isLocalPath, isSafeNavigationUrl } from '../wire/safe-url.ts'
+import { isStop, pass, StopSignal } from './pass.ts'
 import {
   createRenderState,
   type DeferRecord,
@@ -36,6 +38,8 @@ export interface RenderedResponseEffects {
   }>
 }
 
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
+
 /**
  * Build a fresh RouteResponseContext for a render. The render function
  * mutates this; the HTTP layer reads back the effects and applies them
@@ -70,6 +74,34 @@ function createResponseContext(status = 200): {
           deleted: true,
         })
       },
+    },
+    pass,
+    notFound() {
+      effects.status = 404
+      throw new StopSignal()
+    },
+    redirect(to: string, status: number, options?: { external?: boolean }) {
+      const external = options?.external === true
+      if (!REDIRECTS.has(status)) {
+        throw new Error(
+          `stator: redirect() was given status ${String(status)}. Say which redirect it is: ` +
+            '302 for a move that may change, 301 for one that will not (303, 307 and 308 are ' +
+            'taken too): redirect(to, 302).',
+        )
+      }
+      if (external ? !isSafeNavigationUrl(to) : !isLocalPath(to)) {
+        throw new Error(
+          external
+            ? 'stator: redirect() was given a target that is not a URL a browser should follow.'
+            : 'stator: redirect() was given a target that is not a path on this site. A value ' +
+                'from the request goes through safeLocalPath() first, which gives a path or a ' +
+                'fallback. A URL the app chose itself, on another origin, takes ' +
+                '{ external: true } as a third argument.',
+        )
+      }
+      effects.status = status
+      effects.headers.set('Location', to)
+      throw new StopSignal()
     },
   }
   return { ctx, effects }
@@ -129,8 +161,14 @@ export async function renderRoute(
     }
     ;(renderCtx as Record<string, unknown>)[def.name] = proxy
   }
-  const fragment = runInRender(state, () => route.render(renderCtx, request))
-  let html = fragment.html
+  // A page that stops, with `notFound()` or a `return` of nothing, has no
+  // markup: the response is its status and headers alone.
+  let html = ''
+  try {
+    html = runInRender(state, () => route.render(renderCtx, request))?.html ?? ''
+  } catch (err) {
+    if (!isStop(err)) throw err
+  }
   if (state.resolveDeferred && state.deferred.length > 0) {
     html = await resolveDeferred(state, html)
   }

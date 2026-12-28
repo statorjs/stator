@@ -1,6 +1,7 @@
 import type { Refusal, RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
+import type { LocalPath } from '../wire/safe-url.ts'
 import type { SendAs } from './app-dispatch.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
@@ -79,7 +80,36 @@ export interface RouteResponseContext {
     set(name: string, value: string, options?: RouteCookieOptions): void
     delete(name: string, options?: Pick<RouteCookieOptions, 'path' | 'domain'>): void
   }
+  /** Say this request is not this route's to answer, and stop: the next
+   *  route that matches the path is tried, a catch-all for one. Nothing after
+   *  the call runs. It is not a 404: a route that knows the thing does not
+   *  exist sets `status = 404`, which is answered by `404.stator` when the app
+   *  has one and by this route's own markup when it has none. */
+  pass(): never
+  /** Answer 404 and stop: `status = 404`, with nothing after the call run.
+   *  The visitor is shown `404.stator` when the app has one, and a bare 404
+   *  when it has none. A route that draws its own not-found markup sets
+   *  `status = 404` and goes on to render it. */
+  notFound(): never
+  /** Send the visitor somewhere else and stop: the status and the `Location`
+   *  header, with nothing after the call run. The status is said each time:
+   *  302 for a move that may change, 301 for one that will not.
+   *
+   *  The target is a path on this site, and the type says so: a string
+   *  written in place that starts with `/`, or what `safeLocalPath` returns.
+   *  A value from the request (`?next=`) is the visitor's to choose, so it
+   *  is not a path until `safeLocalPath` has looked at it. `{ external: true }`
+   *  takes any URL, for a target the app chose itself, such as a sign-in
+   *  provider. A target that would leave the site without it throws. */
+  redirect(to: LocalPath, status: RedirectStatus): never
+  redirect(to: string, status: RedirectStatus, options: { external: true }): never
 }
+
+/** The statuses a redirect can have. A page is asked for with GET, so for a
+ *  page the choice is between temporary (302) and permanent (301, which
+ *  browsers cache). 303, 307 and 308 differ from those only in what happens
+ *  to another method, and are there for a route that knows it needs one. */
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308
 
 /** Machine context for `defineRoute` includes the response side-effect
  *  surface alongside the machine proxies. */
@@ -89,11 +119,18 @@ export type RouteRenderContext = RouteContext & {
   response: RouteResponseContext
 }
 
+/** What a page's render returns: its markup, or nothing. A page that returns
+ *  nothing (a `return` with no value in its frontmatter) answers with an empty
+ *  body under whatever status it set, which is how one answers a 404 or a
+ *  redirect without drawing a page. */
+// biome-ignore lint/suspicious/noConfusingVoidType: a frontmatter's bare `return` is void
+export type PageResult = HtmlFragment | undefined | void
+
 export interface RouteDefinition {
   readonly __isStatorRoute: true
   /** The machines the page loads (`machines:`). Normalized to `[]`. */
   machines: AnyMachineDef[]
-  render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
+  render: (ctx: RouteRenderContext, request: RouteRequest) => PageResult
   /** When true, the rendered page opens an SSE channel that receives
    *  patches when any of the route's `machines:` change state — from
    *  any session, not just the viewer's own POSTs. Opt-in: routes without
@@ -105,7 +142,7 @@ export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> 
   /** The machines the page loads for a request, one render-context entry
    *  each. */
   machines?: TReads
-  render: (ctx: RouteRenderContext, request: RouteRequest) => HtmlFragment
+  render: (ctx: RouteRenderContext, request: RouteRequest) => PageResult
   live?: boolean
 }
 
@@ -341,6 +378,10 @@ export interface QueryRouteHelpers<
    *  and a mistyped name is a compile error rather than `unknown`. The default
    *  keeps the erased runtime definition loose. */
   machines: PeersMap<TReads>
+  /** Say this request is not this route's to answer, and stop: the next
+   *  route that matches the path is tried. Nothing after the call runs. A
+   *  route that knows the thing does not exist returns a 404 of its own. */
+  pass(): never
 }
 
 /** What a data GET handler may return: a raw `Response` (passed through

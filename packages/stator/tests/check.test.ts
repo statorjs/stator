@@ -207,6 +207,39 @@ describe('stator check: the compiler runs over every .stator file', () => {
     assert.ok(out.includes('^'))
   })
 
+  it('a page that returns early from its frontmatter passes, and a wrong helper name does not', async () => {
+    const page = (stop: string) =>
+      `---\nconst id = String(Stator.request.params.id)\nif (id === 'a') return Stator.response.pass()\n` +
+      `if (id === 'b') ${stop}\nif (id === 'c') {\n  Stator.response.status = 410\n  return\n}\n---\n<p>{id}</p>\n`
+    // The frontmatter is typechecked through the generated check files.
+    const typed = JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        lib: ['ES2022', 'DOM'],
+        skipLibCheck: true,
+        allowImportingTsExtensions: true,
+        rootDirs: ['.', '.stator/types', '.stator/check'],
+        jsx: 'preserve',
+      },
+      include: ['**/*.ts', '**/*.stator', '.stator/check/**/*.tsx'],
+    })
+    await scaffold(page('return Stator.response.notFound()'))
+    await writeFile(join(root, 'tsconfig.json'), typed)
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
+
+    await scaffold(page('return Stator.response.notfound()'))
+    await writeFile(join(root, 'tsconfig.json'), typed)
+    const stderr = mock.method(process.stderr, 'write', () => true)
+    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    const out = stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
+    assert.match(out, /routes\/index\.stator.*notfound/s)
+  })
+
   it('a sound app passes', async () => {
     await scaffold(`---\nconst title = 'hi'\n---\n<p>{title}</p>\n`)
     mock.method(process.stdout, 'write', () => true)

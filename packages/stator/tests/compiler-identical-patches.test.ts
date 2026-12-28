@@ -98,8 +98,8 @@ describe('compiler: identical patches vs hand-written template', () => {
     // Two independent runtimes/render states so bindings don't collide.
     const a = await cartProxy()
     const b = await cartProxy()
-    a.cart.send?.({ type: 'ADD', id: 'p1' }) // proxy.send during non-render = actor send
-    b.cart.send?.({ type: 'ADD', id: 'p1' })
+    a.runtime.processEvent('CartMachine', { type: 'ADD', id: 'p1' })
+    b.runtime.processEvent('CartMachine', { type: 'ADD', id: 'p1' })
 
     const stateA = createRenderState('s1', 'GET /')
     const stateB = createRenderState('s1', 'GET /')

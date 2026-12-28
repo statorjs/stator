@@ -98,4 +98,17 @@ describe('element spread ({...} → spreadAttrs)', () => {
       /a directive .* can't be a/,
     )
   })
+
+  it('refuses srcdoc and the attributes the page runtime reads, and carries style', () => {
+    const spread = (attrs: Record<string, unknown>) =>
+      runInRender(
+        createRenderState('spread-refused', 'GET /x'),
+        () => html`<div ${spreadAttrs(attrs)}>x</div>`,
+      ).html
+    assert.throws(() => spread({ srcdoc: '<p>hi</p>' }), /was given "srcdoc".*whole document/s)
+    for (const name of ['data-stator-id', 'data-event-click', 'data-slot', 'data-ref']) {
+      assert.throws(() => spread({ [name]: 'x' }), /the attributes the page runtime reads/, name)
+    }
+    assert.match(spread({ style: 'color: red', 'data-kind': 'note' }), /style="color: red"/)
+  })
 })
