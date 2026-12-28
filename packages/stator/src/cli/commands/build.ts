@@ -8,9 +8,7 @@ import { checkStack } from './check.ts'
  *  server file fails the build instead of shipping silently. */
 export async function run(ctx: CliContext): Promise<void> {
   const config = await loadConfig(ctx.root)
-  await checkStack(ctx.root, {
-    ...(config.events?.schemas ? { eventSchemas: config.events.schemas } : {}),
-  })
+  await checkStack(ctx.root)
   const result = await buildApp({
     root: ctx.root,
     outDir: resolve(ctx.root, 'dist'),

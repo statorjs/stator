@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { createDevApp } from '../src/server/dev.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { layoutFingerprint } from '../src/server/layout-fingerprint.ts'
@@ -634,7 +634,7 @@ describe('cascading routes', () => {
   const Counter = defineMachine({
     name: 'CounterMachine',
     lifecycle: 'session',
-    events: {} as { type: 'BUMP' },
+    events: events({ BUMP: null }),
     context: { a: 1, b: 2 },
     initial: 'ready',
     states: {
@@ -832,11 +832,10 @@ describe('cascading routes', () => {
 })
 
 describe('layoutFingerprint', () => {
-  type Events = { type: 'OPEN' } | { type: 'ADD' }
   const Cart = defineMachine({
     name: 'CartMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ OPEN: null, ADD: null }),
     context: { open: false, items: [] as { id: string }[] },
     initial: 'idle',
     states: {

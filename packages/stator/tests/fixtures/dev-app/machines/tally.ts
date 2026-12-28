@@ -1,13 +1,10 @@
-import { defineMachine } from '@statorjs/stator/machine'
-
-/** dispatchToApp fixture: an app-lifecycle tally the test bumps through
- *  `devApp.dispatchToApp` — the live /tally route must receive the fan-out. */
-type Events = { type: 'BUMP'; by?: number }
+import { defineMachine, events } from '@statorjs/stator/machine'
+import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'TallyMachine',
   lifecycle: 'app',
-  events: {} as Events,
+  events: events({ BUMP: payload<{ by?: number }>() }),
   context: { total: 0 },
   initial: 'ready',
   states: {

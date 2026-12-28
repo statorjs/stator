@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine } from '../src/engine/index.ts'
+import { createActor, defineMachine, events } from '../src/engine/index.ts'
+import { payload } from './helpers/payload.ts'
 
 describe('engine: defineMachine + createActor', () => {
   it('runs inline actions with per-transition narrowing', () => {
-    type Events = { type: 'SET'; field: 'name' | 'city'; value: string } | { type: 'CLEAR' }
-
     const M = defineMachine({
       name: 'Form',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ SET: payload<{ field: 'name' | 'city'; value: string }>(), CLEAR: null }),
       context: { name: '', city: '' },
       initial: 'editing',
       states: {
@@ -44,15 +43,14 @@ describe('engine: defineMachine + createActor', () => {
   })
 
   it('honors guards and state transitions (checkout-shaped)', () => {
-    type Events =
-      | { type: 'SET_FIELD'; field: 'name' | 'card'; value: string }
-      | { type: 'SUBMIT_SHIPPING' }
-      | { type: 'SUBMIT_PAYMENT' }
-
     const Checkout = defineMachine({
       name: 'Checkout',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({
+        SET_FIELD: payload<{ field: 'name' | 'card'; value: string }>(),
+        SUBMIT_SHIPPING: null,
+        SUBMIT_PAYMENT: null,
+      }),
       context: { name: '', card: '' },
       initial: 'shipping',
       states: {
@@ -102,12 +100,10 @@ describe('engine: defineMachine + createActor', () => {
   })
 
   it('picks the first matching candidate in a guarded transition array', () => {
-    type Events = { type: 'ADD'; id: string }
-
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ ADD: payload<{ id: string }>() }),
       emits: { ITEM_ADDED: null, QTY_CHANGED: null },
       context: { items: [] as Array<{ id: string; qty: number }> },
       initial: 'idle',
@@ -153,12 +149,10 @@ describe('engine: defineMachine + createActor', () => {
   })
 
   it('fires declared emits with post-mutation payloads to on() listeners', () => {
-    type Events = { type: 'ADD'; item: string }
-
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ ADD: payload<{ item: string }>() }),
       emits: {
         ITEM_ADDED: { payload: (ctx) => ({ count: ctx.items.length }) },
       },
@@ -193,11 +187,10 @@ describe('engine: defineMachine + createActor', () => {
   })
 
   it('does not mutate the def context across actors (clone isolation)', () => {
-    type Events = { type: 'INC' }
     const M = defineMachine({
       name: 'Counter',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ INC: null }),
       context: { n: 0 },
       initial: 'go',
       states: {
@@ -222,11 +215,10 @@ describe('engine: defineMachine + createActor', () => {
   })
 
   it('round-trips through a persisted snapshot (hydration)', () => {
-    type Events = { type: 'INC' }
     const M = defineMachine({
       name: 'Counter',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ INC: null }),
       context: { n: 0 },
       initial: 'go',
       states: {
@@ -269,13 +261,11 @@ describe('engine: defineMachine + createActor', () => {
       },
     })
 
-    type Events = { type: 'ADD'; productId: string }
-
     const Cart = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
       peers: [Products],
-      events: {} as Events,
+      events: events({ ADD: payload<{ productId: string }>() }),
       context: { lines: [] as Array<{ id: string; price: number }> },
       initial: 'idle',
       states: {

@@ -1,11 +1,9 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-type Events = { type: 'LOGIN' } | { type: 'LOGOUT' }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'AuthMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ LOGIN: null, LOGOUT: null }),
   context: { signedIn: false, name: '' },
   initial: 'ready',
   states: {

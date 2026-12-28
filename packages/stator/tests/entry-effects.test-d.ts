@@ -1,7 +1,8 @@
 // Type-level tests for entry-effect return typing (see the entry-effects spec's
 // "Return typing"): an annotated `entry` return is checked against the machine's
 // event union, exactly like a transition effect.
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
+import { payload } from './helpers/payload.ts'
 
 type Events = { type: 'LOADED'; items: string[] } | { type: 'FAILED' }
 
@@ -9,7 +10,7 @@ type Events = { type: 'LOADED'; items: string[] } | { type: 'FAILED' }
 defineMachine({
   name: 'Ok',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ LOADED: payload<{ items: string[] }>(), FAILED: null }),
   context: { items: [] as string[] },
   initial: 'loading',
   states: {
@@ -25,7 +26,7 @@ defineMachine({
 defineMachine({
   name: 'BadType',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ LOADED: payload<{ items: string[] }>(), FAILED: null }),
   context: {},
   initial: 'loading',
   states: {
@@ -42,7 +43,7 @@ defineMachine({
 defineMachine({
   name: 'BadShape',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ LOADED: payload<{ items: string[] }>(), FAILED: null }),
   context: {},
   initial: 'loading',
   states: {

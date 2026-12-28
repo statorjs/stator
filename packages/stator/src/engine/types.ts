@@ -264,11 +264,15 @@ export type OnMap<
   S extends string,
   R = Record<string, any>,
   Rc extends string = string,
-> = {
-  [K in E['type']]?:
-    | Transition<C, Extract<E, { type: K }>, S, R, E, Rc>
-    | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc>>
-}
+> = [E] extends [never]
+  ? // A machine that declares no events handles none: any key here is an
+    // event that is not in an `events()` map.
+    { [type: string]: never }
+  : {
+      [K in E['type']]?:
+        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc>
+        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc>>
+    }
 
 export interface StateNode<
   C,
@@ -415,11 +419,11 @@ export interface MachineDef<
    *  effect completions, timers, cross-machine internals). Normalized to `[]`.
    *  Enforced with a 403 in production; the chart handles them normally. */
   serverOnly: readonly string[]
-  /** Event type → what the machine declared for it with `events()`. Undefined
-   *  when the events are a type only (`{} as Union`) or the machine is a
-   *  client `machine()`. The engine never reads it: a host validates with it
-   *  where an event comes in from outside. */
-  events?: Readonly<Record<string, EventDef>>
+  /** Event type → what the machine declared for it with `events()`. Empty
+   *  for a machine that declares none, and for a client `machine()`, whose
+   *  events never cross the wire. The engine never reads it: a host validates
+   *  with it where an event comes in from outside. */
+  events: Readonly<Record<string, EventDef>>
   /** SESSION machines only: where to start from the session's claims when
    *  there is no usable snapshot (see `Seed`). Never consulted when a snapshot
    *  hydrates. */

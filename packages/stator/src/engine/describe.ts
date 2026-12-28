@@ -52,7 +52,7 @@ export interface MachineDescription {
   serverOnly: string[]
   /** The event types the machine declares with `events()`, sorted. `null`
    *  when its events are a type only. */
-  declared: string[] | null
+  declared: string[]
   emits: string[]
   selectors: string[]
   /** Names of the machines declared in `peers:`. */
@@ -125,7 +125,7 @@ export function describeMachine(def: AnyMachineDef): MachineDescription {
     on,
     events: [...events].sort(),
     serverOnly: [...def.serverOnly],
-    declared: def.events ? Object.keys(def.events).sort() : null,
+    declared: Object.keys(def.events).sort(),
     emits: Object.keys(def.emits),
     selectors: Object.keys(def.selectors),
     peers: def.peers.map((d) => d.name),

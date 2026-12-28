@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine } from '../src/engine/index.ts'
+import { createActor, defineMachine, events } from '../src/engine/index.ts'
 
 // Machine-level `on:` — handlers that apply in any state, consulted only when the
 // current state does not declare the event. State-scoped handlers win.
@@ -14,7 +14,7 @@ const make = () =>
   defineMachine({
     name: 'MLO',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ GO: null, PING: null, BUMP: null }),
     context: { pings: 0, bumps: 0, localBumps: 0 },
     initial: 'a',
     states: {
@@ -89,7 +89,7 @@ describe('state-union inference', () => {
     const def = defineMachine({
       name: 'MLO-refuse',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ GO: null, PING: null, BUMP: null }),
       context: {},
       initial: 'a',
       states: { a: {}, b: {} },
@@ -109,7 +109,7 @@ describe('state-union inference', () => {
     const def = defineMachine({
       name: 'MLO-keys',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ GO: null, PING: null, BUMP: null }),
       context: { pings: 0 },
       initial: 'c', // never a `to:` target — key inference must still admit it
       states: {

@@ -1,5 +1,6 @@
 import type { Sender } from '../../../../src/engine/index.ts'
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 import Hall from './hall.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
@@ -10,7 +11,7 @@ type Ctx = { by: string }
 export default defineMachine({
   name: 'ArchiveMachine',
   lifecycle: 'app',
-  events: {} as { type: 'NOTE'; name: string },
+  events: events({ NOTE: payload<{ name: string }>() }),
   subscribes: [{ from: Hall, event: 'renamed', dispatch: 'NOTE' }],
   context: { by: '' } as Ctx,
   initial: 'open',

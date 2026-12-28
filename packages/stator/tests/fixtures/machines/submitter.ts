@@ -1,4 +1,5 @@
-import { defineMachine } from '../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../src/server/define-machine.ts'
+import { payload } from '../../helpers/payload.ts'
 
 /**
  * Effects fixture: SUBMIT commits 'pending' synchronously, then an effect
@@ -15,7 +16,12 @@ type Events =
 export default defineMachine({
   name: 'SubmitterMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({
+    SUBMIT: payload<{ shouldFail?: boolean; delayMs?: number }>(),
+    DONE: payload<{ receipt: string }>(),
+    FAILED: payload<{ reason: string }>(),
+    POKE: null,
+  }),
   context: { receipt: '', reason: '', pokes: 0, lastEffectId: '' },
   initial: 'idle',
   states: {

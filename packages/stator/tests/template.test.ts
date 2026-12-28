@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, type RenderState, runInRender } from '../src/server/render-context.ts'
@@ -11,17 +11,18 @@ import { each } from '../src/template/each.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
+import { payload } from './helpers/payload.ts'
 
 function makeCart() {
   type Item = { productId: string; quantity: number; unitPrice: number }
-  type Events =
-    | { type: 'ADD'; productId: string; unitPrice: number }
-    | { type: 'REMOVE'; productId: string }
-    | { type: 'SET_QTY'; productId: string; quantity: number }
   return defineMachine({
     name: 'CartMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({
+      ADD: payload<{ productId: string; unitPrice: number }>(),
+      REMOVE: payload<{ productId: string }>(),
+      SET_QTY: payload<{ productId: string; quantity: number }>(),
+    }),
     context: { items: [] as Item[] },
     initial: 'idle',
     states: {

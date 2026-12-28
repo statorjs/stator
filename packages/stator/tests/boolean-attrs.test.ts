@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -9,6 +9,7 @@ import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * Boolean attribute semantics, end to end: `disabled={read(...)}` renders
@@ -21,7 +22,7 @@ import type { Patch } from '../src/wire/index.ts'
 const Gate = defineMachine({
   name: 'GateMachine',
   lifecycle: 'session',
-  events: {} as { type: 'SET'; open: boolean } | { type: 'LABEL'; text: string },
+  events: events({ SET: payload<{ open: boolean }>(), LABEL: payload<{ text: string }>() }),
   context: { open: false, label: '' },
   initial: 'idle',
   states: {

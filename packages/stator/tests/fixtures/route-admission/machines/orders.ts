@@ -1,12 +1,10 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-/** Shared (app-lifecycle) back-office data: every session sees the same instance. */
-type Events = { type: 'ADD'; note: string }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'OrdersMachine',
   lifecycle: 'app',
-  events: {} as Events,
+  events: events({ ADD: payload<{ note: string }>() }),
   context: { notes: ['order 1001: Ada Lovelace, 12 Analytical Row'] },
   initial: 'ready',
   states: {

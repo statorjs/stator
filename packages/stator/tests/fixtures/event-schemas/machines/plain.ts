@@ -1,10 +1,11 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 /** Events as a type only: nothing is validated, as in 3.1. */
 export default defineMachine({
   name: 'PlainDesk',
   lifecycle: 'session',
-  events: {} as { type: 'NOTE'; text: string },
+  events: events({ NOTE: payload<{ text: string }>() }),
   context: { log: [] as string[] },
   initial: 'open',
   states: {

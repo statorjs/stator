@@ -1,11 +1,9 @@
-import { defineMachine } from '../../../../src/engine/index.ts'
-
-type Events = { type: 'BUMP' }
+import { defineMachine, events } from '../../../../src/engine/index.ts'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ BUMP: null }),
   context: { count: 0 },
   initial: 'idle',
   states: {

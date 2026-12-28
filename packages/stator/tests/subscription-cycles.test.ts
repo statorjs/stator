@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { withDispatchContext } from '../src/server/dispatch-context.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -18,7 +18,7 @@ function cyclePair() {
   const A: any = defineMachine({
     name: 'CycleA',
     lifecycle: 'session',
-    events: {} as { type: 'GO' } | { type: 'PONGED' },
+    events: events({ GO: null, PONGED: null }),
     emits: { ping: { payload: () => ({}) } },
     context: {},
     initial: 'idle',
@@ -35,7 +35,7 @@ function cyclePair() {
   const B = defineMachine({
     name: 'CycleB',
     lifecycle: 'session',
-    events: {} as { type: 'PINGED' },
+    events: events({ PINGED: null }),
     emits: { pong: { payload: () => ({}) } },
     context: {},
     initial: 'idle',
@@ -92,7 +92,7 @@ describe('subscription cycle guards', () => {
     const Broken = defineMachine({
       name: 'BrokenSub',
       lifecycle: 'session',
-      events: {} as { type: 'X' },
+      events: events({ X: null }),
       context: {},
       initial: 'idle',
       states: { idle: {} },
@@ -109,7 +109,7 @@ describe('subscription cycle guards', () => {
     const Source = defineMachine({
       name: 'DagSource',
       lifecycle: 'session',
-      events: {} as { type: 'GO' },
+      events: events({ GO: null }),
       emits: { went: { payload: () => ({}) } },
       context: {},
       initial: 'idle',
@@ -119,7 +119,7 @@ describe('subscription cycle guards', () => {
     const Sink = defineMachine({
       name: 'DagSink',
       lifecycle: 'session',
-      events: {} as { type: 'NOTED' },
+      events: events({ NOTED: null }),
       context: { seen: 0 },
       initial: 'idle',
       states: {

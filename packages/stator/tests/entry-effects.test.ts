@@ -4,11 +4,12 @@ import { describe, it, mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createActor, type EffectInvocation } from '../src/engine/index.ts'
 import { createApp } from '../src/server/create-app.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import {
   loaderEntryFires,
   resetLoaderEntryFires,
 } from './fixtures/entry-effects/machines/loader.ts'
+import { payload } from './helpers/payload.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const efFixtures = resolve(here, 'fixtures/entry-effects')
@@ -25,7 +26,12 @@ function makeLoader(loadingSpy?: (id: string) => void, readySpy?: (id: string) =
   return defineMachine({
     name: 'Loader',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({
+      LOADED: payload<{ items: string[] }>(),
+      RELOAD: null,
+      REFRESH: null,
+      NUDGE: null,
+    }),
     context: { items: [] as string[], nudges: 0 },
     initial: 'loading',
     states: {

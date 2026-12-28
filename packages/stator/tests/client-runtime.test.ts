@@ -40,11 +40,11 @@ describe('client runtime (3b stage 0)', () => {
   })
 
   it('use() exposes the current state name, unless the context has its own `state`', async () => {
-    const { defineMachine } = await import('../src/engine/index.ts')
+    const { defineMachine, events } = await import('../src/engine/index.ts')
     const Door = defineMachine({
       name: 'Door',
       lifecycle: 'session',
-      events: {} as { type: 'OPEN' } | { type: 'CLOSE' },
+      events: events({ OPEN: null, CLOSE: null }),
       context: { opened: 0 },
       initial: 'closed',
       states: {
@@ -229,11 +229,12 @@ describe('client runtime (3b stage 0)', () => {
   })
 
   it("use()'s send returns the engine's result: committed, or the refusal a guard gave", async () => {
-    const { defineMachine } = await import('../src/engine/index.ts')
+    const { defineMachine, events } = await import('../src/engine/index.ts')
+    const { payload } = await import('./helpers/payload.ts')
     const Seats = defineMachine({
       name: 'Seats',
       lifecycle: 'session',
-      events: {} as { type: 'TAKE'; n: number } | { type: 'RESET' },
+      events: events({ TAKE: payload<{ n: number }>(), RESET: null }),
       context: { left: 2 },
       initial: 'open',
       states: {

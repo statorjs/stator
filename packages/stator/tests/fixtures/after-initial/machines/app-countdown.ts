@@ -1,13 +1,11 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
-
-type Events = { type: 'ELAPSED' }
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 // The `after` timer sits on the INITIAL state and nothing else moves the
 // machine: no entry effect, and no page sends it an event.
 export default defineMachine({
   name: 'AppCountdownMachine',
   lifecycle: 'app',
-  events: {} as Events,
+  events: events({ ELAPSED: null }),
   context: { status: 'waiting' },
   initial: 'waiting',
   states: {

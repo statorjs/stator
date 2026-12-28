@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -27,7 +27,7 @@ function makeM() {
   return defineMachine({
     name: 'M',
     lifecycle: 'session',
-    events: {} as { type: 'TOGGLE' },
+    events: events({ TOGGLE: null }),
     context: { spin: false },
     initial: 'idle',
     states: {

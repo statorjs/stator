@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { lowerTemplate } from '../src/compiler/lower.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -19,6 +19,7 @@ import {
   when,
 } from '../src/template/index.ts'
 import type { HtmlFragment } from '../src/template/types.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * The Phase 3a gate: a compiled `.stator` template must produce byte-identical
@@ -30,11 +31,10 @@ import type { HtmlFragment } from '../src/template/types.ts'
 
 function makeCart() {
   type Item = { id: string; qty: number }
-  type Events = { type: 'ADD'; id: string } | { type: 'BUMP'; id: string }
   return defineMachine({
     name: 'CartMachine',
     lifecycle: 'session',
-    events: {} as Events,
+    events: events({ ADD: payload<{ id: string }>(), BUMP: payload<{ id: string }>() }),
     context: { items: [] as Item[] },
     initial: 'idle',
     states: {

@@ -1,4 +1,4 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 type Status = 'loading' | 'ready' | 'error'
 type Events = { type: 'LOADED' } | { type: 'TIMEOUT' }
@@ -9,7 +9,7 @@ type Events = { type: 'LOADED' } | { type: 'TIMEOUT' }
 export default defineMachine({
   name: 'TimeoutLoaderMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ LOADED: null, TIMEOUT: null }),
   context: { status: 'loading' as Status },
   initial: 'loading',
   states: {

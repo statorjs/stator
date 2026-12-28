@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { lowerTemplate } from '../src/compiler/lower.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -15,13 +15,14 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { HtmlFragment, InstanceOf } from '../src/template/types.ts'
 import { applyPatches } from '../src/wire/apply.ts'
+import { payload } from './helpers/payload.ts'
 
 type Row = { id: string; shown: boolean }
 
 const Rows = defineMachine({
   name: 'LiveRows',
   lifecycle: 'session',
-  events: {} as { type: 'SET'; rows: Row[] } | { type: 'OPEN'; open: boolean },
+  events: events({ SET: payload<{ rows: Row[] }>(), OPEN: payload<{ open: boolean }>() }),
   context: { rows: [] as Row[], open: false },
   initial: 'idle',
   states: {

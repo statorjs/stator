@@ -1,10 +1,11 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 /** A webhook inbox: a delivery id seen before is refused as a duplicate. */
 export default defineMachine({
   name: 'InboxMachine',
   lifecycle: 'app',
-  events: {} as { type: 'DELIVER'; id: string } | { type: 'IGNORE' },
+  events: events({ DELIVER: payload<{ id: string }>(), IGNORE: null }),
   emits: { delivered: null },
   context: { seen: [] as string[] },
   initial: 'ready',

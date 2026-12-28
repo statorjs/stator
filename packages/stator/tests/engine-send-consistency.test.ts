@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, type EffectInvocation } from '../src/engine/index.ts'
-
-type Events = { type: 'GO' } | { type: 'ON' } | { type: 'BREAK' }
+import { createActor, defineMachine, type EffectInvocation, events } from '../src/engine/index.ts'
 
 function chart(payload?: () => Record<string, unknown>) {
   return defineMachine({
     name: 'Chart',
     lifecycle: 'app',
-    events: {} as Events,
+    events: events({ GO: null, ON: null, BREAK: null }),
     emits: { WENT: payload ? { payload } : null },
     context: { n: 0 },
     initial: 'a',

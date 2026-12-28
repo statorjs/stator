@@ -54,8 +54,7 @@ const Closed = defineMachine({
 const Listed = defineMachine({
   name: 'Listed',
   lifecycle: 'app',
-  events: {} as { type: 'A' } | { type: 'B' },
-  serverOnly: ['A'],
+  events: events({ A: serverOnly(), B: null }),
   context: {},
   initial: 'a',
   states: { a: { on: { A: () => {}, B: () => {} } } },
@@ -139,7 +138,6 @@ describe('the dev app and app machine events', () => {
         root,
         machinesDir: resolve(root, 'machines'),
         routesDir: resolve(root, 'routes'),
-        events: { schemas: 'off' },
       })
       await app.close()
     } finally {

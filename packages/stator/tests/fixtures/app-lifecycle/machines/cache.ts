@@ -1,4 +1,5 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 type Events =
   | { type: 'LOADED'; data: string }
@@ -14,7 +15,7 @@ type Events =
 export default defineMachine({
   name: 'CacheMachine',
   lifecycle: 'app',
-  events: {} as Events,
+  events: events({ LOADED: payload<{ data: string }>(), WATCH: null, TICK: null, PIN: null }),
   context: { data: '', loads: 0 },
   initial: 'loading',
   states: {

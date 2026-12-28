@@ -1,20 +1,20 @@
-import { defineMachine } from '../../../../src/engine/index.ts'
-
-type Events =
-  | { type: 'ADD'; id: string }
-  | { type: 'REMOVE'; id: string }
-  | { type: 'CLEAR' }
-  | { type: 'CHECKOUT' }
-  | { type: 'CHARGE_OK' }
-  | { type: 'CHARGE_TIMEOUT' }
-  | { type: 'PING' }
+import { defineMachine, events } from '../../../../src/engine/index.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 /** `CHARGE_OK` and `CHARGE_TIMEOUT` are what an effect and a timer would
  *  report. Neither is listed `serverOnly`: the gate is what refuses them. */
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({
+    ADD: payload<{ id: string }>(),
+    REMOVE: payload<{ id: string }>(),
+    CLEAR: null,
+    CHECKOUT: null,
+    CHARGE_OK: null,
+    CHARGE_TIMEOUT: null,
+    PING: null,
+  }),
   context: { ids: [] as string[], paid: false },
   initial: 'idle',
   states: {

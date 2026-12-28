@@ -12,6 +12,7 @@ import {
   createActor,
   defineMachine,
   type EventOf,
+  events,
   type Guard,
   type GuardHelpers,
   type MachineDef,
@@ -21,6 +22,7 @@ import {
   type StateNameOf,
 } from '../src/engine/index.ts'
 import { defineApiRoute, dispatchToApp, type StatorApp } from '../src/server/index.ts'
+import { payload } from './helpers/payload.ts'
 
 type Events = { type: 'GO'; n: number } | { type: 'STOP' }
 
@@ -31,7 +33,7 @@ const oldStyle = (_ctx: { n: number }, ev: { type: 'GO'; n: number }, _h: Action
 const M = defineMachine({
   name: 'Typed',
   lifecycle: 'session',
-  events: {} as Events,
+  events: events({ GO: payload<{ n: number }>(), STOP: null }),
   context: { n: 0 },
   initial: 'a',
   states: {
@@ -103,7 +105,7 @@ const Peer = defineMachine({
 const Plain = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
-  events: {} as DeskEvents,
+  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
   peers: [Peer],
   context: { count: 0, last: '' },
   initial: 'open',
@@ -131,7 +133,7 @@ const Plain = defineMachine({
 const Typed = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
-  events: {} as DeskEvents,
+  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
   refusals: {} as DeskCodes,
   peers: [Peer],
   context: { count: 0, last: '' },
@@ -173,7 +175,7 @@ const sameSel: Equals<P['Sel'], T['Sel']> = true
 const sameN: Equals<P['N'], T['N']> = true
 const sameL: Equals<P['L'], T['L']> = true
 const exactC: Equals<T['C'], { count: number; last: string }> = true
-const exactE: Equals<T['E'], DeskEvents> = true
+const exactE: Equals<T['E']['type'], DeskEvents['type']> = true
 const exactS: Equals<T['S'], 'open' | 'closed' | 'archived'> = true
 const exactN: Equals<T['N'], 'Desk'> = true
 const exactL: Equals<T['L'], 'session'> = true
@@ -190,7 +192,7 @@ void [typedCodes, plainCodes, anyCodes, peerCodes]
 // A typed def still goes where any def goes (peers, EventOf, StateNameOf).
 const asAny: AnyMachineDef = Typed
 const asDefault: MachineDef<{ count: number; last: string }, DeskEvents> = Typed
-const evOf: Equals<EventOf<typeof Typed>, DeskEvents> = true
+const evOf: Equals<EventOf<typeof Typed>['type'], DeskEvents['type']> = true
 const stOf: Equals<StateNameOf<typeof Typed>, 'open' | 'closed' | 'archived'> = true
 void [asAny, asDefault, evOf, stOf]
 const Downstream = defineMachine({
@@ -209,7 +211,7 @@ void Downstream
 defineMachine({
   name: 'Typos',
   lifecycle: 'session',
-  events: {} as DeskEvents,
+  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
   refusals: {} as DeskCodes,
   context: {},
   initial: 'open',
@@ -246,7 +248,7 @@ function oldStyleDesk(_c: object, _e: DeskEvents, h: GuardHelpers): boolean {
 defineMachine({
   name: 'Untyped',
   lifecycle: 'session',
-  events: {} as DeskEvents,
+  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
   context: {},
   initial: 'open',
   states: {
@@ -300,7 +302,7 @@ defineApiRoute({
 const AppDesk = defineMachine({
   name: 'AppDesk',
   lifecycle: 'app',
-  events: {} as { type: 'PING'; id: string },
+  events: events({ PING: payload<{ id: string }>() }),
   refusals: {} as 'duplicate',
   context: {},
   initial: 'idle',
@@ -311,8 +313,10 @@ declare const app: StatorApp
 async function webhook() {
   const a = await dispatchToApp(store, AppDesk, { type: 'PING', id: 'x' })
   const b = await app.dispatchToApp(AppDesk, { type: 'PING', id: 'x' })
-  const exactA: Equals<NonNullable<typeof a.refusal>['code'], 'duplicate'> = true
-  const exactB: Equals<NonNullable<typeof b.refusal>['code'], 'duplicate'> = true
+  // A machine with a schema can also refuse a payload as 'invalid'.
+  const exactA: Equals<NonNullable<typeof a.refusal>['code'], 'duplicate' | 'invalid'> = true
+  // A machine with a schema can also refuse a payload as 'invalid'.
+  const exactB: Equals<NonNullable<typeof b.refusal>['code'], 'duplicate' | 'invalid'> = true
   // @ts-expect-error 'dupe' is not AppDesk's code
   const typo: boolean = b.refusal?.code === 'dupe'
   const r: SendResult = b

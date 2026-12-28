@@ -100,13 +100,10 @@ export function createInstanceProxy<TDef extends MachineDef>(
       }
       // The fields come from the visitor, so something has to check them, and
       // only an event declared with a schema has anything that does.
-      const declared = def.events?.[type]
+      const declared = Object.hasOwn(def.events, type) ? def.events[type] : undefined
       if (!declared) {
         throw new Error(
-          def.events
-            ? `stator: ${def.name}.submit('${type}'): ${def.name} declares no event '${type}'.`
-            : `stator: ${def.name}.submit('${type}'): ${def.name} declares its events as a type only, ` +
-                `so nothing would check what the visitor typed. Declare them with events({ ${type}: <schema> }).`,
+          `stator: ${def.name}.submit('${type}'): ${def.name} declares no event '${type}'.`,
         )
       }
       if (declared.trust === 'server') {

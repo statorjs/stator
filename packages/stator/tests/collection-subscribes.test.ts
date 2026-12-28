@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { InMemoryAppStore } from '../src/server/app-store.ts'
-import { type AnyMachineDef, defineMachine } from '../src/server/define-machine.ts'
+import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -14,6 +14,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * A collection as a subscription's source. An app machine is delivered the
@@ -35,7 +36,7 @@ describe('a machine subscribes to a collection', () => {
       name: 'Alerts',
       lifecycle: 'app',
       persist: opts.persist ?? false,
-      events: {} as { type: 'ROBOTS_CHANGED' } & Keys,
+      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { batches: [] as Keys[], faulty: [] as string[] },
       initial: 'watching',
       subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
@@ -116,7 +117,7 @@ describe('a machine subscribes to a collection', () => {
     const Watcher = defineMachine({
       name: 'Alerts',
       lifecycle: 'app',
-      events: {} as { type: 'FAULT'; ids: string[] },
+      events: events({ FAULT: payload<{ ids: string[] }>() }),
       context: { seen: [] as string[][] },
       initial: 'on',
       subscribes: [
@@ -148,7 +149,7 @@ describe('a machine subscribes to a collection', () => {
       name: 'Alerts',
       lifecycle: 'app',
       persist: true,
-      events: {} as { type: 'ROBOTS_CHANGED' } & Keys,
+      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { n: 0 },
       initial: 'on',
       subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
@@ -178,7 +179,7 @@ describe('a machine subscribes to a collection', () => {
     const Alerts = defineMachine({
       name: 'Alerts',
       lifecycle: 'app',
-      events: {} as { type: 'ROBOTS_CHANGED' } & Keys,
+      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: {},
       initial: 'on',
       subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
@@ -188,7 +189,7 @@ describe('a machine subscribes to a collection', () => {
     const Pager = defineMachine({
       name: 'Pager',
       lifecycle: 'app',
-      events: {} as { type: 'PAGE' },
+      events: events({ PAGE: null }),
       context: { pages: 0 },
       initial: 'on',
       subscribes: [{ from: Alerts, event: 'RAISED', dispatch: 'PAGE' }],
@@ -244,7 +245,7 @@ describe('a machine subscribes to a collection', () => {
     const Mine = defineMachine({
       name: 'Mine',
       lifecycle: 'session',
-      events: {} as { type: 'ROBOTS_CHANGED' },
+      events: events({ ROBOTS_CHANGED: null }),
       context: {},
       initial: 'on',
       subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
@@ -262,6 +263,7 @@ describe('a machine subscribes to a collection', () => {
         defineMachine({
           name: 'Alerts',
           lifecycle: 'app',
+          events: events({ ROBOTS_CHANGED: null }),
           context: {},
           initial: 'on',
           // @ts-expect-error a collection has no emits to name

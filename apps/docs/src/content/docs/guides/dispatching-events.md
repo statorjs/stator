@@ -85,7 +85,7 @@ Issue messages go to the browser as written, whether they are the validator's ow
 
 A schema says what a payload is made of. Whether it is true (the email is not taken, a seat is left) and whether this visitor may send it are still the guard's to decide.
 
-**A machine declared with `events: {} as MyEvents`** has no schemas, and for it the union types your code without checking the wire: the server confirms the event's `type` and nothing else, so a field typed `string` can arrive as an object. A guard or action in such a machine that uses a field to index, compute or store has to check it first. This form is removed in 4.0.
+**Every event has an entry in the map.** A machine's events are declared with `events()` and nowhere else, so there is no event the server takes without something to check it against. A machine with no `events` handles none, and a handler for an event the map does not declare is a type error, and an error when the machine is defined.
 
 An event body is capped at 64 KiB (`events.maxBytes`); a larger one is refused with a 413 before it is parsed.
 

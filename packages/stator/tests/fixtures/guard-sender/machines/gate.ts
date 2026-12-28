@@ -1,5 +1,6 @@
 import type { Sender } from '../../../../src/engine/index.ts'
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
 type Events =
@@ -19,8 +20,12 @@ const who = (sender: Sender<Staff>): string =>
 export default defineMachine({
   name: 'GateMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  serverOnly: ['FETCHED'],
+  events: events({
+    ASK: payload<{ name: string }>(),
+    TOUCH: null,
+    FETCH: null,
+    FETCHED: serverOnly(),
+  }),
   emits: { asked: { payload: (_ctx: Ctx, ev: { name: string }) => ({ name: ev.name }) } },
   context: { touchedBy: '', fetchedBy: '' } as Ctx,
   initial: 'open',

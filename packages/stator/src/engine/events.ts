@@ -94,12 +94,42 @@ function isServerOnly(v: unknown): v is ServerOnly<object, unknown> {
 
 /**
  * Declare a machine's events as a map of payload schemas, keyed by event
- * type. The value is typed as the event union, so `events: events({...})`
- * types a machine exactly as `events: {} as Union` does; at runtime it carries
- * the map for `defineMachine` to read.
+ * type: a schema, `null` for an event with no payload, or `serverOnly(...)`
+ * for one the browser may not send. It is the only way a machine is given
+ * events. Its guards, actions and effects are typed from the map, and
+ * `defineMachine` reads the map itself to check what comes in.
  */
-export function events<const M extends EventMap>(map?: M): EventsOf<M> {
+export function events<const M extends EventMap>(map: M): EventsOf<M> {
   return { [EVENT_MAP]: map } as unknown as EventsOf<M>
+}
+
+/**
+ * A declaration that lists nothing, for a machine an island runs. Its events
+ * never cross the wire, so they have no schemas. Not for a `defineMachine`
+ * machine an app writes.
+ */
+export function unlistedEvents(): never {
+  return { [EVENT_MAP]: undefined } as never
+}
+
+/**
+ * What `defineMachine` asks of a config's `events`: a union `events()` made.
+ * Every member of one carries the `CHECKED` key, and a union written by hand
+ * (`{} as A | B`) does not, so its `events` is refused with this type's one
+ * property as the message. It sits beside the config's own type so that the
+ * event union is still inferred from `events` alone.
+ */
+export type DeclaredOnly<E> = [typeof CHECKED] extends [keyof E]
+  ? unknown
+  : { events: EventsAreDeclared }
+
+export interface EventsAreDeclared {
+  readonly 'a machine’s events are declared with events({ … }), which gives each one a schema': never
+}
+
+/** What a machine with no `events` holds: a record that declares nothing. */
+export function noEvents(): Record<string, EventDef> {
+  return Object.defineProperty({}, EVENT_DEFS, { value: true })
 }
 
 const unlisted = new WeakSet<object>()
@@ -114,13 +144,9 @@ export function isUnlisted(defs: object): boolean {
  * What a machine declared, as its def holds it: one `EventDef` per event
  * type. Reads an `events()` value, or the record a def already holds (a def
  * spread back into `defineMachine` brings it under the same key). `undefined`
- * for anything else (`{} as Union`). `listed` is the machine's `serverOnly`
- * list, whose types are `trust: 'server'` as the marked ones are.
+ * for anything else, such as a type with no map behind it (`{} as Union`).
  */
-export function readEvents(
-  carrier: unknown,
-  listed: readonly string[],
-): Record<string, EventDef> | undefined {
+export function readEvents(carrier: unknown): Record<string, EventDef> | undefined {
   if (typeof carrier !== 'object' || carrier === null) return undefined
   const held = carrier as Record<symbol, unknown>
   const defs: Record<string, EventDef> = {}
@@ -139,10 +165,6 @@ export function readEvents(
     }
   } else {
     return undefined
-  }
-  for (const type of listed) {
-    const def = defs[type]
-    if (def) def.trust = 'server'
   }
   // Not enumerable: a def's record lists event types and nothing else.
   return Object.defineProperty(defs, EVENT_DEFS, { value: true })

@@ -1,6 +1,7 @@
 // Type-level tests for a collection in `peers`. Checked by `tsc --noEmit`.
 import { collection } from '../src/collection/index.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
+import { payload } from './helpers/payload.ts'
 
 type Robot = { fault: boolean }
 
@@ -23,7 +24,7 @@ defineMachine({
   name: 'AlertsPeerTypes',
   lifecycle: 'app',
   peers: [robots, Other],
-  events: {} as { type: 'CHECK'; id: string },
+  events: events({ CHECK: payload<{ id: string }>() }),
   context: {},
   initial: 'on',
   states: {

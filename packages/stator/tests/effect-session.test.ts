@@ -3,12 +3,13 @@ import { describe, it } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation, EffectSession } from '../src/engine/types.ts'
 import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { scheduleSessionEffects, wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { CLAIMS_KEY } from '../src/server/session.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * `meta.session` — the session an effect runs for, so an entry effect can
@@ -28,7 +29,7 @@ describe('meta.session on effects', () => {
     const def = defineMachine({
       name: 'Probe',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
       context: {},
       initial: 'loading',
       states: {
@@ -58,7 +59,7 @@ describe('meta.session on effects', () => {
     const Cart = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      events: {} as Events,
+      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
       context: { who: '' },
       initial: 'loading',
       states: {
@@ -104,7 +105,7 @@ describe('meta.session on effects', () => {
     const Tally = defineMachine({
       name: 'TallyMachine',
       lifecycle: 'app',
-      events: {} as Events,
+      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
       context: { n: 0 },
       initial: 'ready',
       states: {

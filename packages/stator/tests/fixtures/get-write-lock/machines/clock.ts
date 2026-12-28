@@ -1,9 +1,9 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'ClockMachine',
   lifecycle: 'app',
-  events: {} as { type: 'TICK' },
+  events: events({ TICK: null }),
   context: { ticks: 0 },
   initial: 'running',
   states: { running: {} },

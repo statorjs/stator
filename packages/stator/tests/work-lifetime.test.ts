@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation } from '../src/engine/types.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { reenterSessionEvent, scheduleSessionEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { useFakeTimers, waitFor } from './helpers/mocks.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * The work-lifetime contract: state-anchored ongoing work (entry effects,
@@ -30,7 +31,7 @@ function makeLoader(delayed = false) {
   return defineMachine({
     name: 'M',
     lifecycle: 'session',
-    events: {} as { type: 'LOADED'; v: string } | { type: 'SKIP' },
+    events: events({ LOADED: payload<{ v: string }>(), SKIP: null }),
     context: { v: '' },
     initial: 'loading',
     states: {
@@ -142,7 +143,7 @@ describe('timer wedge: `after` re-arms on hydration with elapsed credit', () => 
     const M = defineMachine({
       name: 'T',
       lifecycle: 'session',
-      events: {} as { type: 'TIMEOUT' },
+      events: events({ TIMEOUT: null }),
       context: {},
       initial: 'waiting',
       states: {

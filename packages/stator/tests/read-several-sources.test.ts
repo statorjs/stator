@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender, sourceId } from '../src/server/render-context.ts'
@@ -15,6 +15,7 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import type { Patch } from '../src/wire/index.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * `read([a, b], selector)`: one read of several sources. A record is joined
@@ -29,7 +30,7 @@ function makeSettings() {
   return defineMachine({
     name: 'Settings',
     lifecycle: 'session',
-    events: {} as { type: 'TOGGLE_UNITS' } | { type: 'SET_MIN'; min: number },
+    events: events({ TOGGLE_UNITS: null, SET_MIN: payload<{ min: number }>() }),
     context: { units: 'c' as 'c' | 'f', min: 0 },
     initial: 'idle',
     states: {

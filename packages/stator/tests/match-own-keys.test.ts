@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -9,6 +9,7 @@ import { InMemoryStore } from '../src/server/store.ts'
 import { match } from '../src/template/conditional.ts'
 import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
+import { payload } from './helpers/payload.ts'
 
 /**
  * `match()` looks its arm up among the cases object's OWN properties. A
@@ -22,7 +23,7 @@ const PROTO_NAMES = ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnP
 const Picker = defineMachine({
   name: 'PickerMachine',
   lifecycle: 'session',
-  events: {} as { type: 'PICK'; key: string },
+  events: events({ PICK: payload<{ key: string }>() }),
   context: { key: 'a' },
   initial: 'idle',
   states: {

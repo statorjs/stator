@@ -1,4 +1,4 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
 type Events = { type: 'SAVE' } | { type: 'EXPORT' } | { type: 'EXPORTED' }
@@ -8,8 +8,7 @@ type Events = { type: 'SAVE' } | { type: 'EXPORT' } | { type: 'EXPORTED' }
 export default defineMachine({
   name: 'DeskMachine',
   lifecycle: 'session',
-  events: {} as Events,
-  serverOnly: ['EXPORTED'],
+  events: events({ SAVE: null, EXPORT: null, EXPORTED: serverOnly() }),
   refusals: {} as 'forbidden',
   context: { saves: 0, exports: 0 },
   initial: 'open',

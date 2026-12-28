@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { findPollLoops } from '../src/server/dev-lint.ts'
 
 /**
@@ -13,7 +13,7 @@ const pollShaped = () =>
   defineMachine({
     name: 'Poll',
     lifecycle: 'session',
-    events: {} as { type: 'REVALIDATE' } | { type: 'LOADED' },
+    events: events({ REVALIDATE: null, LOADED: null }),
     context: {},
     initial: 'ready',
     states: {
@@ -33,7 +33,7 @@ const rescueShaped = () =>
   defineMachine({
     name: 'Rescue',
     lifecycle: 'session',
-    events: {} as { type: 'LOADED' } | { type: 'TIMEOUT' },
+    events: events({ LOADED: null, TIMEOUT: null }),
     context: {},
     initial: 'loading',
     states: {
@@ -68,7 +68,7 @@ describe('findPollLoops', () => {
     const M = defineMachine({
       name: 'NoLoad',
       lifecycle: 'session',
-      events: {} as { type: 'TICK' } | { type: 'BACK' },
+      events: events({ TICK: null, BACK: null }),
       context: {},
       initial: 'a',
       states: {
@@ -84,7 +84,7 @@ describe('findPollLoops', () => {
     const M = defineMachine({
       name: 'Sweep',
       lifecycle: 'app',
-      events: {} as { type: 'SWEEP' } | { type: 'DONE' },
+      events: events({ SWEEP: null, DONE: null }),
       context: {},
       initial: 'idle',
       states: {

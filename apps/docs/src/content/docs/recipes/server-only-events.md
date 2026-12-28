@@ -47,8 +47,6 @@ export default defineMachine({
 
 `serverOnly<T>()` types the payload and runs no validator: the only sender is your own server code, which TypeScript already checks. When a server-only event is built from outside data, such as a webhook's body, give it a schema with `serverOnly(schema)`; an API route's `dispatch` and `dispatchToApp` then check the payload before the machine sees it.
 
-A machine that still declares its events as a type (`events: {} as Events`) lists the types instead, with `serverOnly: ['CHARGE_APPROVED', 'CHARGE_DECLINED']`. The list is typechecked against the union. It is deprecated as of 3.2: it keeps working through 3.x and is removed in a later major, so a machine that moves to `events()` should move its marks into the map.
-
 Now a client POST of `CHARGE_APPROVED` to `/__events` is rejected with **403** at the wire boundary, before any dispatch. Your UI is unaffected — it drives checkout with `BEGIN_CHECKOUT`, `SET_CONTACT`, `SET_SHIPPING`, `SUBMIT`, none of which are server-only. Only the sealed completions are unreachable from the wire.
 
 The completion still reaches the machine the way it always did. When the charge effect returns `{ type: 'CHARGE_APPROVED', ... }`, that event re-enters through the **internal** dispatch path, which never touches `/__events`. The gate blocks the forgeable wire path and leaves the legitimate server path open.

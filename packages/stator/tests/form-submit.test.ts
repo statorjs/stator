@@ -7,8 +7,6 @@ import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { on } from '../src/template/directives/on.ts'
 import { html } from '../src/template/html.ts'
 
-type LooseEvent = { type: 'PING' }
-
 const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
@@ -22,21 +20,11 @@ const Desk = defineMachine({
   states: { open: { on: { REGISTER: {}, RENAME: {}, SAVED: {} } } },
 })
 
-const Loose = defineMachine({
-  name: 'Loose',
-  lifecycle: 'session',
-  events: {} as LooseEvent,
-  context: {},
-  initial: 'open',
-  states: { open: { on: { PING: {} } } },
-})
-
 function render<T>(fn: () => T): T {
   return runInRender(createRenderState('form', 'GET /x'), fn)
 }
 
 const desk = createInstanceProxy(Desk, createActor(Desk)).proxy
-const loose = createInstanceProxy(Loose, createActor(Loose)).proxy
 
 function attr(out: { html: string }): Record<string, unknown> {
   const raw = /data-event-submit="([^"]*)"/.exec(out.html)?.[1]
@@ -75,13 +63,6 @@ describe('machine.submit', () => {
         html`<form ${on('submit', () => desk.submit('RENAME', { type: 'SAVED' } as never))}></form>`,
     )
     assert.equal((attr(out).event as { type: string }).type, 'RENAME')
-  })
-
-  it('refuses a machine whose events are a type only', () => {
-    assert.throws(
-      () => render(() => loose.submit('PING')),
-      /declares its events as a type only.*events\(\{ PING: <schema> \}\)/s,
-    )
   })
 
   it('refuses an event the machine does not declare', () => {

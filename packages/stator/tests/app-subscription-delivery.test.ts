@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { sendToApp } from '../src/server/app-dispatch.ts'
 import type { AppStore } from '../src/server/app-store.ts'
-import { defineMachine } from '../src/server/define-machine.ts'
+import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
@@ -17,7 +17,7 @@ function appCycle() {
   const A: any = defineMachine({
     name: 'AppCycleA',
     lifecycle: 'app',
-    events: {} as { type: 'GO' } | { type: 'PONGED' },
+    events: events({ GO: null, PONGED: null }),
     emits: { ping: { payload: () => ({}) } },
     context: {},
     initial: 'idle',
@@ -27,7 +27,7 @@ function appCycle() {
   const B = defineMachine({
     name: 'AppCycleB',
     lifecycle: 'app',
-    events: {} as { type: 'PINGED' },
+    events: events({ PINGED: null }),
     emits: { pong: { payload: () => ({}) } },
     context: {},
     initial: 'idle',
@@ -88,7 +88,7 @@ describe('app→app subscription delivery', () => {
       name: 'TouchSource',
       lifecycle: 'app',
       persist: true,
-      events: {} as { type: 'GO' },
+      events: events({ GO: null }),
       emits: { went: { payload: () => ({}) } },
       context: { sent: 0 },
       initial: 'idle',
@@ -110,7 +110,7 @@ describe('app→app subscription delivery', () => {
       name: 'TouchSink',
       lifecycle: 'app',
       persist: true,
-      events: {} as { type: 'NOTED' },
+      events: events({ NOTED: null }),
       context: { seen: 0 },
       initial: 'idle',
       states: {

@@ -1,4 +1,5 @@
-import { defineMachine } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { payload } from '../../../helpers/payload.ts'
 import Desk from './desk.ts'
 
 /** An app machine that refuses, with a reason, every registration the desk
@@ -7,7 +8,7 @@ export default defineMachine({
   name: 'RosterMachine',
   lifecycle: 'app',
   subscribes: [{ from: Desk, event: 'registered', dispatch: 'NOTE' }],
-  events: {} as { type: 'NOTE'; sourceSessionId?: string },
+  events: events({ NOTE: payload<{ sourceSessionId?: string }>() }),
   context: { noted: 0 },
   initial: 'ready',
   states: {
