@@ -12,6 +12,7 @@ import type {
   EventObject,
   KeyOf,
   Lifecycle,
+  Loaded,
   MachineDef,
   NamedPeers,
   OnMap,
@@ -87,6 +88,22 @@ export interface DefineMachineConfig<
    *  hydrates — the snapshot is the state. Facts that need I/O still belong in
    *  an entry effect (`meta.session`). */
   seed?: (session: EffectSession) => Seed<C, NoInfer<S>> | undefined
+  /**
+   * SHARED machines only: fill an instance before anything reads it. It is
+   * given the key, may await, and answers where the instance starts:
+   *
+   *     load: async (key) => ({ state: 'ready', context: { rows: await rowsOf(key) } })
+   *
+   * The framework awaits it when an instance is first reached, before the
+   * page that named it renders, so no page is drawn from an instance that is
+   * still empty. Answering `undefined` says the key names nothing: no
+   * instance is held, a page that names it is not found, and an event sent
+   * to it is refused. A machine with one instance is loaded when the app
+   * starts, and is given no key.
+   */
+  load?: (
+    key: KeyOf<NoInfer<K>>,
+  ) => Loaded<NoInfer<C>, NoInfer<S>> | Promise<Loaded<NoInfer<C>, NoInfer<S>>>
   emits?: EmitsConfig<C, E>
   context: C
   initial: NoInfer<S>
@@ -334,6 +351,25 @@ export function defineMachine<
         'access: (claims) => …, which answers whether a session with those claims may reach it.',
     )
   }
+  if (config.load !== undefined && config.lifecycle === 'session') {
+    throw new Error(
+      `stator: machine "${config.name}" declares load but is session-lifecycle. A session ` +
+        'machine starts from its claims, with seed. load is for a shared machine.',
+    )
+  }
+  if (config.load !== undefined && typeof config.load !== 'function') {
+    throw new Error(`stator: machine "${config.name}" has a load that is not a function.`)
+  }
+  // A machine with a key that anyone may reach would start an instance for
+  // every key a visitor cares to type. `load` is what says which keys exist.
+  if (config.key && config.access && config.access.length === 0 && !config.load) {
+    throw new Error(
+      `stator: machine "${config.name}" has a key and an access rule that takes no claims, so ` +
+        'anyone could bring an instance into being for any key they make up. Give it a load, ' +
+        'which answers undefined for a key that names nothing, or an access rule that reads ' +
+        'the claims and the key.',
+    )
+  }
   if (config.persist && config.lifecycle === 'session') {
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
@@ -379,6 +415,7 @@ export function defineMachine<
     persist: config.persist ?? false,
     ...(config.access ? { access: config.access } : {}),
     ...(config.key ? { key: config.key } : {}),
+    ...(config.load ? { load: config.load } : {}),
     peers: reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],

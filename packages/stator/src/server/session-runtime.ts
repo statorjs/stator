@@ -294,9 +294,13 @@ export class SessionRuntime {
     return app?.proxy
   }
 
-  /** One instance of a shared machine with a key, started if nothing holds it. */
-  reachShared(def: AnyMachineDef, key: unknown): InstanceHandle | { refused: string } {
-    return this.store.reach(def, key)
+  /** One instance of a shared machine with a key, loaded and started if
+   *  nothing holds it. */
+  reachShared(
+    def: AnyMachineDef,
+    key: unknown,
+  ): Promise<InstanceHandle | { refused: string } | { missing: true }> {
+    return this.store.reachLoaded(def, key)
   }
 
   handleFor(name: string): InstanceHandle | undefined {

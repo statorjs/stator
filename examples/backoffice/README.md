@@ -48,7 +48,7 @@ access: (claims: StaffClaims | undefined, key: string) => claims?.org === key,
 
 That one line is the whole of who may see an organisation's customers. It is asked for the page, for its live connection and for every event, so no query, route or template repeats the check. The page asks `Stator.request.canReach(customers)` before it reads, which the types require.
 
-An instance starts when the first person in its organisation opens the list, and reads its rows in an entry effect, which is handed the organisation as `meta.key`. Until they arrive the page says it is loading, and the live connection fills the table in.
+An instance starts when the first person in its organisation opens the list. Its `load` reads the organisation's rows, and the framework awaits that before the page renders, so the first person is shown the full list like everyone after them.
 
 ## Actions on a row
 
@@ -74,7 +74,7 @@ This suits a list small enough to hold: a few thousand rows is comfortable. A ta
 
 ## What this example is and is not
 
-It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the organisation's machine: it holds its rows until the process restarts, and its first reader waits for them to load.
+It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the organisation's machine: it holds its rows until the process restarts.
 
 For a real deployment you would add rate limiting on sign-in, a way to manage staff accounts, and a database with backups.
 

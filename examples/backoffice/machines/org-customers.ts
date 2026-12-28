@@ -55,8 +55,9 @@ const written = async (write: () => Promise<{ ok: boolean }>): Promise<CustomerE
  * and the answer goes back to the page that pressed. Every other page showing
  * that customer is sent the cells that changed.
  *
- * The rows are a copy of the table. They are read when the instance starts,
- * each change is written through, and a write that fails reads them again.
+ * The rows are a copy of the table. `load` reads them before the first page
+ * that names the instance renders, each change is written through, and a
+ * write that fails reads them again.
  */
 export default defineMachine({
   name: 'OrgCustomers',
@@ -65,9 +66,13 @@ export default defineMachine({
   access: (claims: StaffClaims | undefined, key: string) => claims?.org === key,
   events: CustomerEvents,
   refusals: {} as 'forbidden',
+  // Awaited before the first reader's page renders, so nobody is shown an
+  // empty list while it fills. The key is the organisation.
+  load: async (org) => ({ state: 'ready', context: { rows: await orgCustomers(org) } }),
   context: { rows: [] as Customer[], failed: false },
   initial: 'loading',
   states: {
+    // Entered again when a write fails, to read the table afresh.
     loading: {
       entry: async (_ctx, meta): Promise<CustomerEvent> => {
         try {

@@ -91,7 +91,7 @@ const sortHref = (q: ListQuery, sort: Sort) =>
       </tbody>
     </table>
     {when(read(customers, (c) => c.state === 'loading'), () => (
-      <p class="empty">Loading customers…</p>
+      <p class="empty">Reading the customers again…</p>
     ))}
     {when(read(customers, (c) => c.state === 'ready' && c.page(query).total === 0), () => (
       <p class="empty">No customers match that search.</p>

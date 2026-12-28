@@ -110,7 +110,7 @@ export async function runQueryRoute(
     // A data route reads a shared machine for the person asking, as a page
     // does: one their session may not reach is handed over closed, and a
     // key that names no instance is a route that is not found.
-    const prepared = prepareMachines(named, runtime, {
+    const prepared = await prepareMachines(named, runtime, {
       mayReach: (def, key) => mayReach(c, def, key),
     })
     if (prepared.notFound) return c.json({ error: 'not found' }, 404)

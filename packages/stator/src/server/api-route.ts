@@ -117,7 +117,8 @@ export async function runApiRoute(
           // may reach it. `{ as: system }` is the app's own authority.
           if (!sender.system && !mayReach(c, machine, key)) throw new NotReachable(machine)
           if (key !== undefined) {
-            const reached = store.reach(machine, key)
+            const reached = await store.reachLoaded(machine, key)
+            if ('missing' in reached) return refusedKey('names no instance')
             if ('refused' in reached) return refusedKey(reached.refused)
           }
           // API routes have no render target to diff against, so dispatches

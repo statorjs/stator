@@ -89,15 +89,12 @@ async function send(
   return { status: res.status, ...((await res.json()) as object) }
 }
 
-/** The list page once its organisation's customers have loaded. An instance
- *  starts when its first reader arrives, and fills itself just after. */
+/** The list page. Its organisation's customers are loaded before it renders,
+ *  for the first person to open it as for everyone after. */
 async function listPage(cookie: string, path = '/'): Promise<string> {
-  for (let tries = 0; tries < 50; tries++) {
-    const html = await (await page(cookie, path)).text()
-    if (!/Loading customers/.test(html)) return html
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  throw new Error('the customer list never loaded')
+  const html = await (await page(cookie, path)).text()
+  assert.doesNotMatch(html, /Reading the customers again/)
+  return html
 }
 
 const NORTHWIND = 'OrgCustomers["northwind"]'
@@ -173,6 +170,14 @@ describe('the customer list', () => {
     const second = await listPage(cookie, '/?page=2')
     assert.match(second, /240 customers · page 2 of 12/)
     assert.match(second, /rel="prev"/)
+  })
+
+  it('is full for the first person to open it', async () => {
+    // Nobody from Umbra has opened the list in this process, so this request
+    // is the one that starts Umbra's instance.
+    const html = await (await page(await signIn('admin@umbra.test'), '/')).text()
+    assert.match(html, /36 customers · page 1 of 2/)
+    assert.equal([...html.matchAll(/href="\/customers\/\d+"/g)].length, 20)
   })
 
   it('is the organisation the session signed in to, and no other', async () => {

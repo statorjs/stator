@@ -150,6 +150,14 @@ export type EffectMeta<Key = unknown> = EffectMetaBase &
         {}
       : { key: Key })
 
+/**
+ * What a shared machine's `load` answers: where the instance starts, as a
+ * `seed` says it for a session machine, or `undefined` (or `null`) for a key
+ * that names nothing. Then no instance is held, a page that names it is not
+ * found, and an event sent to it is refused.
+ */
+export type Loaded<C, S extends string = string> = Seed<C, S> | undefined | null
+
 /** The type of a machine's key as its schema gives it, `undefined` for a
  *  machine with one instance. */
 export type KeyOf<K> = K extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<K> : undefined
@@ -462,6 +470,8 @@ export interface MachineDef<
    *  there is no usable snapshot (see `Seed`). Never consulted when a snapshot
    *  hydrates. */
   seed?: (session: EffectSession) => Seed<C, S> | undefined
+  /** A shared machine's own way to fill an instance before anything reads it. */
+  load?: (key: any) => Loaded<C, S> | Promise<Loaded<C, S>>
   /** Normalized: every declared emit, possibly with a payload selector. */
   emits: Record<string, EmitDeclaration<C, E>>
   selectors: Sel

@@ -339,7 +339,7 @@ A row is a component again (entry 37), since a row is an entry.
 
 An instance starts when its first reader names it, and its entry effect loads the rows after that render. So the first person in an organisation to open the list is sent a page with no rows and "Loading customers…", and the live connection then inserts every row. A page that is not live would stay empty until it was loaded again. The example's tests had to wait for the load before reading the list.
 
-**Decided (2026-12-28)**: a route's render stays synchronous, so nothing can wait for an instance to fill before the read that needs it. The page is given good placeholder content and the live connection fills it in, which is the app's job. `load`, where it is built, is a way to fill instances ahead of their first reader, at start, and not a wait inside a render. The spec's description of `load` as rebuilding an instance before a read needs rewriting to match.
+**Since**: `load`. A route's render stays synchronous, and the wait happens before it: a page's machines are named by a function of the request, the framework awaits the `load` of every instance it names, and then renders once. The example's instance is `load: async (org) => ({ state: 'ready', context: { rows: await orgCustomers(org) } })`, the first person to open an organisation's list is sent the full list, and the tests no longer wait.
 
 ### 43. A page must name a key even when it has none (rough edge)
 
@@ -387,7 +387,7 @@ The list page first named its instance in the middle of the frontmatter. It now 
 
 ### What the rebuild says
 
-The design holds for the case it was drawn from. The example lost a machine and two routes, the permission rule is one line, and the row actions are one line each. What it wants next is `load`, so that the first reader is not sent an empty page, and a release when nobody is looking.
+The design holds for the case it was drawn from. The example lost a machine and two routes, the permission rule is one line, and the row actions are one line each. `load` closed the empty first page. What it wants next is a release when nobody is looking.
 
 ## Not yet exercised
 

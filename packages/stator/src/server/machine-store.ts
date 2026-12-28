@@ -5,8 +5,6 @@ import {
   type EffectInvocation,
   type InstanceKey,
   instanceId,
-  isMachineAt,
-  type MachineAt,
   machineNameOf,
   type Snapshot,
 } from '../engine/index.ts'
@@ -311,7 +309,10 @@ export class MachineStore {
       // A machine with a key starts an instance when something first reaches it.
       if (def.lifecycle !== 'shared' || def.key || this.sharedInstances.has(def.name)) continue
       const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
-      this.startShared(def, def.name, undefined, snapshot)
+      // A machine with one instance is loaded here, when the app starts. A
+      // saved snapshot is the state, and `load` is not asked.
+      const loaded = snapshot === undefined && def.load ? await def.load(undefined) : undefined
+      this.startShared(def, def.name, undefined, snapshot, loaded ?? undefined)
     }
     this.wireAppSubscriptions()
     await this.wireCollectionSubscriptions()
@@ -323,6 +324,8 @@ export class MachineStore {
     id: string,
     key: InstanceKey | undefined,
     snapshot?: Snapshot<object>,
+    /** Where a fresh instance starts, as its `load` answered. */
+    loaded?: { state?: string; context?: object },
   ): InstanceHandle {
     const actor = createActor(def, {
       snapshot,
@@ -369,7 +372,9 @@ export class MachineStore {
           info.refireEntry()
         }
       },
-    }).start()
+    })
+    if (loaded && snapshot === undefined) actor.seed(loaded.context ?? {}, loaded.state)
+    actor.start()
     const handle = createInstanceProxy(
       def,
       actor,
@@ -399,6 +404,12 @@ export class MachineStore {
     const id = instanceId(def.name, checked.key)
     const held = this.sharedInstances.get(id)
     if (held) return held
+    if (def.load) {
+      throw new Error(
+        `stator: machine "${def.name}" fills its instances with load, which is awaited: reach ` +
+          'it with reachLoaded.',
+      )
+    }
     const count = (this.instanceCounts.get(def.name) ?? 0) + 1
     if (count > MAX_INSTANCES_PER_MACHINE) {
       storeLog.error(
@@ -411,12 +422,57 @@ export class MachineStore {
     return this.startShared(def, id, checked.key)
   }
 
-  /** The instance a machine, or `Machine.at(key)`, names. Undefined for a
-   *  machine that is not shared, and for a key that is refused. */
-  instanceOf(target: AnyMachineDef | MachineAt): InstanceHandle | undefined {
-    if (!isMachineAt(target)) return this.sharedInstances.get(target.name)
-    const reached = this.reach(target.def as AnyMachineDef, target.key)
-    return 'refused' in reached ? undefined : reached
+  /** Loads under way, by instance id, so that two requests that reach one
+   *  instance at once wait for one load. */
+  private loading = new Map<
+    string,
+    Promise<InstanceHandle | { refused: string } | { missing: true }>
+  >()
+
+  /**
+   * `reach`, for a machine that fills its instances with `load`: the load is
+   * awaited before the instance is held, so nothing reads one that is still
+   * empty. `missing` when `load` answered that the key names nothing, and
+   * then nothing is held.
+   */
+  async reachLoaded(
+    def: AnyMachineDef,
+    rawKey: unknown,
+  ): Promise<InstanceHandle | { refused: string } | { missing: true }> {
+    if (!def.key) {
+      throw new Error(
+        `stator: machine "${def.name}" has no key, so it has one instance and is named by ` +
+          'itself: drop the .at(…).',
+      )
+    }
+    if (!def.load) return this.reach(def, rawKey)
+    const checked = checkKey(def.key, rawKey)
+    if ('refused' in checked) return checked
+    const id = instanceId(def.name, checked.key)
+    const held = this.sharedInstances.get(id)
+    if (held) return held
+    const under = this.loading.get(id)
+    if (under) return under
+    if ((this.instanceCounts.get(def.name) ?? 0) >= MAX_INSTANCES_PER_MACHINE) {
+      storeLog.error(
+        { machine: def.name, limit: MAX_INSTANCES_PER_MACHINE },
+        'a machine with a key holds as many instances as it may: a new key is refused',
+      )
+      return { refused: 'too many instances' }
+    }
+    const load = def.load
+    const started = (async () => {
+      const loaded = await load(checked.key)
+      if (loaded === undefined || loaded === null) return { missing: true as const }
+      // Another load may not have been under way, but an event sent by
+      // server code could have started the instance meanwhile.
+      const now = this.sharedInstances.get(id)
+      if (now) return now
+      this.instanceCounts.set(def.name, (this.instanceCounts.get(def.name) ?? 0) + 1)
+      return this.startShared(def, id, checked.key, undefined, loaded)
+    })().finally(() => this.loading.delete(id))
+    this.loading.set(id, started)
+    return started
   }
 
   /**

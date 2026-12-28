@@ -43,11 +43,12 @@ export async function dispatchShared<D extends AnyMachineDef>(
   if (isMachineAt(target)) {
     // `Machine.at(key)`: the instance is started here if nothing holds it. A
     // key that does not fit the machine's schema is refused as a payload is.
-    const reached = store.reach(machine, target.key)
-    if ('refused' in reached) {
+    const reached = await store.reachLoaded(machine, target.key)
+    if ('refused' in reached || 'missing' in reached) {
+      const why = 'missing' in reached ? 'names no instance' : reached.refused
       return {
         committed: false,
-        refusal: { code: 'invalid', source: 'schema', message: `key: ${reached.refused}` },
+        refusal: { code: 'invalid', source: 'schema', message: `key: ${why}` },
       } as SendResult<RefusalOf<D>>
     }
     id = instanceId(machine.name, keyOfHandle(reached))

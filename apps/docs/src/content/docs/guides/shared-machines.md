@@ -108,13 +108,10 @@ export default defineMachine({
     SEATS: v.object({ id: v.string(), by: v.picklist([1, -1]) }),
     LOADED: serverOnly<{ rows: Customer[] }>(),
   }),
+  load: async (orgId) => ({ context: { rows: await loadRows(orgId) } }),
   context: { rows: [] as Customer[] },
-  initial: 'loading',
+  initial: 'ready',
   states: {
-    loading: {
-      entry: async (_ctx, meta) => ({ type: 'LOADED', rows: await loadRows(meta.key) }),
-      on: { LOADED: { to: 'ready', do: (ctx, ev) => { ctx.rows = ev.rows } } },
-    },
     ready: { on: { SEATS: adjustSeats } },
   },
 })
@@ -145,7 +142,10 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 - **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
 - **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
-- **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code. Its entry effect is how it fills itself, and effects are handed the key as `meta.key`.
+- **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code.
+- **`load` fills it first.** It is given the key, may await, and answers where the instance starts: `{ context, state? }`. The framework awaits it before the page that named the instance renders, every instance a page names at once, so the first reader is shown a full page and the page's render stays synchronous. A second reader finds the instance held and waits for nothing.
+- **`load` says which keys exist.** Answering `undefined` means the key names nothing: no instance is held, the page is not found, and an event sent to it is refused. A machine with a key that anyone may reach must have a `load` for this reason, or anyone could start an instance for every key they type. It is an error to define one without.
+- **Effects are handed the key** as `meta.key`, for a write that follows a change.
 - **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
 - **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.
 - **A number stays a number.** A schema that turns the `'42'` in a URL into `42` names instance `42`, and `at('42')` and `at(42)` are the same instance.
@@ -153,7 +153,7 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 A machine named without a key where it has one is a type error, in a page and in `dispatch`.
 
 :::caution[What an instance per key does not do yet]
-Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
+Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. A `load` that throws fails the request that reached the instance, and the next request tries again. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
 :::
 
 ## What a browser may send

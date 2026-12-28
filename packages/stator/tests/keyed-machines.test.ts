@@ -158,12 +158,12 @@ describe('a machine with a key', () => {
 
   it('starts an instance for the key an event is sent to, and keeps instances apart', async () => {
     const store = await boot()
-    await dispatchShared(store, Orders.at('acme'), { type: 'ADD' })
+    // Each instance opens once its entry effect has loaded it.
+    store.reach(Orders, 'acme')
+    store.reach(Orders, 'globex')
     await settle()
     await dispatchShared(store, Orders.at('acme'), { type: 'ADD' })
     await dispatchShared(store, Orders.at('acme'), { type: 'ADD' })
-    await dispatchShared(store, Orders.at('globex'), { type: 'ADD' })
-    await settle()
     await dispatchShared(store, Orders.at('globex'), { type: 'ADD' })
     assert.equal(contextOf(store, 'Orders["acme"]')?.count, 2)
     assert.equal(contextOf(store, 'Orders["globex"]')?.count, 1)

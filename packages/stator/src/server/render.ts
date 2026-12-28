@@ -158,19 +158,29 @@ export interface PreparedMachines {
 }
 
 /**
- * Make ready every machine a request names, before its render starts.
+ * Make ready every machine a request names, before its render starts. This
+ * is where an instance's `load` is awaited, all of a route's at once, so the
+ * render that follows is synchronous and reads nothing that is still empty.
  *
  * For `Machine.at(key)` the order is the key, then whether the visitor may
  * reach that instance, and only then is it started, so a visitor who may not
  * reach an instance never brings one into being. No key at all names nothing:
  * the machine is handed over closed and the page decides.
  */
-export function prepareMachines(
+export async function prepareMachines(
   named: ReadonlyArray<RequestMachine>,
   runtime: SessionRuntime,
   opts: Pick<RenderRouteOptions, 'mayReach'>,
-): PreparedMachines {
+): Promise<PreparedMachines> {
   const prepared: PreparedMachines = { entries: [], reached: [], notFound: false }
+  // Instances the visitor may reach, in the route's order, each loading as
+  // the others do.
+  const reaching: Array<{
+    at: number
+    def: AnyMachineDef
+    key: InstanceKey
+    reached: ReturnType<SessionRuntime['reachShared']>
+  }> = []
   for (const { def, at } of named) {
     if (!at) {
       const proxy =
@@ -200,12 +210,26 @@ export function prepareMachines(
       prepared.entries.push({ def, proxy: closedTo(def) })
       continue
     }
-    const reached = runtime.reachShared(def, checked.key)
-    if ('refused' in reached) {
-      throw new Error(`stator: machine "${def.name}" cannot start an instance: ${reached.refused}`)
+    reaching.push({
+      at: prepared.entries.length,
+      def,
+      key: checked.key,
+      reached: runtime.reachShared(def, checked.key),
+    })
+    prepared.entries.push({ def, proxy: closedTo(def) })
+  }
+  for (const { at, def, key, reached } of reaching) {
+    const handle = await reached
+    // `load` answered that the key names nothing.
+    if ('missing' in handle) {
+      prepared.notFound = true
+      continue
     }
-    prepared.reached.push(instanceId(def.name, checked.key))
-    prepared.entries.push({ def, proxy: reached.proxy })
+    if ('refused' in handle) {
+      throw new Error(`stator: machine "${def.name}" cannot start an instance: ${handle.refused}`)
+    }
+    prepared.reached.push(instanceId(def.name, key))
+    prepared.entries[at] = { def, proxy: handle.proxy }
   }
   return prepared
 }
@@ -230,7 +254,8 @@ export async function renderRoute(
   // the visitor may not reach is handed over closed, and a key that names no
   // instance makes the page one that is not found, with nothing rendered.
   const prepared =
-    opts.machines ?? prepareMachines(opts.named ?? machinesFor(route, request), runtime, opts)
+    opts.machines ??
+    (await prepareMachines(opts.named ?? machinesFor(route, request), runtime, opts))
   for (const id of prepared.reached) state.reached.add(id)
   for (const { def, proxy } of prepared.entries) {
     if (def.name === 'response') {
