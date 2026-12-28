@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import type { StatorConfigData } from './context.ts'
 import type { ModuleLoader } from './discovery.ts'
 import type { Presence } from './presence.ts'
@@ -26,7 +32,7 @@ export interface BootContext {
   /** Feed an event into an APP-lifecycle machine — the bound `dispatch`.
    *  Boot has no session, so it operates on the app plane only. */
   dispatch<D extends AnyMachineDef>(
-    machine: D,
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   /** Curated framework config (the same view middleware sees via `stator(c)`):

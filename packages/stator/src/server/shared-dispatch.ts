@@ -7,7 +7,9 @@ import type {
   Sender,
   SendResult,
 } from '../engine/index.ts'
+import { instanceId, isMachineAt, keyOf, type NamedMachine } from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
+import { idForProxy } from './instance-proxy.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
@@ -32,17 +34,34 @@ import { validateEvent } from './validate-event.ts'
  */
 export async function dispatchShared<D extends AnyMachineDef>(
   store: MachineStore,
-  machine: D,
+  target: NamedMachine<D>,
   event: EventInputOf<D>,
   opts?: SendAs,
 ): Promise<SendResult<RefusalOf<D>>> {
-  appHandle(store, machine.name)
+  const machine = (isMachineAt(target) ? target.def : target) as D
+  let id = machine.name
+  if (isMachineAt(target)) {
+    // `Machine.at(key)`: the instance is started here if nothing holds it. A
+    // key that does not fit the machine's schema is refused as a payload is.
+    const reached = store.reach(machine, target.key)
+    if ('refused' in reached) {
+      return {
+        committed: false,
+        refusal: { code: 'invalid', source: 'schema', message: `key: ${reached.refused}` },
+      } as SendResult<RefusalOf<D>>
+    }
+    id = instanceId(machine.name, keyOfHandle(reached))
+  } else {
+    appHandle(store, machine)
+  }
   const checked = await validateEvent(machine, event as { type: string })
   if (checked.refusal) {
     return { committed: false, refusal: checked.refusal } as SendResult<RefusalOf<D>>
   }
-  return sendToShared(store, machine, checked.event, senderOf(opts, { system: true }))
+  return sendToShared(store, machine, checked.event, senderOf(opts, { system: true }), id)
 }
+
+const keyOfHandle = (handle: { proxy: object }) => keyOf(idForProxy(handle.proxy) ?? '')
 
 /** Passed as `{ as: system }` to a route's `dispatch`: the event is the
  *  system's own, whoever's request it is sent in. */
@@ -62,9 +81,16 @@ export function senderOf(opts: SendAs | undefined, fallback: Sender): Sender {
   return opts.as === system ? { system: true } : { system: false, claims: opts.as }
 }
 
-function appHandle(store: MachineStore, name: string) {
-  const handle = store.sharedInstance(name)
+function appHandle(store: MachineStore, machine: AnyMachineDef, id: string = machine.name) {
+  const name = machine.name
+  const handle = store.sharedInstance(id)
   if (handle) return handle
+  if (machine.key && id === name) {
+    throw new Error(
+      `stator: dispatch("${name}") — the machine has a key, so an event goes to one of its ` +
+        'instances: dispatch(Machine.at(key), event).',
+    )
+  }
   const known = store.hasMachine(name)
   throw new Error(
     known
@@ -84,9 +110,12 @@ export async function sendToShared<D extends AnyMachineDef>(
   machine: D,
   event: EventObject,
   sender: Sender = { system: true },
+  /** The instance the event is for: the machine's one, or the id of one
+   *  instance of a machine with a key. */
+  id: string = machine.name,
 ): Promise<SendResult<RefusalOf<D>>> {
-  const name = machine.name
-  const handle = appHandle(store, name)
+  const name = id
+  const handle = appHandle(store, machine, id)
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:

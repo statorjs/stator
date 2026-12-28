@@ -19,6 +19,7 @@
  */
 
 import type { CHECKED, SameAsOutput } from './events.ts'
+import type { InstanceKey, KeySchema } from './instance.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 
 /** Every event is a discriminated union member keyed on `type`. */
@@ -125,6 +126,9 @@ export type Guard<
 export interface EffectMeta {
   effectId: string
   signal?: AbortSignal
+  /** For a machine with a key: the key of the instance the effect runs for.
+   *  `loadRows(meta.key)` in an entry effect is how an instance fills itself. */
+  key?: InstanceKey
   /** The session this effect runs for — set by the server host for SESSION
    *  machines only (shared machines and client islands have none). Lets an entry
    *  effect reload a durable fact by identity after a fresh start or a
@@ -407,6 +411,9 @@ export interface MachineDef<
    *  machine no browser reaches, and on a session machine, which its owner
    *  reaches. */
   access?: AccessRule
+  /** A shared machine with an instance per key: the schema a key must fit.
+   *  Absent on a machine with one instance. */
+  key?: KeySchema
   /** Shared machines only: snapshot persists through the SharedStore across
    *  restarts (opt-in; see DefineMachineConfig.persist). */
   persist: boolean
@@ -560,7 +567,8 @@ export type SharedMachineClosed =
 /**
  * Who may reach a shared machine from a browser: to show it on a page, to
  * hold a live connection to it, and to send it an event. It is given the
- * claims of the session asking, or `undefined` for a visitor with none.
+ * claims of the session asking, or `undefined` for a visitor with none, and
+ * for a machine with a key, the key of the instance asked for.
  *
  * It answers from the claims alone and does nothing else, so it can be asked
  * again whenever a session changes. A fact that decides access, such as a
@@ -569,7 +577,7 @@ export type SharedMachineClosed =
  *
  * The claims are the app's own type, written on the rule's parameter.
  */
-export type AccessRule = (claims: any) => boolean
+export type AccessRule = (claims: any, key: any) => boolean
 
 declare const NOT_CHECKED: unique symbol
 declare const NOT_REACHABLE: unique symbol

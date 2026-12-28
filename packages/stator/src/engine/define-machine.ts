@@ -1,4 +1,6 @@
 import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
+import type { KeySchema, MachineAt } from './instance.ts'
+import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
   AccessRule,
   AnyMachineDef,
@@ -37,9 +39,15 @@ export interface DefineMachineConfig<
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
   Acc extends AccessRule | undefined = undefined,
+  K extends KeySchema | undefined = undefined,
 > {
   name: Name
   lifecycle: L
+  /** SHARED machines only: a schema for a key, which gives the machine an
+   *  instance per key in place of its one. `Machine.at(key)` names one, an
+   *  instance starts when something first reaches it, and its effects are
+   *  handed the key as `meta.key`. A key is a string or a number. */
+  key?: K
   /** SHARED machines only: who may reach this machine from a browser, to show
    *  it on a page, hold a live connection to it or send it an event:
    *  `access: (claims) => claims?.role === 'admin'`, or `() => true` for a
@@ -254,9 +262,10 @@ export function defineMachine<
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
   Acc extends AccessRule | undefined = undefined,
+  K extends KeySchema | undefined = undefined,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc> & DeclaredOnly<E>,
-): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc } {
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K> & DeclaredOnly<E>,
+): Defined<MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc; key: K }, K> {
   const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
   const reads = declared as AnyMachineDef[]
@@ -287,6 +296,32 @@ export function defineMachine<
         'machine is reached by the session it belongs to and by nobody else, so it has no ' +
         'rule to write. What its owner may do is a guard, which reads claims().',
     )
+  }
+  if (config.name.includes('[')) {
+    throw new Error(
+      `stator: machine "${config.name}" has a [ in its name. An instance of a machine with a ` +
+        'key is named by the machine and the key in brackets, so a name cannot hold one.',
+    )
+  }
+  if (config.key !== undefined) {
+    if (config.lifecycle === 'session') {
+      throw new Error(
+        `stator: machine "${config.name}" declares a key but is session-lifecycle. A session ` +
+          'machine has one instance per session already. A key is for a shared machine.',
+      )
+    }
+    if (typeof (config.key as { '~standard'?: unknown })['~standard'] !== 'object') {
+      throw new Error(
+        `stator: machine "${config.name}" has a key that is not a schema. Write a schema for ` +
+          'the key, as for an event: key: v.string().',
+      )
+    }
+    if (config.persist) {
+      throw new Error(
+        `stator: machine "${config.name}" has a key and persist: true. Saving an instance of ` +
+          'a machine with a key is not built yet: its instances are held in memory.',
+      )
+    }
   }
   if (config.access !== undefined && typeof config.access !== 'function') {
     throw new Error(
@@ -338,6 +373,7 @@ export function defineMachine<
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
     ...(config.access ? { access: config.access } : {}),
+    ...(config.key ? { key: config.key } : {}),
     peers: reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
@@ -355,5 +391,19 @@ export function defineMachine<
     __context: undefined as unknown as C,
     __event: undefined as unknown as E,
   }
-  return def as typeof def & { access: Acc }
+  if (config.key) {
+    // The key is carried as it was given. It is checked against the schema
+    // where the instance is reached, so a key from a URL that does not fit
+    // is a refusal there and not a throw here.
+    ;(def as { at?: unknown }).at = (key: unknown) => ({ __statorMachineAt: true, def, key })
+  }
+  return def as never
 }
+
+/** A definition as `defineMachine` returns it: with `at(key)` when it has a key. */
+export type Defined<D, K extends KeySchema | undefined> = [K] extends [KeySchema]
+  ? D & {
+      /** One instance of this machine: `Orders.at(orgId)`. */
+      at(key: StandardSchemaV1.InferInput<K>): MachineAt<D>
+    }
+  : D

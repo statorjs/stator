@@ -126,7 +126,13 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
-      const result = await sendToShared(store, def as AnyMachineDef, completion, { system: true })
+      const result = await sendToShared(
+        store,
+        def as AnyMachineDef,
+        completion,
+        { system: true },
+        machineName,
+      )
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {

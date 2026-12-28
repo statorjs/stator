@@ -21,6 +21,7 @@ const BUNDLED = [
   'engine/define-machine.ts',
   'engine/events.ts',
   'engine/index.ts',
+  'engine/instance.ts',
   'engine/types.ts',
   'server/define-machine.ts',
   'server/dispatch-context.ts',

@@ -106,10 +106,13 @@ export function armAfterTimers(
   stateKey: string,
   ctx: object,
   opts?: { restore: true; enteredAt?: number },
+  /** The instance the timers are for: the machine's name, or the id of one
+   *  instance of a machine with a key. */
+  id: string = def.name,
 ): void {
   const after = def.states[stateKey]?.after
   if (!after || after.length === 0) return
-  const k = key(scope, def.name, stateKey)
+  const k = key(scope, id, stateKey)
   // Restore mode: an arm-set already ticking in this process is authoritative
   // (same deadline by construction) — re-arming here would RESET an overdue
   // timer's short fuse on every hydration, and a hot session could starve it
@@ -117,7 +120,7 @@ export function armAfterTimers(
   // holds even for pre-upgrade snapshots with no enteredAt (unknown elapsed
   // time restarts the full delay — once, not per request).
   if (opts?.restore && timers.has(k)) return
-  cancelAfterTimers(scope, def.name, stateKey)
+  cancelAfterTimers(scope, id, stateKey)
   const handles = after.map((entry) => {
     const declared = typeof entry.delay === 'function' ? entry.delay(ctx as never) : entry.delay
     const delay =
@@ -130,10 +133,8 @@ export function armAfterTimers(
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
         def.lifecycle === 'shared'
-          ? sendToShared(store, def, entry.send, { system: true }).then((result) => {
-              if (result.refusal) {
-                logRefusal(timerLog, def.name, entry.send.type, result.refusal.code)
-              }
+          ? sendToShared(store, def, entry.send, { system: true }, id).then((result) => {
+              if (result.refusal) logRefusal(timerLog, id, entry.send.type, result.refusal.code)
             })
           : reenterSessionEvent(store, scope, def.name, entry.send)
       void fire.catch((err) => {

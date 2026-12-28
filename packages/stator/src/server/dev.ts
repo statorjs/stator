@@ -1,6 +1,12 @@
 import type { Hono } from 'hono'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { createNativeDevApp as createNative, type NativeDevApp } from './dev-native.ts'
 import type { Sessions } from './sessions.ts'
 import { removedDispatchToApp } from './shared-dispatch.ts'
@@ -100,7 +106,7 @@ export interface DevApp {
    *  current store, surviving machine-edit rebuilds, so SSE fan-out reaches
    *  live connections. */
   dispatch<D extends AnyMachineDef>(
-    machine: D,
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   /** End a session by its id, from the server: the dev counterpart of

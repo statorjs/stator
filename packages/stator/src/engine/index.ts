@@ -37,6 +37,18 @@ export type {
   ServerOnly,
 } from './events.ts'
 export { events, serverOnly } from './events.ts'
+export {
+  type CheckedKey,
+  checkKey,
+  type InstanceKey,
+  instanceId,
+  isMachineAt,
+  type KeySchema,
+  keyOf,
+  type MachineAt,
+  machineNameOf,
+  type NamedMachine,
+} from './instance.ts'
 export type { StandardSchemaV1 } from './standard-schema.ts'
 export type {
   Action,

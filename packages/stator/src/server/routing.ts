@@ -1,5 +1,6 @@
 import type {
   AskCanReachFirst,
+  NamedMachine,
   Reached,
   Refusal,
   RefusalOf,
@@ -258,7 +259,7 @@ export interface ApiRouteHelpers {
    *  the event is the app's own, as for a verified webhook, or
    *  `{ as: claims }` to send for someone else. */
   dispatch: <D extends AnyMachineDef>(
-    machine: D,
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
     opts?: SendAs,
   ) => Promise<SendResult<RefusalOf<D>>>

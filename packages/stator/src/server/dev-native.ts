@@ -23,7 +23,13 @@ import { routeCssMap, routeCssPath } from '../build/route-css.ts'
 import { sourceId } from '../build/source-id.ts'
 import { reportCollectionErrorsWith, reuseCollectionsByName } from '../collection/collection.ts'
 import { CompileError, compile, formatCompileError, regionResolverFor } from '../compiler/index.ts'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { findFreePort, installGracefulShutdown, printDevBanner } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import type { DevAppConfig } from './dev.ts'
@@ -78,7 +84,7 @@ export interface NativeDevApp {
   fetch: (request: Request) => Response | Promise<Response>
   readonly hono: Hono
   dispatch<D extends AnyMachineDef>(
-    machine: D,
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   readonly sessions: Sessions

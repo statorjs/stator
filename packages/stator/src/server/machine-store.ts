@@ -1,5 +1,15 @@
 import type { Collection, CollectionChange } from '../collection/collection.ts'
-import { createActor, type EffectInvocation, type Snapshot } from '../engine/index.ts'
+import {
+  checkKey,
+  createActor,
+  type EffectInvocation,
+  type InstanceKey,
+  instanceId,
+  isMachineAt,
+  type MachineAt,
+  machineNameOf,
+  type Snapshot,
+} from '../engine/index.ts'
 import { announceExisting, type MachineDelivery, setMachineHandler } from './collection-delivery.ts'
 import type { AnyMachineDef, CollectionSubscribeEntry, SubscribeEvent } from './define-machine.ts'
 import { recordTouch, withDispatchContext } from './dispatch-context.ts'
@@ -20,6 +30,11 @@ const storeLog = scopedLogger('machine-store')
  *  any legitimate finite ping-pong; shallow enough to abort a cycle long
  *  before the call stack does, with a diagnosable trail. */
 export const MAX_CASCADE_DEPTH = 32
+
+/** The most instances one machine with a key holds. A request that would
+ *  start one more is refused, so a client that walks keys it is allowed to
+ *  reach cannot fill the process. */
+export const MAX_INSTANCES_PER_MACHINE = 10_000
 
 /**
  * Compose the event a subscriber actually receives. Order of precedence:
@@ -54,7 +69,11 @@ export function buildDispatchEvent(
  * rather than (every session ever seen).
  */
 export class MachineStore {
+  /** Every shared instance, by its id: a machine's name, with the key after
+   *  it for a machine that has one. */
   private sharedInstances = new Map<string, InstanceHandle>()
+  /** How many instances each machine with a key holds. */
+  private instanceCounts = new Map<string, number>()
   private defs = new Map<string, AnyMachineDef>()
   /** Reverse index over `subscribes`: for each emit source, the list of
    *  subscribing machines + which event they care about + what to dispatch.
@@ -210,6 +229,21 @@ export class MachineStore {
           )
         }
       }
+      if (def.key && (def.subscribes.length > 0 || def.collectionSubscribes.length > 0)) {
+        throw new Error(
+          `stator: machine "${def.name}" has a key and subscribes. A subscription has no way ` +
+            'yet to say which instance it is for. Send to the instance from where the ' +
+            'event is raised: dispatch(Machine.at(key), event).',
+        )
+      }
+      for (const peer of def.peers) {
+        if (peer?.key) {
+          throw new Error(
+            `stator: machine "${def.name}" names "${peer.name}" in peers, and "${peer.name}" ` +
+              'has a key. A peer has no way yet to say which instance it reads.',
+          )
+        }
+      }
       for (const sub of def.subscribes) {
         if (sub.from == null) {
           // The classic cause: a circular import between machine modules.
@@ -226,6 +260,12 @@ export class MachineStore {
               `PanelsMachine), or move one machine or the subscription. Note that defining ` +
               `both machines in one module does NOT work with directory discovery, which ` +
               `registers default exports only.`,
+          )
+        }
+        if (sub.from.key) {
+          throw new Error(
+            `stator: machine "${def.name}" subscribes to "${sub.from.name}", which has a key. ` +
+              'A subscription has no way yet to say which instance it listens to.',
           )
         }
         if (!this.defs.has(sub.from.name)) {
@@ -268,57 +308,115 @@ export class MachineStore {
 
   async bootSharedMachines(): Promise<void> {
     for (const def of this.defs.values()) {
-      if (def.lifecycle === 'shared' && !this.sharedInstances.has(def.name)) {
-        const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
-        const actor = createActor(def, {
-          snapshot,
-          resolveHelpers: serverReadsResolver(def),
-          // App effects run through the host scheduler wired by
-          // wireAppEffects (server/effects.ts) — injected post-construction
-          // to avoid an import cycle. Unwired: dropped loudly rather than
-          // half-run without fan-out or persistence.
-          onEffect: (invocation) => {
-            if (this.appEffectScheduler) this.appEffectScheduler(invocation)
-            else
-              storeLog.warn(
-                { machine: invocation.machineName, effectId: invocation.effectId },
-                'shared-machine effect dropped — no scheduler wired (call wireAppEffects(store))',
-              )
-          },
-          // `after` state timeouts, at app scope: arm on entry, cancel on exit.
-          // Timers live in the process-wide registry (server/timers.ts) and fire
-          // through dispatch — no session, wall-clock only (revalidation,
-          // circuit breakers). See armAfterTimers.
-          onStateEnter: (stateKey, ctx) => armAfterTimers(this, APP_SCOPE, def, stateKey, ctx),
-          onStateExit: (stateKey) => {
-            cancelAfterTimers(APP_SCOPE, def.name, stateKey)
-            abortEntryEffects(APP_SCOPE, def.name, stateKey)
-          },
-          // A persisted shared machine restoring at boot gets the same work-
-          // lifetime semantics as a hydrating session machine: timers re-arm
-          // with elapsed credit, and an unsettled entry effect re-invokes
-          // (fresh process ⇒ nothing can be in flight, but the check keeps the
-          // contract uniform).
-          onStateRestore: (stateKey, ctx, info) => {
-            armAfterTimers(this, APP_SCOPE, def, stateKey, ctx, {
-              restore: true,
-              enteredAt: info.enteredAt,
-            })
-            if (info.pendingEntry && !isEffectInFlight(info.pendingEntry.effectId)) {
-              info.refireEntry()
-            }
-          },
-        }).start()
-        this.sharedInstances.set(
-          def.name,
-          // Shared machines resolve selector reads among app instances only —
-          // "which session?" has no answer at app scope.
-          createInstanceProxy(def, actor, (name) => this.sharedInstance(name)?.proxy),
-        )
-      }
+      // A machine with a key starts an instance when something first reaches it.
+      if (def.lifecycle !== 'shared' || def.key || this.sharedInstances.has(def.name)) continue
+      const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
+      this.startShared(def, def.name, undefined, snapshot)
     }
     this.wireAppSubscriptions()
     await this.wireCollectionSubscriptions()
+  }
+
+  /** Start one instance of a shared machine and hold it under its id. */
+  private startShared(
+    def: AnyMachineDef,
+    id: string,
+    key: InstanceKey | undefined,
+    snapshot?: Snapshot<object>,
+  ): InstanceHandle {
+    const actor = createActor(def, {
+      snapshot,
+      ...(key === undefined ? {} : { instance: { id, key } }),
+      resolveHelpers: serverReadsResolver(def),
+      // App effects run through the host scheduler wired by
+      // wireAppEffects (server/effects.ts) — injected post-construction
+      // to avoid an import cycle. Unwired: dropped loudly rather than
+      // half-run without fan-out or persistence.
+      onEffect: (invocation) => {
+        if (this.appEffectScheduler) this.appEffectScheduler(invocation)
+        else
+          storeLog.warn(
+            { machine: invocation.machineName, effectId: invocation.effectId },
+            'shared-machine effect dropped — no scheduler wired (call wireAppEffects(store))',
+          )
+      },
+      // `after` state timeouts, at app scope: arm on entry, cancel on exit.
+      // Timers live in the process-wide registry (server/timers.ts) and fire
+      // through dispatch — no session, wall-clock only (revalidation,
+      // circuit breakers). See armAfterTimers.
+      onStateEnter: (stateKey, ctx) =>
+        armAfterTimers(this, APP_SCOPE, def, stateKey, ctx, undefined, id),
+      onStateExit: (stateKey) => {
+        cancelAfterTimers(APP_SCOPE, id, stateKey)
+        abortEntryEffects(APP_SCOPE, id, stateKey)
+      },
+      // A persisted shared machine restoring at boot gets the same work-
+      // lifetime semantics as a hydrating session machine: timers re-arm
+      // with elapsed credit, and an unsettled entry effect re-invokes
+      // (fresh process ⇒ nothing can be in flight, but the check keeps the
+      // contract uniform).
+      onStateRestore: (stateKey, ctx, info) => {
+        armAfterTimers(
+          this,
+          APP_SCOPE,
+          def,
+          stateKey,
+          ctx,
+          { restore: true, enteredAt: info.enteredAt },
+          id,
+        )
+        if (info.pendingEntry && !isEffectInFlight(info.pendingEntry.effectId)) {
+          info.refireEntry()
+        }
+      },
+    }).start()
+    const handle = createInstanceProxy(
+      def,
+      actor,
+      // Shared machines resolve selector reads among shared instances only:
+      // "which session?" has no answer here.
+      (name) => this.sharedInstance(name)?.proxy,
+      id,
+    )
+    this.sharedInstances.set(id, handle)
+    return handle
+  }
+
+  /**
+   * The instance of a machine with a key, started if nothing holds it yet.
+   * `refused` when the key does not fit the machine's schema, and when the
+   * machine already holds as many instances as it may.
+   */
+  reach(def: AnyMachineDef, rawKey: unknown): InstanceHandle | { refused: string } {
+    if (!def.key) {
+      throw new Error(
+        `stator: machine "${def.name}" has no key, so it has one instance and is named by ` +
+          'itself: drop the .at(…).',
+      )
+    }
+    const checked = checkKey(def.key, rawKey)
+    if ('refused' in checked) return checked
+    const id = instanceId(def.name, checked.key)
+    const held = this.sharedInstances.get(id)
+    if (held) return held
+    const count = (this.instanceCounts.get(def.name) ?? 0) + 1
+    if (count > MAX_INSTANCES_PER_MACHINE) {
+      storeLog.error(
+        { machine: def.name, limit: MAX_INSTANCES_PER_MACHINE },
+        'a machine with a key holds as many instances as it may: a new key is refused',
+      )
+      return { refused: 'too many instances' }
+    }
+    this.instanceCounts.set(def.name, count)
+    return this.startShared(def, id, checked.key)
+  }
+
+  /** The instance a machine, or `Machine.at(key)`, names. Undefined for a
+   *  machine that is not shared, and for a key that is refused. */
+  instanceOf(target: AnyMachineDef | MachineAt): InstanceHandle | undefined {
+    if (!isMachineAt(target)) return this.sharedInstances.get(target.name)
+    const reached = this.reach(target.def as AnyMachineDef, target.key)
+    return 'refused' in reached ? undefined : reached
   }
 
   /**
@@ -460,7 +558,7 @@ export class MachineStore {
    *  session machines, non-persist shared machines, and unknown names — callers
    *  pass raw touched-set entries. */
   async persistSharedMachine(name: string): Promise<void> {
-    const def = this.defs.get(name)
+    const def = this.defs.get(machineNameOf(name))
     if (def?.lifecycle !== 'shared' || !def.persist) return
     const handle = this.sharedInstances.get(name)
     if (!handle) return
@@ -523,8 +621,9 @@ export class MachineStore {
     return this.sharedInstances.get(name)
   }
 
+  /** The definition behind a machine's name, or behind an instance's id. */
   getDef(name: string): AnyMachineDef | undefined {
-    return this.defs.get(name)
+    return this.defs.get(machineNameOf(name))
   }
 
   allDefs(): AnyMachineDef[] {

@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'hono'
 import { setCookie } from 'hono/cookie'
-import type { RefusalOf, SendResult } from '../engine/index.ts'
+import {
+  type AnyMachineDef,
+  checkKey,
+  type InstanceKey,
+  instanceId,
+  isMachineAt,
+} from '../engine/index.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
 import { isNotReachable, mayReach, NOT_REACHABLE, NotReachable } from './access.ts'
@@ -84,7 +90,36 @@ export async function runApiRoute(
 
       const helpers: ApiRouteHelpers = {
         sid: sessionId,
-        dispatch: async (machine, event, opts) => {
+        dispatch: async (target, event, opts) => {
+          const machine = (isMachineAt(target) ? target.def : target) as AnyMachineDef
+          const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
+          // `Machine.at(key)`: the key is checked first, then whether the
+          // person may reach that instance, and only then is it started.
+          let id = machine.name
+          let key: InstanceKey | undefined
+          const refusedKey = (why: string) =>
+            ({
+              committed: false,
+              refusal: { code: 'invalid', source: 'schema', message: `key: ${why}` },
+            }) as never
+          if (isMachineAt(target) && machine.key) {
+            const checkedKey = checkKey(machine.key, target.key)
+            if ('refused' in checkedKey) return refusedKey(checkedKey.refused)
+            key = checkedKey.key
+            id = instanceId(machine.name, key)
+          } else if (machine.key) {
+            throw new Error(
+              `stator: dispatch("${machine.name}") — the machine has a key, so an event goes ` +
+                'to one of its instances: dispatch(Machine.at(key), event).',
+            )
+          }
+          // Sent for a person, a shared machine is asked whether that person
+          // may reach it. `{ as: system }` is the app's own authority.
+          if (!sender.system && !mayReach(c, machine, key)) throw new NotReachable(machine)
+          if (key !== undefined) {
+            const reached = store.reach(machine, key)
+            if ('refused' in reached) return refusedKey(reached.refused)
+          }
           // API routes have no render target to diff against, so dispatches
           // here don't produce patches. (Patches from API-route dispatches
           // would need a target page; that's a future spec.)
@@ -93,15 +128,9 @@ export async function runApiRoute(
           // checked against the machine's schema like any event from outside.
           const checked = await validateEvent(machine, event as { type: string })
           if (checked.refusal) {
-            return { committed: false, refusal: checked.refusal } as SendResult<
-              RefusalOf<typeof machine>
-            >
+            return { committed: false, refusal: checked.refusal } as never
           }
-          const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
-          // Sent for a person, a shared machine is asked whether that person
-          // may reach it. `{ as: system }` is the app's own authority.
-          if (!sender.system && !mayReach(c, machine)) throw new NotReachable(machine)
-          const dispatched = runtime.dispatchEvent(machine.name, checked.event, sender)
+          const dispatched = runtime.dispatchEvent(id, checked.event, sender)
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
@@ -112,7 +141,7 @@ export async function runApiRoute(
             !committed && dispatched.refusal
               ? { committed, refusal: dispatched.refusal }
               : { committed }
-          ) as SendResult<RefusalOf<typeof machine>>
+          ) as never
         },
         rotateSession: (opts) => {
           // The id is chosen here so the handler can record it. Asking twice

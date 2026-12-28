@@ -4,7 +4,13 @@ import { serve } from '@hono/node-server'
 import type { Hono } from 'hono'
 import { reportCollectionErrorsWith } from '../collection/collection.ts'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { installGracefulShutdown, printStartupNotice } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import { discoverMachines } from './discovery.ts'
@@ -194,7 +200,7 @@ export interface StatorApp {
    *  system's to a guard that reads `sender()`, unless `{ as: claims }` names
    *  the person it is sent for. */
   dispatch<D extends AnyMachineDef>(
-    machine: D,
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
     opts?: SendAs,
   ): Promise<SendResult<RefusalOf<D>>>

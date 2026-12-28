@@ -40,8 +40,8 @@ describe('runBoot', () => {
     const seen: string[] = []
     const def = await discoverBoot(resolve(bootDir, 'boot-bump.ts'))
     const teardown = await runBoot(def, {
-      dispatch: async (m: { name: string }, e: { type: string }) => {
-        seen.push(`${m.name}:${e.type}`)
+      dispatch: async (m: unknown, e: { type: string }) => {
+        seen.push(`${(m as { name: string }).name}:${e.type}`)
         return { committed: true }
       },
       config: { trustedOrigins: [], sameSite: 'Lax' },
