@@ -11,10 +11,10 @@ const storeModule = join(dirname(fileURLToPath(import.meta.url)), '../src/server
 describe('Redis stores that are never used', () => {
   it('open no connection, so the process exits on its own', () => {
     const script = `
-      const { appStore, sessionStore } = await import(${JSON.stringify(storeModule)})
+      const { sharedStore, sessionStore } = await import(${JSON.stringify(storeModule)})
       sessionStore({ redisUrl: 'redis://127.0.0.1:9' })
       sessionStore({ redisUrl: 'redis://127.0.0.1:9', cache: true })
-      appStore({ redisUrl: 'redis://127.0.0.1:9' })
+      sharedStore({ redisUrl: 'redis://127.0.0.1:9' })
     `
     const r = spawnSync(
       process.execPath,
@@ -26,8 +26,8 @@ describe('Redis stores that are never used', () => {
   })
 
   it('close without connecting', async () => {
-    const { RedisAppStore, RedisStore } = await import('../src/server/redis-store.ts')
+    const { RedisSharedStore, RedisStore } = await import('../src/server/redis-store.ts')
     await new RedisStore('redis://127.0.0.1:9').close()
-    await new RedisAppStore('redis://127.0.0.1:9').close()
+    await new RedisSharedStore('redis://127.0.0.1:9').close()
   })
 })

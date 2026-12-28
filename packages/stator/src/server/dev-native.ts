@@ -24,7 +24,6 @@ import { sourceId } from '../build/source-id.ts'
 import { reportCollectionErrorsWith, reuseCollectionsByName } from '../collection/collection.ts'
 import { CompileError, compile, formatCompileError, regionResolverFor } from '../compiler/index.ts'
 import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
-import { dispatchToApp } from './app-dispatch.ts'
 import { findFreePort, installGracefulShutdown, printDevBanner } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import type { DevAppConfig } from './dev.ts'
@@ -49,6 +48,7 @@ import { isStatorQueryRoute } from './routing.ts'
 import { devSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
 import { revokeSession, type Sessions } from './sessions.ts'
+import { dispatchShared, removedDispatchToApp } from './shared-dispatch.ts'
 import { drainAndClose } from './shutdown.ts'
 import { broadcastEnvelope } from './sse.ts'
 import { InMemoryStore } from './store.ts'
@@ -77,7 +77,7 @@ import { InMemoryStore } from './store.ts'
 export interface NativeDevApp {
   fetch: (request: Request) => Response | Promise<Response>
   readonly hono: Hono
-  dispatchToApp<D extends AnyMachineDef>(
+  dispatch<D extends AnyMachineDef>(
     machine: D,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
@@ -453,10 +453,10 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     const changed = defs.filter((d) => before.has(d.name) && before.get(d.name) !== codeHashOf(d))
     store = new MachineStore(defs, sessionStore, {
       sessionTtlSeconds: resolved.sessionTtlSeconds,
-      appStore: resolved.app,
+      sharedStore: resolved.shared,
     })
     wireAppEffects(store)
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     // Dev-only lint: a session machine whose `after` timer drives a loop with
     // a data-loading entry effect is server-side polling that runs for
     // sessions nobody is watching. Warn with the steer, don't block.
@@ -644,7 +644,8 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     get hono() {
       return app
     },
-    dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+    dispatch: (machine, event) => dispatchShared(store, machine, event),
+    ...removedDispatchToApp,
     // Reads `store` at call time: a machine edit rebuilds it.
     sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
     listen(port: number): Promise<{ port: number }> {
@@ -667,7 +668,8 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
                 inspector: inspectorOn,
               })
               const teardown: BootTeardown | undefined = await runBoot(bootDef, {
-                dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+                dispatch: (machine, event) => dispatchShared(store, machine, event),
+                ...removedDispatchToApp,
                 presence,
                 sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
                 config: {

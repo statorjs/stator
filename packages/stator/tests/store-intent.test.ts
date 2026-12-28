@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { CachedStore } from '../src/server/cached-store.ts'
-import type { RedisAppStore, RedisStore } from '../src/server/redis-store.ts'
+import type { RedisSharedStore, RedisStore } from '../src/server/redis-store.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import {
-  appStore,
   isEphemeral,
   persistencePosture,
   sessionStore,
+  sharedStore,
   storeIntent,
 } from '../src/server/store-intent.ts'
 
@@ -58,13 +58,13 @@ describe('sessionStore: choosing from the environment', () => {
     // in-memory. Both produce an InMemoryStore; only the first is reported.
     assert.notEqual(storeIntent(sessionStore({ redisUrl: process.env.NOPE_UNSET })), undefined)
     assert.equal(storeIntent(sessionStore({})), undefined)
-    assert.notEqual(storeIntent(appStore({ redisUrl: undefined })), undefined)
-    assert.equal(storeIntent(appStore()), undefined)
+    assert.notEqual(storeIntent(sharedStore({ redisUrl: undefined })), undefined)
+    assert.equal(storeIntent(sharedStore()), undefined)
   })
 
   it('classifies the framework in-memory adapters as ephemeral, and nothing else', () => {
     assert.equal(isEphemeral(new InMemoryStore()), true)
-    assert.equal(isEphemeral(new InMemoryAppStore()), true)
+    assert.equal(isEphemeral(new InMemorySharedStore()), true)
     // A store the app supplied is assumed durable — the framework cannot ask.
     assert.equal(isEphemeral({ load: () => {}, save: () => {} }), false)
   })
@@ -92,9 +92,9 @@ describe('sessionStore: with a URL set', { skip: !REDIS_URL }, () => {
   })
 
   it('does the same for the app store', () => {
-    const store = appStore({ redisUrl: REDIS_URL }) as RedisAppStore
+    const store = sharedStore({ redisUrl: REDIS_URL }) as RedisSharedStore
     built.push(store)
-    assert.equal(store.constructor.name, 'RedisAppStore')
+    assert.equal(store.constructor.name, 'RedisSharedStore')
   })
 })
 
@@ -105,7 +105,7 @@ describe('persistence posture: what startup reports', () => {
     assert.equal(
       persistencePosture({
         session: new InMemoryStore(),
-        app: new InMemoryAppStore(),
+        shared: new InMemorySharedStore(),
         machines: machines([['session']]),
         production: false,
       }).label,
@@ -115,7 +115,7 @@ describe('persistence posture: what startup reports', () => {
     assert.match(
       persistencePosture({
         session: durable,
-        app: new InMemoryAppStore(),
+        shared: new InMemorySharedStore(),
         machines: machines([['session']]),
         production: true,
       }).label,
@@ -127,7 +127,7 @@ describe('persistence posture: what startup reports', () => {
     // Absent Redis in dev and CI is the common, correct case.
     const { warnings } = persistencePosture({
       session: sessionStore({ redisUrl: undefined }),
-      app: new InMemoryAppStore(),
+      shared: new InMemorySharedStore(),
       machines: machines([['session'], ['session']]),
       production: false,
     })
@@ -137,7 +137,7 @@ describe('persistence posture: what startup reports', () => {
   it('names the empty variable when the app configured a durable store', () => {
     const { warnings } = persistencePosture({
       session: sessionStore({ redisUrl: '' }),
-      app: new InMemoryAppStore(),
+      shared: new InMemorySharedStore(),
       machines: machines([['session']]),
       production: true,
     })
@@ -149,7 +149,7 @@ describe('persistence posture: what startup reports', () => {
   it('falls back to a general warning when nothing was configured', () => {
     const { warnings } = persistencePosture({
       session: new InMemoryStore(),
-      app: new InMemoryAppStore(),
+      shared: new InMemorySharedStore(),
       machines: machines([['session'], ['session']]),
       production: true,
     })
@@ -164,7 +164,7 @@ describe('persistence posture: what startup reports', () => {
     // An app of shared-lifecycle machines only has nothing at risk here.
     const { warnings } = persistencePosture({
       session: new InMemoryStore(),
-      app: new InMemoryAppStore(),
+      shared: new InMemorySharedStore(),
       machines: machines([['shared'], ['shared']]),
       production: true,
     })
@@ -174,11 +174,11 @@ describe('persistence posture: what startup reports', () => {
   it('reports persisted shared machines on ephemeral app storage', () => {
     const posture = persistencePosture({
       session: durable,
-      app: new InMemoryAppStore(),
+      shared: new InMemorySharedStore(),
       machines: machines([['shared', true], ['shared', true], ['shared']]),
       production: true,
     })
-    assert.ok(posture.label.includes('app in-memory'))
+    assert.ok(posture.label.includes('shared in-memory'))
     assert.equal(posture.warnings.length, 1)
     assert.ok(posture.warnings[0])
     assert.ok(posture.warnings[0]!.includes('2 persisted shared machines'))
@@ -187,7 +187,7 @@ describe('persistence posture: what startup reports', () => {
   it('is silent when everything is durable', () => {
     const posture = persistencePosture({
       session: durable,
-      app: durable,
+      shared: durable,
       machines: machines([['session'], ['shared', true]]),
       production: true,
     })

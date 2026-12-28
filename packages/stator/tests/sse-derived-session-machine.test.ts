@@ -48,7 +48,7 @@ const Label = defineMachine({
 describe('SSE: a live page bound only to a machine that derives from a session machine', () => {
   it('is patched when the machine it derives from changes', async () => {
     const store = new MachineStore([Units, Label] as never, new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
     // The page's long-lived connection: it binds LabelMachine and nothing else.
     const pageRuntime = new SessionRuntime('s1', store)

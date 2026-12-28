@@ -49,7 +49,7 @@ describe('class:list read is fresh on fan-out after rehydrate', () => {
   it('a spec read flipping false->true via fan-out patches the class attribute', async () => {
     const M = makeM()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's1'
 
     // Connection runtime: renders at spin=false. The class:list spec's

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { setCodeHash } from '../src/server/machine-hash.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import {
   reconcileSnapshot,
   resetSnapshotPolicyCounters,
@@ -168,32 +168,34 @@ describe('session machines: hydrate only under the code that wrote the snapshot'
 
 describe('shared machines (persist: true): same rule at boot', () => {
   it('restores under the same hash, boots fresh when the code changed', async () => {
-    const appStore = new InMemoryAppStore()
+    const sharedStore = new InMemorySharedStore()
     const v1 = makeTally()
     setCodeHash(v1, 'tally-v1')
-    const store1 = new MachineStore([v1], new InMemoryStore(), { appStore })
-    await store1.bootAppMachines()
-    await dispatchToApp(store1, v1, { type: 'BUMP', by: 7 })
+    const store1 = new MachineStore([v1], new InMemoryStore(), { sharedStore })
+    await store1.bootSharedMachines()
+    await dispatchShared(store1, v1, { type: 'BUMP', by: 7 })
     assert.equal(
-      ((await appStore.loadAppMachine('TallyMachine')) as { code?: string }).code,
+      ((await sharedStore.loadAppMachine('TallyMachine')) as { code?: string }).code,
       'tally-v1',
     )
 
     const same = makeTally()
     setCodeHash(same, 'tally-v1')
-    const store2 = new MachineStore([same], new InMemoryStore(), { appStore })
-    await store2.bootAppMachines()
+    const store2 = new MachineStore([same], new InMemoryStore(), { sharedStore })
+    await store2.bootSharedMachines()
     assert.equal(
-      (store2.appInstance('TallyMachine')!.actor.getSnapshot().context as { count: number }).count,
+      (store2.sharedInstance('TallyMachine')!.actor.getSnapshot().context as { count: number })
+        .count,
       7,
     )
 
     const changed = makeTally()
     setCodeHash(changed, 'tally-v2')
-    const store3 = new MachineStore([changed], new InMemoryStore(), { appStore })
-    await store3.bootAppMachines()
+    const store3 = new MachineStore([changed], new InMemoryStore(), { sharedStore })
+    await store3.bootSharedMachines()
     assert.equal(
-      (store3.appInstance('TallyMachine')!.actor.getSnapshot().context as { count: number }).count,
+      (store3.sharedInstance('TallyMachine')!.actor.getSnapshot().context as { count: number })
+        .count,
       0,
     )
   })

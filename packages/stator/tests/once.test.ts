@@ -105,7 +105,7 @@ const Todos = defineMachine({
 
 async function setup() {
   const store = new MachineStore([Todos], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Todos])
   const todos = runtime.proxyFor('OnceTodos') as InstanceOf<typeof Todos>

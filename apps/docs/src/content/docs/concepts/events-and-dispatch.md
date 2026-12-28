@@ -52,9 +52,9 @@ Concurrent events to the same session are **serialized** — a per-session lock 
 
 ## Three faces, one primitive
 
-- **Template handlers** — `instance.send(event)` on a read instance, serialized at render (above). The default for pages. `send` only describes an event for the page to send: called anywhere else on the server it throws, and server code sends with `dispatch` in a command route, `dispatchToApp` for a shared machine, or `emit` and `subscribes` between machines.
+- **Template handlers** — `instance.send(event)` on a read instance, serialized at render (above). The default for pages. `send` only describes an event for the page to send: called anywhere else on the server it throws, and server code sends with `dispatch` in a command route, `app.dispatch` for a shared machine, or `emit` and `subscribes` between machines.
 - **Client islands** — `dispatch(Machine, event)` from `@statorjs/stator/client`. The imported server machine collapses to a `{ name }` stub in the bundle; the event types travel, the machine's body never does. Returns the `ok`/`committed`/`patchCount` result explicitly, with `refusal` when a guard gave a reason.
-- **Server code** — `dispatch(Machine, event)` in an [API route](/guides/api-routes/), and [`dispatchToApp`](/guides/shared-machines/#events-from-the-server) for server-originated events (webhooks, cron) with no session attached.
+- **Server code** — `dispatch(Machine, event)` in an [API route](/guides/api-routes/), and [`app.dispatch`](/guides/shared-machines/#events-from-the-server) for server-originated events (webhooks, cron) with no session attached.
 
 All three reach a session machine, which is its visitor's own, and a [shared machine](/guides/shared-machines/) whose `access` rule lets the sender in. Either way the machine takes only the events it does not mark `serverOnly`.
 

@@ -9,10 +9,10 @@ import type {
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import type { LocalPath } from '../wire/safe-url.ts'
-import type { SendAs } from './app-dispatch.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
 import type { AnyMachineDef, EventInputOf, PeersMap } from './define-machine.ts'
+import type { SendAs } from './shared-dispatch.ts'
 
 /** Machine context passed to a route's render function. Keyed by machine name. */
 export type RouteContext = Record<string, unknown>

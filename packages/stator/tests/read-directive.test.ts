@@ -189,7 +189,7 @@ const Notes = defineMachine({
 describe('a read that is its element’s content', () => {
   async function setup() {
     const store = new MachineStore([Notes], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const runtime = new SessionRuntime('s1', store)
     await runtime.loadGraph([Notes])
     const notes = runtime.proxyFor('NotesMachine') as InstanceOf<typeof Notes>

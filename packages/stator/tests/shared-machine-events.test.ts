@@ -40,7 +40,7 @@ describe('shared machines at /__events', () => {
   })
 })
 
-describe('dispatchToApp result', () => {
+describe('dispatch result', () => {
   const root = resolve(here, 'fixtures/refusals')
   const bootRefusals = () =>
     createApp({ machinesDir: resolve(root, 'machines'), routesDir: resolve(root, 'routes') })
@@ -50,10 +50,10 @@ describe('dispatchToApp result', () => {
     const { default: Inbox } = await import('./fixtures/refusals/machines/inbox.ts')
     // MirrorMachine subscribes to `delivered` and refuses it with a reason:
     // the origin committed, so the caller sees no refusal.
-    assert.deepStrictEqual(await app.dispatchToApp(Inbox, { type: 'DELIVER', id: 'd1' }), {
+    assert.deepStrictEqual(await app.dispatch(Inbox, { type: 'DELIVER', id: 'd1' }), {
       committed: true,
     })
-    assert.deepStrictEqual(await app.dispatchToApp(Inbox, { type: 'DELIVER', id: 'd1' }), {
+    assert.deepStrictEqual(await app.dispatch(Inbox, { type: 'DELIVER', id: 'd1' }), {
       committed: false,
       refusal: { code: 'duplicate', source: 'guard', message: 'Seen before.' },
     })
@@ -62,7 +62,7 @@ describe('dispatchToApp result', () => {
   it('a bare refusal is committed: false with no refusal key', async () => {
     const app = await bootRefusals()
     const { default: Inbox } = await import('./fixtures/refusals/machines/inbox.ts')
-    const result = await app.dispatchToApp(Inbox, { type: 'IGNORE' })
+    const result = await app.dispatch(Inbox, { type: 'IGNORE' })
     assert.deepStrictEqual(result, { committed: false })
     assert.equal('refusal' in result, false)
   })

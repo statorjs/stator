@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { APP_SCOPE, cancelAfterTimers, MAX_TIMEOUT_MS } from '../src/server/timers.ts'
 
@@ -49,15 +49,15 @@ const trialMachine = (opts: { persist?: boolean } = {}) =>
   })
 type Def = ReturnType<typeof trialMachine>
 
-const boot = async (def: Def, appStore = new InMemoryAppStore()) => {
-  const store = new MachineStore([def], new InMemoryStore(), { appStore })
+const boot = async (def: Def, sharedStore = new InMemorySharedStore()) => {
+  const store = new MachineStore([def], new InMemoryStore(), { sharedStore })
   wireAppEffects(store)
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   return store
 }
 
 const stateOf = (store: MachineStore, def: Def) => {
-  const snap = store.appInstance(def.name)!.actor.getSnapshot() as {
+  const snap = store.sharedInstance(def.name)!.actor.getSnapshot() as {
     value: string[]
     context: { expired: number }
   }
@@ -88,7 +88,7 @@ describe('`after` delays longer than setTimeout allows', () => {
   it('does not fire early, and fires once at the deadline', async () => {
     const def = trialMachine()
     const store = await boot(def)
-    await dispatchToApp(store, def, { type: 'START' })
+    await dispatchShared(store, def, { type: 'START' })
     assert.equal(stateOf(store, def).value, 'trial')
 
     await advance(5)
@@ -108,12 +108,12 @@ describe('`after` delays longer than setTimeout allows', () => {
   it('leaving the state mid-way cancels whichever step is pending', async () => {
     const def = trialMachine()
     const store = await boot(def)
-    await dispatchToApp(store, def, { type: 'START' })
+    await dispatchShared(store, def, { type: 'START' })
 
     // Past the first step (~24.8 days) and into the second.
     await advance(26 * DAY)
     assert.equal(stateOf(store, def).value, 'trial')
-    await dispatchToApp(store, def, { type: 'CANCEL' })
+    await dispatchShared(store, def, { type: 'CANCEL' })
     assert.equal(stateOf(store, def).value, 'cancelled')
 
     await advance(60 * DAY)
@@ -123,7 +123,7 @@ describe('`after` delays longer than setTimeout allows', () => {
   it('cancelling before the first step ends also holds', async () => {
     const def = trialMachine()
     const store = await boot(def)
-    await dispatchToApp(store, def, { type: 'START' })
+    await dispatchShared(store, def, { type: 'START' })
     await advance(DAY)
     cancelAfterTimers(APP_SCOPE, def.name, 'trial')
 
@@ -133,15 +133,15 @@ describe('`after` delays longer than setTimeout allows', () => {
 
   it('a restored remainder over the maximum waits out the rest of the delay', async () => {
     const def = trialMachine({ persist: true })
-    const appStore = new InMemoryAppStore()
-    const first = await boot(def, appStore)
-    await dispatchToApp(first, def, { type: 'START' }) // persisted with enteredAt = now
+    const sharedStore = new InMemorySharedStore()
+    const first = await boot(def, sharedStore)
+    await dispatchShared(first, def, { type: 'START' }) // persisted with enteredAt = now
     // The first process "dies": its timer goes with it.
     cancelAfterTimers(APP_SCOPE, def.name, 'trial')
 
     // Restart two days later: 28 days remain, which is over the maximum.
     mock.timers.setTime(Date.now() + 2 * DAY)
-    const second = await boot(def, appStore)
+    const second = await boot(def, sharedStore)
     assert.equal(stateOf(second, def).value, 'trial')
 
     await advance(5)

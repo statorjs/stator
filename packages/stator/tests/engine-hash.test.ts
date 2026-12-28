@@ -22,8 +22,6 @@ const BUNDLED = [
   'engine/events.ts',
   'engine/index.ts',
   'engine/types.ts',
-  'server/app-dispatch.ts',
-  'server/app-store.ts',
   'server/define-machine.ts',
   'server/dispatch-context.ts',
   'server/effects.ts',
@@ -34,6 +32,8 @@ const BUNDLED = [
   'server/session-lock.ts',
   'server/session-runtime.ts',
   'server/session.ts',
+  'server/shared-dispatch.ts',
+  'server/shared-store.ts',
   'server/snapshot-policy.ts',
   'server/timers.ts',
 ]

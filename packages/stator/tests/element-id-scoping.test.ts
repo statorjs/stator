@@ -45,7 +45,7 @@ function makeM() {
 async function build() {
   const M = makeM()
   const store = new MachineStore([M], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s', store)
   await runtime.loadGraph([M])
   return { m: runtime.proxyFor('M') as InstanceOf<ReturnType<typeof makeM>> }

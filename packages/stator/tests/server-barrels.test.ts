@@ -35,7 +35,7 @@ describe('/server and /server/runtime', () => {
       'defineRoute',
       'defineApiRoute',
       'defineDataRoute',
-      'dispatchToApp',
+      'dispatchShared',
       'activeConnectionCount',
       'probeImage',
       'sessionStore',

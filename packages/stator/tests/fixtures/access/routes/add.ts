@@ -1,5 +1,5 @@
-import { system } from '../../../../src/server/app-dispatch.ts'
 import { defineApiRoute } from '../../../../src/server/routing.ts'
+import { system } from '../../../../src/server/shared-dispatch.ts'
 import Staff from '../machines/staff.ts'
 
 // `?as=system` sends with the app's own authority, and otherwise the event

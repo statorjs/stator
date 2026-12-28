@@ -63,7 +63,7 @@ async function cycle(a: StatorApp, expected: number, budgetMs: number): Promise<
     if (!(await until((t) => t.includes(': open'), 5000))) return null
 
     const started = Date.now()
-    const result = await a.dispatchToApp(Tally, { type: 'BUMP', by: 1 })
+    const result = await a.dispatch(Tally, { type: 'BUMP', by: 1 })
     assert.equal(result.committed, true)
 
     const arrived = await until((t) => t.includes(`"value":"${expected}"`), budgetMs)

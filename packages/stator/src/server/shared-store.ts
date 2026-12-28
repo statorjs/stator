@@ -12,7 +12,7 @@
  * machine will drift. Multi-replica coordination is out of scope for 1.x —
  * see the spec's open questions.
  */
-export interface AppStore {
+export interface SharedStore {
   loadAppMachine(name: string): Promise<unknown | null>
   saveAppMachine(name: string, snapshot: unknown): Promise<void>
 }
@@ -20,7 +20,7 @@ export interface AppStore {
 /** Process-memory implementation — same restart-wipe semantics as no
  *  persistence at all; exists so the interface is uniform and tests are
  *  trivial. */
-export class InMemoryAppStore implements AppStore {
+export class InMemorySharedStore implements SharedStore {
   private data = new Map<string, unknown>()
 
   async loadAppMachine(name: string): Promise<unknown | null> {

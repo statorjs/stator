@@ -137,7 +137,7 @@ const ENGINE_ENTRIES = [
   'server/effects.ts',
   'server/timers.ts',
   'server/snapshot-policy.ts',
-  'server/app-dispatch.ts',
+  'server/shared-dispatch.ts',
 ]
 
 /** The actor host: modules bundled into the engine hash when the closure
@@ -145,7 +145,7 @@ const ENGINE_ENTRIES = [
  *  `src/` that the closure reaches is cut. */
 const ENGINE_HOST = new Set([
   ...ENGINE_ENTRIES,
-  'server/app-store.ts',
+  'server/shared-store.ts',
   'server/dispatch-context.ts',
   'server/instance-proxy.ts',
   'server/machine-hash.ts',

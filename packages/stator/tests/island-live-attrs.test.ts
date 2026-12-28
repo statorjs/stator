@@ -63,7 +63,7 @@ describe('island live attrs', () => {
       selectors: { qty: (ctx) => ctx.qty },
     })
     const store = new MachineStore([Inv], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const runtime = new SessionRuntime('live-attrs', store)
     await runtime.loadGraph([Inv])
     const inv = runtime.proxyFor('InvMachine') as never
@@ -78,7 +78,7 @@ describe('island live attrs', () => {
     assert.ok(attrs.includes('data-stator-id='))
     assert.ok(attrs.includes('stock="3"'))
 
-    store.appInstance('InvMachine')!.actor.send({ type: 'SET', qty: 9 } as never)
+    store.sharedInstance('InvMachine')!.actor.send({ type: 'SET', qty: 9 } as never)
     const patches = recompute(state, 'InvMachine', runtime)
     assert.equal(patches.length, 1)
     assert.partialDeepStrictEqual(patches[0], { op: 'attr', name: 'stock', value: '9' })
@@ -114,7 +114,7 @@ describe('island live attrs', () => {
       selectors: { qty: (ctx) => ctx.qty, editing: (ctx) => ctx.editing },
     })
     const store = new MachineStore([Inv], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const runtime = new SessionRuntime('arm-island', store)
     await runtime.loadGraph([Inv])
     const inv = runtime.proxyFor('ArmInv') as InstanceOf<typeof Inv>
@@ -145,7 +145,7 @@ describe('island live attrs', () => {
 
     // The arm opens over the wire: the island's shell arrives in the branch
     // patch with an arm-scoped id and the seed attr.
-    store.appInstance('ArmInv')!.actor.send({ type: 'EDIT' } as never)
+    store.sharedInstance('ArmInv')!.actor.send({ type: 'EDIT' } as never)
     const flip = recompute(state, 'ArmInv', runtime)
     const branch = flip.find((p) => p.op === 'html')
     assert.notEqual(branch, undefined)
@@ -161,7 +161,7 @@ describe('island live attrs', () => {
 
     // A later change patches the attr at the arm-scoped id, and the upgraded
     // element observes it.
-    store.appInstance('ArmInv')!.actor.send({ type: 'SET', qty: 9 } as never)
+    store.sharedInstance('ArmInv')!.actor.send({ type: 'SET', qty: 9 } as never)
     const next = recompute(state, 'ArmInv', runtime)
     assert.partialDeepStrictEqual(
       next.find((p) => p.op === 'attr'),

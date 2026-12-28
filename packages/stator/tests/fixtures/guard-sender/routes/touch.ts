@@ -1,5 +1,5 @@
-import { system } from '../../../../src/server/app-dispatch.ts'
 import { defineApiRoute } from '../../../../src/server/routing.ts'
+import { system } from '../../../../src/server/shared-dispatch.ts'
 import Gate from '../machines/gate.ts'
 
 // Sends for the person whose request it is, unless the query says the event

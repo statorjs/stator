@@ -30,7 +30,7 @@ import { validateEvent } from './validate-event.ts'
  * `{ committed: false, refusal }` with `code: 'invalid'` and the machine is
  * not sent it. The machine receives the schema's output.
  */
-export async function dispatchToApp<D extends AnyMachineDef>(
+export async function dispatchShared<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventInputOf<D>,
@@ -41,7 +41,7 @@ export async function dispatchToApp<D extends AnyMachineDef>(
   if (checked.refusal) {
     return { committed: false, refusal: checked.refusal } as SendResult<RefusalOf<D>>
   }
-  return sendToApp(store, machine, checked.event, senderOf(opts, { system: true }))
+  return sendToShared(store, machine, checked.event, senderOf(opts, { system: true }))
 }
 
 /** Passed as `{ as: system }` to a route's `dispatch`: the event is the
@@ -63,23 +63,23 @@ export function senderOf(opts: SendAs | undefined, fallback: Sender): Sender {
 }
 
 function appHandle(store: MachineStore, name: string) {
-  const handle = store.appInstance(name)
+  const handle = store.sharedInstance(name)
   if (handle) return handle
   const known = store.hasMachine(name)
   throw new Error(
     known
-      ? `stator: dispatchToApp("${name}") — machine is not shared-lifecycle. ` +
+      ? `stator: dispatch("${name}") — machine is not shared-lifecycle. ` +
           `Session machines are dispatched per-session via /__events or an API route.`
-      : `stator: dispatchToApp("${name}") — unknown machine. Is it in the machines directory?`,
+      : `stator: dispatch("${name}") — unknown machine. Is it in the machines directory?`,
   )
 }
 
 /**
- * `dispatchToApp` without the validation: for an event the engine raised (an
+ * `dispatch` without the validation: for an event the engine raised (an
  * app effect's completion, an `after` timer's send). Such an event is already
  * a schema's output, and a schema that transforms would fail on it.
  */
-export async function sendToApp<D extends AnyMachineDef>(
+export async function sendToShared<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventObject,
@@ -92,7 +92,7 @@ export async function sendToApp<D extends AnyMachineDef>(
   // A throwaway runtime backs `reads` resolution for the dispatch context:
   // shared machines resolve via its app-instance fallback, and a stray read of a
   // session machine throws (correct — there is no session here).
-  const runtime = new SessionRuntime(`@app-dispatch:${name}`, store)
+  const runtime = new SessionRuntime(`@shared-dispatch:${name}`, store)
   try {
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
@@ -101,7 +101,7 @@ export async function sendToApp<D extends AnyMachineDef>(
     })
     if (handle.actor.getCommitCount() === before) touched.delete(name)
     for (const touchedName of touched) {
-      await store.persistAppMachine(touchedName)
+      await store.persistSharedMachine(touchedName)
     }
     await fanOut(touched)
     // Same contract as client and API-route dispatch: did the TARGET machine
@@ -116,4 +116,18 @@ export async function sendToApp<D extends AnyMachineDef>(
   } finally {
     runtime.dispose()
   }
+}
+
+/**
+ * `dispatchToApp` as 3.x spelled it, for the app object and `boot`'s context.
+ * It is not in their types: it is there so that code which still calls it is
+ * told what to write.
+ */
+export const removedDispatchToApp = {
+  dispatchToApp(): never {
+    throw new Error(
+      'stator: dispatchToApp was renamed in 4.0. Write dispatch(Machine, event): ' +
+        "app.dispatch on the app object, and dispatch in boot's context.",
+    )
+  },
 }

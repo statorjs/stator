@@ -21,7 +21,7 @@ import {
   type SendResult,
   type StateNameOf,
 } from '../src/engine/index.ts'
-import { defineApiRoute, dispatchToApp, type StatorApp } from '../src/server/index.ts'
+import { defineApiRoute, dispatchShared, type StatorApp } from '../src/server/index.ts'
 import { payload } from './helpers/payload.ts'
 
 type Events = { type: 'GO'; n: number } | { type: 'STOP' }
@@ -285,7 +285,7 @@ async function island() {
 }
 void island
 
-// API-route `dispatch` and `dispatchToApp` results are typed by the target.
+// API-route `dispatch` and `dispatch` results are typed by the target.
 defineApiRoute({
   machines: [Typed],
   handler: async (_req, { dispatch: send }) => {
@@ -310,11 +310,11 @@ const AppDesk = defineMachine({
   initial: 'idle',
   states: { idle: { on: { PING: { when: (_c, _e, { refuse }) => refuse('duplicate') } } } },
 })
-declare const store: Parameters<typeof dispatchToApp>[0]
+declare const store: Parameters<typeof dispatchShared>[0]
 declare const app: StatorApp
 async function webhook() {
-  const a = await dispatchToApp(store, AppDesk, { type: 'PING', id: 'x' })
-  const b = await app.dispatchToApp(AppDesk, { type: 'PING', id: 'x' })
+  const a = await dispatchShared(store, AppDesk, { type: 'PING', id: 'x' })
+  const b = await app.dispatch(AppDesk, { type: 'PING', id: 'x' })
   // A machine with a schema can also refuse a payload as 'invalid'.
   const exactA: Equals<NonNullable<typeof a.refusal>['code'], 'duplicate' | 'invalid'> = true
   // A machine with a schema can also refuse a payload as 'invalid'.

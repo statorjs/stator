@@ -1,8 +1,8 @@
 import type { AnyMachineDef } from '../engine/index.ts'
-import { sendToApp } from './app-dispatch.ts'
 import { logRefusal, reenterSessionEvent } from './effects.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
+import { sendToShared } from './shared-dispatch.ts'
 
 const timerLog = scopedLogger('timers')
 
@@ -94,7 +94,7 @@ const OVERDUE_FIRE_MS = 40
  * process was alive fires promptly instead of never). Each timer, on elapse,
  * dispatches its `send` event back through the machine's normal event path —
  * a session machine through the session re-entry (fresh lock + hydrate), an app
- * machine through `sendToApp` (no lock; the long-lived instance is sent
+ * machine through `sendToShared` (no lock; the long-lived instance is sent
  * directly). Either way it's guard-dropped if the state has since moved on (the
  * cancel-on-exit is the fast path; the guard-drop is the correctness backstop).
  * Re-arming clears any stale timers for the key first.
@@ -130,7 +130,7 @@ export function armAfterTimers(
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
         def.lifecycle === 'shared'
-          ? sendToApp(store, def, entry.send, { system: true }).then((result) => {
+          ? sendToShared(store, def, entry.send, { system: true }).then((result) => {
               if (result.refusal) {
                 logRefusal(timerLog, def.name, entry.send.type, result.refusal.code)
               }

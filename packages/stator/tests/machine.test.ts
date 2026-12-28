@@ -22,8 +22,8 @@ describe('MachineStore + SessionRuntime', () => {
     })
 
     const store = new MachineStore([ProductsMachine], new InMemoryStore())
-    await store.bootAppMachines()
-    const instance = store.appInstance('ProductsMachine')!.proxy as any
+    await store.bootSharedMachines()
+    const instance = store.sharedInstance('ProductsMachine')!.proxy as any
 
     assert.deepStrictEqual(instance.all, [{ id: 'p1', name: 'Notebook', price: 12 }])
     assert.deepStrictEqual(instance.byId('p1'), {
@@ -79,7 +79,7 @@ describe('MachineStore + SessionRuntime', () => {
 
     const persistence = new InMemoryStore()
     const store = new MachineStore([CartMachine], persistence)
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
     // First "request" — initial state, one ADD, persist.
     {

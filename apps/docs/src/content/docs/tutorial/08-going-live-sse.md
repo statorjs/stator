@@ -75,7 +75,7 @@ Be precise about what you're getting:
 - **Single-replica fan-out.** The fan-out is in-process — every connection lives on the same server instance.
 
 :::caution[Single replica]
-Multi-replica fan-out (a Redis pub/sub backplane), the durable inbox (reaching sessions with no open connection, and server-originated transitions of *session* machines), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live cross-session display updates work today — and server code *can* transition [shared machines](/guides/shared-machines/) directly via `dispatchToApp`.
+Multi-replica fan-out (a Redis pub/sub backplane), the durable inbox (reaching sessions with no open connection, and server-originated transitions of *session* machines), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live cross-session display updates work today — and server code *can* transition [shared machines](/guides/shared-machines/) directly via `app.dispatch`.
 :::
 
 ## Next

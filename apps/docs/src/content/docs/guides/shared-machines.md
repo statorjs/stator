@@ -46,7 +46,7 @@ The rule covers every way a browser reaches a machine, and gives one answer for 
 
 Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
 
-**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatchToApp` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
+**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
 
 ### Asking before reading
 
@@ -124,7 +124,7 @@ CLOSE: {
 
 **From other machines, through emits.** A machine `emit`s and the shared machine `subscribes`. When the source is a session machine the framework adds `sourceSessionId` to the event, so the shared machine knows which session it came from. This is the path for "every order updates the shared board".
 
-**From server code, through `dispatchToApp`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
+**From server code, through `app.dispatch`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
 
 ```ts
 import Board from './machines/board.ts'
@@ -132,10 +132,10 @@ import Board from './machines/board.ts'
 const app = await createApp({ /* … */ })
 
 // e.g. inside a webhook handler or a setInterval:
-await app.dispatchToApp(Board, { type: 'SWEEP' })
+await app.dispatch(Board, { type: 'SWEEP' })
 ```
 
-`dispatchToApp` sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
+`app.dispatch` sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
 
 ## When the authority lives in a session machine
 
@@ -197,14 +197,14 @@ lifecycle: 'shared',
 persist: true,
 ```
 
-Persisted shared machines snapshot through an **AppStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemoryAppStore` is the default. Pass `RedisAppStore` for real durability:
+Persisted shared machines snapshot through an **SharedStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
 
 ```ts
-import { RedisAppStore } from '@statorjs/stator/server'
+import { RedisSharedStore } from '@statorjs/stator/server'
 
 const app = await createApp({
   // …
-  persistence: { app: new RedisAppStore(process.env.REDIS_URL!) },
+  persistence: { shared: new RedisSharedStore(process.env.REDIS_URL!) },
 })
 ```
 
@@ -214,7 +214,7 @@ Setting `persist: true` on a *session* machine is a define-time error: session m
 
 ## The single-replica caveat
 
-Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the AppStore assumes a single writer. Run one replica of an app with persisted shared machines.
+Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the SharedStore assumes a single writer. Run one replica of an app with persisted shared machines.
 
 ## Mutual machine relationships
 

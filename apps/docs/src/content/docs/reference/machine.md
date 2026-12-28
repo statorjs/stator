@@ -34,7 +34,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
   access?: (claims) => boolean  // shared machines only: who may reach it from a browser
                                 // (see below). With none, no browser does
   persist?: boolean             // shared machines only: survive restarts (while the machine's
-                                // code is unchanged) via the AppStore
+                                // code is unchanged) via the SharedStore
   seed?: (session) => { state?: S; context?: Partial<C> } | undefined
                                 // session machines only: where a fresh start begins, given
                                 // the session's claims (see below)
@@ -43,7 +43,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 
 Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
-**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none, and it gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person. With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone, and a rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, subscriptions and `dispatchToApp`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
+**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none, and it gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person. With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone, and a rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, subscriptions and `app.dispatch`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
 
 **A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be a shared machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
 
@@ -91,12 +91,12 @@ defineMachine({ name: 'CheckoutMachine', lifecycle: 'session', events: CheckoutE
 
 A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none; the docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `null` or `serverOnly<T>()` needs no validator.
 
-**Where a payload is checked.** Once, where an event comes in from outside the machine: `POST /__events` (a template's `send`, an island's `dispatch`), `dispatch` in an API route, and `dispatchToApp`. A payload that fails is refused before any guard runs: the dispatch reports `committed: false` with `refusal: { code: 'invalid', source: 'schema', issues }`, and over the wire that is a 422. An event the engine raises itself (an effect's completion, an `after` send, a delivery through `subscribes`) is not checked again.
+**Where a payload is checked.** Once, where an event comes in from outside the machine: `POST /__events` (a template's `send`, an island's `dispatch`), `dispatch` in an API route, and `app.dispatch`. A payload that fails is refused before any guard runs: the dispatch reports `committed: false` with `refusal: { code: 'invalid', source: 'schema', issues }`, and over the wire that is a 422. An event the engine raises itself (an effect's completion, an `after` send, a delivery through `subscribes`) is not checked again.
 
 **What a handler receives is the schema's output.** Keys the schema does not declare are gone, and a transform, a default or a coercion has been applied. So an event has two types when its schema changes the value, and they are used in different places:
 
 - handlers, guards, effects' completions and `EventOf<typeof Machine>` use the output;
-- everything that sends an event in from outside (`send` in a template, `dispatch` in an island or an API route, `dispatchToApp`) is typed by the input, `EventInputOf<typeof Machine>`.
+- everything that sends an event in from outside (`send` in a template, `dispatch` in an island or an API route, `app.dispatch`) is typed by the input, `EventInputOf<typeof Machine>`.
 
 For most schemas the two are the same type.
 
@@ -189,8 +189,8 @@ RENAME: {
 | a browser, through `/__events` | the person: `{ system: false, claims }` with the session's claims |
 | a route's `dispatch(Machine, event)` | the person whose request it is, with the claims as they stand at the send |
 | a route's `dispatch(Machine, event, { as: system })` | the system |
-| `dispatch` or `dispatchToApp` with `{ as: claims }` | the person those claims describe |
-| `app.dispatchToApp(Machine, event)`, `boot` | the system |
+| `dispatch` or `app.dispatch` with `{ as: claims }` | the person those claims describe |
+| `app.dispatch(Machine, event)`, `boot` | the system |
 | an `after` timer, an effect's completion | the system |
 | a subscription to a collection | the system |
 | a subscription to another machine's emit | whoever sent the event that caused the emit |
@@ -214,7 +214,7 @@ In a test, `actor.send(event)` with no sender is a person with the claims `creat
 
 Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
 
-**A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `dispatchToApp`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
+**A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `app.dispatch`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
 
 ```ts
 defineMachine({

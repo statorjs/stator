@@ -56,7 +56,7 @@ Nothing in your machines or templates changes — the store is a pure infrastruc
 ### What persists vs not
 
 - **Session machines** (the cart) — persisted to the store. On Redis they survive restarts, until the session expires or the machine's code changes.
-- **Shared machines** (the catalog) — live in process memory; re-seeded on boot by default. A machine whose shared state must survive restarts opts in with `persist: true` and an `AppStore` — see [Shared machines](/guides/shared-machines/#surviving-restarts-persist-true). For a seeded catalog, re-seeding is exactly right.
+- **Shared machines** (the catalog) — live in process memory; re-seeded on boot by default. A machine whose shared state must survive restarts opts in with `persist: true` and an `SharedStore` — see [Shared machines](/guides/shared-machines/#surviving-restarts-persist-true). For a seeded catalog, re-seeding is exactly right.
 
 :::caution
 Persisted app state assumes a single writer — cross-replica sharing is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred).

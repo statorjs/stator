@@ -31,7 +31,7 @@ The runtime never talks to Redis or a `Map` directly; it talks to the `Store` in
 
 ## Shared machines
 
-`lifecycle: 'shared'` machines are the exception to all of the above. They live in process memory for the server's lifetime, one instance for every session, and by default are **not** persisted: a seeded catalog re-seeds on boot. They're loaded once at startup rather than per request. A machine whose state must survive restarts (shared inventory, an order log) opts in with `persist: true` and an `AppStore`.
+`lifecycle: 'shared'` machines are the exception to all of the above. They live in process memory for the server's lifetime, one instance for every session, and by default are **not** persisted: a seeded catalog re-seeds on boot. They're loaded once at startup rather than per request. A machine whose state must survive restarts (shared inventory, an order log) opts in with `persist: true` and an `SharedStore`.
 
 A session machine is reached by its own session and nobody else. A shared machine says who reaches it with an `access` rule over the session's claims, and with none no browser reaches it. See [Shared machines](/guides/shared-machines/).
 

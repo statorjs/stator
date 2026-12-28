@@ -88,7 +88,7 @@ describe('effect wedge: unsettled entry re-invokes on hydration', () => {
     fires = 0
     const M = makeLoader()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's-wedge'
 
     // "Crash": the entry effect was scheduled but its invocation never ran —
@@ -123,7 +123,7 @@ describe('effect wedge: unsettled entry re-invokes on hydration', () => {
     fires = 0
     const M = makeLoader()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's-settled'
 
     const queued: EffectInvocation[] = []
@@ -156,7 +156,7 @@ describe('timer wedge: `after` re-arms on hydration with elapsed credit', () => 
       selectors: {},
     })
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's-timer'
 
     // Snapshot from a "previous process": entered `waiting` long past the delay.
@@ -188,7 +188,7 @@ describe('exit-abort: leaving a state aborts its entry effect', () => {
     lastSignal = undefined
     const M = makeLoader(true) // never-resolving entry
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's-abort'
 
     const runtime = new SessionRuntime(sid, store)
@@ -211,7 +211,7 @@ describe('re-entry guards', () => {
     try {
       const M = makeLoader()
       const store = new MachineStore([M], new InMemoryStore(), { sessionTtlSeconds: 10 })
-      await store.bootAppMachines()
+      await store.bootSharedMachines()
       const sid = 's-ttl'
 
       // User-driven persist at t=0: expiry t+10s.
@@ -242,7 +242,7 @@ describe('re-entry guards', () => {
     fires = 0
     const M = makeLoader()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
     const zombie = { type: 'LOADED', v: 'zombie' }
     await reenterSessionEvent(store, 'ghost', 'M', zombie)

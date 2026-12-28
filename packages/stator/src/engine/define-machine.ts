@@ -97,7 +97,7 @@ export interface DefineMachineConfig<
    *  completion is dropped wherever the current state has no handler for it. */
   on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
   selectors?: Sel
-  /** SHARED machines only: persist this machine's snapshot through the AppStore
+  /** SHARED machines only: persist this machine's snapshot through the SharedStore
    *  so its state survives restarts. Opt-in — caches and other
    *  reset-on-restart machines should leave it off. Session machines always
    *  persist through the session Store; setting this on one is an error. */
@@ -298,7 +298,7 @@ export function defineMachine<
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
         `session machines always persist through the session Store. ` +
-        `\`persist\` opts a SHARED machine into AppStore persistence.`,
+        `\`persist\` opts a SHARED machine into SharedStore persistence.`,
     )
   }
   if (config.seed && config.lifecycle !== 'session') {

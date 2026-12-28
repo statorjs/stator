@@ -65,7 +65,7 @@ async function buildRuntime(): Promise<{
 }> {
   const Cart = makeCart()
   const store = new MachineStore([Cart], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Cart])
   const cart = runtime.proxyFor('CartMachine') as InstanceOf<ReturnType<typeof makeCart>>

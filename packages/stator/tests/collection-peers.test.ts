@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { createActor } from '../src/engine/index.ts'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import { registerConnection, unregisterConnection } from '../src/server/sse.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
@@ -63,11 +63,11 @@ describe('a machine reads a collection through peers', () => {
 
   async function start(...defs: AnyMachineDef[]) {
     const store = new MachineStore(defs, new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     return store
   }
   const alertsOf = (store: MachineStore) =>
-    store.appInstance('Alerts')!.proxy as unknown as InstanceOf<ReturnType<typeof makeAlerts>>
+    store.sharedInstance('Alerts')!.proxy as unknown as InstanceOf<ReturnType<typeof makeAlerts>>
 
   beforeEach(() => {
     resetCollections()
@@ -79,8 +79,11 @@ describe('a machine reads a collection through peers', () => {
     const store = await start(Alerts)
     robots.set('r1', { fault: false })
     robots.set('r2', { fault: true })
-    assert.equal((await dispatchToApp(store, Alerts, { type: 'CHECK', id: 'r1' })).committed, false)
-    assert.equal((await dispatchToApp(store, Alerts, { type: 'CHECK', id: 'r2' })).committed, true)
+    assert.equal(
+      (await dispatchShared(store, Alerts, { type: 'CHECK', id: 'r1' })).committed,
+      false,
+    )
+    assert.equal((await dispatchShared(store, Alerts, { type: 'CHECK', id: 'r2' })).committed, true)
     assert.equal(alertsOf(store).checked, 'r2')
   })
 
@@ -111,7 +114,7 @@ describe('a machine reads a collection through peers', () => {
       },
     })
     const store = await start(Probe)
-    await dispatchToApp(store, Probe, { type: 'LOOK' })
+    await dispatchShared(store, Probe, { type: 'LOOK' })
     assert.deepEqual(seen[0]!.sort(), ['get', 'keys', 'ready', 'stale'])
   })
 
@@ -119,7 +122,7 @@ describe('a machine reads a collection through peers', () => {
     const Alerts = makeAlerts()
     const store = await start(Alerts)
     await assert.rejects(
-      dispatchToApp(store, Alerts, { type: 'TAMPER' }),
+      dispatchShared(store, Alerts, { type: 'TAMPER' }),
       /collection "robots" was written while a machine was handling an event/,
     )
     assert.equal(robots.has('r9'), false)
@@ -150,8 +153,8 @@ describe('a machine reads a collection through peers', () => {
     const { wireAppEffects } = await import('../src/server/effects.ts')
     const store = new MachineStore([Loader], new InMemoryStore())
     wireAppEffects(store)
-    await store.bootAppMachines()
-    await dispatchToApp(store, Loader, { type: 'LOAD' })
+    await store.bootSharedMachines()
+    await dispatchShared(store, Loader, { type: 'LOAD' })
     await settled()
     assert.deepEqual(robots.get('r1'), { fault: false })
   })

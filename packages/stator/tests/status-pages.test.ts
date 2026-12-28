@@ -28,7 +28,7 @@ const Staff = defineMachine({
 
 async function appWith(routes: DiscoveredRoute[]) {
   const store = new MachineStore([Staff], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   return buildHonoApp({ routes: sortRoutes(routes), store, secret: appSecret(undefined) })
 }
 

@@ -69,7 +69,7 @@ const Basket = defineMachine({
 
 async function harness() {
   const store = new MachineStore([Stock, Basket] as never, new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('reads-sel', store)
   await runtime.loadGraph([Basket] as never)
   const basket = runtime.proxyFor('BasketMachine') as never
@@ -85,7 +85,9 @@ describe('reads-aware selectors', () => {
     runtime.processEvent('BasketMachine', { type: 'ADD', sku: 'widget' })
     assert.equal(b.atCeiling('widget'), true) // 2 of 2
     // Stock moves out from under the basket — the verdict follows, live.
-    store.appInstance('StockMachine')!.actor.send({ type: 'SET', sku: 'widget', qty: 5 } as never)
+    store
+      .sharedInstance('StockMachine')!
+      .actor.send({ type: 'SET', sku: 'widget', qty: 5 } as never)
     assert.equal(b.atCeiling('widget'), false) // 2 of 5
   })
 
@@ -111,7 +113,9 @@ describe('reads-aware selectors', () => {
     assert.ok(out.html.includes('disabled=""')) // 2 of 2 at render
 
     // Touch ONLY the stock machine; expansion must re-diff the basket binding.
-    store.appInstance('StockMachine')!.actor.send({ type: 'SET', sku: 'widget', qty: 9 } as never)
+    store
+      .sharedInstance('StockMachine')!
+      .actor.send({ type: 'SET', sku: 'widget', qty: 9 } as never)
     const { all } = store.expandTouchedForRecompute(new Set(['StockMachine']))
     const patches = [...all].flatMap((name) => recompute(state, name, runtime))
     assert.equal(patches.length, 1)

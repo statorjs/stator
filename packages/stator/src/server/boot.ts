@@ -23,9 +23,9 @@ const BOOT_BRAND = Symbol.for('stator.boot.definition')
  * loaded before boot runs).
  */
 export interface BootContext {
-  /** Feed an event into an APP-lifecycle machine — the bound `dispatchToApp`.
+  /** Feed an event into an APP-lifecycle machine — the bound `dispatch`.
    *  Boot has no session, so it operates on the app plane only. */
-  dispatchToApp<D extends AnyMachineDef>(
+  dispatch<D extends AnyMachineDef>(
     machine: D,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
@@ -74,9 +74,9 @@ export function isBootDefinition(value: unknown): value is BootDefinition {
  *
  * ```ts
  * // boot.ts
- * export default defineBoot(async ({ dispatchToApp }) => {
+ * export default defineBoot(async ({ dispatch }) => {
  *   const timer = setInterval(
- *     () => dispatchToApp(FleetMachine, { type: 'TICK', data: await poll() }),
+ *     () => dispatch(FleetMachine, { type: 'TICK', data: await poll() }),
  *     30_000,
  *   )
  *   return () => clearInterval(timer)

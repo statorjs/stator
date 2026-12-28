@@ -1,11 +1,11 @@
 import type { AnyMachineDef, EffectInvocation, EventObject } from '../engine/index.ts'
-import { sendToApp } from './app-dispatch.ts'
 import { outsideDispatch } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import { CLAIMS_KEY } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
+import { sendToShared } from './shared-dispatch.ts'
 import { fanOut } from './sse.ts'
 
 const effectLog = scopedLogger('effect')
@@ -66,7 +66,7 @@ export function abortEntryEffects(scope: string, machineName: string, stateKey: 
  * Install the APP-plane effect scheduler on a MachineStore (injected
  * post-construction — see MachineStore.setAppEffectScheduler). App
  * completions are simpler than session ones: the actor is long-lived and
- * in-process, so the completion goes through `sendToApp` — atomic send,
+ * in-process, so the completion goes through `sendToShared` — atomic send,
  * persist opted-in machines, fan out. No lock involved.
  *
  * `createApp` and the dev server call this; a hand-rolled server that
@@ -105,9 +105,9 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     // Settle the resident app actor's pendingEntry marker directly (persisted
     // when the machine opted in), then dispatch any completion.
     if (invocation.kind === 'entry') {
-      if (store.appInstance(machineName)?.actor.settleEntry(effectId)) {
+      if (store.sharedInstance(machineName)?.actor.settleEntry(effectId)) {
         try {
-          await store.persistAppMachine(machineName)
+          await store.persistSharedMachine(machineName)
         } catch (err) {
           // Called as `void runAppEffect(...)`: a rejection here would be
           // unhandled and end the process. The resident actor stays settled
@@ -126,7 +126,7 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
-      const result = await sendToApp(store, def as AnyMachineDef, completion, { system: true })
+      const result = await sendToShared(store, def as AnyMachineDef, completion, { system: true })
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {

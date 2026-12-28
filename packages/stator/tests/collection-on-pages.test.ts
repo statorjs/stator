@@ -31,7 +31,7 @@ const flushed = () => new Promise<void>((done) => queueMicrotask(done))
 
 async function page() {
   const store = new MachineStore([], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   const state = createRenderState('s1', 'GET /')
   return { runtime, state }

@@ -1,6 +1,5 @@
 import type { Collection, CollectionChange } from '../collection/collection.ts'
 import { createActor, type EffectInvocation, type Snapshot } from '../engine/index.ts'
-import { type AppStore, InMemoryAppStore } from './app-store.ts'
 import { announceExisting, type MachineDelivery, setMachineHandler } from './collection-delivery.ts'
 import type { AnyMachineDef, CollectionSubscribeEntry, SubscribeEvent } from './define-machine.ts'
 import { recordTouch, withDispatchContext } from './dispatch-context.ts'
@@ -9,6 +8,7 @@ import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { RESERVED_KEY_PREFIX } from './session.ts'
+import { InMemorySharedStore, type SharedStore } from './shared-store.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
 import { closeSessionConnections } from './sse.ts'
 import type { Store } from './store.ts'
@@ -54,7 +54,7 @@ export function buildDispatchEvent(
  * rather than (every session ever seen).
  */
 export class MachineStore {
-  private appInstances = new Map<string, InstanceHandle>()
+  private sharedInstances = new Map<string, InstanceHandle>()
   private defs = new Map<string, AnyMachineDef>()
   /** Reverse index over `subscribes`: for each emit source, the list of
    *  subscribing machines + which event they care about + what to dispatch.
@@ -75,9 +75,9 @@ export class MachineStore {
   readonly sessionTtlSeconds: number
 
   /** Persistence for `persist: true` SHARED machines (no TTL, one blob per
-   *  machine). Defaults to in-memory (restart-wipe) — pass RedisAppStore for
+   *  machine). Defaults to in-memory (restart-wipe) — pass RedisSharedStore for
    *  durable app state. */
-  readonly appStore: AppStore
+  readonly sharedStore: SharedStore
 
   /** Host-injected scheduler for shared-machine effects (see server/effects.ts
    *  wireAppEffects). Set after construction to avoid an import cycle;
@@ -87,10 +87,10 @@ export class MachineStore {
   constructor(
     defs: AnyMachineDef[],
     readonly persistence: Store,
-    opts?: { sessionTtlSeconds?: number; appStore?: AppStore },
+    opts?: { sessionTtlSeconds?: number; sharedStore?: SharedStore },
   ) {
     this.sessionTtlSeconds = opts?.sessionTtlSeconds ?? 86400
-    this.appStore = opts?.appStore ?? new InMemoryAppStore()
+    this.sharedStore = opts?.sharedStore ?? new InMemorySharedStore()
     for (const def of defs) {
       if (def.name.startsWith(RESERVED_KEY_PREFIX)) {
         throw new Error(
@@ -266,9 +266,9 @@ export class MachineStore {
     }
   }
 
-  async bootAppMachines(): Promise<void> {
+  async bootSharedMachines(): Promise<void> {
     for (const def of this.defs.values()) {
-      if (def.lifecycle === 'shared' && !this.appInstances.has(def.name)) {
+      if (def.lifecycle === 'shared' && !this.sharedInstances.has(def.name)) {
         const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
         const actor = createActor(def, {
           snapshot,
@@ -287,7 +287,7 @@ export class MachineStore {
           },
           // `after` state timeouts, at app scope: arm on entry, cancel on exit.
           // Timers live in the process-wide registry (server/timers.ts) and fire
-          // through dispatchToApp — no session, wall-clock only (revalidation,
+          // through dispatch — no session, wall-clock only (revalidation,
           // circuit breakers). See armAfterTimers.
           onStateEnter: (stateKey, ctx) => armAfterTimers(this, APP_SCOPE, def, stateKey, ctx),
           onStateExit: (stateKey) => {
@@ -309,11 +309,11 @@ export class MachineStore {
             }
           },
         }).start()
-        this.appInstances.set(
+        this.sharedInstances.set(
           def.name,
           // Shared machines resolve selector reads among app instances only —
           // "which session?" has no answer at app scope.
-          createInstanceProxy(def, actor, (name) => this.appInstance(name)?.proxy),
+          createInstanceProxy(def, actor, (name) => this.sharedInstance(name)?.proxy),
         )
       }
     }
@@ -332,7 +332,7 @@ export class MachineStore {
       Collection<unknown>,
       Array<{ targetName: string; sub: CollectionSubscribeEntry }>
     >()
-    for (const handle of this.appInstances.values()) {
+    for (const handle of this.sharedInstances.values()) {
       for (const sub of handle.def.collectionSubscribes) {
         const source = sub.from as Collection<unknown>
         let list = bySource.get(source)
@@ -373,10 +373,10 @@ export class MachineStore {
     const touched = new Set<string>()
     // No session is behind a collection's change: peers resolve among app
     // machines, and a session machine named as one is not found.
-    const runtime = { proxyFor: (name: string) => this.appInstances.get(name)?.proxy }
+    const runtime = { proxyFor: (name: string) => this.sharedInstances.get(name)?.proxy }
     withDispatchContext({ runtime, touched }, () => {
       for (const { targetName, sub } of subscribers) {
-        const target = this.appInstances.get(targetName)
+        const target = this.sharedInstances.get(targetName)
         if (!target) continue
         try {
           const delivered =
@@ -423,7 +423,7 @@ export class MachineStore {
       }
     })
     const settled = (async () => {
-      for (const name of touched) await this.persistAppMachine(name)
+      for (const name of touched) await this.persistSharedMachine(name)
     })()
     return { touched, settled }
   }
@@ -432,7 +432,7 @@ export class MachineStore {
    *  logs loud and boots fresh — restart-fresh is the safe default. */
   private async loadAppSnapshot(name: string): Promise<Snapshot<object> | undefined> {
     try {
-      const raw = await this.appStore.loadAppMachine(name)
+      const raw = await this.sharedStore.loadAppMachine(name)
       if (raw === null) return undefined
       const snap = raw as Snapshot<object>
       if (!Array.isArray(snap.value) || typeof snap.context !== 'object' || snap.context === null) {
@@ -459,12 +459,12 @@ export class MachineStore {
   /** Persist one shared machine's snapshot, if it opted in. Safe no-op for
    *  session machines, non-persist shared machines, and unknown names — callers
    *  pass raw touched-set entries. */
-  async persistAppMachine(name: string): Promise<void> {
+  async persistSharedMachine(name: string): Promise<void> {
     const def = this.defs.get(name)
     if (def?.lifecycle !== 'shared' || !def.persist) return
-    const handle = this.appInstances.get(name)
+    const handle = this.sharedInstances.get(name)
     if (!handle) return
-    await this.appStore.saveAppMachine(
+    await this.sharedStore.saveAppMachine(
       name,
       stampSnapshot(def, handle.actor.getPersistedSnapshot()),
     )
@@ -480,11 +480,11 @@ export class MachineStore {
    *  (session→session, session→app) are wired per-request inside
    *  SessionRuntime. Same-lifecycle so no sourceSessionId injection. */
   private wireAppSubscriptions(): void {
-    for (const targetHandle of this.appInstances.values()) {
+    for (const targetHandle of this.sharedInstances.values()) {
       const targetName = targetHandle.def.name
       for (const sub of targetHandle.def.subscribes) {
         const sourceName = sub.from.name
-        const sourceHandle = this.appInstances.get(sourceName)
+        const sourceHandle = this.sharedInstances.get(sourceName)
         if (!sourceHandle) continue
         sourceHandle.actor.on(sub.event as never, (emitted, sender) => {
           this.appCascadeDepth += 1
@@ -519,8 +519,8 @@ export class MachineStore {
     }
   }
 
-  appInstance(name: string): InstanceHandle | undefined {
-    return this.appInstances.get(name)
+  sharedInstance(name: string): InstanceHandle | undefined {
+    return this.sharedInstances.get(name)
   }
 
   getDef(name: string): AnyMachineDef | undefined {

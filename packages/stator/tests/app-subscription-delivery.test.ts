@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { sendToApp } from '../src/server/app-dispatch.ts'
-import type { AppStore } from '../src/server/app-store.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
+import { sendToShared } from '../src/server/shared-dispatch.ts'
+import type { SharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
 /**
@@ -44,8 +44,8 @@ function appCycle() {
   return { A: AClosed as unknown as typeof B, B }
 }
 
-/** An AppStore that records which machines were saved. */
-function recordingAppStore(): AppStore & { saved: string[] } {
+/** An SharedStore that records which machines were saved. */
+function recordingAppStore(): SharedStore & { saved: string[] } {
   const blobs = new Map<string, unknown>()
   const saved: string[] = []
   return {
@@ -57,17 +57,17 @@ function recordingAppStore(): AppStore & { saved: string[] } {
       saved.push(name)
       blobs.set(name, snapshot)
     },
-  } as AppStore & { saved: string[] }
+  } as SharedStore & { saved: string[] }
 }
 
 describe('app→app subscription delivery', () => {
   it('a cascade cycle aborts with a named trail, not a stack overflow', async () => {
     const { A, B } = appCycle()
     const store = new MachineStore([A, B] as never, new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
     await assert.rejects(
-      () => sendToApp(store, A as never, { type: 'GO' }),
+      () => sendToShared(store, A as never, { type: 'GO' }),
       /emit cascade exceeded .* hops[\s\S]*AppCycleA —ping→ AppCycleB/,
     )
   })
@@ -75,11 +75,11 @@ describe('app→app subscription delivery', () => {
   it('a later cascade is not charged for an aborted one', async () => {
     const { A, B } = appCycle()
     const store = new MachineStore([A, B] as never, new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
     for (let i = 0; i < 3; i++) {
       await assert.rejects(
-        () => sendToApp(store, A as never, { type: 'GO' }),
+        () => sendToShared(store, A as never, { type: 'GO' }),
         /emit cascade exceeded/,
       )
     }
@@ -133,15 +133,15 @@ describe('app→app subscription delivery', () => {
       subscribes: [{ from: Source, event: 'went', dispatch: 'NOTED' }],
       selectors: { seen: (ctx) => ctx.seen },
     })
-    const appStore = recordingAppStore()
-    const store = new MachineStore([Source, Sink] as never, new InMemoryStore(), { appStore })
-    await store.bootAppMachines()
+    const sharedStore = recordingAppStore()
+    const store = new MachineStore([Source, Sink] as never, new InMemoryStore(), { sharedStore })
+    await store.bootSharedMachines()
 
-    await sendToApp(store, Source as never, { type: 'GO' })
-    assert.deepStrictEqual([...appStore.saved].sort(), ['TouchSink', 'TouchSource'])
+    await sendToShared(store, Source as never, { type: 'GO' })
+    assert.deepStrictEqual([...sharedStore.saved].sort(), ['TouchSink', 'TouchSource'])
 
-    appStore.saved.length = 0
-    await sendToApp(store, Source as never, { type: 'GO' })
-    assert.deepStrictEqual(appStore.saved, ['TouchSource'])
+    sharedStore.saved.length = 0
+    await sendToShared(store, Source as never, { type: 'GO' })
+    assert.deepStrictEqual(sharedStore.saved, ['TouchSource'])
   })
 })

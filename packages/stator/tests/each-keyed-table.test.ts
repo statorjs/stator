@@ -64,7 +64,7 @@ afterEach(() => {
 async function mount(initial: Alert[]): Promise<Table> {
   const Alerts = makeAlerts()
   const store = new MachineStore([Alerts], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Alerts])
   runtime.processEvent('AlertsTable', { type: 'SET', alerts: initial })

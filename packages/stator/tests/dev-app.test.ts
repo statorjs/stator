@@ -124,7 +124,7 @@ describe('the native dev app in-process', () => {
     }
   })
 
-  it('dispatchToApp commits and fans out to a live SSE connection', {
+  it('dispatch commits and fans out to a live SSE connection', {
     timeout: 30_000,
   }, async () => {
     app = await boot()
@@ -165,7 +165,7 @@ describe('the native dev app in-process', () => {
       assert.ok(await readUntil((t) => t.includes(': open')))
       // The def is imported here directly, as a user's boot.ts would; the dev
       // app resolves it by name, so identities never need to match.
-      const result = await app.dispatchToApp(Tally, { type: 'BUMP', by: 4 })
+      const result = await app.dispatch(Tally, { type: 'BUMP', by: 4 })
       assert.equal(result.committed, true)
       const { total } = (await (
         await app.fetch(new Request('http://localhost/api-tally'))

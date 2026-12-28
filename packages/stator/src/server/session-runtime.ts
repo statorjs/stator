@@ -222,7 +222,7 @@ export class SessionRuntime {
    * Install actor.on listeners for every subscription whose source is a
    * session-machine loaded in this runtime. The target may be:
    *   - another session-machine in this runtime (session→session)
-   *   - a shared-machine in the long-lived appInstances (session→app)
+   *   - a shared-machine in the long-lived sharedInstances (session→app)
    * App→session is blocked at validation; app→app is wired at app boot.
    *
    * Cross-lifecycle (session→app) subscriptions inject `sourceSessionId`
@@ -241,7 +241,7 @@ export class SessionRuntime {
         if (!targetDef) continue
         const targetHandle =
           targetDef.lifecycle === 'shared'
-            ? this.store.appInstance(sub.targetName)
+            ? this.store.sharedInstance(sub.targetName)
             : this.actors.get(sub.targetName)
         if (!targetHandle) continue
 
@@ -290,12 +290,12 @@ export class SessionRuntime {
   proxyFor(name: string): unknown {
     const local = this.actors.get(name)
     if (local) return local.proxy
-    const app = this.store.appInstance(name)
+    const app = this.store.sharedInstance(name)
     return app?.proxy
   }
 
   handleFor(name: string): InstanceHandle | undefined {
-    return this.actors.get(name) ?? this.store.appInstance(name)
+    return this.actors.get(name) ?? this.store.sharedInstance(name)
   }
 
   /**
@@ -324,7 +324,7 @@ export class SessionRuntime {
   ): { touched: Set<string>; refusal?: Refusal } {
     // A session machine is this runtime's own. A shared machine is the
     // store's one instance, and what it emits is wired there.
-    const handle = this.actors.get(machineName) ?? this.store.appInstance(machineName)
+    const handle = this.actors.get(machineName) ?? this.store.sharedInstance(machineName)
     if (!handle) {
       throw new Error(
         `stator: machine "${machineName}" is not loaded into this runtime — ` +
@@ -352,7 +352,7 @@ export class SessionRuntime {
 
   /** Write the current persisted snapshot for each touched machine back to
    *  its store: session machines to the session Store, shared machines (touched
-   *  via session→app subscriptions) to the AppStore when they opted in.
+   *  via session→app subscriptions) to the SharedStore when they opted in.
    *  `refreshTtl: false` (machine-driven re-entries: timers, effect
    *  completions) persists without extending the session's expiry — only real
    *  user requests count as user activity. */
@@ -367,7 +367,7 @@ export class SessionRuntime {
       if (!handle) {
         // Not a session machine in this runtime — a shared machine reached via
         // subscription. Safe no-op unless it opted into persistence.
-        await this.store.persistAppMachine(name)
+        await this.store.persistSharedMachine(name)
         continue
       }
       // Stamped with the format and the writing machine's code hash, so a

@@ -25,7 +25,7 @@ async function cookieFor(app: StatorApp, path: string): Promise<string> {
 describe('data GET routes: response synthesis', () => {
   it('serves machine state as JSON on an extensionless URL, with an ETag', async () => {
     const app = await boot()
-    await app.dispatchToApp(Board, { type: 'BUMP', by: 7 })
+    await app.dispatch(Board, { type: 'BUMP', by: 7 })
 
     const res = await app.fetch(new Request('http://localhost/api-board'))
     assert.equal(res.status, 200)
@@ -47,7 +47,7 @@ describe('data GET routes: response synthesis', () => {
     assert.equal(await second.text(), '')
 
     // State moved → the ETag no longer matches → full body again.
-    await app.dispatchToApp(Board, { type: 'BUMP', by: 1 })
+    await app.dispatch(Board, { type: 'BUMP', by: 1 })
     const third = await app.fetch(
       new Request('http://localhost/api-board', { headers: { 'If-None-Match': etag } }),
     )

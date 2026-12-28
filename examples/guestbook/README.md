@@ -25,7 +25,7 @@ The rules — a name, a message up to 280 characters, latest 100 entries kept �
 pnpm build && pnpm start
 ```
 
-Entries live in the shared machine. In-memory by default — restarting loses the book unless you wire an `AppStore` (e.g. `RedisAppStore`) into `createApp`. Timestamps render in the server's timezone.
+Entries live in the shared machine. In-memory by default — restarting loses the book unless you wire an `SharedStore` (e.g. `RedisSharedStore`) into `createApp`. Timestamps render in the server's timezone.
 
 ## Tests
 

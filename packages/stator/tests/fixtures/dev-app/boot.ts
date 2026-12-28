@@ -5,10 +5,10 @@ import Tally from './machines/tally.ts'
 // a timer so the subprocess harness can prove server-originated dispatch fans
 // out to a live /tally connection. Env-gated: the Vite dev-server tests share
 // this fixture and assert exact tally totals, so they must not see it ticking.
-export default defineBoot(({ dispatchToApp }) => {
+export default defineBoot(({ dispatch }) => {
   if (process.env.STATOR_FIXTURE_BOOT_BUMP !== '1') return
   const timer = setInterval(() => {
-    void dispatchToApp(Tally, { type: 'BUMP', by: 4 })
+    void dispatch(Tally, { type: 'BUMP', by: 4 })
   }, 200)
   return () => clearInterval(timer)
 })

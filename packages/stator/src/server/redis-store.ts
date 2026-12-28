@@ -1,5 +1,5 @@
 import Redis, { type RedisOptions } from 'ioredis'
-import type { AppStore } from './app-store.ts'
+import type { SharedStore } from './shared-store.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -110,11 +110,11 @@ export class RedisStore implements Store {
 }
 
 /**
- * Redis-backed AppStore: one plain key per shared machine name, JSON snapshot,
+ * Redis-backed SharedStore: one plain key per shared machine name, JSON snapshot,
  * NO TTL — app state is process-equivalent persistence (see app-store.ts).
  * Single-writer assumption; multi-replica coordination is out of scope.
  */
-export class RedisAppStore implements AppStore {
+export class RedisSharedStore implements SharedStore {
   private client: Redis
   private keyPrefix: string
 

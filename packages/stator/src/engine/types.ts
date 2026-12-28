@@ -97,7 +97,7 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
   /** Who sent this event: the system, or a person with their claims. The
    *  system is the app's own code acting with no person asking. A
    *  browser's event and a route's `dispatch` are a person's. A timer, an
-   *  effect's completion, `boot`, `app.dispatchToApp` and a route that passes
+   *  effect's completion, `boot`, `app.dispatch` and a route that passes
    *  `{ as: system }` are the system's. What a machine emits reaches its
    *  subscribers with the sender of the event that caused it. */
   sender<T = unknown>(): Sender<T>
@@ -407,7 +407,7 @@ export interface MachineDef<
    *  machine no browser reaches, and on a session machine, which its owner
    *  reaches. */
   access?: AccessRule
-  /** Shared machines only: snapshot persists through the AppStore across
+  /** Shared machines only: snapshot persists through the SharedStore across
    *  restarts (opt-in; see DefineMachineConfig.persist). */
   persist: boolean
   /** The machines this one consults (`peers:`). Normalized to `[]`. */

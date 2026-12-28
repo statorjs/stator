@@ -284,7 +284,7 @@ describe('native dev server: .stator end to end, no Vite', () => {
     )
   })
 
-  it('boot-originated dispatchToApp fans out to a live SSE connection', {
+  it('boot-originated dispatch fans out to a live SSE connection', {
     timeout: 15_000,
   }, async () => {
     // The fixture's boot.ts BUMPs the app tally every 200 ms (env-gated). Open

@@ -1,7 +1,7 @@
-import type { AppStore } from './app-store.ts'
-import { InMemoryAppStore } from './app-store.ts'
 import { CachedStore, type CachedStoreOptions } from './cached-store.ts'
-import { RedisAppStore, RedisStore } from './redis-store.ts'
+import { RedisSharedStore, RedisStore } from './redis-store.ts'
+import type { SharedStore } from './shared-store.ts'
+import { InMemorySharedStore } from './shared-store.ts'
 import { InMemoryStore, type Store } from './store.ts'
 
 /**
@@ -52,7 +52,7 @@ export function storeIntent(store: unknown): StoreIntent | undefined {
  *  survive a restart. A store the app supplied is assumed durable; the
  *  framework has no way to ask, and no business guessing. */
 export function isEphemeral(store: unknown): boolean {
-  return store instanceof InMemoryStore || store instanceof InMemoryAppStore
+  return store instanceof InMemoryStore || store instanceof InMemorySharedStore
 }
 
 const blank = (url: string | undefined): boolean => url === undefined || url.trim() === ''
@@ -101,15 +101,15 @@ export function sessionStore(opts: StoreFromEnvOptions = {}): Store {
  * Shared-machine storage (`persist: true`) from the environment. Same rule as
  * `sessionStore`.
  */
-export function appStore(opts: StoreFromEnvOptions = {}): AppStore {
+export function sharedStore(opts: StoreFromEnvOptions = {}): SharedStore {
   if (blank(opts.redisUrl)) {
     return 'redisUrl' in opts
-      ? mark(new InMemoryAppStore(), { wanted: 'durable', from: opts.envName ?? 'REDIS_URL' })
-      : new InMemoryAppStore()
+      ? mark(new InMemorySharedStore(), { wanted: 'durable', from: opts.envName ?? 'REDIS_URL' })
+      : new InMemorySharedStore()
   }
   return opts.keyPrefix
-    ? new RedisAppStore(opts.redisUrl as string, opts.keyPrefix)
-    : new RedisAppStore(opts.redisUrl as string)
+    ? new RedisSharedStore(opts.redisUrl as string, opts.keyPrefix)
+    : new RedisSharedStore(opts.redisUrl as string)
 }
 
 /** One machine's persistence-relevant shape. */
@@ -130,7 +130,7 @@ export interface MachinePersistence {
  */
 export function persistencePosture(input: {
   session: unknown
-  app: unknown
+  shared: unknown
   machines: readonly MachinePersistence[]
   production: boolean
 }): { label: string; warnings: string[] } {
@@ -140,10 +140,10 @@ export function persistencePosture(input: {
       : ((store as { constructor?: { name?: string } })?.constructor?.name ?? 'custom')
 
   const sessionMachines = input.machines.filter((m) => m.lifecycle === 'session').length
-  const persistedApp = input.machines.filter((m) => m.lifecycle === 'shared' && m.persist).length
+  const persistedShared = input.machines.filter((m) => m.lifecycle === 'shared' && m.persist).length
 
   let label = `sessions ${name(input.session)}`
-  if (persistedApp > 0) label += ` · app ${name(input.app)}`
+  if (persistedShared > 0) label += ` · shared ${name(input.shared)}`
 
   const warnings: string[] = []
   if (input.production) {
@@ -162,12 +162,12 @@ export function persistencePosture(input: {
       )
     }
 
-    const appIntent = storeIntent(input.app)
-    if (isEphemeral(input.app) && persistedApp > 0) {
+    const sharedIntent = storeIntent(input.shared)
+    if (isEphemeral(input.shared) && persistedShared > 0) {
       warnings.push(
-        appIntent
-          ? `${appIntent.from} is empty, so ${persistedApp} persisted shared machine${persistedApp === 1 ? '' : 's'} will not survive a restart`
-          : `no durable app store is configured, so ${persistedApp} persisted shared machine${persistedApp === 1 ? '' : 's'} will not survive a restart`,
+        sharedIntent
+          ? `${sharedIntent.from} is empty, so ${persistedShared} persisted shared machine${persistedShared === 1 ? '' : 's'} will not survive a restart`
+          : `no durable shared store is configured, so ${persistedShared} persisted shared machine${persistedShared === 1 ? '' : 's'} will not survive a restart`,
       )
     }
   }

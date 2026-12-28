@@ -231,7 +231,7 @@ describe('/__events statuses with refusals', () => {
     const body = (await res.json()) as Record<string, unknown>
     assert.equal(body.committed, true)
     assert.equal('refusal' in body, false)
-    const roster = app.store.appInstance('RosterMachine')!.actor.getSnapshot() as {
+    const roster = app.store.sharedInstance('RosterMachine')!.actor.getSnapshot() as {
       context: { noted: number }
     }
     assert.equal(roster.context.noted, 0)
