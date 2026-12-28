@@ -119,7 +119,7 @@ Shipped: the composition-boundary bugs (#20), comment-marker regions and templat
 
 ## Investigations
 
-- **A page's frontmatter runs again for every event it sends** *(noted 2026-12-28, nothing built)*: an event's answer is a diff against a fresh render of the page, and a live connection starts from one too, so a route's frontmatter and its machines function run once per event and once per connection as well as once for the page. A side effect in a fence therefore repeats, which the docs now say. Whether the baseline can be kept and not rendered again, so that a fence runs once a visit, is open: it would also save the render on every event.
+- **A page's frontmatter runs again for every event it sends** *(noted 2026-12-28, nothing built)*: an event's answer is a diff against a fresh render of the page, and a live connection starts from one too, so a route's frontmatter and its machines function run once per event and once per connection as well as once for the page. A side effect in a fence therefore repeats, which the docs now say. It splits in two. A live page's connection already holds its render state, and fan-out keeps that current for the page that sent the event too, so an event could be compared against it with no fresh render: read from the code and not tried. A page with no live connection still sends events and is answered with patches, and has nowhere to keep a baseline between requests, so it would go on rendering one for each event unless the server held render state for every open tab.
 
 **Why this category**: questions with no evidence on either side yet — too broad to be a primitive, too structural to wait for a paper cut. Each earns a design note before any code.
 
