@@ -153,6 +153,8 @@ describe('build: buildApp', () => {
     // The identity survives (dispatch posts machine.name over the wire)...
     assert.ok(bundle.includes('CounterMachine'))
     assert.ok(bundle.includes('count-stepper'))
+    // An island names an instance of a machine with a key through the stub.
+    assert.ok(bundle.includes('__statorMachineAt'))
     // ...but the machine module's body never reaches the browser.
     assert.ok(!bundle.includes('server-only-machine-body'))
   })

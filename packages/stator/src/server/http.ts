@@ -6,7 +6,13 @@ import { build } from 'esbuild'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { type AnyMachineDef, describeMachine, keyOf } from '../engine/index.ts'
+import {
+  type AnyMachineDef,
+  checkKey,
+  describeMachine,
+  instanceId,
+  keyOf,
+} from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
 import { isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
@@ -145,6 +151,10 @@ const ANONYMOUS_SID = '@anonymous'
 /** The body of a POST to `/__events`. */
 interface EventBody {
   machine: string
+  /** An island's `dispatch(Machine.at(key), …)`: the key as the island wrote
+   *  it, for a `machine` that is the machine's name. A page's own events name
+   *  the instance by its id and carry no key. */
+  key?: unknown
   event: { type: string; [key: string]: unknown }
   /** Client-generated idempotency key — see server/event-dedupe.ts. */
   eventId?: string
@@ -163,7 +173,7 @@ function readEventBody(text: string): EventBody | { problem: string } {
   const isObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v)
   if (!isObject(json)) return { problem: 'the body is not a JSON object' }
-  const { machine, event, eventId } = json
+  const { machine, event, eventId, key } = json
   if (typeof machine !== 'string') return { problem: '"machine" must be a string' }
   if (!isObject(event)) return { problem: '"event" must be an object' }
   if (typeof event.type !== 'string') return { problem: '"event.type" must be a string' }
@@ -174,6 +184,7 @@ function readEventBody(text: string): EventBody | { problem: string } {
   }
   return {
     machine,
+    ...(key !== undefined && key !== null ? { key } : {}),
     event: event as EventBody['event'],
     ...(eventId !== undefined ? { eventId } : {}),
   }
@@ -903,6 +914,15 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     const originDef = config.store.getDef(body.machine)
     if (!originDef) {
       return c.json({ error: `unknown machine "${body.machine}"` }, 404)
+    }
+    // An island named an instance by its key. The key is read through the
+    // machine's schema here, and from then on the event is one for that
+    // instance's id, as a page's own are. A key that does not fit gets the
+    // answer an instance the page may not reach gets.
+    if (body.key !== undefined) {
+      const checked = originDef.key ? checkKey(originDef.key, body.key) : { refused: 'no key' }
+      if ('refused' in checked) return c.json({ error: NOT_REACHABLE }, 403)
+      body.machine = instanceId(originDef.name, checked.key)
     }
 
     // A session machine is the sender's own. A shared machine is reached by

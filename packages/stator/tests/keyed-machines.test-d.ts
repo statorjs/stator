@@ -1,6 +1,7 @@
 /**
  * Type-level tests: a machine with a key is named by one of its instances.
  */
+import { dispatch as clientDispatch } from '../src/client/dispatch.ts'
 import type { NameAnInstance, StatorMacros } from '../src/editor.ts'
 import {
   defineMachine,
@@ -150,4 +151,12 @@ export function unnamed() {
   is<typeof orders, NameAnInstance>()
   // @ts-expect-error — name an instance
   read(orders, (o) => o.n)
+}
+
+// An island sends to an instance, and not to the machine without a key.
+export async function island() {
+  await clientDispatch(Orders.at('acme'), { type: 'ADD' })
+  // @ts-expect-error — a machine with a key is named by an instance
+  await clientDispatch(Orders, { type: 'ADD' })
+  await clientDispatch(Single, { type: 'ADD' })
 }

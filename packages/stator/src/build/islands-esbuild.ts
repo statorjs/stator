@@ -186,7 +186,13 @@ export const bundleIslandsEsbuild: IslandBundler = async (opts: BundleIslandsOpt
         )
         // In dev the stub says where it came from, for use()'s error.
         const stub = opts.sourcemap ? { name, __stub: norm(relative(root, args.path)) } : { name }
-        return { contents: `export default ${JSON.stringify(stub)}\n`, loader: 'js' }
+        // `at(key)` names one instance of a machine with a key, as the def's
+        // own does on the server. The server decides whether the key fits.
+        const contents =
+          `const machine = ${JSON.stringify(stub)}\n` +
+          'machine.at = (key) => ({ __statorMachineAt: true, def: machine, key })\n' +
+          'export default machine\n'
+        return { contents, loader: 'js' }
       })
     },
   }

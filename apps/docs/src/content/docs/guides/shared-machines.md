@@ -150,6 +150,7 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 - **Effects are handed the key** as `meta.key`, for a write that follows a change.
 - **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
 - **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.
+- **An island names an instance the same way**: `dispatch(OrgCustomers.at(orgId), event)`. It reaches an instance the island's page named, and no other.
 - **A number stays a number.** A schema that turns the `'42'` in a URL into `42` names instance `42`, and `at('42')` and `at(42)` are the same instance.
 
 A machine named without a key where it has one is a type error, in a page and in `dispatch`.
@@ -193,7 +194,7 @@ idle: 10 * 60_000,
 A machine holds at most 10,000 instances at once. At that limit the one reached longest ago that nobody needs is let go to make room, and when none can be, the new key is refused.
 
 :::caution[What an instance per key does not do yet]
-`peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can. A timer that must fire while nobody is looking needs something outside the process to send its event.
+`peers` and `subscribes` are not available on a machine with a key. A timer that must fire while nobody is looking needs something outside the process to send its event.
 :::
 
 ## What a browser may send

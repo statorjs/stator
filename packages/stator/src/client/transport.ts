@@ -199,7 +199,7 @@ export function errorMessageOf(text: string): string | undefined {
  *     `message: 'malformed response body'`.
  */
 export async function postEvent(
-  body: { machine: string; event: { type: string }; eventId?: string },
+  body: { machine: string; key?: unknown; event: { type: string }; eventId?: string },
   routeKey: string,
   from?: Element,
 ): Promise<PostEventResult> {
