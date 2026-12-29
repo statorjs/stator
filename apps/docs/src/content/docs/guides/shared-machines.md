@@ -44,6 +44,8 @@ The rule covers every way a browser reaches a machine, and gives one answer for 
 | sends it an event | `403`, and the machine does not see the event |
 | holds a live connection to a page that reads it | the page is told to load again |
 
+The rule is asked again whenever the session's claims change. Writing claims closes the session's live connections, in every tab. Each page connects again by itself and is asked afresh: a page the session may no longer see is told to load again, and that request gets the route's own answer, the `403` or the redirect the fence writes after `canReach`. Nothing the machine does in between is sent to the closed connection. A session that gains access is let in by its next request.
+
 Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
 
 **Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).

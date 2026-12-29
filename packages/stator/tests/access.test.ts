@@ -4,6 +4,7 @@ import { before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
+import StaffMachine from './fixtures/access/machines/staff.ts'
 import { sidCookie } from './helpers/session-cookie.ts'
 
 /**
@@ -234,6 +235,97 @@ describe('a page that names a machine and does not read it', () => {
     assert.ok('stream' in guest)
     assert.equal('directives' in guest, false)
     assert.ok('patches' in (await firstFrame('/mixed', staff)))
+  })
+})
+
+describe('a session whose claims change while its page is open', () => {
+  /** A live connection: its frames so far, and whether the server has closed it. */
+  async function connect(path: string, cookie: string) {
+    const abort = new AbortController()
+    const res = await app.fetch(
+      new Request(
+        `http://localhost/__sse?route=${encodeURIComponent(`GET ${path}`)}&client=c9&build=B1`,
+        { headers: { Cookie: cookie }, signal: abort.signal },
+      ),
+    )
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let ended = false
+    let pending: ReturnType<typeof reader.read> | undefined
+    const until = async (enough: () => boolean, ms = 1000) => {
+      const deadline = Date.now() + ms
+      while (!enough() && !ended && Date.now() < deadline) {
+        pending ??= reader.read()
+        const next = await Promise.race([
+          pending,
+          new Promise<null>((r) => setTimeout(() => r(null), 50)),
+        ])
+        if (!next) continue
+        pending = undefined
+        if (next.done) ended = true
+        else buffer += decoder.decode(next.value, { stream: true })
+      }
+    }
+    await until(() => buffer.includes('data: '))
+    return {
+      until,
+      frames: () => buffer,
+      ended: () => ended,
+      close: () => {
+        abort.abort()
+        reader.cancel().catch(() => {})
+      },
+    }
+  }
+
+  const demote = (cookie: string, role: string) =>
+    app.fetch(
+      new Request('http://localhost/demote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Origin: 'http://localhost',
+          Cookie: cookie,
+        },
+        body: new URLSearchParams({ role }),
+      }),
+    )
+
+  for (const path of ['/staff', '/asks']) {
+    it(`closes the connection to ${path}, sends it nothing more, and tells it to load again when it comes back`, async () => {
+      const cookie = await signIn('staff')
+      const page = await connect(path, cookie)
+      try {
+        assert.match(page.frames(), /"patches"/)
+        assert.equal((await demote(cookie, 'visitor')).status, 200)
+        await page.until(() => false, 200)
+        assert.equal(page.ended(), true, 'the server closed the connection')
+        const before = page.frames()
+        // A change to the machine after that reaches nobody it should not.
+        await app.dispatch(StaffMachine, { type: 'ADD' })
+        await page.until(() => false, 100)
+        assert.equal(page.frames(), before)
+      } finally {
+        page.close()
+      }
+      // The browser connects again with the same cookie, and is asked afresh.
+      const frame = await firstFrame(path, cookie)
+      assert.equal((frame.directives as { type: string }[])[0]?.type, 'reload')
+      // Loading again is the route's own answer for who the session now is.
+      const again = await get(path, cookie)
+      assert.equal(again.status, path === '/asks' ? 303 : 403)
+      // And an event from the page it still shows is refused.
+      assert.equal((await send(path, 'StaffMachine', 'ADD', cookie)).status, 403)
+    })
+  }
+
+  it('lets a session in again as soon as its claims say so', async () => {
+    const cookie = await signIn('visitor')
+    assert.equal((await get('/staff', cookie)).status, 403)
+    await demote(cookie, 'staff')
+    assert.equal((await get('/staff', cookie)).status, 200)
+    assert.ok('patches' in (await firstFrame('/staff', cookie)))
   })
 })
 
