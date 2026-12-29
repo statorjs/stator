@@ -113,3 +113,41 @@ defineDataRoute({
     return { open, notes: staff.n }
   },
 })
+
+// `claims()` in a guard is a session machine's. A shared machine has no
+// session, so there it is not a function, and `sender()` is what it reads.
+{
+  const Events = events({ GO: null })
+  defineMachine({
+    name: 'OfASession',
+    lifecycle: 'session',
+    events: Events,
+    context: {},
+    initial: 'on',
+    states: { on: { on: { GO: { when: (_c, _e, { claims }) => claims<{ a: 1 }>()?.a === 1 } } } },
+  })
+  defineMachine({
+    name: 'Shared',
+    lifecycle: 'shared',
+    access: () => true,
+    events: Events,
+    context: {},
+    initial: 'on',
+    on: {
+      // @ts-expect-error a shared machine's guard has no claims to call
+      GO: { when: (_c, _e, { claims }) => claims() === undefined },
+    },
+    states: {
+      on: {
+        on: {
+          GO: {
+            when: (_c, _e, { sender }) => {
+              const who = sender<{ a: 1 }>()
+              return !who.system && who.claims?.a === 1
+            },
+          },
+        },
+      },
+    },
+  })
+}

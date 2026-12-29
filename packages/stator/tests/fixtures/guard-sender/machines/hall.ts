@@ -35,8 +35,10 @@ export default defineMachine({
           emit: 'renamed',
         },
         // `claims()` is the machine's session's claims, and this machine has
-        // no session.
+        // no session. So calling it is a type error here, and code that gets
+        // past the types reads `undefined`.
         BY_CLAIMS: {
+          // @ts-expect-error a shared machine's guard has no claims to call
           when: (_ctx, _ev, { claims }) => claims<Staff>()?.role === 'admin',
           do: (ctx, ev) => {
             ctx.name = ev.name

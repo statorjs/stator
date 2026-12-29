@@ -128,7 +128,15 @@ export interface DefineMachineConfig<
    *  union silently collapses to the covered subset. */
   states: Record<
     S,
-    StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
+    StateNode<
+      C,
+      Declared<E>,
+      NoInfer<S>,
+      PeersMap<TReads>,
+      NoInfer<Rc>,
+      NoInfer<KeyOf<K>>,
+      NoInfer<L>
+    >
   >
   /** Machine-level transitions: handlers that apply in ANY state, consulted only
    *  when the current state does not declare the event (a state-scoped handler
@@ -136,7 +144,15 @@ export interface DefineMachineConfig<
    *  on an unrelated machine-wide state — e.g. a per-record save completing while
    *  the machine is busy reloading the collection. Without this, such a
    *  completion is dropped wherever the current state has no handler for it. */
-  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
+  on?: OnMap<
+    C,
+    Declared<E>,
+    NoInfer<S>,
+    PeersMap<TReads>,
+    NoInfer<Rc>,
+    NoInfer<KeyOf<K>>,
+    NoInfer<L>
+  >
   selectors?: Sel
   /** SHARED machines only: persist this machine's snapshot through the SharedStore
    *  so its state survives restarts. Opt-in — caches and other

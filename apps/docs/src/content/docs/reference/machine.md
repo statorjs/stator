@@ -185,7 +185,7 @@ ARCHIVE: {
 }
 ```
 
-The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for a shared machine and for a machine in an island, which belong to no session. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
+The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for a machine in an island, which belongs to no session. A shared machine belongs to none either, and calling `claims()` in its guard is a type error: [`sender()`](#reading-who-sent-the-event) is who sent the event, with that person's claims. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
 
 ### Reading who sent the event
 

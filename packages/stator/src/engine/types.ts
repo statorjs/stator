@@ -95,8 +95,11 @@ export interface Refusal<Code extends string = string> {
 }
 
 /** Helpers handed to guards: everything actions get, plus `refuse`. */
-export interface GuardHelpers<R = Record<string, any>, Code extends string = string>
-  extends ActionHelpers<R> {
+export interface GuardHelpers<
+  R = Record<string, any>,
+  Code extends string = string,
+  Lc extends Lifecycle = Lifecycle,
+> extends ActionHelpers<R> {
   /** Record why this guard is refusing, and refuse. Always returns `false`, so
    *  `return refuse(...)` and `a(...) && b(...)` compose as plain booleans do.
    *  The first refusal recorded during one `send` is the one reported; it is
@@ -104,9 +107,20 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
   refuse(code: Code, detail?: { message?: string; issues?: RefusalIssue[] }): false
   /** The claims of the session this machine belongs to, as they stand when
    *  the event is sent: the same claims `stator(c).claims<T>()` reads, or
-   *  `undefined` for a session with none. A shared machine and a machine in an
-   *  island belong to no session and always get `undefined`. */
-  claims<T = unknown>(): T | undefined
+   *  `undefined` for a session with none. A machine in an island belongs to
+   *  no session and always gets `undefined`. A shared machine belongs to none
+   *  either, and for one this is not a function: it reads `sender()`. */
+  claims: [Lc] extends ['shared'] ? SharedMachineHasNoClaims : <T = unknown>() => T | undefined
+}
+
+/**
+ * What `claims` is in a shared machine's guard, where calling it is a type
+ * error. A shared machine belongs to no session, so there are no claims of
+ * its own to read. Who sent the event is `sender()`, and a person's claims
+ * are on it.
+ */
+export interface SharedMachineHasNoClaims {
+  readonly 'a shared machine has no session of its own: read sender() for who sent the event': never
 }
 
 /** Who sent one event. `claims` is `undefined` for a visitor with none. */
@@ -120,7 +134,8 @@ export type Guard<
   E extends EventObject,
   R = Record<string, any>,
   Code extends string = string,
-> = (ctx: C, ev: E, helpers: GuardHelpers<R, Code>) => boolean
+  Lc extends Lifecycle = Lifecycle,
+> = (ctx: C, ev: E, helpers: GuardHelpers<R, Code, Lc>) => boolean
 
 /** Passed to an effect alongside the snapshots. `effectId` is unique per
  *  LOGICAL invocation — a re-invoked entry effect keeps its id, so threading it
@@ -284,12 +299,13 @@ export interface TransitionConfig<
   EAll extends EventObject = EventObject,
   Rc extends string = string,
   Key = unknown,
+  Lc extends Lifecycle = Lifecycle,
 > {
   /** Target state. Omit for a self-transition (action only, no state change). */
   to?: S
   /** Guard — transition is skipped if it returns false. `refuse`'s code is
    *  the machine's `refusals:` vocabulary (`string` when undeclared). */
-  when?: Guard<C, E, R, Rc>
+  when?: Guard<C, E, R, Rc, Lc>
   /** Action — mutates the draft context. */
   do?: Action<C, E, R>
   /** Declared emit(s) to fire after the action commits. */
@@ -318,7 +334,8 @@ export type Transition<
   EAll extends EventObject = EventObject,
   Rc extends string = string,
   Key = unknown,
-> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll, Rc, Key>
+  Lc extends Lifecycle = Lifecycle,
+> = Action<C, E, R> | TransitionConfig<C, E, S, R, EAll, Rc, Key, Lc>
 
 /** The `on` map: each event type maps to a transition (or an ordered array of
  *  guarded candidates — first whose `when` passes wins) whose action/guard see
@@ -330,14 +347,15 @@ export type OnMap<
   R = Record<string, any>,
   Rc extends string = string,
   Key = unknown,
+  Lc extends Lifecycle = Lifecycle,
 > = [E] extends [never]
   ? // A machine that declares no events handles none: any key here is an
     // event that is not in an `events()` map.
     { [type: string]: never }
   : {
       [K in E['type']]?:
-        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key>
-        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key>>
+        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>
+        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>>
     }
 
 export interface StateNode<
@@ -347,8 +365,9 @@ export interface StateNode<
   R = Record<string, any>,
   Rc extends string = string,
   Key = unknown,
+  Lc extends Lifecycle = Lifecycle,
 > {
-  on?: OnMap<C, E, S, R, Rc, Key>
+  on?: OnMap<C, E, S, R, Rc, Key, Lc>
   /** Async I/O run on *entering* this state (a fresh start at the initial state,
    *  or a value-changing transition — never on hydration), host-scheduled like a
    *  transition effect. `EAll` is the machine's full event union. See
