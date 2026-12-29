@@ -302,6 +302,39 @@ describe('an event for an instance', () => {
     assert.equal((await send('/orgs/acme', 'Orders[', acme)).status, 403)
   })
 
+  describe('from an island, which names the instance by its key', () => {
+    const dispatched = (path: string, key: unknown, cookie?: string, machine = 'Orders') =>
+      app.fetch(
+        new Request('http://localhost/__events', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Stator-Route': `GET ${path}`,
+            ...(cookie ? { Cookie: cookie } : {}),
+          },
+          body: JSON.stringify({ machine, key, event: { type: 'ADD' } }),
+        }),
+      )
+
+    it('goes to the instance of that key when the page named it', async () => {
+      const before = countOf('acme')
+      const res = await dispatched('/orgs/acme', 'acme', acme)
+      assert.equal(res.status, 200)
+      assert.equal(((await res.json()) as { committed: boolean }).committed, true)
+      assert.equal(countOf('acme'), before + 1)
+    })
+
+    it('is refused for a key the page did not name, a key that does not fit and a visitor who may not reach it', async () => {
+      await get('/orgs/globex', globex)
+      const before = [countOf('acme'), countOf('globex')]
+      assert.equal((await dispatched('/orgs/acme', 'globex', acme)).status, 403)
+      assert.equal((await dispatched('/orgs/acme', 'Not An Org', acme)).status, 403)
+      assert.equal((await dispatched('/orgs/acme', { a: 1 }, acme)).status, 403)
+      assert.equal((await dispatched('/orgs/acme', 'acme', globex)).status, 403)
+      assert.deepEqual([countOf('acme'), countOf('globex')], before)
+    })
+  })
+
   it('still refuses an event only server code sends', async () => {
     const res = await send('/orgs/acme', 'Orders["acme"]', acme, 'RESET')
     assert.equal(res.status, 403)

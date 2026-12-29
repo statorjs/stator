@@ -1,4 +1,11 @@
-import type { AnyMachineDef, BrowserEventOf, Refusal, RefusalOf } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  BrowserEventOf,
+  MachineAt,
+  NamedMachine,
+  Refusal,
+  RefusalOf,
+} from '../engine/index.ts'
 import { applyDirectives, applyPatches } from '../wire/apply.ts'
 import { inOrder } from '../wire/order.ts'
 import { newEventId } from './client-id.ts'
@@ -53,8 +60,8 @@ export type DispatchResult<Code extends string = string> =
 /**
  * Commit an event to a SERVER machine over the existing `/__events` wire — the
  * one visible boundary crossing from a client island. Addressed by the imported
- * machine def (not a magic string); the event is typed against that machine's
- * event union. Applies the returned patches and reports what actually
+ * machine def (not a magic string), or by `Machine.at(key)` for one instance of
+ * a machine with a key; the event is typed against that machine's event union. Applies the returned patches and reports what actually
  * happened: transport success, commit, and patch count are three different
  * facts, and buttons that say "done" should be looking at `committed`. An
  * answer that did not commit carries the machine's `refusal` when a guard gave
@@ -65,10 +72,20 @@ export type DispatchResult<Code extends string = string> =
  * `{ name }`; this helper reads the name and posts.
  */
 export async function dispatch<D extends AnyMachineDef>(
-  machine: D,
+  machine: NamedMachine<D>,
   event: BrowserEventOf<D>,
 ): Promise<DispatchResult<RefusalOf<D>>> {
-  const body = { machine: machine.name, event: event as { type: string } }
+  // `Machine.at(key)` names one instance. The key goes as it was written and
+  // the server reads it through the machine's schema, so the browser never
+  // decides which instance a key means.
+  const at = (machine as Partial<MachineAt<D>>).__statorMachineAt
+    ? (machine as MachineAt<D>)
+    : undefined
+  const body = {
+    machine: at ? at.def.name : (machine as D).name,
+    ...(at ? { key: at.key } : {}),
+    event: event as { type: string },
+  }
   const result = await postEvent(
     { ...body, eventId: newEventId() },
     `GET ${location.pathname}${location.search}`,

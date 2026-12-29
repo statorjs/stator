@@ -47,6 +47,21 @@ describe('client dispatch (island → server wire)', () => {
     assert.equal(document.querySelector('[data-slot="s0"]')!.textContent, 'new')
   })
 
+  it('POSTs the key beside the machine name for Machine.at(key), as it was written', async () => {
+    const spy = stubFetch(async () => Response.json({ patches: [], committed: true }))
+    // What the browser bundle holds for a server machine with a key.
+    const Orders = { name: 'Orders' } as AnyMachineDef & { at: (key: unknown) => never }
+    Orders.at = (key) => ({ __statorMachineAt: true, def: Orders, key }) as never
+    const result = await dispatch(Orders.at('42'), { type: 'ADD' } as never)
+    assert.equal(result.committed, true)
+    const [, init] = spy.mock.calls[0]!.arguments as unknown as [string, RequestInit]
+    assert.partialDeepStrictEqual(JSON.parse(init.body as string), {
+      machine: 'Orders',
+      key: '42',
+      event: { type: 'ADD' },
+    })
+  })
+
   it('applies directives from the response envelope', async () => {
     stubFetch(async () =>
       Response.json({
