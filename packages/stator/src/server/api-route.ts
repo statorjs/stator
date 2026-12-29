@@ -141,7 +141,9 @@ export async function runApiRoute(
           return (
             !committed && dispatched.refusal
               ? { committed, refusal: dispatched.refusal }
-              : { committed }
+              : dispatched.navigate !== undefined
+                ? { committed, navigate: dispatched.navigate }
+                : { committed }
           ) as never
         },
         rotateSession: (opts) => {

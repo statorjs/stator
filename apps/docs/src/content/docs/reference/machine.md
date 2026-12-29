@@ -265,6 +265,26 @@ defineMachine({
 
 `'invalid'` is the code for "the payload is wrong, see `issues`": a schema's refusal carries it, with `source: 'schema'`. A guard may refuse with the same code, and `source: 'guard'` tells the two apart. A reason is read by whoever sent the event, so it is as public as the page: do not put another session's data in a message.
 
+### Sending the page somewhere
+
+A transition can say where the page that asked goes once it has committed:
+
+```ts
+SIGNED_UP: { to: 'done', navigate: '/welcome' },
+SAVE_DONE: { do: (ctx, ev) => { … }, navigate: (ctx, ev) => `/customers/${ev.row.id}` },
+```
+
+`navigate` is a path, or a function of the context as the action left it and the event. A function that returns `undefined` sends the page nowhere.
+
+The page that asked is the one whose event led to the transition:
+
+- **The event the page sent.** The answer to that event carries the navigation, with its patches.
+- **An effect that event started, whenever it completes.** The page is sent on over its live connection, so a page that waits for an effect is a [live page](/guides/realtime-sse/). An effect that leads to another effect still answers the page that asked first.
+
+Nothing else moves. Another page reading the same shared machine is patched and stays where it is. An event with no page behind it, such as a timer's, `boot`'s or `app.dispatch`'s, moves nobody, and neither does a completion that arrives after the page has closed or gone elsewhere. When one event commits transitions in several machines that each name somewhere, the machine the event was sent to decides.
+
+Where an event started is an address for the answer and nothing more: the completion is still sent by the system. A route's `dispatch` reports it as `navigate` on its result, and the route decides what to answer. `createActor(...).send()` reports it the same way, which is how a test reads it.
+
 ## createActor
 
 ```ts

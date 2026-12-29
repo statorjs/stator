@@ -8,7 +8,7 @@ import type {
   SendResult,
 } from '../engine/index.ts'
 import { instanceId, isMachineAt, keyOf, type NamedMachine } from '../engine/index.ts'
-import { withDispatchContext } from './dispatch-context.ts'
+import { askedFrom, type Origin, withDispatchContext } from './dispatch-context.ts'
 import { idForProxy } from './instance-proxy.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -114,6 +114,8 @@ export async function sendToShared<D extends AnyMachineDef>(
   /** The instance the event is for: the machine's one, or the id of one
    *  instance of a machine with a key. */
   id: string = machine.name,
+  /** The page the event came from, when there is one to answer. */
+  origin?: Origin,
 ): Promise<SendResult<RefusalOf<D>>> {
   const name = id
   const handle = appHandle(store, machine, id)
@@ -126,9 +128,11 @@ export async function sendToShared<D extends AnyMachineDef>(
   try {
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
-    withDispatchContext({ runtime, touched }, () => {
-      refusal = handle.actor.send(event as never, sender)?.refusal
-    })
+    const { navigate } = askedFrom(origin, () =>
+      withDispatchContext({ runtime, touched }, () => {
+        refusal = handle.actor.send(event as never, sender)?.refusal
+      }),
+    )
     if (handle.actor.getCommitCount() === before) touched.delete(name)
     for (const touchedName of touched) {
       await store.persistSharedMachine(touchedName)
@@ -140,9 +144,13 @@ export async function sendToShared<D extends AnyMachineDef>(
     // A webhook can also answer a duplicate by the guard's code.
     const committed = touched.has(name)
     // The vocabulary that narrows the code is type-level only (`refusals:`).
-    return (!committed && refusal ? { committed, refusal } : { committed }) as SendResult<
-      RefusalOf<D>
-    >
+    return (
+      !committed && refusal
+        ? { committed, refusal }
+        : navigate !== undefined
+          ? { committed, navigate }
+          : { committed }
+    ) as SendResult<RefusalOf<D>>
   } finally {
     runtime.dispose()
   }

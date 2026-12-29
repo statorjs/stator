@@ -21,6 +21,9 @@ export interface SendResult<Code extends string = string> {
   /** Present only when `committed` is false and a guard said why
    *  (`helpers.refuse`). With several candidates, the first refusal recorded. */
   refusal?: Refusal<Code>
+  /** Where the transition that fired sends the page that asked, when it
+   *  names somewhere (`navigate`). */
+  navigate?: string
 }
 
 /** The actor surface the rest of the framework consumes. Designed to the
@@ -94,6 +97,9 @@ export interface CreateActorOptions<C> {
    *  effect locally on a microtask and sends its completion event to itself —
    *  the client-plane (and unit-test) behavior. */
   onEffect?: (invocation: EffectInvocation) => void
+  /** Host hook: a transition that names somewhere to `navigate` committed.
+   *  The server sends the page that asked there. */
+  onNavigate?: (to: string) => void
   /** Host hook: a state was ENTERED (fresh start or a value-changing transition —
    *  never hydration). The server uses it to arm `after` timers from the state's
    *  config; `ctx` is the current context (for context-dependent delays). */
@@ -359,6 +365,13 @@ export function createActor<C extends object, E extends EventObject, S extends s
         next = draft
       }
 
+      // Worked out before the commit, like an emit's payload, so a function
+      // that throws leaves the actor as it was.
+      const goTo =
+        typeof config.navigate === 'function'
+          ? (config.navigate(next, event as never) ?? undefined)
+          : config.navigate
+
       const emitted: EmittedEvent[] = []
       if (config.emit) {
         const names = Array.isArray(config.emit) ? config.emit : [config.emit]
@@ -427,6 +440,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       }
 
       notify()
+      if (goTo !== undefined) opts.onNavigate?.(goTo)
 
       // Emits are delivered last, once the transition has fully settled. A
       // listener is other code: it may send to this same actor, which must
@@ -437,7 +451,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
         if (listeners) for (const fn of listeners) fn(out, from)
       }
 
-      return { committed: true }
+      return goTo !== undefined ? { committed: true, navigate: goTo } : { committed: true }
     },
 
     getSnapshot: snapshot,

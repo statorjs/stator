@@ -6,7 +6,15 @@ import {
 } from '../engine/index.ts'
 import type { Sender } from '../engine/types.ts'
 import type { AnyMachineDef } from './define-machine.ts'
-import { type DispatchContext, recordTouch, withDispatchContext } from './dispatch-context.ts'
+import {
+  askedFrom,
+  type DispatchContext,
+  type Origin,
+  recordNavigate,
+  recordTouch,
+  stampOrigin,
+  withDispatchContext,
+} from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
@@ -130,7 +138,11 @@ export class SessionRuntime {
       claims: this.guardClaims,
       // Server plane: never run effects inline — queue them for the entry
       // point to schedule after persist + lock release.
-      onEffect: (invocation) => this.pendingEffects.push(invocation),
+      onEffect: (invocation) => {
+        stampOrigin(invocation)
+        this.pendingEffects.push(invocation)
+      },
+      onNavigate: recordNavigate,
       // `after` state timeouts: arm on entry, cancel on exit. Timers live in the
       // process-wide registry (server/timers.ts), not this transient runtime.
       onStateEnter: (stateKey, ctx) => {
@@ -185,7 +197,11 @@ export class SessionRuntime {
       snapshot,
       resolveHelpers: serverReadsResolver(def),
       claims: this.guardClaims,
-      onEffect: (invocation) => this.pendingEffects.push(invocation),
+      onEffect: (invocation) => {
+        stampOrigin(invocation)
+        this.pendingEffects.push(invocation)
+      },
+      onNavigate: recordNavigate,
     })
     if (seed) actor.seed(seed.context ?? {}, seed.state)
     actor.start()
@@ -330,7 +346,9 @@ export class SessionRuntime {
     machineName: string,
     event: { type: string; [k: string]: unknown },
     sender: Sender,
-  ): { touched: Set<string>; refusal?: Refusal } {
+    /** The page the event came from, when there is one to answer. */
+    origin?: Origin,
+  ): { touched: Set<string>; refusal?: Refusal; navigate?: string } {
     // A session machine is this runtime's own. A shared machine is the
     // store's one instance, and what it emits is wired there.
     const handle = this.actors.get(machineName) ?? this.store.sharedInstance(machineName)
@@ -347,16 +365,18 @@ export class SessionRuntime {
     }
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
-    withDispatchContext(ctx, () => {
-      refusal = handle.actor.send(event as never, sender)?.refusal
-    })
+    const { navigate } = askedFrom(origin, () =>
+      withDispatchContext(ctx, () => {
+        refusal = handle.actor.send(event as never, sender)?.refusal
+      }),
+    )
     // A guard-dropped / unhandled event committed nothing: it must not count
     // as touched (no persist, no fan-out, and `committed: false` on the wire).
     if (handle.actor.getCommitCount() === before) {
       ctx.touched.delete(machineName)
       if (refusal) return { touched: ctx.touched, refusal }
     }
-    return { touched: ctx.touched }
+    return navigate !== undefined ? { touched: ctx.touched, navigate } : { touched: ctx.touched }
   }
 
   /** Write the current persisted snapshot for each touched machine back to
