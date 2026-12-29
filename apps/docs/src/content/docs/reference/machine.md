@@ -130,6 +130,10 @@ For most schemas the two are the same type.
 interface GuardHelpers extends ActionHelpers {
   refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false
   claims<T = unknown>(): T | undefined   // the session's claims, as they stand at this send
+}
+
+interface ActionHelpers {
+  peers: { … }                           // the machines named in peers:
   sender<T = unknown>(): Sender<T>       // who sent this event (see below)
 }
 
@@ -181,7 +185,7 @@ The read is of the claims as they stand when the event is sent. A handler that c
 
 ### Reading who sent the event
 
-`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: a shared machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
+`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: a shared machine has no session, and a route, a webhook and a timer send events too. A guard and an action read one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
 
 ```ts
 RENAME: {
@@ -191,6 +195,24 @@ RENAME: {
   },
 }
 ```
+
+An action is given the same `sender()`, so it can record who made a change, and a transition's effect has it as `meta.sender()`: who sent the event the effect follows. That is how a shared machine keeps something for the person who asked, with no id in the event for a browser to forge:
+
+```ts
+SAVE: {
+  when: (_ctx, _ev, { sender }) => !sender<Staff>().system,
+  do: (ctx, ev, { sender }) => {
+    const who = sender<Staff>()
+    if (!who.system && who.claims) ctx.saving[who.claims.staffId] = ev.id
+  },
+  effect: async (_ctx, ev, meta): Promise<Events> => {
+    const who = meta.sender<Staff>()
+    return { type: 'SAVED', by: who.system ? 0 : (who.claims?.staffId ?? 0), row: await save(ev) }
+  },
+},
+```
+
+The effect's completion is a new event, sent by the system. A state's entry effect follows no event, so its `meta` has no `sender`.
 
 `who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident, and the system is let through only where the guard says so.
 
@@ -307,6 +329,7 @@ interface EffectMeta {
   effectId: string
   signal?: AbortSignal
   session?: { id: string; claims<T = unknown>(): T | undefined }
+  sender<T = unknown>(): Sender<T>   // a transition's effect only: who sent its event
 }
 ```
 

@@ -27,21 +27,33 @@ export type EventObject = { type: string }
 
 /** Selectors derive views: of their own context, and — when the machine
  *  declares `peers:` — of the peer machines' selectors via the same helpers
- *  object actions/guards receive. One-param selectors remain valid. */
+ *  `peers` actions/guards receive. One-param selectors remain valid. */
 export type SelectorMap<C, R = Record<string, any>> = Record<
   string,
   // Method syntax → bivariant helpers param, so a machine with narrowly
   // typed reads still satisfies contexts expecting the loose default.
-  { selector(ctx: C, helpers: ActionHelpers<R>): unknown }['selector']
+  { selector(ctx: C, helpers: PeerHelpers<R>): unknown }['selector']
 >
 
-/** Helpers handed to actions/guards. `peers` is the typed map of machines
- *  declared in `peers:` (see `PeersMap`). Defaults loose for internal/runtime
- *  use where the concrete map isn't threaded. */
-export interface ActionHelpers<R = Record<string, any>> {
+/** What a selector is handed, and the part of an action's helpers that does
+ *  not depend on the event: `peers`, the typed map of machines declared in
+ *  `peers:` (see `PeersMap`). Defaults loose for internal/runtime use where
+ *  the concrete map isn't threaded. */
+export interface PeerHelpers<R = Record<string, any>> {
   /** The machines declared in `peers:`, keyed by name, each exposing its
    *  selectors. */
   peers: R
+}
+
+/** Helpers handed to actions/guards. */
+export interface ActionHelpers<R = Record<string, any>> extends PeerHelpers<R> {
+  /** Who sent this event: the system, or a person with their claims. The
+   *  system is the app's own code acting with no person asking. A
+   *  browser's event and a route's `dispatch` are a person's. A timer, an
+   *  effect's completion, `boot`, `app.dispatch` and a route that passes
+   *  `{ as: system }` are the system's. What a machine emits reaches its
+   *  subscribers with the sender of the event that caused it. */
+  sender<T = unknown>(): Sender<T>
 }
 
 /** An action mutates a draft of the context in place. The engine owns the
@@ -95,13 +107,6 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
    *  `undefined` for a session with none. A shared machine and a machine in an
    *  island belong to no session and always get `undefined`. */
   claims<T = unknown>(): T | undefined
-  /** Who sent this event: the system, or a person with their claims. The
-   *  system is the app's own code acting with no person asking. A
-   *  browser's event and a route's `dispatch` are a person's. A timer, an
-   *  effect's completion, `boot`, `app.dispatch` and a route that passes
-   *  `{ as: system }` are the system's. What a machine emits reaches its
-   *  subscribers with the sender of the event that caused it. */
-  sender<T = unknown>(): Sender<T>
 }
 
 /** Who sent one event. `claims` is `undefined` for a visitor with none. */
@@ -214,7 +219,14 @@ export type Effect<
   E extends EventObject,
   EAll extends EventObject = EventObject,
   Key = unknown,
-> = (ctx: C, ev: E, meta: EffectMeta<Key>) => Promise<EAll | null>
+> = (ctx: C, ev: E, meta: EffectMeta<Key> & SentBy) => Promise<EAll | null>
+
+/** What a transition's effect is handed beside the rest of its `meta`: who
+ *  sent the event the effect follows, as the guard and the action were told.
+ *  A state's entry effect follows no event and has none. */
+export interface SentBy {
+  sender<T = unknown>(): Sender<T>
+}
 
 /**
  * A state ENTRY effect: async I/O the host schedules when a state is *entered* —

@@ -1,4 +1,4 @@
-import { type ActionHelpers, type AnyMachineDef, collectionPeersOf } from '../engine/index.ts'
+import { type AnyMachineDef, collectionPeersOf, type PeerHelpers } from '../engine/index.ts'
 import { getDispatchContext } from './dispatch-context.ts'
 
 /**
@@ -8,7 +8,7 @@ import { getDispatchContext } from './dispatch-context.ts'
  * machine never invokes this; a machine that dereferences peers outside an
  * active dispatch gets a clear error (matching prior behavior).
  */
-export function serverReadsResolver(def: AnyMachineDef): () => ActionHelpers {
+export function serverReadsResolver(def: AnyMachineDef): () => PeerHelpers {
   return () => {
     const dc = getDispatchContext()
     // A collection is the same in every session, so it needs no runtime.

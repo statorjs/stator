@@ -136,7 +136,10 @@ function newEffectId(): string {
 /** Helpers that throw on any `peers` access — used when no resolver is wired
  *  (e.g. a client actor, or a direct unit-test send). A machine that ignores
  *  peers keeps working; one that dereferences them gets a clear error. */
-function throwingHelpers(machineName: string, collections: Record<string, unknown>): ActionHelpers {
+function throwingHelpers(
+  machineName: string,
+  collections: Record<string, unknown>,
+): ResolvedHelpers {
   const peers = new Proxy({} as Record<string, unknown>, {
     get(_t, prop) {
       // A collection is the same wherever it is read, so it needs no resolver.
@@ -171,7 +174,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
   const emitListeners = new Map<string, Set<(e: EmittedEvent, sender: Sender) => void>>()
   let started = false
 
-  const helpers = (): ActionHelpers => {
+  const helpers = (): ResolvedHelpers => {
     const resolved = opts.resolveHelpers?.()
     return resolved ?? throwingHelpers(def.name, collectionPeersOf(def))
   }
@@ -312,10 +315,11 @@ export function createActor<C extends object, E extends EventObject, S extends s
       // With no sender given, the event is from a person with this actor's
       // claims: the restrictive reading, and what a browser's event is.
       const from: Sender = sender ?? { system: false, claims: opts.claims?.() ?? undefined }
+      const sentBy = <T>() => from as Sender<T>
+      const ah: ActionHelpers = { ...h, sender: sentBy }
       const gh: GuardHelpers = {
-        ...h,
+        ...ah,
         claims: <T>() => (opts.claims?.() ?? undefined) as T | undefined,
-        sender: <T>() => from as Sender<T>,
         refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false {
           if (refusal === undefined) {
             refusal = {
@@ -351,7 +355,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
       let next = context
       if (config.do) {
         const draft = structuredClone(context) as C
-        config.do(draft, event as never, h)
+        config.do(draft, event as never, ah)
         next = draft
       }
 
@@ -387,6 +391,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
               effect(ctxSnapshot, evSnapshot as never, {
                 effectId,
                 signal,
+                sender: sentBy,
                 ...keyMeta,
                 ...(session ? { session } : {}),
               }),
