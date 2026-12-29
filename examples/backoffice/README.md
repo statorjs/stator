@@ -20,22 +20,35 @@ To use a Postgres server instead, change `lib/db.ts` and nothing else. The [`pos
 ## Where things are
 
 - `lib/db.ts` opens the database and exports `sql`. `lib/customers.ts` and `lib/staff.ts` hold every query against their table, so pages and machines never write SQL. Every customer query names an organisation.
-- `machines/org-customers.ts` is one organisation's customers, with an instance per organisation. It says who may reach it, loads its rows when it starts, and takes the row actions as events.
-- `machines/staff.ts` is who the session is. `machines/editor.ts` says whether this person may write through a form and remembers the last write for the list page.
+- `machines/org-customers.ts` is one organisation's customers, with an instance per organisation. It says who may reach it, loads its rows, and takes every change to a customer as an event. Nothing else writes the table.
+- `machines/staff.ts` is who the session is.
 - `routes/index.stator` is the list. The search, the order and the page are in the URL, and the rows are read from the organisation's machine.
 - `templates/customer-row.stator` is one row of the list, with its actions.
-- `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around `templates/customer-form.stator`. The form posts to `routes/customers/create.ts`, `update.ts` and `delete.ts`.
+- `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around `templates/customer-form.stator`.
 - `middleware.ts` sends anyone who is not signed in to `/login`.
 
-## How a write happens
+## How a form is saved
 
-The customer form posts to a command route and carries `data-stator-enhance`, so the page sends it and stays put. The route answers in three steps, and a no at any of them comes back to the form in one response.
+The customer form sends an event to the organisation's machine, and so does the delete form:
 
-1. **The schema checks the form.** A form posts text, so the route's `body` names the fields to read as a number or a yes or no with `formBody`, and the customer schema checks the result. A field that fails is refused with a message under that field before the handler runs.
-2. **A guard decides.** The handler asks `EditorMachine` with `CHANGE`, and its guard answers from the session's claims, which hold the role. A viewer is refused with a reason and nothing is written.
-3. **The route writes.** The handler awaits the query. An email another customer already has is found here, by the table's unique index, and is returned as an issue on the email field. When the write works the route tells the organisation's list, with `SAVED` or `REMOVED`, records it with `WROTE`, and sends the page to the list, which says what was saved.
+```astro
+<form on:submit={customer ? customers.submit('SAVE', { id }) : customers.submit('CREATE')}>
+```
 
-The form pages hold no live connection and run no script of their own. With JavaScript off a save still works, since the form is a plain post that is answered with a redirect. A refusal is not shown in that case.
+The answer comes in two parts, because only the database knows whether an email is already taken.
+
+1. **The machine answers the submit.** The event's schema checks the fields, and a field that fails is shown under that field. The guard reads who sent the event, and a viewer is refused with the reason. A form that passes both is taken, and the page shows "Saving…".
+2. **The database answers after.** The transition's effect awaits the write and sends the machine what came of it. A taken email is shown under the email field, with everything still typed. A write that worked updates the list for everyone looking and sends the page that submitted the form back to the list, which says what was saved.
+
+```ts
+WROTE: { do: (ctx, ev) => { /* update the row */ }, navigate: '/' },
+```
+
+`navigate` moves only the page whose form led to that transition. Someone else with the list open sees the row change and stays where they are.
+
+The machine keeps each person's form in progress and their last write under their staff id, which it reads from who sent the event. No form carries an id for whose it is, so a browser cannot claim to be someone else.
+
+The form pages are live, since the database's answer arrives after the submit was answered. A form here needs the page's script: with JavaScript off it does not save. A form that must work without script posts to a route, as the sign-in form does.
 
 ## One list for an organisation
 
@@ -66,15 +79,17 @@ on:click={() => customers.send({ type: 'SEATS', id, by: 1 })}
 
 ## Where data lives
 
-The table is the record. `OrgCustomers` holds a copy of one organisation's rows for as long as the process runs, because a list that several people watch and change is state they share. The search, the order and the page number are applied to that copy for each page, so a page of results costs no query.
+The table is the record. `OrgCustomers` holds a copy of one organisation's rows while anyone is looking at them, because a list that several people watch and change is state they share. The search, the order and the page number are applied to that copy for each page, so a page of results costs no query.
 
-Every write therefore has two halves: the table and the copy. A row action does both from one event. A form save writes the table in its route and then tells the machine. Nothing checks that every write does, so a write that went round the machine would leave the list stale until the process restarts.
+The machine is the only thing that writes the table, so the copy and the table change together. A row action changes the copy at once and writes after. A form writes first and changes the copy when the database has taken it.
+
+An instance nobody is looking at is let go after a minute, and `load` reads the rows again for the next person. What the machine keeps that is not in the table, a form in progress and a person's last write, does not outlive that.
 
 This suits a list small enough to hold: a few thousand rows is comfortable. A table of millions is queried a page at a time, as this example did before it had organisations, and is not copied into a machine.
 
 ## What this example is and is not
 
-It is a working admin, and its tests cover the data modules, both machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the organisation's machine: it holds its rows until the process restarts.
+It is a working admin, and its tests cover the data modules, the machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the organisation's machine, which keeps each person's form in progress by hand.
 
 For a real deployment you would add rate limiting on sign-in, a way to manage staff accounts, and a database with backups.
 

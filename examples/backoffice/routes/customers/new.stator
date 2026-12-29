@@ -1,12 +1,20 @@
 ---
-import StaffMachine from '../../machines/staff.ts'
+// @stator live
+import OrgCustomers from '../../machines/org-customers.ts'
+import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
 import CustomerForm from '../../templates/customer-form.stator'
 import Layout from '../../templates/layout.stator'
 
-const [staff] = Stator.machines([StaffMachine])
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.claims<StaffClaims>()?.org),
+])
+if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
+
+const staffId = Stator.request.claims<StaffClaims>()?.staffId ?? 0
 if (!staff.canEdit) Stator.response.status = 403
 ---
 <Layout title="New customer" staff={staff}>
   <h1>New customer</h1>
-  <CustomerForm once:canEdit={staff.canEdit} />
+  <CustomerForm customers={customers} staffId={staffId} once:canEdit={staff.canEdit} />
 </Layout>

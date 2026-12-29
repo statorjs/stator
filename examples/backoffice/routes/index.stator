@@ -1,7 +1,6 @@
 ---
 // @stator live
 import { type ListQuery, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
-import EditorMachine from '../machines/editor.ts'
 import OrgCustomers from '../machines/org-customers.ts'
 import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
 import CustomerRow from '../templates/customer-row.stator'
@@ -10,9 +9,8 @@ import Layout from '../templates/layout.stator'
 // The list is the organisation's, and the organisation is the one the
 // session signed in to. Which instance that is depends on the request, so
 // the page's machines are a function of it, run before anything else here.
-const [staff, editor, customers] = Stator.machines((request) => [
+const [staff, customers] = Stator.machines((request) => [
   StaffMachine,
-  EditorMachine,
   OrgCustomers.at(request.claims<StaffClaims>()?.org),
 ])
 
@@ -24,6 +22,7 @@ if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login
 // search form changes the URL and the page is rendered again. The rows are
 // the machine's, so they stay current while the page is open.
 const query = parseListQuery(Stator.request.query)
+const staffId = Stator.request.claims<StaffClaims>()?.staffId ?? 0
 
 const COLUMNS: { sort: Sort; label: string }[] = [
   { sort: 'name', label: 'Name' },
@@ -45,12 +44,16 @@ const sortHref = (q: ListQuery, sort: Sort) =>
     ))}
   </header>
 
-  {/* The last write this session made. It is the editor machine's state, so
-      it stays until it is dismissed or the next write replaces it. */}
-  {when(read(editor, (e) => e.saved !== null), () => (
+  {/* The last write this person made. The organisation's machine keeps it
+      for them, so it stays until it is dismissed or their next write
+      replaces it. */}
+  {when(read(customers, (c) => c.last(staffId) !== undefined), () => (
     <p role="status">
-      <span>{read(editor, (e) => (e.saved ? `${e.saved.name} was ${e.saved.did}.` : ''))}</span>
-      <button type="button" class="quiet" on:click={() => editor.send({ type: 'CLEAR' })}>Dismiss</button>
+      <span>{read(customers, (c) => {
+        const last = c.last(staffId)
+        return last ? `${last.name} was ${last.did}.` : ''
+      })}</span>
+      <button type="button" class="quiet" on:click={() => customers.send({ type: 'DISMISS' })}>Dismiss</button>
     </p>
   ))}
 

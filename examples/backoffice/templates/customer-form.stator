@@ -1,41 +1,52 @@
 ---
-import { MAX_SEATS, PLANS, type Plan } from '../lib/schemas.ts'
+import type { InstanceOf } from '@statorjs/stator/template'
+import type { Customer } from '../lib/customers.ts'
+import { MAX_SEATS, PLANS } from '../lib/schemas.ts'
+import type OrgCustomers from '../machines/org-customers.ts'
 
-// The values a form starts with are per use: an edit page passes the row it
-// read, and the new-customer page passes nothing.
-const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
-  cid?: number
+// The page for a new customer passes no customer, and the form starts empty.
+const { customer, customers, staffId, canEdit } = Stator.props<{
+  customer?: Customer
+  customers: InstanceOf<typeof OrgCustomers>
+  staffId: number
   canEdit: boolean
-  name?: string
-  email?: string
-  plan?: Plan
-  seats?: number
-  active?: boolean
 }>()
+
+// The customer this form is about, and 0 for the form that adds one.
+const id = customer?.id ?? 0
 ---
 <section>
-  {/* The page sends the form and stays put. A field the route refuses, by
-      its schema or because the database already holds the email, is shown
-      under that field with everything still typed. */}
-  <form method="post" action={cid ? '/customers/update' : '/customers/create'} data-stator-enhance aria-label="Customer">
-    {cid ? <input type="hidden" name="id" value={cid} /> : null}
+  {/* The form is an event sent to the organisation's machine. The answer to
+      the submit says whether the machine took it, so a field the schema
+      refuses and a viewer the guard refuses are shown here at once. The
+      database answers after that, and what it said is the machine's state,
+      read below. A form it took sends this page back to the list. */}
+  <form
+    on:submit={customer ? customers.submit('SAVE', { id }) : customers.submit('CREATE')}
+    aria-label="Customer"
+  >
+    {/* A viewer is shown the values and cannot change them. */}
+    <fieldset disabled={!canEdit}>
     <label>
       Name
-      <input name="name" type="text" required maxlength="80" value={name ?? ''} disabled={!canEdit} />
+      <input name="name" type="text" required maxlength="80" value={customer?.name ?? ''} />
     </label>
     <p role="alert" error:for="name"></p>
 
     <label>
       Email
-      <input name="email" type="email" required value={email ?? ''} disabled={!canEdit} />
+      <input name="email" type="email" required value={customer?.email ?? ''} />
     </label>
     <p role="alert" error:for="email"></p>
+    {when(read(customers, (c) => c.write(staffId, id) === 'email-taken'), () => (
+      <p role="alert">Another customer already has that email.</p>
+    ))}
 
     <label>
       Plan
-      <select name="plan" disabled={!canEdit}>
+      <select name="plan">
         {PLANS.map((p) => (
-          <option value={p} selected={(plan ?? 'free') === p}>{p}</option>
+          <option value={p} selected={(customer?.plan ?? 'free') === p}>{p}</option>
         ))}
       </select>
     </label>
@@ -43,19 +54,29 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
 
     <label>
       Seats
-      <input name="seats" type="number" required min="1" max={MAX_SEATS} value={seats ?? 1} disabled={!canEdit} />
+      <input name="seats" type="number" required min="1" max={MAX_SEATS} value={customer?.seats ?? 1} />
     </label>
     <p role="alert" error:for="seats"></p>
 
     <label class="check">
-      <input name="active" type="checkbox" checked={active ?? true} disabled={!canEdit} />
+      <input name="active" type="checkbox" checked={customer?.active ?? true} />
       Active
     </label>
+    </fieldset>
 
     <p role="alert" error:form></p>
+    {match(read(customers, (c) => c.write(staffId, id)), {
+      none: () => <></>,
+      working: () => <p role="status">Saving…</p>,
+      'email-taken': () => <></>,
+      gone: () => <p role="alert">That customer no longer exists. Someone else may have deleted it.</p>,
+      unreachable: () => (
+        <p role="alert">The database could not be reached, so nothing was saved. Try again.</p>
+      ),
+    })}
     {canEdit ? (
       <div>
-        <button type="submit">Save</button>
+        <button type="submit" disabled={read(customers, (c) => c.write(staffId, id) === 'working')}>Save</button>
         <a href="/">Cancel</a>
       </div>
     ) : (
@@ -66,13 +87,14 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
   </form>
 
   {/* Deleting is its own form, since a form cannot sit inside another. */}
-  {cid && canEdit ? (
+  {customer && canEdit ? (
     <details>
       <summary>Delete</summary>
-      <form method="post" action="/customers/delete" data-stator-enhance aria-label="Delete customer">
-        <input type="hidden" name="id" value={cid} />
+      <form on:submit={customers.submit('DELETE', { id })} aria-label="Delete customer">
         <p role="alert" error:form></p>
-        <button type="submit" class="danger">Delete this customer</button>
+        <button type="submit" class="danger" disabled={read(customers, (c) => c.write(staffId, id) === 'working')}>
+          Delete this customer
+        </button>
       </form>
     </details>
   ) : null}
@@ -86,9 +108,15 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
     border: 1px solid var(--rule);
     border-radius: 6px;
   }
-  form {
+  form,
+  fieldset {
     display: grid;
     gap: 0.35rem;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   p[role='alert'] {
     min-height: 1.2rem;
@@ -107,7 +135,6 @@ const { name, email, plan, seats, active, cid, canEdit } = Stator.props<{
     gap: 1rem;
     margin-top: 0.4rem;
   }
-  /* The page runtime marks a form while its post is in flight. */
   form[data-stator-pending] button {
     opacity: 0.6;
     cursor: progress;
