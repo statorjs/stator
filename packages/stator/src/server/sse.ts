@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Patch, WireEnvelope } from '../wire/index.ts'
+import { isNotReachable } from './access.ts'
 import { setPageHandler, watchCollection } from './collection-delivery.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
@@ -465,7 +466,7 @@ export async function fanOut(
 
     // Applicability per machine, judged against the connection's actual
     // bindings (byMachine covers transitive reads, not just declared seeds):
-    //   - app machines: every connection (the shared instance IS the state).
+    //   - shared machines: every connection (the shared instance IS the state).
     //   - DIRECTLY-touched session machines: only the touching session's own
     //     connections — and the connection's long-lived runtime must
     //     REHYDRATE them from the Store first, because the mutation happened
@@ -505,11 +506,21 @@ export async function fanOut(
     // The collection as a whole comes first, so a new member's row is
     // rendered at its current values before anything patches inside it.
     const patches: Patch[] = []
-    for (const id of sources) {
-      patches.push(...recompute(conn.renderState, id, conn.runtime))
-    }
-    for (const name of applicable) {
-      patches.push(...recompute(conn.renderState, name, conn.runtime))
+    try {
+      for (const id of sources) {
+        patches.push(...recompute(conn.renderState, id, conn.runtime))
+      }
+      for (const name of applicable) {
+        patches.push(...recompute(conn.renderState, name, conn.runtime))
+      }
+    } catch (err) {
+      if (!isNotReachable(err)) throw err
+      // A change opened a part of the page that reads a machine this session
+      // may not reach. The connection is closed. The page connects again, is
+      // refused, and is told to load again.
+      unregisterConnection(conn.id)
+      conn.close?.()
+      continue
     }
     if (patches.length === 0) {
       skippedNoPatches++

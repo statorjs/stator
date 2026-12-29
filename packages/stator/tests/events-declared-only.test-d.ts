@@ -63,7 +63,8 @@ defineMachine({
 // No `events` and no handlers: a machine that only holds state.
 defineMachine({
   name: 'D',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   context: { n: 0 },
   initial: 'idle',
   states: { idle: {} },

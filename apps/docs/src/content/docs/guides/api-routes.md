@@ -107,7 +107,7 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 ## Mutate with dispatch
 
-`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. The target must be in the route's loaded `machines` graph, and it must be a **session**-lifecycle machine — dispatching to an app machine throws at request time. To change app state from a handler, go through a session gateway machine's emit (see [app machines](/guides/app-machines/)); for server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
+`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and is asked first whether the person behind the request may reach it: a `dispatch` its `access` rule refuses answers the request with a `403`. For server-originated events with no session at all (webhooks, cron), use `app.dispatchToApp(Machine, event)`.
 
 `dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 
@@ -156,7 +156,7 @@ export const GET = defineDataRoute({
 })
 ```
 
-Machines hydrate under the session lock — a snapshot coherent *across* machines — and the lock is released before the handler runs. Session machines answer with the requesting cookie's own state; app machines answer with the shared instance.
+Machines hydrate under the session lock — a snapshot coherent *across* machines — and the lock is released before the handler runs. Session machines answer with the requesting cookie's own state; shared machines answer with the shared instance.
 
 **The response.** A plain value is JSON, always. A string takes its `Content-Type` from the URL's extension — `routes/feed.xml.ts` serves `/feed.xml` as `application/xml` (also `.atom`, `.txt`, `.ics`, `.csv`, `.css`), with `text/plain` as the fallback. A raw `Response` passes through verbatim, `Content-Type` filled from the extension only when you set none.
 

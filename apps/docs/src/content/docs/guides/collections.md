@@ -145,7 +145,8 @@ import { robots } from '../collections/robots.ts'
 
 export default defineMachine({
   name: 'Alerts',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   peers: [robots],
   subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
   events: events({
@@ -175,7 +176,7 @@ export default defineMachine({
 - The event carries **keys**, `changed` and `removed`. The machine reads the records themselves through `peers`.
 - One event is delivered per batch of writes, not one per record.
 - `dispatch` may be a function from the change to an event, or to `null` to deliver nothing: `dispatch: (change) => (change.changed.length ? { type: 'ROBOTS_CHANGED', ids: change.changed } : null)`. It is pure.
-- The subscriber is an **app machine**. A collection is the same for every visitor, so there is no session to deliver to. A session machine that subscribes to one is an error at start.
+- The subscriber is a **shared machine**. A collection is the same for every visitor, so there is no session to deliver to. A session machine that subscribes to one is an error at start.
 - **A machine is told what is already there.** When the machine starts and the collection is ready, it is delivered every key present, once, as `changed`. A machine built after the records arrived, as every machine is when `stator dev` rebuilds after an edit, does not wait for the next change to learn of them.
 
 ### Consulting: `peers`

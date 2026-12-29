@@ -7,7 +7,7 @@ export default defineConfig({
   // than quietly losing every session on restart. Cache-in-front-of-Redis is
   // write-through: a crash loses the cache, not the state.
   persistence: {
-    // The polls themselves: PollsMachine is an app machine with `persist: true`.
+    // The polls themselves: PollsMachine is a shared machine with `persist: true`.
     app: appStore({ redisUrl: process.env.REDIS_URL }),
     session: sessionStore({
       redisUrl: process.env.REDIS_URL,

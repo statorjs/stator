@@ -2,10 +2,9 @@ import { defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 /**
- * The gateway machine — the documented pattern from the app-machines guide,
- * now proven: browsers may only drive their own session machines, so shared
- * state (inventory) is commanded THROUGH this session machine, whose guard
- * is the authorization boundary. The demo's "become admin" is a dev-mode
+ * The gateway machine: inventory takes no event from a browser, so it is
+ * commanded THROUGH this session machine, whose guard is the authorization
+ * boundary. The shared-machines guide has the pattern. The demo's "become admin" is a dev-mode
  * toggle, honestly labeled; a real app gates BECOME_ADMIN with auth.
  */
 export default defineMachine({

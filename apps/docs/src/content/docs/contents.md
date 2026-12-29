@@ -21,7 +21,7 @@ Automatically managed by Chisel.
 
 ### GUIDES
 - [api-routes](guides/api-routes)
-- [app-machines](guides/app-machines)
+- [shared-machines](guides/shared-machines)
 - [client-components](guides/client-components)
 - [collections](guides/collections)
 - [component-libraries](guides/component-libraries)

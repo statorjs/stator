@@ -18,8 +18,8 @@ export type Poll = {
 
 type PollsContext = { polls: Record<string, Poll> }
 
-// A browser cannot reach an app machine. Both events arrive through the
-// subscriptions below, from the session's VoterMachine, and the framework adds
+// A browser reads the polls and sends them nothing. Both events arrive through
+// the subscriptions below, from the session's VoterMachine, and the framework adds
 // `sourceSessionId`: the session that emitted. That id is how a vote is
 // attributed, and it is never something the browser supplied. The payloads
 // were checked against VoterMachine's schemas on the way in, so both events
@@ -46,7 +46,9 @@ const votesIn = (poll: Poll): number => poll.options.reduce((sum, o) => sum + o.
 
 export default defineMachine({
   name: 'PollsMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Polls and their results are public.
+  access: () => true,
   // Polls outlive a restart when the app has a durable app store
   // (stator.config.ts); without one this is in memory, like everything else.
   persist: true,

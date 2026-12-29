@@ -1,6 +1,6 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { discoverEndpoint, sendMention } from '../lib/webmention.ts'
-import OwnerMachine from './owner.ts'
+import OwnerMachine, { type OwnerClaims } from './owner.ts'
 
 export type TargetStatus = 'sending' | 'sent' | 'no-endpoint' | 'failed'
 
@@ -40,7 +40,10 @@ type OutboxEvent = typeof OutboxEvents
  */
 const OutboxMachine = defineMachine({
   name: 'OutboxMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The owner's alone. The admin page names it for a guest too, and reads it
+  // only inside the part a signed-in owner sees.
+  access: (claims: OwnerClaims | undefined) => claims?.owner === true,
   persist: true,
   events: OutboxEvents,
 

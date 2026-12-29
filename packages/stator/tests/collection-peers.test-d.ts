@@ -13,7 +13,8 @@ collection<Robot, 'a'>({ name: 'b' })
 
 const Other = defineMachine({
   name: 'OtherPeerTypes',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   context: { n: 0 },
   initial: 'on',
   states: { on: {} },
@@ -22,7 +23,8 @@ const Other = defineMachine({
 
 defineMachine({
   name: 'AlertsPeerTypes',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   peers: [robots, Other],
   events: events({ CHECK: payload<{ id: string }>() }),
   context: {},
@@ -51,7 +53,8 @@ defineMachine({
 
 defineMachine({
   name: 'UnnamedPeerTypes',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   // @ts-expect-error a collection in peers needs its name as a type
   peers: [unnamed],
   context: {},

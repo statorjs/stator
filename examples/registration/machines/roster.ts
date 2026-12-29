@@ -34,7 +34,9 @@ function seatsTaken(attendees: Attendee[]): number {
  */
 export default defineMachine({
   name: 'RosterMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The roster is shown to everyone at the desk.
+  access: () => true,
   persist: true,
   events: events({
     RECORD: serverOnly<Registration>(),

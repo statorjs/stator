@@ -42,7 +42,7 @@ const { params, query } = Stator.request
 ---
 ```
 
-`query` collapses repeated keys to the first value.
+`query` collapses repeated keys to the first value. The request also carries `claims<T>()`, the session's claims, and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading).
 
 ## Declare machine reads
 
@@ -159,7 +159,7 @@ The target is a path on this site, and the type checks it. A string you write in
 ---
 import { safeLocalPath } from '@statorjs/stator/server'
 
-const next = Stator.request.query.get('next')
+const next = Stator.request.query.next
 if (claims) return Stator.response.redirect(safeLocalPath(next, '/'), 302)
 ---
 ```
@@ -187,6 +187,44 @@ A browser caches a 301, so use it only for a move that will not be undone. 303, 
 Its response starts at status 404, so the page needs no status line of its own. Set `Stator.response.status` only to answer with something else, such as 410.
 
 A data route's 404 is its own response, with or without a not-found page: a request for JSON is not answered with a page.
+
+### A page for any other status
+
+A file named for a status from 400 to 599 is the app's page for it. A page that answers with that status is shown it, under that status:
+
+```astro title="routes/403.stator"
+---
+// Shown when a page answers 403, which a page that reads a shared machine
+// its visitor may not reach does.
+---
+<h1>Staff only.</h1>
+<p><a href="/login">Sign in</a> with a staff account.</p>
+```
+
+`routes/410.stator` and `routes/503.stator` work the same way. A status page covers every path under its directory, and the nearest one wins: `routes/admin/403.stator` answers for `/admin/…` and `routes/403.stator` for the rest. With none for a status, the route's own response goes out.
+
+A status page is an ordinary page. Its frontmatter can redirect, so `routes/403.stator` can send every refused visitor to sign in:
+
+```astro title="routes/403.stator"
+---
+return Stator.response.redirect('/login', 303)
+---
+```
+
+**A page that throws is shown `routes/500.stator`.** The page is handed what was thrown as `Stator.request.error`, so it can say more than "something went wrong" where it knows more:
+
+```astro title="routes/500.stator"
+---
+const error = Stator.request.error
+const busy = error instanceof UpstreamTimeout
+---
+<h1>{busy ? 'The supplier is slow to answer.' : 'Something broke on our side.'}</h1>
+<p>{busy ? 'Try again in a minute.' : 'It has been logged.'}</p>
+```
+
+The error is logged before the page is shown. What the page prints is the app's choice, and a message or a stack shown to a visitor can say more about the server than they should learn. `error` is there only for a throw: a page that sets `status = 500` itself is shown `500.stator` with none. With no `500.stator`, or when it throws as well, the answer is a plain 500. An error in a data route, a command route or an event is answered as JSON or text and is not replaced.
+
+Only `404.stator` answers a path that nothing matched. The others are shown for a response and never by their own path, so `/403` is not a page. A data route's response is never replaced.
 
 ### Handing a request to the next route
 

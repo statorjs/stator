@@ -2,7 +2,8 @@ import { defineMachine } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'BaseMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   context: { n: 7 },
   initial: 'a',
   states: { a: {} },

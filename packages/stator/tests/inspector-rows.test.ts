@@ -34,7 +34,8 @@ const payload = {
     },
     {
       name: 'Inventory',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: false,
       initial: 'idle',
       states: { idle: { on: {}, entry: false } },

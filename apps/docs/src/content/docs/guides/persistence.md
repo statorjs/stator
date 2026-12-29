@@ -91,7 +91,7 @@ A URL means Redis, wherever it comes from — so pointing CI at a test Redis is 
 stator: REDIS_URL is empty, so session state is in memory and will not survive a restart
 ```
 
-Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing — or omitting `persistence.session` entirely — chooses in-memory deliberately, and is never reported. `appStore` does the same for [persisted app machines](/guides/app-machines/). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
+Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing — or omitting `persistence.session` entirely — chooses in-memory deliberately, and is never reported. `appStore` does the same for [persisted shared machines](/guides/shared-machines/). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
 
 ## Knowing what you got
 
@@ -102,11 +102,11 @@ stator v2.10.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions C
 stator v2.10.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions in-memory
 ```
 
-In production, anything actually at risk also logs a warning — session machines on ephemeral storage, or `persist: true` app machines with no durable app store. An app with no session machines has no session state to lose and is left alone. `stator build` says its part too: if your config declares no session store at all, the build notes it, because whether a store is *declared* is knowable from the code while which store it *resolves to* depends on the production environment a build machine doesn't have.
+In production, anything actually at risk also logs a warning — session machines on ephemeral storage, or `persist: true` shared machines with no durable app store. An app with no session machines has no session state to lose and is left alone. `stator build` says its part too: if your config declares no session store at all, the build notes it, because whether a store is *declared* is knowable from the code while which store it *resolves to* depends on the production environment a build machine doesn't have.
 
 ## What persists
 
-Only `lifecycle: 'session'` machines are stored through the session `Store`. App machines live in process memory and re-seed on boot unless they opt in with `persist: true`, which saves them through the `AppStore` — see [Sessions and state](/concepts/sessions-and-state/).
+Only `lifecycle: 'session'` machines are stored through the session `Store`. Shared machines live in process memory and re-seed on boot unless they opt in with `persist: true`, which saves them through the `AppStore` — see [Sessions and state](/concepts/sessions-and-state/).
 
 ## What survives a deploy
 
@@ -195,8 +195,8 @@ export default defineMachine({
 })
 ```
 
-With that shape a reset is a cache miss: deploys, restarts, TTL expiry, a flushed Redis, and a second replica all become the same non-event. Effects run after the commit, never inline, so the first render of a fresh machine shows its `loading` state and the `LOADED` completion lands moments later — over SSE on a [live route](/guides/realtime-sse/), or on the next request otherwise. That is the ordinary entry-effect rhythm, and it needs nothing from the client; it is also why sign-in uses `seed` instead — a gate should not flash. `meta.session` and `seed` are for session machines only; app machines and client islands have no session.
+With that shape a reset is a cache miss: deploys, restarts, TTL expiry, a flushed Redis, and a second replica all become the same non-event. Effects run after the commit, never inline, so the first render of a fresh machine shows its `loading` state and the `LOADED` completion lands moments later — over SSE on a [live route](/guides/realtime-sse/), or on the next request otherwise. That is the ordinary entry-effect rhythm, and it needs nothing from the client; it is also why sign-in uses `seed` instead — a gate should not flash. `meta.session` and `seed` are for session machines only; shared machines and client islands have no session.
 
-`persist: true` app machines follow the same rule: they survive restarts while the machine's code is unchanged. A shared tally or counter that must outlive a code change is a durable fact too.
+`persist: true` shared machines follow the same rule: they survive restarts while the machine's code is unchanged. A shared tally or counter that must outlive a code change is a durable fact too.
 
 What resets a machine, precisely: any change to code that can execute as part of it — states, defaults, guards, actions, effects, selectors, and the used exports of anything it imports — plus a change to the framework's engine or actor host (the part of Stator that builds actors, hydrates snapshots and runs effects and timers; a release that touches only the compiler, CLI, renderer or editor tooling leaves sessions alone), and a version change in any package the machine's code reaches (a chart re-exported from a package resets when that package is bumped; package code itself is never bundled, so its version stands in for its contents). A machine that imports another machine is reset when that machine changes too — an import may carry values (a default mirrored into context), not only identity. What does not reset: comments and formatting, exports nothing in the machine uses, and anything that is not code — environment variables, database contents, config.

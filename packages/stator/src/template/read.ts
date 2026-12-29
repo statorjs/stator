@@ -7,6 +7,7 @@ import {
   originOf,
   viewOf,
 } from '../collection/collection.ts'
+import { refuseIfClosed } from '../server/closed.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
 import { defForProxy } from '../server/instance-proxy.ts'
 import {
@@ -115,6 +116,8 @@ export function read(
   selector: (instance: any) => unknown,
 ): ReadResult {
   const state = requireCurrentRenderState()
+  // A machine this request's session may not reach.
+  refuseIfClosed(instance)
   if (Array.isArray(instance)) return readSeveral(state, instance, selector)
   if (isReadResult(instance)) return readOfRead(state, instance, selector)
   if (isEntry(instance)) return readSource(state, refOfEntry(instance), selector)

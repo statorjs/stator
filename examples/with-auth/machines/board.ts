@@ -40,7 +40,9 @@ let nextId = 0
 
 export default defineMachine({
   name: 'BoardMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Anyone may see the board. What a visitor sees of it is the page's choice, through `visibleTo`.
+  access: () => true,
   persist: true,
   events: BoardEvents,
   context: { notices: [] as Notice[] },

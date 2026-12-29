@@ -127,4 +127,4 @@ Secret access and cross-session emit are intended future inputs to capability cl
 
 ## Lifecycle is not placement
 
-`lifecycle: 'app' | 'session'` answers *how long an instance lives* — one per process, or one per visitor. It does **not** decide where the machine runs; that's import location. A session machine is still a server machine. Keeping these two axes separate is deliberate: lifetime is a runtime property, placement is a use-site decision. See [The server/client boundary](/concepts/server-client-boundary/).
+`lifecycle: 'shared' | 'session'` answers *whose an instance is and how long it lives* — one per process, reached by whoever its `access` rule lets in, or one per visitor. It does **not** decide where the machine runs; that's import location. A session machine is still a server machine. Keeping these two axes separate is deliberate: lifetime is a runtime property, placement is a use-site decision. See [The server/client boundary](/concepts/server-client-boundary/).

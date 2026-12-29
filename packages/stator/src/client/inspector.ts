@@ -11,7 +11,7 @@
  *   patched element.
  * - **Machines** fetches `/@stator/inspect` — the dev server's cookie-scoped
  *   state endpoint — into a master-detail view: a nav listing every machine
- *   with its live state (your session's machines first, then app-lifecycle
+ *   with its live state (your session's machines first, then shared-lifecycle
  *   machines, which are process-global and labeled as such — their context is
  *   whatever the app aggregates there), and a detail pane with the selected
  *   machine's context and accepted events. The endpoint exists only on the
@@ -61,7 +61,7 @@ interface StateDesc {
 }
 interface MachineDesc {
   name: string
-  lifecycle: 'app' | 'session'
+  lifecycle: 'shared' | 'session'
   persist: boolean
   initial: string
   states: Record<string, StateDesc>
@@ -128,7 +128,7 @@ const leafOf = (m: MachineDesc, snap: SnapshotDesc | null | undefined): string =
 
 /** Stale = a PERSISTED snapshot stamped by different machine code (absent
  *  stamp included — a pre-policy snapshot also resets on hydration). Session
- *  machines only: an app machine's snapshot is the live actor's, which never
+ *  machines only: a shared machine's snapshot is the live actor's, which never
  *  carries the persist-time `code` stamp and can't be stale — it is, by
  *  construction, running the current code. */
 const isStale = (m: MachineDesc, snap: SnapshotDesc | null | undefined): boolean =>
@@ -329,7 +329,7 @@ function mount(): void {
     lastPayload = payload
     // Your session's machines first — they're what you came to see.
     const session = payload.machines.filter((m) => m.lifecycle === 'session')
-    const appMachines = payload.machines.filter((m) => m.lifecycle === 'app')
+    const appMachines = payload.machines.filter((m) => m.lifecycle === 'shared')
     // A stored selection may name a machine that no longer exists.
     const names = new Set(payload.machines.map((m) => m.name))
     if (selected !== ROUTES_SELECTION && !names.has(selected)) {

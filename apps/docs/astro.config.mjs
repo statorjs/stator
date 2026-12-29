@@ -9,6 +9,7 @@ export default defineConfig({
   site: 'https://docs.statorjs.dev',
   redirects: {
     '/guides/forms-and-binding/': '/guides/forms-and-inputs/',
+    '/guides/app-machines/': '/guides/shared-machines/',
   },
   integrations: [
     starlight({

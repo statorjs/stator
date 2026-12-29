@@ -12,7 +12,9 @@ export interface OrderRecord {
  *  summary, amount, timestamp. Persisted; capped at the last 50. */
 export default defineMachine({
   name: 'OrdersMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // The demo's order feed is open, and holds nothing personal.
+  access: () => true,
   persist: true,
   // Delivered by the subscription below and by this machine's own timer.
   events: events({

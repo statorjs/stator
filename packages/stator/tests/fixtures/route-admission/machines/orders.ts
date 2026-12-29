@@ -3,7 +3,8 @@ import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'OrdersMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ ADD: payload<{ note: string }>() }),
   context: { notes: ['order 1001: Ada Lovelace, 12 Analytical Row'] },
   initial: 'ready',

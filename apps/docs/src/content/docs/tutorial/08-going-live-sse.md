@@ -37,7 +37,7 @@ That flag tells Stator to inject a small live marker into the page; the client o
 
 Here's the payoff. When any session triggers a change to a machine this route reads, the server recomputes the affected bindings and pushes the patches to **every** open connection watching that route — not just the session that caused the change.
 
-Picture an `inventory` app-machine with a `remaining` count, displayed via `read(inventory, i => i.remaining)`. When one shopper checks out and decrements stock, every other shopper with the catalog open sees the number drop — in the same patch shape you've seen all along, just delivered over SSE instead of in a POST response. The render model doesn't change; only the transport does.
+Picture an `inventory` shared-machine with a `remaining` count, displayed via `read(inventory, i => i.remaining)`. When one shopper checks out and decrements stock, every other shopper with the catalog open sees the number drop — in the same patch shape you've seen all along, just delivered over SSE instead of in a POST response. The render model doesn't change; only the transport does.
 
 ## Showing the connection state
 
@@ -75,7 +75,7 @@ Be precise about what you're getting:
 - **Single-replica fan-out.** The fan-out is in-process — every connection lives on the same server instance.
 
 :::caution[Single replica]
-Multi-replica fan-out (a Redis pub/sub backplane), the durable inbox (reaching sessions with no open connection, and server-originated transitions of *session* machines), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live cross-session display updates work today — and server code *can* transition [app machines](/guides/app-machines/) directly via `dispatchToApp`.
+Multi-replica fan-out (a Redis pub/sub backplane), the durable inbox (reaching sessions with no open connection, and server-originated transitions of *session* machines), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live cross-session display updates work today — and server code *can* transition [shared machines](/guides/shared-machines/) directly via `dispatchToApp`.
 :::
 
 ## Next

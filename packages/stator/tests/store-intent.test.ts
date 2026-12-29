@@ -161,34 +161,34 @@ describe('persistence posture: what startup reports', () => {
   })
 
   it('stays quiet when there is no session state to lose', () => {
-    // An app of app-lifecycle machines only has nothing at risk here.
+    // An app of shared-lifecycle machines only has nothing at risk here.
     const { warnings } = persistencePosture({
       session: new InMemoryStore(),
       app: new InMemoryAppStore(),
-      machines: machines([['app'], ['app']]),
+      machines: machines([['shared'], ['shared']]),
       production: true,
     })
     assert.deepStrictEqual(warnings, [])
   })
 
-  it('reports persisted app machines on ephemeral app storage', () => {
+  it('reports persisted shared machines on ephemeral app storage', () => {
     const posture = persistencePosture({
       session: durable,
       app: new InMemoryAppStore(),
-      machines: machines([['app', true], ['app', true], ['app']]),
+      machines: machines([['shared', true], ['shared', true], ['shared']]),
       production: true,
     })
     assert.ok(posture.label.includes('app in-memory'))
     assert.equal(posture.warnings.length, 1)
     assert.ok(posture.warnings[0])
-    assert.ok(posture.warnings[0]!.includes('2 persisted app machines'))
+    assert.ok(posture.warnings[0]!.includes('2 persisted shared machines'))
   })
 
   it('is silent when everything is durable', () => {
     const posture = persistencePosture({
       session: durable,
       app: durable,
-      machines: machines([['session'], ['app', true]]),
+      machines: machines([['session'], ['shared', true]]),
       production: true,
     })
     assert.deepStrictEqual(posture.warnings, [])

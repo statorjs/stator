@@ -4,6 +4,7 @@ import { setCookie } from 'hono/cookie'
 import type { RefusalOf, SendResult } from '../engine/index.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
+import { isNotReachable, mayReach, NOT_REACHABLE, NotReachable } from './access.ts'
 import { senderOf } from './app-dispatch.ts'
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
@@ -96,11 +97,11 @@ export async function runApiRoute(
               RefusalOf<typeof machine>
             >
           }
-          const dispatched = runtime.dispatchEvent(
-            machine.name,
-            checked.event,
-            senderOf(opts, { system: false, claims: claimsNow(c)() }),
-          )
+          const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
+          // Sent for a person, a shared machine is asked whether that person
+          // may reach it. `{ as: system }` is the app's own authority.
+          if (!sender.system && !mayReach(c, machine)) throw new NotReachable(machine)
+          const dispatched = runtime.dispatchEvent(machine.name, checked.event, sender)
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
@@ -153,6 +154,11 @@ export async function runApiRoute(
         // A read past `maxBodyBytes`: the body-limit middleware has logged the
         // refusal and replaces this response with the 413.
         if (isBodyTooLarge(err)) return c.text('Payload Too Large', 413)
+        // A dispatch the person may not make: the handler did not catch it.
+        if (isNotReachable(err)) {
+          apiLog.warn({ path: c.req.path }, err.message)
+          return c.json({ error: NOT_REACHABLE }, 403)
+        }
         if (bodyOverLimit(c)) {
           // Still a 413, but this error is not the failed read: the handler
           // threw something of its own after it. Say so, or a bug on this

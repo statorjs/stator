@@ -9,7 +9,7 @@ The cart already survives navigation — click around and it stays full. That's 
 
 ## Sessions & state lifetime
 
-A `lifecycle: 'session'` machine belongs to one visitor, identified by a session cookie Stator sets automatically. Between requests, the cart isn't a live object sitting in memory — it's a snapshot in the **store**, keyed by session. Each request restores the machines it needs, runs the event, and writes the touched ones back. (App-lifecycle machines like the catalog are the exception — they live in the process and aren't per-session.)
+A `lifecycle: 'session'` machine belongs to one visitor, identified by a session cookie Stator sets automatically. Between requests, the cart isn't a live object sitting in memory — it's a snapshot in the **store**, keyed by session. Each request restores the machines it needs, runs the event, and writes the touched ones back. (Shared-lifecycle machines like the catalog are the exception — they live in the process and aren't per-session.)
 
 This is why the runtime stays cheap: there's no long-lived machine object per visitor, just snapshots that load and save around each request.
 
@@ -56,7 +56,7 @@ Nothing in your machines or templates changes — the store is a pure infrastruc
 ### What persists vs not
 
 - **Session machines** (the cart) — persisted to the store. On Redis they survive restarts, until the session expires or the machine's code changes.
-- **App machines** (the catalog) — live in process memory; re-seeded on boot by default. A machine whose shared state must survive restarts opts in with `persist: true` and an `AppStore` — see [App machines](/guides/app-machines/#surviving-restarts-persist-true). For a seeded catalog, re-seeding is exactly right.
+- **Shared machines** (the catalog) — live in process memory; re-seeded on boot by default. A machine whose shared state must survive restarts opts in with `persist: true` and an `AppStore` — see [Shared machines](/guides/shared-machines/#surviving-restarts-persist-true). For a seeded catalog, re-seeding is exactly right.
 
 :::caution
 Persisted app state assumes a single writer — cross-replica sharing is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred).

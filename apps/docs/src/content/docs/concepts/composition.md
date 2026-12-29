@@ -46,7 +46,7 @@ Where `peers` is "I need your state right now," `subscribes`/`emits` is "tell me
 
 A machine's [lifecycle](/concepts/state-machines/#lifecycle-is-not-placement) shapes how it composes:
 
-- **session→app** delivery works (an admin/app machine can subscribe to a session machine's emits; the runtime injects the originating `sourceSessionId`).
+- **session→app** delivery works (a shared machine can subscribe to a session machine's emits; the runtime injects the originating `sourceSessionId`).
 - **app→app** is wired at app boot.
 
 :::caution[Deferred]

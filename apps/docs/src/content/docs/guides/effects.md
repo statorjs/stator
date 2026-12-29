@@ -66,13 +66,13 @@ The two effect positions carry different lifetime contracts, by category:
 
 `after` timers re-arm on restore with elapsed credit (the deadline is when the state was entered plus the delay), so a restart no longer silently kills a countdown. They remain non-durable — a machine nobody touches again after a restart never re-arms — which makes them right for process housekeeping and wrong as the engine of periodic refresh. For "keep this data fresh while someone is looking at it", put the clock on the client: a visibility-aware interval dispatching a refresh event is demand-aware by construction (hidden tab, no ticks), and the machine keeps the policy — a staleness guard decides whether any tick actually causes work. Server-side machine activity does not refresh the session's TTL; only real user requests do.
 
-The dev server enforces the steer: at boot it runs a lint over the machine graph (`findPollLoops`) and warns about self-rescheduling poll loops on session machines — a state whose `after` timer sends an event that cycles back and re-arms it, i.e. server-side polling that would run for sessions nobody is watching. One-shot `after` rescues and app-machine housekeeping clocks are deliberately not flagged.
+The dev server enforces the steer: at boot it runs a lint over the machine graph (`findPollLoops`) and warns about self-rescheduling poll loops on session machines — a state whose `after` timer sends an event that cycles back and re-arms it, i.e. server-side polling that would run for sessions nobody is watching. One-shot `after` rescues and shared-machine housekeeping clocks are deliberately not flagged.
 
 ## What effects are not
 
 Non-durable today: if the process dies mid-effect, a transition effect is lost (the machine stays in its pending state — design those states so a human or a webhook can resolve them), and an entry effect recovers by re-invoke on the next restore. Durable, retried effects are deferred work.
 
-Effects work identically on [client islands](/guides/client-components/) (the effect runs in the browser, the completion feeds the local actor) and on [app machines](/guides/app-machines/).
+Effects work identically on [client islands](/guides/client-components/) (the effect runs in the browser, the completion feeds the local actor) and on [shared machines](/guides/shared-machines/).
 
 ## Converging completions
 

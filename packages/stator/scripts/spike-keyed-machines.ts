@@ -80,7 +80,7 @@ const MapEvents = events({
 })
 const MapMachine = defineMachine({
   name: 'FlowMap',
-  lifecycle: 'app',
+  lifecycle: 'shared',
   events: MapEvents,
   context: { flows: {} as Record<string, Flow & { phase: string }> },
   initial: 'open',

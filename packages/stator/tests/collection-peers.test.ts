@@ -33,7 +33,8 @@ describe('a machine reads a collection through peers', () => {
   const makeAlerts = () =>
     defineMachine({
       name: 'Alerts',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       peers: [robots],
       events: events({ CHECK: payload<{ id: string }>(), TAMPER: null }),
       context: { checked: [] as string[] },
@@ -97,7 +98,8 @@ describe('a machine reads a collection through peers', () => {
     const seen: string[][] = []
     const Probe = defineMachine({
       name: 'Probe',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       peers: [robots],
       events: events({ LOOK: null }),
       context: {},
@@ -129,7 +131,8 @@ describe('a machine reads a collection through peers', () => {
   it('an app effect writes, though the send that started it is still running', async () => {
     const Loader = defineMachine({
       name: 'Loader',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ LOAD: null, LOADED: null }),
       context: {},
       initial: 'idle',
@@ -207,7 +210,8 @@ describe('a machine reads a collection through peers', () => {
   it('a machine and a collection may not share a name in peers', () => {
     const Robots = defineMachine({
       name: 'robots',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       context: {},
       initial: 'on',
       states: { on: {} },
@@ -216,7 +220,8 @@ describe('a machine reads a collection through peers', () => {
       () =>
         defineMachine({
           name: 'Both',
-          lifecycle: 'app',
+          lifecycle: 'shared',
+          access: () => true,
           peers: [Robots, robots],
           context: {},
           initial: 'on',

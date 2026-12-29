@@ -1,6 +1,6 @@
 # registration — the front desk
 
-An event registration desk, and Stator's forms proving ground. One shared roster (an app machine, live over SSE on every open desk), a registration form that checks your typing as you go, and a desk that checks everything again before a seat is taken.
+An event registration desk, and Stator's forms proving ground. One shared roster (a shared machine, live over SSE on every open desk), a registration form that checks your typing as you go, and a desk that checks everything again before a seat is taken.
 
 ```bash
 pnpm install
@@ -34,7 +34,7 @@ The roster and sessions live in memory, so a restart empties the roster. Set `RE
 ## Layout
 
 ```
-machines/roster.ts    the shared roster (app machine, live, race-resolving re-checks)
+machines/roster.ts    the shared roster (shared machine, live, race-resolving re-checks)
 machines/desk.ts      per-session desk (events declared with schemas, guards, reads the roster, a `registered` state)
 lib/schemas.ts        the shape rules as schemas — shared by both tiers, tested
 templates/reg-form.stator      both forms (a server component: machine.submit for register, a route form for edit)

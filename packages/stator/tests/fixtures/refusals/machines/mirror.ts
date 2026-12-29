@@ -4,7 +4,8 @@ import Inbox from './inbox.ts'
 /** Refuses, with a reason, every delivery the inbox emits. */
 export default defineMachine({
   name: 'MirrorMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   subscribes: [{ from: Inbox, event: 'delivered', dispatch: 'COPY' }],
   events: events({ COPY: null }),
   context: {},

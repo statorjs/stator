@@ -21,7 +21,7 @@ The numbers match the `TEACHING MOMENT` comments in the code.
 5. **Private content never crosses the wire.** Members-only notices are filtered by a *server-side selector* per viewer (`visibleTo` in `machines/board.ts`) — a visitor's HTML (and their live-update stream) simply doesn't contain them. Not hidden with CSS: absent. Each SSE connection diffs against its own viewer's render, so a members-only post patches member pages and leaves visitor pages untouched. `GET /api/notices`, the board as JSON, filters the same way, so its body varies per viewer.
 6. **Sessions rotate on privilege change.** Login/register call `rotateSession()` — the whole session moves to a fresh id, so a captured pre-login cookie is worthless. Logout uses `rotateSession({ clear: true })`: state deleted, fresh anonymous id. (`routes/auth/`)
 7. **Middleware gates on claims; a fresh start is not a sign-out.** Middleware runs before any machine, so login also writes a minimal `{ userId, role }` into the session's *claims*, and `middleware.ts` bounces anonymous visitors from `/profile` to `/login`, remembering where they were headed (`returnTo`). The claims also outlive the machine state: when a deploy changes `auth.ts` and the snapshot is discarded, `AuthMachine`'s `seed` reads the user's row again from the claims' `userId`, so the session stays signed in.
-8. **Per-user state is an app machine keyed by user.** Stator has session and app lifecycles, and no user lifecycle. `PrefsMachine` is an app machine holding each user's watched notices under their userId, so watches survive logout and follow the user to any browser. (`machines/prefs.ts`)
+8. **Per-user state is a shared machine keyed by user.** Stator has session and shared lifecycles, and no user lifecycle. `PrefsMachine` is a shared machine holding each user's watched notices under their userId, so watches survive logout and follow the user to any browser. Its `access` rule lets in signed-in members only. (`machines/prefs.ts`)
 9. **A form that fails is answered in the form.** Every form here posts to a command route and carries `data-stator-enhance`, so the page sends it and stays put. A route declares what it accepts as a `body` schema, and a field that fails is refused before the handler runs. A handler that says no returns `{ refusal }`: a wrong password is a message for the whole form, and an email that already has an account is an issue under that field. `<Field>` renders the `error:for` element for its input, and each form has one `error:form` line. No error travels in a query string, and what was typed stays typed.
 
 ## Where things live
@@ -31,7 +31,7 @@ The numbers match the `TEACHING MOMENT` comments in the code.
 - **The board** → `BoardMachine` (app, `persist: true`): shared, live over SSE.
 - **Watched notices** → `PrefsMachine` (app, `persist: true`, keyed by *userId*): per-**user** state.
 
-`persist: true` saves app machines to the app store in `stator.config.ts`: Redis when `REDIS_URL` is set. Without it the store is in memory, so the board and watches reset when the server restarts while accounts don't.
+`persist: true` saves shared machines to the app store in `stator.config.ts`: Redis when `REDIS_URL` is set. Without it the store is in memory, so the board and watches reset when the server restarts while accounts don't.
 
 ## In production you'd add
 

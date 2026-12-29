@@ -130,7 +130,7 @@ describe('the native dev app in-process', () => {
     app = await boot()
     const page = await app.fetch(new Request('http://localhost/tally'))
     assert.equal(page.status, 200)
-    // Lazy sessions: the app-machine page sets no cookie; mint a sid.
+    // Lazy sessions: the shared-machine page sets no cookie; mint a sid.
     const cookie = sidCookie(crypto.randomUUID())
     const abort = new AbortController()
     const res = await app.fetch(

@@ -100,6 +100,19 @@ describe('the indie-blog loop', () => {
     assert.ok(html.includes('h-feed'))
   })
 
+  it('shows a guest the sign-in form, and nothing of the outbox', async () => {
+    const res = await fetch(`${base}/admin`)
+    assert.equal(res.status, 200)
+    const html = await res.text()
+    assert.ok(html.includes('Owner password'))
+    assert.ok(!html.includes('data-outbox'))
+  })
+
+  it('refuses a guest who sends the outbox an event', async () => {
+    const answer = await postEvent(null, 'OutboxMachine', { type: 'RETRY', key: 'x' })
+    assert.deepEqual(answer, { error: 'this session may not reach that machine' })
+  })
+
   it('rejects publishing while signed out', async () => {
     const res = await postForm('/admin/publish', sid, { title: '', content: 'sneaky' })
     assert.ok((await res.text()).includes('not-signed-in'))

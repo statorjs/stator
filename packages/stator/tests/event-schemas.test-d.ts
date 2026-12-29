@@ -200,18 +200,33 @@ const Inline = defineMachine({
 })
 is<EventInputOf<typeof Inline>, { type: 'INC' } | { type: 'ADD'; by: number }>()
 
-// An app machine takes nothing from the browser, map or not.
-const App = defineMachine({
-  name: 'App',
-  lifecycle: 'app',
+// A shared machine with no access rule takes nothing from the browser, map
+// or not.
+const Closed = defineMachine({
+  name: 'Closed',
+  lifecycle: 'shared',
   events: events({ TICK: null }),
   context: {},
   initial: 'a',
   states: { a: { on: { TICK: () => {} } } },
 })
-// @ts-expect-error — an app machine takes no events from the browser
-void dispatch(App, { type: 'TICK' })
-is<EventInputOf<typeof App>, { type: 'TICK' }>()
+// @ts-expect-error — no access rule, so no browser reaches it
+void dispatch(Closed, { type: 'TICK' })
+is<EventInputOf<typeof Closed>, { type: 'TICK' }>()
+
+// With a rule, a browser sends it the events of its map.
+const Open = defineMachine({
+  name: 'Open',
+  lifecycle: 'shared',
+  access: (claims: { role: string } | undefined) => claims?.role === 'admin',
+  events: events({ TICK: null }),
+  context: {},
+  initial: 'a',
+  states: { a: { on: { TICK: () => {} } } },
+})
+void dispatch(Open, { type: 'TICK' })
+// @ts-expect-error — not an event of Open
+void dispatch(Open, { type: 'TOCK' })
 
 // --- a client machine is typed as before ------------------------------------
 

@@ -1,6 +1,8 @@
+import type { AnyMachineDef } from '../engine/index.ts'
 import { deferSentinel } from '../template/defer.ts'
 import { isHtmlFragment } from '../template/types.ts'
 import { isLocalPath, isSafeNavigationUrl } from '../wire/safe-url.ts'
+import { closedTo } from './access.ts'
 import { isStop, pass, StopSignal } from './pass.ts'
 import {
   createRenderState,
@@ -131,6 +133,10 @@ export interface RenderRouteOptions {
   images?: import('./images.ts').ImagesRenderInfo
   /** The status the response starts at (default 200); the route may still set its own. */
   status?: number
+  /** Whether the session behind this render may reach a machine. Absent for
+   *  a render no person is behind. A machine it may not reach is handed to
+   *  the route closed: reading it refuses the request. */
+  mayReach?: (def: AnyMachineDef) => boolean
 }
 
 export async function renderRoute(
@@ -155,7 +161,7 @@ export async function renderRoute(
         'stator: a machine cannot be named "response"; the render context reserves that key',
       )
     }
-    const proxy = runtime.proxyFor(def.name)
+    const proxy = opts.mayReach && !opts.mayReach(def) ? closedTo(def) : runtime.proxyFor(def.name)
     if (!proxy) {
       throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)
     }

@@ -117,15 +117,17 @@ The key may come from the claims, the URL or the database. `access` is what make
 
 Two questions, asked in two places:
 
-- **May this session touch this instance at all?** `access` answers. It gates reading it on a page, holding a live connection to it and sending it any event. A no is a 403, and it is the same answer whether or not the instance exists.
+- **May this session touch this instance at all?** `access` answers. It gates reading it on a page or in a data route, holding a live connection to it and sending it any event, with one answer for all of them. A no is a 403, and it is the same answer whether or not the instance exists. A machine with no `access` is closed: no browser reaches it, and it is the app's own.
 - **May it send this event?** A guard answers, as guards do today, and it reads who sent the event. See *The server is trusted*.
 
 `access` is checked:
 
-- when a page that names the instance is rendered,
-- when a live connection to it opens,
-- on each event a browser sends to it,
+- when a page or a data route reads the instance,
+- when a live connection to a page that reads it opens,
+- on each event a browser sends to it, and each a route's `dispatch` sends to it for a person,
 - and again for a session's live connections when that session changes: its claims are set, it is rotated, it is revoked or it expires.
+
+It is asked where the instance is read and not where it is named. A route lists its machines once for every visitor, so a page for guests and members alike names a members' machine for both. Asked at the name, that page could only work with the machine open to everyone, which is what two of the examples first had to do. Asked at the read, the guest's page renders because it never reads the machine, and a page that does read it is refused whole. A session that may not reach a machine is handed a stand-in for it that refuses when it is read.
 
 `access` is synchronous. It reads claims and the key and nothing else. A fact that decides access, such as a role, belongs in the claims, and the app updates the claims when the fact changes. Nothing rechecks access because some other data changed.
 
@@ -256,7 +258,7 @@ All of it is in 4.0. The parts that could be added later without breaking anythi
 
 **In 4.0, in the order built:**
 
-1. `lifecycle: 'shared'` in place of `'app'`, with `access`. A browser may send to a shared machine its session may reach, and gets the answer. `lifecycle: 'app'` is a build error that says what changed.
+1. **Built.** `lifecycle: 'shared'` in place of `'app'`, with `access`. A browser may send to a shared machine its session may reach, and gets the answer. `lifecycle: 'app'` is an error when the machine is defined that says what changed.
 2. `Machine.at(key)`, the key's schema, registries by name and key, and fan-out by key.
 3. `access` checked again when a session changes, with the page told to load again.
 4. `idle`, `final` and the cap on instances, then `persist` and `load`.
@@ -281,16 +283,25 @@ All of it is in 4.0. The parts that could be added later without breaking anythi
 
 ## Open Questions
 
-Closed with the author on 2026-12-28: the names stand, `claims()` is a type error on a shared machine (it can come back later without breaking anything, if a use turns up), a page whose `access` turned to no is told to load again, an open connection does not keep a session alive, and the event gate is not tightened.
+Closed with the author on 2026-12-28:
+
+- The names stand.
+- `claims()` is a type error on a shared machine. It can come back later without breaking anything, if a use turns up.
+- A page whose `access` turned to no is told to load again.
+- An open connection does not keep a session alive.
+- The event gate is not tightened.
+- **A shared machine with no `access` is closed.** The draft made `access` required. Closed when left out keeps the rule that nothing is open by omission and spares a cache or a poller a line that says `() => false`.
+- **`access` gates reading as well as sending.** One rule for whether a session reaches the machine at all, whatever it does with it. So an app machine a page shows needs `access: () => true` when it becomes a shared machine, and the error for `lifecycle: 'app'` says so. What a session sees of a machine it may reach is the page's choice, through what it passes a selector. A gate on single selectors is not part of 4.0 and could be added later without breaking anything.
+- **A session machine stays the framework's own.** A session is the framework's cookie, claims, seed, rotation and expiry, so `lifecycle: 'session'` stays a first-class kind, written as today, and takes no `key` and no `access`. Underneath it is a machine keyed by the session id that only its owner reaches, which is an implementation shared with shared machines and not something an app assembles.
 
 Still open:
 
-- **A shared machine with no `access`.** Proposed: it is closed, and no browser reaches it. The draft made `access` required. Closed when left out keeps the rule that nothing is open by omission, spares a cache or a poller a line that says `() => false`, and makes the move from `'app'` safe as it stands: an app machine renamed to `'shared'` is exactly as closed as it was, and its events become reachable only when someone writes an `access`, which is when they are looking at who may send them.
-- **What a session machine is.** Proposed: it stays the framework's own. A session is the framework's cookie, claims, seed, rotation and expiry, so `lifecycle: 'session'` stays a first-class kind, written as today, and takes no `key` and no `access`. Underneath it is a machine keyed by the session id that only its owner reaches, which is an implementation shared with shared machines and not something an app assembles.
 - **An effect's completion.** It is sent by the system. A guard on the completion that needs the person who started the effect has to find them in the context or the event.
 - **The lock.** A key's lock serializes everyone acting on that instance, and a slow await inside it delays them all.
 - **Writes that go round a machine** (entry 40). Whether anything can warn that a table an instance copies is also written elsewhere.
 
 ## Implementation Notes
+
+**Step 1.** `access` is on the def and checked by one function, `mayReach`, at the event endpoint, a route's `dispatch`, and through the stand-in a render or a data route is handed for a machine its session may not reach. A rule that takes no argument is asked without reading the claims, so a page of machines open to anyone keeps its derived caching, and a rule that takes them marks the response as having read them. An event that opens a part of the page its session may not read still commits, and the page is told to load again. A live connection whose fan-out reaches such a part is closed, and the page is refused when it connects again. A browser's event to a shared machine runs under the sender's session lock like any other, changes the one instance, persists it through the app store, and does not move the session's expiry. A route's `dispatch` reaches a shared machine the same way. The start-up report now lists only the events a timer or a subscription sends on a machine with a rule, since an event a person sends is no longer a mistake. `indie-blog` sets an owner claim at sign-in and its outbox is the owner's alone, and `with-auth` opens its per-user machine to signed-in members. The other examples still send through a session machine and mark every shared event `serverOnly`, which is the pattern for authority that lives in session state and was not rewritten. A route asks before it reads, with `request.canReach(machine)`. The handle a route holds for a machine whose rule reads the claims is typed so that nothing can be read from it until the route has asked, and the question narrows it, so the refusal at a read is unreachable in checked code and what a refused visitor gets is the route's own decision. A machine with no rule is typed as never readable. What is left for code the types did not check is one boundary at the route: the response is a 403, and a file named for a status (`403.stator`) is the app's page for a page that answers with it, as `404.stator` is for 404. A boundary inside a page was not built. Not built in this step: the recheck when a session changes (step 3), so a connection opened while a session could reach a machine keeps receiving its changes until the page next connects, and `claims()` as a type error on a shared machine.
 
 Stage 1's `claims()` and stage 2's check are built. The sender is built on the 3.x engine: `send` takes a sender, an emit's listener is handed the sender of the event that caused it, and the event endpoint and a route's `dispatch` are the two places that send as a person. A send with no sender named is a person's, so a path that is missed fails closed. Nothing else is built. The session path already takes its scope as a string in the store, the lock, effect scheduling and the timer table, which is why a key fits there. The threat table in the keyed machines spec was written for reach from a browser as a late stage. Here it is the first stage of 4.0, so rows 1, 4, 5 and 7 of that table are requirements of stage 4 and 5, and row 2 (keyed instances stored apart from session ids) is a rule from the first line of code.

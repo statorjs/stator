@@ -7,7 +7,7 @@ import { MachineStore } from '../src/server/machine-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
 /**
- * App→app subscription delivery: an emit from one app machine sends an event
+ * App→app subscription delivery: an emit from one shared machine sends an event
  * to another in the same synchronous pass. These pin the two properties the
  * session path already had — a cycle aborts with a trail instead of a stack
  * overflow, and a subscriber that does not commit is not treated as changed.
@@ -16,7 +16,8 @@ import { InMemoryStore } from '../src/server/store.ts'
 function appCycle() {
   const A: any = defineMachine({
     name: 'AppCycleA',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     events: events({ GO: null, PONGED: null }),
     emits: { ping: { payload: () => ({}) } },
     context: {},
@@ -26,7 +27,8 @@ function appCycle() {
   })
   const B = defineMachine({
     name: 'AppCycleB',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     events: events({ PINGED: null }),
     emits: { pong: { payload: () => ({}) } },
     context: {},
@@ -39,7 +41,7 @@ function appCycle() {
     ...(A as object),
     subscribes: [{ from: B, event: 'pong', dispatch: 'PONGED' }],
   } as never)
-  return { A: AClosed as typeof B, B }
+  return { A: AClosed as unknown as typeof B, B }
 }
 
 /** An AppStore that records which machines were saved. */
@@ -86,7 +88,8 @@ describe('app→app subscription delivery', () => {
   it('a subscriber that refuses is not persisted', async () => {
     const Source = defineMachine({
       name: 'TouchSource',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       events: events({ GO: null }),
       emits: { went: { payload: () => ({}) } },
@@ -108,7 +111,8 @@ describe('app→app subscription delivery', () => {
     })
     const Sink = defineMachine({
       name: 'TouchSink',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       persist: true,
       events: events({ NOTED: null }),
       context: { seen: 0 },

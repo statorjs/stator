@@ -46,7 +46,7 @@ const get = (a: StatorApp, path: string, headers: Record<string, string> = {}) =
   a.fetch(new Request(`http://localhost${path}`, { headers }))
 
 describe('layer 1 — lazy establishment', () => {
-  it('an app-machine live page sets no cookie', async () => {
+  it('a shared-machine live page sets no cookie', async () => {
     const res = await get(app, '/board')
     assert.equal(res.status, 200)
     assert.equal(res.headers.get('set-cookie'), null)

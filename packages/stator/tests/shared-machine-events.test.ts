@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const fixtures = resolve(here, 'fixtures/app-machine-events')
+const fixtures = resolve(here, 'fixtures/shared-machine-events')
 
 const boot = () =>
   createApp({
@@ -16,8 +16,8 @@ const boot = () =>
 
 const countOf = (html: string) => html.match(/Count: <span[^>]*>([^<]*)</)?.[1]
 
-describe('app machines at /__events', () => {
-  it('refuses a browser event to an app machine with 403, leaving state untouched', async () => {
+describe('shared machines at /__events', () => {
+  it('a browser event to a machine open to anyone commits', async () => {
     const app = await boot()
     const page = await app.fetch(new Request('http://localhost/tally'))
     assert.equal(countOf(await page.text()), '0')
@@ -32,11 +32,11 @@ describe('app machines at /__events', () => {
         body: JSON.stringify({ machine: 'TallyMachine', event: { type: 'BUMP' } }),
       }),
     )
-    assert.equal(res.status, 403)
-    assert.match((await res.json()).error, /app machine "TallyMachine".*session machine/)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).committed, true)
 
     const after = await app.fetch(new Request('http://localhost/tally'))
-    assert.equal(countOf(await after.text()), '0')
+    assert.equal(countOf(await after.text()), '1')
   })
 })
 

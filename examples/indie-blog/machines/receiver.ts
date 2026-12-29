@@ -9,9 +9,9 @@ import { requestError } from '../lib/webmention.ts'
  * event lands in a throwaway session machine whose GUARD is the spec's
  * request validation: two http(s) URLs, target on this site, target names a
  * real post. The schema in `events()` runs first, when the endpoint
- * dispatches, so the guard reads three strings. Sessions can't dispatch into
- * app machines; a guarded emit is the door, and the wire can't forge its way
- * past the guard.
+ * dispatches, so the guard reads three strings. The mentions machine takes
+ * nothing from a browser: a guarded emit is the door, and the wire can't forge
+ * its way past the guard.
  */
 const ReceiverMachine = defineMachine({
   name: 'ReceiverMachine',

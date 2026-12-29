@@ -66,7 +66,7 @@ describe('runBoot', () => {
 })
 
 describe('boot end-to-end through a real app', () => {
-  it("boot's dispatchToApp lands on the app machine (rendered via a route)", async () => {
+  it("boot's dispatchToApp lands on the shared machine (rendered via a route)", async () => {
     const app = await createApp({
       machinesDir: resolve(bootDir, 'machines'),
       routesDir: resolve(bootDir, 'routes'),

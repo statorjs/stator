@@ -24,7 +24,8 @@ import type { InstanceOf } from '../src/template/types.ts'
 function makeM() {
   return defineMachine({
     name: 'M',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     events: events({ X: null }),
     context: { v: 'a' },
     initial: 'r',

@@ -1,4 +1,11 @@
-import type { Refusal, RefusalOf, SendResult, StandardSchemaV1 } from '../engine/index.ts'
+import type {
+  AskCanReachFirst,
+  Reached,
+  Refusal,
+  RefusalOf,
+  SendResult,
+  StandardSchemaV1,
+} from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import type { LocalPath } from '../wire/safe-url.ts'
@@ -38,6 +45,20 @@ export interface RouteRequest {
   /** This session's app-defined claims, or `undefined` if none. A peek: never
    *  establishes a session. A defined result withdraws derived Cache-Control. */
   claims<T = unknown>(): T | undefined
+  /**
+   * Whether this visitor may reach a machine the route names. A shared
+   * machine's `access` rule may refuse them, and reading it then stops the
+   * request with a 403. Ask first, and the route decides what a visitor who
+   * may not gets:
+   *
+   *     if (!request.canReach(board)) return response.redirect('/login', 303)
+   *
+   * In a page's types the machine cannot be read until this has been asked.
+   */
+  canReach<T>(machine: T): machine is Exclude<T, AskCanReachFirst>
+  /** In `500.stator`, shown because a page threw: what it threw. Absent
+   *  everywhere else, and when a page set the status itself. */
+  readonly error?: unknown
   /** Parsed form body. Throws if the content type doesn't match. */
   formData(): Promise<FormData>
   /** Parsed JSON body. Throws on invalid JSON. */
@@ -365,6 +386,12 @@ export function isStatorApiRoute(v: unknown): v is ApiRouteDefinition {
 /* Data GET routes (defineDataRoute)                                   */
 /* ------------------------------------------------------------------ */
 
+/** A data route's machines by name. One whose `access` rule reads the claims
+ *  is not readable until the handler has asked `request.canReach(machine)`. */
+export type RouteMachines<TReads extends ReadonlyArray<AnyMachineDef>> = {
+  [D in TReads[number] as D['name']]: Reached<D, PeersMap<readonly [D]>[D['name']]>
+}
+
 /** Helpers available inside a data GET handler. Read-only by construction:
  *  there is no `dispatch` here, and that structural absence is what makes
  *  handler reads safe — a handler that cannot dispatch has nothing to
@@ -377,7 +404,7 @@ export interface QueryRouteHelpers<
    *  `machines:` tuple (`PeersMap`), so `machines.SitesMachine` is a real proxy
    *  and a mistyped name is a compile error rather than `unknown`. The default
    *  keeps the erased runtime definition loose. */
-  machines: PeersMap<TReads>
+  machines: RouteMachines<TReads>
   /** Say this request is not this route's to answer, and stop: the next
    *  route that matches the path is tried. Nothing after the call runs. A
    *  route that knows the thing does not exist returns a 404 of its own. */

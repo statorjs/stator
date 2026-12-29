@@ -73,7 +73,7 @@ describe('the dev inspect route', () => {
     ])
     assert.equal(typeof counter.hash, 'string')
 
-    // App machines are process-global: their live snapshot is present with no cookie.
+    // Shared machines are process-global: their live snapshot is present with no cookie.
     assert.partialDeepStrictEqual(body!.app.TickerMachine, {
       value: ['running'],
       context: { ticks: 0 },

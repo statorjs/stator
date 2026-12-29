@@ -69,6 +69,6 @@ Signing is tamper-*evidence*, not encryption — the value stays readable by the
 
 ## When you don't need a secret at all
 
-Sealing is a convenience, not a requirement. The env-free alternative is **server-stored state**: write the short-lived value to your `Store` (or an app machine) under an opaque random id, put only that id in a plain cookie, and look it up on return. That trades a signing secret for a storage write — pick sealing when you'd rather not manage state server-side, storage when you'd rather not manage a secret.
+Sealing is a convenience, not a requirement. The env-free alternative is **server-stored state**: write the short-lived value to your `Store` (or a shared machine) under an opaque random id, put only that id in a plain cookie, and look it up on return. That trades a signing secret for a storage write — pick sealing when you'd rather not manage state server-side, storage when you'd rather not manage a secret.
 
 This pattern is the framework side of third-party auth: Stator gives you `sid`, [claims, and session lifecycle](/recipes/authentication/) plus sealed state, and your auth library owns the provider, token exchange, and user store.

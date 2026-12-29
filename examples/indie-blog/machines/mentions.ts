@@ -55,7 +55,10 @@ export const MAX_MENTIONS = 500
 
 const MentionsMachine = defineMachine({
   name: 'MentionsMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Approved mentions are shown on every post. The queue waiting for the owner
+  // is in the same machine, and only the admin page reads it.
+  access: () => true,
   persist: true,
   events: MentionsEvents,
 

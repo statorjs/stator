@@ -17,7 +17,7 @@ import { validateEvent } from './validate-event.ts'
  * Server-originated dispatch to an APP-lifecycle machine — the entry point
  * for webhooks and cron jobs. No HTTP request, no
  * session, no lock (app actors are long-lived and in-process; sends are
- * atomic): send → persist opted-in touched app machines → fan out to every
+ * atomic): send → persist opted-in touched shared machines → fan out to every
  * live SSE connection whose route reads a touched machine.
  *
  * Typed like client dispatch: the machine is addressed by its imported def
@@ -68,7 +68,7 @@ function appHandle(store: MachineStore, name: string) {
   const known = store.hasMachine(name)
   throw new Error(
     known
-      ? `stator: dispatchToApp("${name}") — machine is not app-lifecycle. ` +
+      ? `stator: dispatchToApp("${name}") — machine is not shared-lifecycle. ` +
           `Session machines are dispatched per-session via /__events or an API route.`
       : `stator: dispatchToApp("${name}") — unknown machine. Is it in the machines directory?`,
   )
@@ -90,7 +90,7 @@ export async function sendToApp<D extends AnyMachineDef>(
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:
-  // app machines resolve via its app-instance fallback, and a stray read of a
+  // shared machines resolve via its app-instance fallback, and a stray read of a
   // session machine throws (correct — there is no session here).
   const runtime = new SessionRuntime(`@app-dispatch:${name}`, store)
   try {

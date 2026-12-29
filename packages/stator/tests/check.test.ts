@@ -332,10 +332,13 @@ describe('stator check: global HTML attributes on plain elements', () => {
     config.include = ['lib', '.stator/check/**/*.tsx']
     await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config))
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return (
       stderr.mock.calls
         .map((c) => String(c.arguments[0]))
@@ -372,10 +375,10 @@ describe('stator check: global HTML attributes on plain elements', () => {
   })
 })
 
-describe('stator check: events sent to app machines', () => {
+describe('stator check: events sent to shared machines', () => {
   const MACHINE = (lifecycle: string) =>
     "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
-    `export default defineMachine({\n  name: 'Tally',\n  lifecycle: '${lifecycle}',\n` +
+    `export default defineMachine({\n  name: 'Tally',\n  ${lifecycle},\n` +
     "  events: events({ BUMP: null }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.n += 1 } } } },\n' +
     '  selectors: { n: (ctx) => ctx.n },\n})\n'
@@ -415,31 +418,44 @@ describe('stator check: events sent to app machines', () => {
       await writeFile(join(root, path), text)
     }
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
   }
 
-  it('fails a template send to an app machine, located, naming the session relay', async () => {
-    await app('app', ROUTE)
-    const out = await errorsOf()
+  const CLOSED = "lifecycle: 'shared'"
+  const OPEN = "lifecycle: 'shared',\n  access: () => true"
+
+  it('fails a page that reads and sends to a shared machine with no access rule, located', async () => {
+    await app(CLOSED, ROUTE)
+    const out = await errorsOf(2)
+    assert.match(out, /routes\/index\.stator.*5/)
     assert.match(out, /routes\/index\.stator.*6/)
-    assert.match(out, /An app machine takes no events from the browser/)
+    assert.match(out, /NoAccessRule/)
   })
 
-  it('fails an island dispatch to an app machine', async () => {
-    await app('app', "---\nimport Bump from '../templates/bump-button.stator'\n---\n<Bump />\n", {
+  it('fails an island dispatch to one', async () => {
+    await app(CLOSED, "---\nimport Bump from '../templates/bump-button.stator'\n---\n<Bump />\n", {
       'templates/bump-button.stator': ISLAND,
     })
     const out = await errorsOf()
     assert.match(out, /templates\/bump-button\.stator/)
-    assert.match(out, /An app machine takes no events from the browser/)
+    assert.match(out, /This shared machine has no access rule/)
+  })
+
+  it('passes the same send to a shared machine with a rule', async () => {
+    await app(OPEN, ROUTE)
+    mock.method(process.stdout, 'write', () => true)
+    assert.equal(await checkStack(root), undefined)
   })
 
   it('passes the same send to a session machine', async () => {
-    await app('session', ROUTE)
+    await app("lifecycle: 'session'", ROUTE)
     mock.method(process.stdout, 'write', () => true)
     assert.equal(await checkStack(root), undefined)
   })
@@ -448,7 +464,7 @@ describe('stator check: events sent to app machines', () => {
 describe('stator check: uses of deprecated Stator API', () => {
   const PRICES =
     "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
-    "export default defineMachine({\n  name: 'Prices',\n  lifecycle: 'app',\n" +
+    "export default defineMachine({\n  name: 'Prices',\n  lifecycle: 'shared',\n  access: () => true,\n" +
     "  context: { cents: 1 },\n  initial: 'ready',\n  states: { ready: {} },\n" +
     '  selectors: { cents: (ctx) => ctx.cents },\n})\n'
 
@@ -536,7 +552,7 @@ describe('stator check: a machine’s events are declared', () => {
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 }, DONE: (ctx, ev) => { ctx.n = ev.n } } } },\n})\n'
   const BARE =
     "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
-    "export default defineMachine({ name: 'Bare', lifecycle: 'app', context: {}, initial: 'a', states: { a: {} } })\n"
+    "export default defineMachine({ name: 'Bare', lifecycle: 'shared', access: () => true, context: {}, initial: 'a', states: { a: {} } })\n"
 
   async function app(machines: Record<string, string>): Promise<void> {
     await scaffold('<p>hi</p>\n')
@@ -624,10 +640,13 @@ describe('stator check: a read of a row', () => {
     await writeFile(join(root, 'machines/rows.ts'), MACHINE)
     await writeFile(join(root, 'templates/row.stator'), row)
   }
-  const errorsOf = async (): Promise<string> => {
+  const errorsOf = async (count = 1): Promise<string> => {
     const stderr = mock.method(process.stderr, 'write', () => true)
     mock.method(process.stdout, 'write', () => true)
-    await assert.rejects(checkStack(root), /typecheck failed with 1 error/)
+    await assert.rejects(
+      checkStack(root),
+      new RegExp(`typecheck failed with ${count} error${count === 1 ? '' : 's'}`),
+    )
     return stderr.mock.calls.map((c) => String(c.arguments[0])).join('')
   }
   const LIST = (item: string) =>

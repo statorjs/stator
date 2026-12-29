@@ -91,7 +91,7 @@ export interface GuardHelpers<R = Record<string, any>, Code extends string = str
   refuse(code: Code, detail?: { message?: string; issues?: RefusalIssue[] }): false
   /** The claims of the session this machine belongs to, as they stand when
    *  the event is sent: the same claims `stator(c).claims<T>()` reads, or
-   *  `undefined` for a session with none. An app machine and a machine in an
+   *  `undefined` for a session with none. A shared machine and a machine in an
    *  island belong to no session and always get `undefined`. */
   claims<T = unknown>(): T | undefined
   /** Who sent this event: the system, or a person with their claims. The
@@ -126,7 +126,7 @@ export interface EffectMeta {
   effectId: string
   signal?: AbortSignal
   /** The session this effect runs for — set by the server host for SESSION
-   *  machines only (app machines and client islands have none). Lets an entry
+   *  machines only (shared machines and client islands have none). Lets an entry
    *  effect reload a durable fact by identity after a fresh start or a
    *  snapshot reset, with no client round trip: `loadCart(meta.session.claims<Me>().userId)`. */
   session?: EffectSession
@@ -338,7 +338,7 @@ export interface Snapshot<C> {
   code?: string
 }
 
-export type Lifecycle = 'app' | 'session'
+export type Lifecycle = 'shared' | 'session'
 
 /** Cross-machine subscription entry (carried through unchanged from the POC
  *  model; the glue layer consumes it). */
@@ -403,7 +403,11 @@ export interface MachineDef<
   readonly __isStatorMachine: true
   name: Name
   lifecycle: Lifecycle
-  /** APP machines only: snapshot persists through the AppStore across
+  /** A shared machine's rule for who may reach it from a browser. Absent on a
+   *  machine no browser reaches, and on a session machine, which its owner
+   *  reaches. */
+  access?: AccessRule
+  /** Shared machines only: snapshot persists through the AppStore across
    *  restarts (opt-in; see DefineMachineConfig.persist). */
   persist: boolean
   /** The machines this one consults (`peers:`). Normalized to `[]`. */
@@ -540,15 +544,68 @@ type InputEvent<E> = 0 extends 1 & E
       : E
     : never
 
-/** The events the browser may send a machine: a session machine's events, as
- *  a sender writes them. For an app machine no event is assignable, so the
- *  compile error at the `send` or `dispatch` call reads as the instruction. */
-export type BrowserEventOf<D extends AnyMachineDef> = D extends { lifecycle: 'app' }
-  ? AppMachineSendRefused
+/** The events the browser may send a machine, as a sender writes them: those
+ *  of a session machine, and of a shared machine that has an `access` rule.
+ *  For a shared machine with none no event is assignable, so the compile
+ *  error at the `send` or `dispatch` call reads as the instruction. */
+export type BrowserEventOf<D extends AnyMachineDef> = D extends { lifecycle: 'shared' }
+  ? D extends { access: AccessRule }
+    ? EventInputOf<D>
+    : SharedMachineClosed
   : EventInputOf<D>
 
-export type AppMachineSendRefused =
-  'An app machine takes no events from the browser: send to a session machine and forward with an emit the app machine subscribes to'
+export type SharedMachineClosed =
+  'This shared machine has no access rule, so no browser reaches it: give it access: (claims) => … to say who may'
+
+/**
+ * Who may reach a shared machine from a browser: to show it on a page, to
+ * hold a live connection to it, and to send it an event. It is given the
+ * claims of the session asking, or `undefined` for a visitor with none.
+ *
+ * It answers from the claims alone and does nothing else, so it can be asked
+ * again whenever a session changes. A fact that decides access, such as a
+ * role, belongs in the claims. Server code is not asked: `boot`, an effect, a
+ * timer and a peer act as the app itself.
+ *
+ * The claims are the app's own type, written on the rule's parameter.
+ */
+export type AccessRule = (claims: any) => boolean
+
+declare const NOT_CHECKED: unique symbol
+declare const NOT_REACHABLE: unique symbol
+
+/**
+ * A machine a request has named and not yet asked about. Its `access` rule
+ * reads the visitor's claims, so it may refuse this one, and nothing can be
+ * read from it until the request has asked: `request.canReach(machine)`
+ * narrows it to the machine itself where the answer is yes.
+ */
+export interface AskCanReachFirst {
+  readonly [NOT_CHECKED]: 'Ask request.canReach(machine) before reading this machine: its access rule may refuse this visitor'
+}
+
+/** A shared machine with no `access` rule, as a request sees it: nothing can
+ *  be read from it, and there is no question to ask. */
+export interface NoAccessRule {
+  readonly [NOT_REACHABLE]: 'This shared machine has no access rule, so no page or route reads it: give it access: (claims) => … to say who may'
+}
+
+/**
+ * What a request holds for a machine it names, given what it would hold with
+ * no rule in the way (`Open`):
+ *   - a session machine, or a shared machine whose rule takes no argument
+ *     (`access: () => true`), is that, at once
+ *   - a shared machine whose rule reads the claims is that or `AskCanReachFirst`,
+ *     until the request asks
+ *   - a shared machine with no rule is `NoAccessRule`
+ */
+export type Reached<D extends AnyMachineDef, Open> = D extends { lifecycle: 'shared' }
+  ? [D['access']] extends [undefined]
+    ? NoAccessRule
+    : D['access'] extends () => boolean
+      ? Open
+      : Open | AskCanReachFirst
+  : Open
 
 /** The state-name union a machine declares (the keys of its `states`). Threads
  *  the literal names into `instance.state` so a template comparison

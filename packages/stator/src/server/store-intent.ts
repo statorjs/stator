@@ -98,7 +98,7 @@ export function sessionStore(opts: StoreFromEnvOptions = {}): Store {
 }
 
 /**
- * App-machine storage (`persist: true`) from the environment. Same rule as
+ * Shared-machine storage (`persist: true`) from the environment. Same rule as
  * `sessionStore`.
  */
 export function appStore(opts: StoreFromEnvOptions = {}): AppStore {
@@ -140,7 +140,7 @@ export function persistencePosture(input: {
       : ((store as { constructor?: { name?: string } })?.constructor?.name ?? 'custom')
 
   const sessionMachines = input.machines.filter((m) => m.lifecycle === 'session').length
-  const persistedApp = input.machines.filter((m) => m.lifecycle === 'app' && m.persist).length
+  const persistedApp = input.machines.filter((m) => m.lifecycle === 'shared' && m.persist).length
 
   let label = `sessions ${name(input.session)}`
   if (persistedApp > 0) label += ` · app ${name(input.app)}`
@@ -166,8 +166,8 @@ export function persistencePosture(input: {
     if (isEphemeral(input.app) && persistedApp > 0) {
       warnings.push(
         appIntent
-          ? `${appIntent.from} is empty, so ${persistedApp} persisted app machine${persistedApp === 1 ? '' : 's'} will not survive a restart`
-          : `no durable app store is configured, so ${persistedApp} persisted app machine${persistedApp === 1 ? '' : 's'} will not survive a restart`,
+          ? `${appIntent.from} is empty, so ${persistedApp} persisted shared machine${persistedApp === 1 ? '' : 's'} will not survive a restart`
+          : `no durable app store is configured, so ${persistedApp} persisted shared machine${persistedApp === 1 ? '' : 's'} will not survive a restart`,
       )
     }
   }

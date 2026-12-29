@@ -32,7 +32,8 @@ const SEED_PRODUCTS: Product[] = [
 
 export default defineMachine({
   name: 'ProductsMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
 
   context: { products: SEED_PRODUCTS },
   initial: 'ready',
@@ -47,9 +48,11 @@ export default defineMachine({
 })
 ```
 
-### app vs session lifetime
+### Shared vs session lifetime
 
-`lifecycle: 'app'` means **one shared instance for the whole server** — perfect for a catalog that's the same for every visitor and never changes per session. The cart, by contrast, is `lifecycle: 'session'`: each visitor gets their own.
+`lifecycle: 'shared'` means **one instance for the whole server**, which suits a catalog that is the same for every visitor. A shared machine says who may reach it from a browser, and `access: () => true` says anyone may. Without that line no page could show it. The cart, by contrast, is `lifecycle: 'session'`: each visitor gets their own, and nobody else reaches it.
+
+More on the rule in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
 
 A tiny fixed catalog is fine in a machine for this tutorial. A real catalog belongs in storage and is read where it is needed, because a machine's whole context is cloned on every transition. See [Where data lives](/recipes/where-data-lives/).
 

@@ -1,5 +1,6 @@
 import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
 import type {
+  AccessRule,
   AnyMachineDef,
   Capabilities,
   CollectionSource,
@@ -35,9 +36,18 @@ export interface DefineMachineConfig<
   Sel extends SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
+  Acc extends AccessRule | undefined = undefined,
 > {
   name: Name
   lifecycle: L
+  /** SHARED machines only: who may reach this machine from a browser, to show
+   *  it on a page, hold a live connection to it or send it an event:
+   *  `access: (claims) => claims?.role === 'admin'`, or `() => true` for a
+   *  machine anyone may reach. With none, no browser reaches it, and it is
+   *  the app's own: `boot`, effects, timers and peers still read it and send
+   *  to it. What a browser may send is then each event's own matter: mark the
+   *  ones only server code sends with `serverOnly()`. */
+  access?: Acc
   /** Machines and keyed collections this one consults. Inferred as a tuple so
    *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
    *  or a collection's read-only view). */
@@ -87,7 +97,7 @@ export interface DefineMachineConfig<
    *  completion is dropped wherever the current state has no handler for it. */
   on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
   selectors?: Sel
-  /** APP machines only: persist this machine's snapshot through the AppStore
+  /** SHARED machines only: persist this machine's snapshot through the AppStore
    *  so its state survives restarts. Opt-in — caches and other
    *  reset-on-restart machines should leave it off. Session machines always
    *  persist through the session Store; setting this on one is an error. */
@@ -243,9 +253,10 @@ export function defineMachine<
   Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
+  Acc extends AccessRule | undefined = undefined,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc> & DeclaredOnly<E>,
-): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L } {
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc> & DeclaredOnly<E>,
+): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc } {
   const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
   const reads = declared as AnyMachineDef[]
@@ -260,17 +271,40 @@ export function defineMachine<
       )
     }
   }
+  if ((config.lifecycle as string) === 'app') {
+    throw new Error(
+      `stator: machine "${config.name}" has lifecycle: 'app', which 4.0 renamed. Write ` +
+        "lifecycle: 'shared'. A shared machine says who may reach it from a browser with " +
+        'access: (claims) => …, and with none no browser reaches it: no page shows it and ' +
+        'it takes no event from one. A machine a page shows to everyone writes ' +
+        'access: () => true. A browser a rule lets in may send any event not marked ' +
+        'serverOnly() in the events() map, so mark each event only server code sends.',
+    )
+  }
+  if (config.access !== undefined && config.lifecycle === 'session') {
+    throw new Error(
+      `stator: machine "${config.name}" declares access but is session-lifecycle. A session ` +
+        'machine is reached by the session it belongs to and by nobody else, so it has no ' +
+        'rule to write. What its owner may do is a guard, which reads claims().',
+    )
+  }
+  if (config.access !== undefined && typeof config.access !== 'function') {
+    throw new Error(
+      `stator: machine "${config.name}" has an access that is not a function. Write ` +
+        'access: (claims) => …, which answers whether a session with those claims may reach it.',
+    )
+  }
   if (config.persist && config.lifecycle === 'session') {
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
         `session machines always persist through the session Store. ` +
-        `\`persist\` opts an APP machine into AppStore persistence.`,
+        `\`persist\` opts a SHARED machine into AppStore persistence.`,
     )
   }
   if (config.seed && config.lifecycle !== 'session') {
     throw new Error(
       `stator: machine "${config.name}" declares seed but is ${config.lifecycle}-lifecycle — ` +
-        `seed starts a SESSION machine from its claims, which an app machine does not have.`,
+        `seed starts a SESSION machine from its claims, which a shared machine does not have.`,
     )
   }
   const given = (config as { events?: unknown }).events
@@ -303,6 +337,7 @@ export function defineMachine<
     name: config.name,
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
+    ...(config.access ? { access: config.access } : {}),
     peers: reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
@@ -320,5 +355,5 @@ export function defineMachine<
     __context: undefined as unknown as C,
     __event: undefined as unknown as E,
   }
-  return def
+  return def as typeof def & { access: Acc }
 }

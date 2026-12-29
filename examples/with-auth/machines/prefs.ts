@@ -2,8 +2,8 @@ import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import AuthMachine from './auth.ts'
 
 /**
- * Per-USER durable state — TEACHING MOMENT #8. Stator has session and app
- * lifecycles; "user" isn't one. The pattern: an app
+ * Per-USER durable state — TEACHING MOMENT #8. Stator has session and shared
+ * lifecycles; "user" isn't one. The pattern: a shared
  * machine holding userId-keyed slices. It survives logout and follows the
  * user to any browser, because the key is the user, not the session.
  *
@@ -14,7 +14,10 @@ import AuthMachine from './auth.ts'
 
 export default defineMachine({
   name: 'PrefsMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  // Members only. The home page names it for a guest too, and reads it only
+  // inside the part a signed-in member sees.
+  access: (claims: { userId: string } | undefined) => claims !== undefined,
   persist: true,
   events: events({
     TOGGLE: serverOnly<{ userId: string; noticeId: string; watching: boolean }>(),

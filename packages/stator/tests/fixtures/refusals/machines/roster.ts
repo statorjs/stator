@@ -2,11 +2,11 @@ import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 import Desk from './desk.ts'
 
-/** An app machine that refuses, with a reason, every registration the desk
+/** A shared machine that refuses, with a reason, every registration the desk
  *  delivers. The desk's caller must never see that reason. */
 export default defineMachine({
   name: 'RosterMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
   subscribes: [{ from: Desk, event: 'registered', dispatch: 'NOTE' }],
   events: events({ NOTE: payload<{ sourceSessionId?: string }>() }),
   context: { noted: 0 },

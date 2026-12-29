@@ -271,7 +271,7 @@ describe('native dev server: .stator end to end, no Vite', () => {
     const names = payload.machines.map((m) => m.name).sort()
     assert.ok(names.includes('CounterMachine'))
     assert.ok(names.includes('TallyMachine'))
-    // App machines are live-snapshotted; hashes come from the running defs.
+    // Shared machines are live-snapshotted; hashes come from the running defs.
     assert.ok(payload.app.TallyMachine)
     assert.ok(payload.app.TallyMachine.value.length > 0)
     assert.equal(
@@ -293,7 +293,7 @@ describe('native dev server: .stator end to end, no Vite', () => {
     // broke, and the one the native server has by construction.
     const page = await get('/tally')
     assert.equal(page.status, 200)
-    // Lazy sessions: the app-machine page sets no cookie; mint a sid.
+    // Lazy sessions: the shared-machine page sets no cookie; mint a sid.
     const cookie = sidCookie(crypto.randomUUID())
     const abort = new AbortController()
     const res = await get(`/__sse?route=${encodeURIComponent('GET /tally')}`, {

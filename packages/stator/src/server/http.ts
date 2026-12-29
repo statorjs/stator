@@ -9,6 +9,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
+import { isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
 import { applyRenderedEffects, bodyRefusedBySchema, runApiRoute } from './api-route.ts'
 import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
@@ -319,12 +320,18 @@ function resolvePageRoute(
   matchers: RouteMatcher[],
   literalPath: string,
   pattern: string | undefined,
+  statusMatchers: RouteMatcher[] = [],
 ): PathMatch | 'stale' | null {
   if (!pattern) return matchPath(matchers, literalPath)
   const candidates = passCandidates(
     matchAllPaths(matchers, literalPath).filter((m) => !!m.route.GET),
   )
-  return candidates.find((m) => m.route.urlPath === pattern) ?? 'stale'
+  return (
+    candidates.find((m) => m.route.urlPath === pattern) ??
+    // The page shown for a status names itself the same way.
+    matchAllPaths(statusMatchers, literalPath).find((m) => m.route.urlPath === pattern) ??
+    'stale'
+  )
 }
 
 /** The reload sent to a page whose `pattern` names no route for its path. Its
@@ -445,7 +452,14 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   // SSE/POST resolution all go through `matchPath`, so rest params (`*name`) and
   // specificity ordering behave identically everywhere. Hono only routes the
   // fixed framework endpoints (static exact paths it prioritizes over `*`).
-  const matchers: RouteMatcher[] = config.routes.map(compileMatcher)
+  //
+  // A page for a status other than 404 is kept apart. It answers no request by
+  // its path, and is looked up only for a response that carries its status.
+  const isStatusOnly = (route: DiscoveredRoute) => !!route.statusPage && !route.isNotFoundFallback
+  const matchers: RouteMatcher[] = config.routes
+    .filter((route) => !isStatusOnly(route))
+    .map(compileMatcher)
+  const statusMatchers: RouteMatcher[] = config.routes.filter(isStatusOnly).map(compileMatcher)
 
   // Security defaults (unless the app opted out via dangerouslyDefineMiddleware),
   // then the app's own middleware — all ahead of route matching, so a guard here
@@ -621,7 +635,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (parsed?.method !== 'GET') {
       return c.text(`malformed route key "${routeKey}"`, 400)
     }
-    const matched = resolvePageRoute(getMatchers, parsed.path, c.req.query('pattern'))
+    const matched = resolvePageRoute(
+      getMatchers,
+      parsed.path,
+      c.req.query('pattern'),
+      statusMatchers,
+    )
     if (matched === 'stale') {
       return streamSSE(c, async (stream) => {
         await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
@@ -685,11 +704,15 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       try {
         rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
           images: imagesInfo,
+          mayReach: (def) => mayReach(c, def),
         })
       } catch (err) {
-        if (!isPass(err)) throw err
+        if (!isPass(err) && !isNotReachable(err)) throw err
         // The route passes on this request, so the page was rendered by
-        // another and named none: it is not this route's page to patch.
+        // another and named none. Or the session may no longer reach a
+        // machine the page shows. Either way it is not a page to patch, and
+        // loading it again gets the visitor what they should now see.
+        if (isNotReachable(err)) httpLog.debug({ route: routeKey }, err.message)
         runtime.dispose()
         await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
         return
@@ -796,7 +819,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (parsed?.method !== 'GET') {
       return c.json({ error: `malformed route key "${routeKey}"` }, 400)
     }
-    const matched = resolvePageRoute(getMatchers, parsed.path, c.req.header('X-Stator-Pattern'))
+    const matched = resolvePageRoute(
+      getMatchers,
+      parsed.path,
+      c.req.header('X-Stator-Pattern'),
+      statusMatchers,
+    )
     if (matched === 'stale') {
       return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
     }
@@ -857,19 +885,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       return c.json({ error: `unknown machine "${body.machine}"` }, 404)
     }
 
-    // App machines are everyone's shared state, so the wire reaches session
-    // machines only; a session machine forwards to an app machine through an
-    // emit its `subscribes` declares.
-    if (originDef.lifecycle !== 'session') {
-      return c.json(
-        {
-          error:
-            `app machine "${body.machine}" does not take events from the browser: send to a ` +
-            'session machine and forward with an emit the app machine subscribes to',
-        },
-        403,
-      )
-    }
+    // A session machine is the sender's own. A shared machine is reached by
+    // those its `access` rule lets in, and by nobody when it has none.
+    if (!mayReach(c, originDef)) return c.json({ error: NOT_REACHABLE }, 403)
 
     // `serverOnly` events are server-generated — effect completions
     // (`CHARGE_APPROVED`), `after:` timers, cross-machine internals — that no
@@ -955,10 +973,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
             resolveDeferred: false,
             images: imagesInfo,
+            mayReach: (def) => mayReach(c, def),
           })
         } catch (err) {
-          if (!isPass(err)) throw err
-          // As on /__sse: the page is another route's, and named none.
+          if (!isPass(err) && !isNotReachable(err)) throw err
+          // As on /__sse: the page is another route's, or shows what this
+          // session may no longer reach.
           return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
         }
         const { renderState } = rendered
@@ -966,7 +986,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // The page's root-scope ids match this baseline's only when their
         // layout fingerprints do. On a mismatch the event still commits, and
         // the response reloads the page instead of patching it.
-        const reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
+        let reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
         const { touched, refusal } = runtime.dispatchEvent(body.machine, event, {
           system: false,
@@ -979,8 +999,17 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         const { all: recomputeSet } = config.store.expandTouchedForRecompute(touched)
         const patches = []
         if (!reload) {
-          for (const name of recomputeSet) {
-            patches.push(...recompute(renderState, name, runtime))
+          try {
+            for (const name of recomputeSet) {
+              patches.push(...recompute(renderState, name, runtime))
+            }
+          } catch (err) {
+            if (!isNotReachable(err)) throw err
+            // The change opened a part of the page that reads a machine this
+            // session may not reach. The event stands, and the page loads
+            // again to show what the session may see.
+            patches.length = 0
+            reload = STALE_ROUTE_RELOAD
           }
         }
 
@@ -1055,6 +1084,13 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
   //
   // When every route passed, the request is not found: `404.stator` again, or
   // a bare 404 with none.
+  //
+  // Any other status from 400 to 599 works the same way for a page that
+  // answers with it: `403.stator`, `410.stator`, `503.stator`. The nearest one
+  // above the path is shown under that status, and with none the route's own
+  // response goes out. A page that reads a machine its visitor may not reach
+  // answers 403, and a page that throws is shown `500.stator`, which reads
+  // what was thrown from `request.error`.
   app.get('*', async (c, next) => {
     // An admission probe got past the middleware: that is its whole answer.
     if (admissionProbes.has(c.req.raw)) {
@@ -1073,7 +1109,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     if (candidates.length === 0) return next()
 
     const fallback = candidates.find((m) => m.route.isNotFoundFallback)
-    const page = (matched: (typeof candidates)[number]) =>
+    const page = (matched: PathMatch, error?: unknown) =>
       renderGetCandidate(
         c,
         matched.route,
@@ -1085,7 +1121,56 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         config.caching,
         imagesInfo,
         matched === candidates[0] ? undefined : matched.route.urlPath,
+        error,
       )
+    // A page threw. The app's `500.stator` is shown, and is handed the error
+    // as `request.error`. With none, or when that page throws too, the error
+    // goes on as it would have.
+    const failed = async (err: unknown): Promise<Response> => {
+      const shown = matchAllPaths(statusMatchers, c.req.path).find(
+        (m) => m.route.statusPage === 500,
+      )
+      if (!shown?.route.GET || isStatorQueryRoute(shown.route.GET)) throw err
+      httpLog.error(
+        { path: c.req.path, err: err instanceof Error ? (err.stack ?? err.message) : String(err) },
+        'a page threw',
+      )
+      try {
+        return (await page(shown, err)).commit()
+      } catch (second) {
+        httpLog.error({ path: c.req.path, err: String(second) }, 'the 500 page threw as well')
+        throw err
+      }
+    }
+    // The app's page for a status a route answered with, or the route's own
+    // response when there is none or that page passes.
+    const forStatus = async (candidate: GetCandidate): Promise<Response> => {
+      if (candidate.status === 404) return notFound(candidate.commit)
+      const shown =
+        candidate.status >= 400
+          ? matchAllPaths(statusMatchers, c.req.path).find(
+              (m) => m.route.statusPage === candidate.status,
+            )
+          : undefined
+      if (!shown) return candidate.commit()
+      try {
+        const get = shown.route.GET
+        if (get && isStatorQueryRoute(get)) {
+          return await runQueryRoute(
+            c,
+            shown.route,
+            get,
+            config.store,
+            shown.params,
+            config.caching,
+          )
+        }
+        return (await page(shown)).commit()
+      } catch (err) {
+        if (!isPass(err)) throw err
+        return candidate.commit()
+      }
+    }
     const notFound = async (own?: () => Response): Promise<Response> => {
       if (fallback) {
         try {
@@ -1125,9 +1210,11 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           )
         }
         const candidate = await page(matched)
-        return candidate.status === 404 ? await notFound(candidate.commit) : candidate.commit()
+        return await forStatus(candidate)
       } catch (err) {
-        if (!isPass(err)) throw err
+        if (isPass(err)) continue
+        if (isStatorQueryRoute(getRoute)) throw err
+        return failed(err)
       }
     }
     return notFound()
@@ -1283,6 +1370,8 @@ async function renderGetCandidate(
   images?: ImagesRenderInfo,
   /** Set when this route is not the path's first match: the page names it. */
   pattern?: string,
+  /** Set for the page shown because another threw: what it threw. */
+  error?: unknown,
 ): Promise<GetCandidate> {
   // Lazy layer 1: only a session-machine read forces establishment. An
   // app-only (or read-free) page renders against the resumed sid when a
@@ -1294,7 +1383,11 @@ async function renderGetCandidate(
     : (peekSessionId(c) ?? ANONYMOUS_SID)
   const literalPath = c.req.path
   const routeKey = `GET ${literalPath}`
-  const request = { ...buildRouteRequest(c, discovered.paramNames), params }
+  const request = {
+    ...buildRouteRequest(c, discovered.paramNames),
+    params,
+    ...(error === undefined ? {} : { error }),
+  }
 
   const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
@@ -1303,10 +1396,19 @@ async function renderGetCandidate(
     // loaded for the first time is a fact about the machine (shared,
     // cross-cutting state), not about which route's response is served.
     await hydrateForRead(runtime, store, route.machines)
-    const result = await renderRoute(route, routeKey, sessionId, runtime, request, {
-      images,
-      status: discovered.isNotFoundFallback ? 404 : undefined,
-    })
+    let result: RenderResult
+    try {
+      result = await renderRoute(route, routeKey, sessionId, runtime, request, {
+        images,
+        status: discovered.statusPage ?? (discovered.isNotFoundFallback ? 404 : undefined),
+        mayReach: (def) => mayReach(c, def),
+      })
+    } catch (err) {
+      if (!isNotReachable(err)) throw err
+      // The page read a machine this session may not reach.
+      httpLog.warn({ path: c.req.path }, err.message)
+      return { status: 403, commit: () => c.text('Forbidden', 403) }
+    }
     let html = result.html
 
     const headHtml: string[] = []

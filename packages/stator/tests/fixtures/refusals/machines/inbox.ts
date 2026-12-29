@@ -4,7 +4,8 @@ import { payload } from '../../../helpers/payload.ts'
 /** A webhook inbox: a delivery id seen before is refused as a duplicate. */
 export default defineMachine({
   name: 'InboxMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ DELIVER: payload<{ id: string }>(), IGNORE: null }),
   emits: { delivered: null },
   context: { seen: [] as string[] },

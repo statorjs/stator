@@ -23,7 +23,7 @@ const Desk = defineMachine({
 
 const Board = defineMachine({
   name: 'Board',
-  lifecycle: 'app',
+  lifecycle: 'shared',
   events: events({ POST: schema<{ text: string }>() }),
   context: {},
   initial: 'open',
@@ -52,5 +52,5 @@ desk.submit('REGISTER', { seats: '2' })
 desk.submit('SCHEDULE', { at: new Date() })
 // @ts-expect-error — the type is the first argument
 desk.submit('REGISTER', { type: 'CLOSE' })
-// @ts-expect-error — an app machine takes no events from the browser
+// @ts-expect-error — a shared machine with no access rule takes no events from the browser
 board.submit('POST')

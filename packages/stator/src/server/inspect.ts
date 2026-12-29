@@ -2,7 +2,7 @@
  * Dev state inspection — the data feed for the inspector's Machines view.
  *
  * Serves the caller's OWN session: the payload is scoped to the session the
- * request's cookie addresses (app-lifecycle machines are process-global and
+ * request's cookie addresses (shared-lifecycle machines are process-global and
  * labeled as such by their lifecycle). Registered only by the dev servers —
  * machine context is working state and may hold anything, so this endpoint
  * never exists in production.
@@ -39,7 +39,7 @@ export interface InspectPayload {
   machines: Array<MachineDescription & { hash?: string }>
   /** The caller's session's persisted snapshots (null = never touched). */
   session: Record<string, Snapshot<unknown> | null>
-  /** App-lifecycle live snapshots — process-global, same for every caller. */
+  /** Shared-lifecycle live snapshots — process-global, same for every caller. */
   app: Record<string, Snapshot<unknown>>
   routes: InspectRoute[]
 }
@@ -71,7 +71,7 @@ export async function buildInspectPayload(opts: {
 
   const app: Record<string, Snapshot<unknown>> = {}
   for (const def of defs) {
-    if (def.lifecycle !== 'app') continue
+    if (def.lifecycle !== 'shared') continue
     const handle = opts.store.appInstance(def.name)
     if (handle) app[def.name] = handle.actor.getSnapshot()
   }

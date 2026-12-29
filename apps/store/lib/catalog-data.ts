@@ -1,6 +1,6 @@
 /**
  * The Plimsoll catalog — seed data, straight from the approved content sheet.
- * Static by design: the catalog is an app machine that resets on deploy
+ * Static by design: the catalog is a shared machine that resets on deploy
  * (persist: false); per-SKU stock lives in InventoryMachine instead.
  */
 

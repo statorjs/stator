@@ -5,10 +5,11 @@ import Gate from './gate.ts'
 type Staff = { role: 'admin' | 'viewer' }
 type Ctx = { name: string; swept: number }
 
-// An app machine: one instance, with no session of its own.
+// A shared machine: one instance, with no session of its own.
 export default defineMachine({
   name: 'HallMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({
     RENAME: payload<{ name: string }>(),
     BY_CLAIMS: payload<{ name: string }>(),

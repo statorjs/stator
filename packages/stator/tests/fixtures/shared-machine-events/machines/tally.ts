@@ -2,7 +2,8 @@ import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'TallyMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ BUMP: null }),
   context: { count: 0 },
   initial: 'idle',

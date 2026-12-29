@@ -10,7 +10,7 @@ import SearchMachine from './search.ts'
  * lives on the CLIENT (`refresh-clock` island). What this machine contributes
  * to the refresh path is the EMIT: `REVALIDATE` (from the app bar or the tick
  * island) re-emits the session's places as `REFRESH_REQUESTED`, which the
- * cache subscribes to — the only road a client has to an app machine.
+ * cache subscribes to, the only road a client has to the cache.
  *
  * Coordinates never come from the wire. A browser picks a search result by
  * its position (`SearchMachine`'s `PICK`); the place itself, with the

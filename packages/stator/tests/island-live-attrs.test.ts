@@ -44,7 +44,8 @@ describe('island live attrs', () => {
   it('a read() island prop renders as a live attr binding and patches', async () => {
     const Inv = defineMachine({
       name: 'InvMachine',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ SET: payload<{ qty: number }>() }),
       context: { qty: 3 },
       initial: 'ready',
@@ -91,7 +92,8 @@ describe('island live attrs', () => {
     // that id, and the browser must upgrade the element the patch inserted.
     const Inv = defineMachine({
       name: 'ArmInv',
-      lifecycle: 'app',
+      lifecycle: 'shared',
+      access: () => true,
       events: events({ SET: payload<{ qty: number }>(), EDIT: null }),
       context: { qty: 3, editing: false },
       initial: 'ready',

@@ -15,7 +15,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 // config fields
 {
   name: string
-  lifecycle: 'app' | 'session'
+  lifecycle: 'shared' | 'session'
   context: C                    // initial context
   initial: S                    // initial state name
   states: Record<S, { on?: OnMap; entry?: EntryEffect; after?: AfterEntry[] }>
@@ -31,7 +31,9 @@ function defineMachine(config: DefineMachineConfig): MachineDef
   subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
                                 // emits of other machines, and changes to collections
   emits?: string[] | Record<string, { payload?: (ctx, ev) => object }>
-  persist?: boolean             // app machines only: survive restarts (while the machine's
+  access?: (claims) => boolean  // shared machines only: who may reach it from a browser
+                                // (see below). With none, no browser does
+  persist?: boolean             // shared machines only: survive restarts (while the machine's
                                 // code is unchanged) via the AppStore
   seed?: (session) => { state?: S; context?: Partial<C> } | undefined
                                 // session machines only: where a fresh start begins, given
@@ -41,7 +43,9 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 
 Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
-**A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be an app machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
+**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none, and it gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person. With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone, and a rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, subscriptions and `dispatchToApp`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
+
+**A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be a shared machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
 
 **Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken), and a snapshot whose hash no longer matches the running machine is discarded at hydration — the machine starts fresh. Machine state is working state, not persistence; see [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
 
@@ -163,11 +167,11 @@ ARCHIVE: {
 }
 ```
 
-The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for an app machine and for a machine in an island, which belong to no session. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
+The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for a shared machine and for a machine in an island, which belong to no session. Only guards are given it: an action that needs a fact from the claims takes it from the event, or the guard decides and the action stays plain. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
 
 ### Reading who sent the event
 
-`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: an app machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
+`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: a shared machine has no session, and a route, a webhook and a timer send events too. A guard reads one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
 
 ```ts
 RENAME: {
@@ -202,7 +206,7 @@ await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 
 Use it where the authority comes from what the request carries and not from who is signed in: a verified webhook, a reset or invite token, a sign-in for a visitor with no claims yet. A route that forgets it is refused the first time it runs. `{ as: claims }` sends for someone else, and `{ as: undefined }` is a visitor with no claims, which is not the server.
 
-**A subscription keeps the sender.** When a session machine passes a browser's event on to an app machine with `emit` and `subscribes`, the app machine's guard reads the person who sent the first event, across any number of subscriptions. The permission check can sit in the machine that holds the data.
+**A subscription keeps the sender.** When a session machine passes a browser's event on to a shared machine with `emit` and `subscribes`, the shared machine's guard reads the person who sent the first event, across any number of subscriptions. The permission check can sit in the machine that holds the data.
 
 **An effect's completion is the system's.** A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
 
@@ -296,7 +300,7 @@ interface EffectMeta {
 }
 ```
 
-For **session** machines the server host sets `meta.session` on every effect — the session id and its app-defined claims as of the moment the effect started (the same claims middleware reads with `stator(c).claims()`). It is what lets an entry effect reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. App machines have no session and client islands run no host, so it is `undefined` there.
+For **session** machines the server host sets `meta.session` on every effect — the session id and its app-defined claims as of the moment the effect started (the same claims middleware reads with `stator(c).claims()`). It is what lets an entry effect reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
 
 ### seed
 
@@ -305,7 +309,7 @@ seed?: (session: { id: string; claims<T>(): T | undefined }) =>
   { state?: S; context?: Partial<C> } | undefined
 ```
 
-**Session machines only.** Where the machine starts when it has no usable snapshot — a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy) — given the session's claims (the same claims middleware reads with `stator(c).claims()`). The host applies it synchronously before the first render: `context` is merged over the defaults, and `state`, if given, replaces `initial` and is entered for real (its entry effect fires, its `after` timers arm). Return `undefined` to start at `initial` with the defaults. Never consulted when a snapshot hydrates. Runs under a guard's rules — synchronous and quick. Declaring it on an app machine is an error. The sign-in idiom is in the [persistence guide](/guides/persistence/#what-survives-a-deploy).
+**Session machines only.** Where the machine starts when it has no usable snapshot — a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy) — given the session's claims (the same claims middleware reads with `stator(c).claims()`). The host applies it synchronously before the first render: `context` is merged over the defaults, and `state`, if given, replaces `initial` and is entered for real (its entry effect fires, its `after` timers arm). Return `undefined` to start at `initial` with the defaults. Never consulted when a snapshot hydrates. Runs under a guard's rules — synchronous and quick. Declaring it on a shared machine is an error. The sign-in idiom is in the [persistence guide](/guides/persistence/#what-survives-a-deploy).
 
 ## Entry effects
 
@@ -372,6 +376,6 @@ Type-level plumbing, exported for tooling and advanced typing:
 - `EmitDeclaration`, `EmitsConfig` — normalized emit declarations.
 - `SubscribeEntry` — a cross-machine subscription entry.
 - `Capabilities` — `{ serverPinned, reasons }`; why a machine can't run client-side.
-- `Lifecycle` — `'app' | 'session'`.
+- `Lifecycle` — `'shared' | 'session'`.
 - `MachineDef`, `AnyMachineDef`, `AnyActor` — the def/actor types and their heterogeneous-collection "top types".
 - `isStatorMachine` — brand guard for a machine def.

@@ -26,7 +26,7 @@ export interface PollLoopFinding {
  *     path back, no cycle),
  *   - action-only or same-state `after` handlers (no state change means no
  *     re-entry, so the timer never re-arms — not a loop),
- *   - app machines (process housekeeping is the legitimate home for
+ *   - shared machines (process housekeeping is the legitimate home for
  *     non-durable server clocks).
  *
  * The steer for a real finding: put the clock on the client and the staleness

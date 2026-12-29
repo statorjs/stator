@@ -29,9 +29,11 @@ Only touched machines are written, and only read machines are loaded — the req
 
 The runtime never talks to Redis or a `Map` directly; it talks to the `Store` interface. That indirection is the swap point: `InMemoryStore` for development, `RedisStore` (optionally behind `CachedStore`) for production, with no change to machines or templates. TTL is applied **per session** — a whole session expires together on inactivity, so a cart never loses individual line items mid-checkout. See [Persistence](/guides/persistence/).
 
-## App machines
+## Shared machines
 
-`lifecycle: 'app'` machines are the exception to all of the above. They live in process memory for the server's lifetime, shared by every session, and by default are **not** persisted — a seeded catalog re-seeds on boot. They're loaded once at startup rather than per request. A machine whose state must survive restarts (shared inventory, an order log) opts in with `persist: true` and an `AppStore` — see [App machines](/guides/app-machines/).
+`lifecycle: 'shared'` machines are the exception to all of the above. They live in process memory for the server's lifetime, one instance for every session, and by default are **not** persisted: a seeded catalog re-seeds on boot. They're loaded once at startup rather than per request. A machine whose state must survive restarts (shared inventory, an order log) opts in with `persist: true` and an `AppStore`.
+
+A session machine is reached by its own session and nobody else. A shared machine says who reaches it with an `access` rule over the session's claims, and with none no browser reaches it. See [Shared machines](/guides/shared-machines/).
 
 ## The single-replica boundary
 

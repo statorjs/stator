@@ -5,7 +5,8 @@ import { createActor, defineMachine, type EffectInvocation, events } from '../sr
 function chart(payload?: () => Record<string, unknown>) {
   return defineMachine({
     name: 'Chart',
-    lifecycle: 'app',
+    lifecycle: 'shared',
+    access: () => true,
     events: events({ GO: null, ON: null, BREAK: null }),
     emits: { WENT: payload ? { payload } : null },
     context: { n: 0 },

@@ -11,7 +11,7 @@ pnpm dev        # http://localhost:3000 — open it in two windows
 
 Three small files carry the whole app:
 
-- **`machines/book.ts`** — the shared book. One instance for every visitor (`lifecycle: 'app'`, `persist: true`). Signatures arrive through a cross-machine subscription, and the book applies the rules before recording anything.
+- **`machines/book.ts`** — the shared book. One instance for every visitor (`lifecycle: 'shared'`, `persist: true`). Signatures arrive through a cross-machine subscription, and the book applies the rules before recording anything.
 - **`machines/visitor.ts`** — per-visitor state (`lifecycle: 'session'`). The form's SIGN event lands here; the machine emits SIGNED, which the book subscribes to. It also remembers that *you* signed, for the thank-you note.
 - **`routes/index.stator`** — the page. `read(book, (b) => b.entries)` in a keyed `each` renders the signatures; a new one arrives on every open page as a single insert patch. The route is `// @stator live`, which is the whole realtime setup.
 
@@ -25,7 +25,7 @@ The rules — a name, a message up to 280 characters, latest 100 entries kept �
 pnpm build && pnpm start
 ```
 
-Entries live in the app machine. In-memory by default — restarting loses the book unless you wire an `AppStore` (e.g. `RedisAppStore`) into `createApp`. Timestamps render in the server's timezone.
+Entries live in the shared machine. In-memory by default — restarting loses the book unless you wire an `AppStore` (e.g. `RedisAppStore`) into `createApp`. Timestamps render in the server's timezone.
 
 ## Tests
 

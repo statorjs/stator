@@ -5,127 +5,136 @@ import { fileURLToPath } from 'node:url'
 import { type AnyMachineDef, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 import { createDevApp } from '../src/server/dev.ts'
 import {
-  appEventsOpenToBrowsers,
-  appEventsReporter,
-  formatAppEventsReport,
+  formatOpenEventsReport,
+  machineryEventsOpenToBrowsers,
+  openEventsReporter,
 } from '../src/server/event-schema-report.ts'
 
-/** App machine events with no `serverOnly` mark, which 4.0 would open. */
+/** Events a browser may send that a timer or a subscription also sends. */
 
 const Source = defineMachine({
   name: 'Source',
-  lifecycle: 'app',
+  lifecycle: 'shared',
   emits: { pinged: null },
   context: {},
   initial: 'a',
   states: { a: {} },
 })
 
-/** Every way a def names an event: handled, timed, delivered, declared. */
-const Open = defineMachine({
-  name: 'Open',
-  lifecycle: 'app',
+const chart = () => ({
   events: events({
     GO: null,
     TICK: null,
     HEARD: null,
-    STOP: null,
     DONE: serverOnly<{ n: number }>(),
   }),
   subscribes: [{ from: Source, event: 'pinged', dispatch: 'HEARD' }],
   context: {},
   initial: 'a',
   states: {
-    a: { on: { GO: () => {}, DONE: () => {} }, after: [{ delay: 10, send: { type: 'TICK' } }] },
+    a: {
+      on: { GO: () => {}, DONE: () => {} },
+      after: [{ delay: 10, send: { type: 'TICK' as const } }],
+    },
   },
-  on: { STOP: () => {} },
 })
 
-const Closed = defineMachine({
-  name: 'Closed',
-  lifecycle: 'app',
-  events: events({ A: serverOnly<{ n: number }>(), B: serverOnly<Record<never, never>>() }),
-  context: {},
-  initial: 'a',
-  states: { a: { on: { A: () => {}, B: () => {} } } },
-})
+/** A browser reaches it: GO is a person's, TICK and HEARD are machinery. */
+const Open = defineMachine({
+  ...chart(),
+  name: 'Open',
+  lifecycle: 'shared',
+  access: () => true,
+} as never)
 
-/** The older list marks an event as well as the map does. */
-const Listed = defineMachine({
-  name: 'Listed',
-  lifecycle: 'app',
-  events: events({ A: serverOnly(), B: null }),
+/** The same chart with no rule: no browser reaches it. */
+const Own = defineMachine({ ...chart(), name: 'Own', lifecycle: 'shared' } as never)
+
+/** Its timer's event is marked. */
+const Marked = defineMachine({
+  name: 'Marked',
+  lifecycle: 'shared',
+  access: () => true,
+  events: events({ GO: null, TICK: serverOnly<Record<never, never>>() }),
   context: {},
   initial: 'a',
-  states: { a: { on: { A: () => {}, B: () => {} } } },
+  states: { a: { on: { GO: () => {} }, after: [{ delay: 10, send: { type: 'TICK' } }] } },
 })
 
 /** A session machine is its owner's to send to, marked or not. */
 const Session = defineMachine({
   name: 'Session',
   lifecycle: 'session',
-  events: events({ GO: null }),
+  events: events({ TICK: null }),
   context: {},
   initial: 'a',
-  states: { a: { on: { GO: () => {} } } },
+  states: { a: { after: [{ delay: 10, send: { type: 'TICK' } }] } },
 })
 
-const all = [Source, Open, Closed, Listed, Session] as unknown as AnyMachineDef[]
+const all = [Source, Open, Own, Marked, Session] as unknown as AnyMachineDef[]
 
-describe('appEventsOpenToBrowsers', () => {
-  it('lists each unmarked event an app machine names, and no session machine', () => {
-    assert.deepEqual(appEventsOpenToBrowsers(all), [
-      { machine: 'Listed', events: ['B'] },
-      { machine: 'Open', events: ['GO', 'HEARD', 'STOP', 'TICK'] },
+describe('machineryEventsOpenToBrowsers', () => {
+  it('lists a timer’s and a subscription’s unmarked events on a machine a browser reaches', () => {
+    assert.deepEqual(machineryEventsOpenToBrowsers(all), [
+      { machine: 'Open', events: ['HEARD', 'TICK'] },
     ])
   })
 
-  it('lists nothing when every event is marked, or the machine has none', () => {
-    assert.deepEqual(appEventsOpenToBrowsers([Closed, Source] as unknown as AnyMachineDef[]), [])
+  it('lists nothing for a machine with no rule, a marked event or a session machine', () => {
+    assert.deepEqual(
+      machineryEventsOpenToBrowsers([Own, Marked, Session] as unknown as AnyMachineDef[]),
+      [],
+    )
   })
 })
 
-describe('formatAppEventsReport', () => {
+describe('formatOpenEventsReport', () => {
   it('says how many, names each machine and its events, and what to write', () => {
-    const text = formatAppEventsReport(appEventsOpenToBrowsers(all))!
-    assert.match(text, /^stator: 5 events on 2 app machines are not marked serverOnly\./)
-    assert.match(text, /\n {2}Listed: B\n {2}Open: GO, HEARD, STOP, TICK\n/)
+    const text = formatOpenEventsReport(machineryEventsOpenToBrowsers(all))!
+    assert.match(
+      text,
+      /^stator: 2 events on 1 shared machine are sent by a timer or a subscription/,
+    )
+    assert.match(text, /\n {2}Open: HEARD, TICK\n/)
     assert.match(text, /serverOnly<T>\(\), or serverOnly\(schema\)/)
   })
 
-  it('agrees in number for one event on one machine', () => {
-    const text = formatAppEventsReport([{ machine: 'M', events: ['A'] }])!
-    assert.match(text, /^stator: 1 event on 1 app machine is not marked/)
+  it('agrees in number for one event', () => {
+    const text = formatOpenEventsReport([{ machine: 'M', events: ['A'] }])!
+    assert.match(text, /^stator: 1 event on 1 shared machine is sent by/)
+    assert.match(text, /may send it too\./)
   })
 
   it('is nothing when nothing is open', () => {
-    assert.equal(formatAppEventsReport([]), undefined)
+    assert.equal(formatOpenEventsReport([]), undefined)
   })
 })
 
-describe('the dev reporter for app machine events', () => {
+describe('the dev reporter', () => {
   it('reports once, again only when the list changes, and says when it is cleared', () => {
     const said: string[] = []
-    const report = appEventsReporter((text) => said.push(text))
+    const report = openEventsReporter((text) => said.push(text))
     report(all)
     report(all)
     assert.equal(said.length, 1)
-    report([Listed] as unknown as AnyMachineDef[])
+    report([Marked] as unknown as AnyMachineDef[])
+    assert.equal(
+      said.at(-1),
+      'stator: every event a timer or a subscription sends is marked serverOnly.',
+    )
     assert.equal(said.length, 2)
-    report([Closed] as unknown as AnyMachineDef[])
-    assert.equal(said.at(-1), 'stator: every app machine event is marked serverOnly.')
-    assert.equal(said.length, 3)
   })
 
   it('says nothing for an app that never had one open', () => {
     const said: string[] = []
-    appEventsReporter((text) => said.push(text))([Closed] as unknown as AnyMachineDef[])
+    openEventsReporter((text) => said.push(text))([Marked] as unknown as AnyMachineDef[])
     assert.deepEqual(said, [])
   })
 })
 
-describe('the dev app and app machine events', () => {
-  // HallMachine and ArchiveMachine in this fixture mark none of their events.
+describe('the dev app and those events', () => {
+  // HallMachine and ArchiveMachine in this fixture are open, and mark none of
+  // the events their timer and subscriptions send.
   const root = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/guard-sender')
 
   const warnedBy = async (nodeEnv: string): Promise<string> => {
@@ -150,7 +159,7 @@ describe('the dev app and app machine events', () => {
 
   it('lists them in development', async () => {
     const text = await warnedBy('development')
-    assert.match(text, /ArchiveMachine: NOTE\n {2}HallMachine: BY_CLAIMS, RENAME, SWEEP/)
+    assert.match(text, /ArchiveMachine: NOTE\n {2}HallMachine: RENAME, SWEEP/)
   })
 
   it('says nothing under test, where every test file boots an app', async () => {

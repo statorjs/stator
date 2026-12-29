@@ -7,6 +7,8 @@ import OwnerMachine from '../machines/owner.ts'
 import Layout from '../templates/layout.stator'
 
 const [owner, mentions, outbox] = Stator.machines([OwnerMachine, MentionsMachine, OutboxMachine])
+// The outbox is the owner's alone, so the page asks before it reads it.
+const isOwner = Stator.request.canReach(outbox)
 ---
 <Layout title="Admin">
   {when(read(owner, (o) => !o.authed), () => (
@@ -79,7 +81,7 @@ const [owner, mentions, outbox] = Stator.machines([OwnerMachine, MentionsMachine
 
       <h2>outbox</h2>
       <ul data-outbox>
-        {each(
+        {isOwner && each(
           read(outbox, (o) => o.entries),
           (entry) => (
             <li>

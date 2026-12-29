@@ -12,6 +12,9 @@ const uid = auth.userId
 // — reading the MACHINE, the source of truth — so the page never leaks even if
 // the edge rule is misconfigured.
 if (!auth.isAuthenticated) Stator.response.status = 401
+// The watch list is members' only, and the page cannot read it until it has
+// asked. A visitor who may not reach it is sent to sign in.
+if (!Stator.request.canReach(prefs)) return Stator.response.redirect('/login', 303)
 ---
 <Layout title="Profile">
   {when(read(auth, (a) => !a.isAuthenticated), () => (

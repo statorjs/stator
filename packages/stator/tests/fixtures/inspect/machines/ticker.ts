@@ -4,7 +4,8 @@ import { defineMachine, events } from '../../../../src/engine/index.ts'
 // every caller (process-global), unlike session machines.
 export default defineMachine({
   name: 'TickerMachine',
-  lifecycle: 'app',
+  lifecycle: 'shared',
+  access: () => true,
   events: events({ TICK: null }),
   context: { ticks: 0 },
   initial: 'running',

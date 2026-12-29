@@ -13,7 +13,7 @@ const BOOT_BRAND = Symbol.for('stator.boot.definition')
 
 /**
  * What a boot hook receives. Deliberately narrow: boot is a *source*, not a
- * controller. It supplies events to the app-machine graph and reads config —
+ * controller. It supplies events to the shared-machine graph and reads config —
  * policy (when/whether/how to act) belongs in the machine chart (a guard can
  * debounce a `TICK`), not in this closure.
  *
@@ -66,7 +66,7 @@ export function isBootDefinition(value: unknown): value is BootDefinition {
 /**
  * Define code that runs once when the server starts serving — the home for a
  * long-lived inbound source: query config at boot, start a poll or subscription
- * that dispatches events into the app-machine graph. Export the result as the
+ * that dispatches events into the shared-machine graph. Export the result as the
  * default from `boot.ts` at the app root.
  *
  * Runs once per process (a dev restart re-runs it; an in-process rebuild does
