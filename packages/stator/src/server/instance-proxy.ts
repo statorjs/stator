@@ -1,9 +1,9 @@
 import {
-  type ActionHelpers,
   type AnyActor,
   type AnyMachineDef,
   collectionPeersOf,
   type MachineDef,
+  type PeerHelpers,
 } from '../engine/index.ts'
 import type { InstanceOf } from '../template/types.ts'
 import {
@@ -64,7 +64,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
       return sibling
     },
   })
-  const helpers: ActionHelpers = { peers }
+  const helpers: PeerHelpers = { peers }
 
   // A live connection keeps its render closures for as long as it is open,
   // and a fan-out pass replaces a touched machine's actor and proxy. A

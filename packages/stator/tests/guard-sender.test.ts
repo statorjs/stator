@@ -4,7 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createActor, type Sender } from '../src/engine/index.ts'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import Hall from './fixtures/guard-sender/machines/hall.ts'
 
 /** A guard reads who sent the event: the system, or a person. */
@@ -262,5 +262,57 @@ describe('the sender in a guard: a shared machine sent to by the system', () => 
       app!.dispatch(Hall, { type: 'BY_CLAIMS', name: 'x' }, opts)
     assert.equal((await byClaims()).committed, false)
     assert.equal((await byClaims({ as: { role: 'admin' } })).committed, false)
+  })
+})
+
+describe('the sender in an action and in an effect', () => {
+  type Who = { name: string }
+  const nameOf = (who: Sender<Who>) => (who.system ? 'system' : (who.claims?.name ?? 'nobody'))
+  const LogEvents = events({ NOTE: null, FILE: null, FILED: serverOnly<{ by: string }>() })
+  const Log = defineMachine({
+    name: 'LogMachine',
+    lifecycle: 'session',
+    events: LogEvents,
+    context: { notes: [] as string[], filed: [] as string[] },
+    initial: 'open',
+    states: {
+      open: {
+        on: {
+          NOTE: (ctx, _ev, { sender }) => {
+            ctx.notes.push(nameOf(sender<Who>()))
+          },
+          FILE: {
+            effect: async (_ctx, _ev, meta): Promise<typeof LogEvents> => ({
+              type: 'FILED',
+              by: nameOf(meta.sender<Who>()),
+            }),
+          },
+          FILED: (ctx, ev, { sender }) => {
+            ctx.filed.push(`${ev.by}, told by ${nameOf(sender<Who>())}`)
+          },
+        },
+      },
+    },
+  })
+
+  it('tells an action who sent the event, as it tells the guard', () => {
+    const actor = createActor(Log, { claims: () => ({ name: 'ada' }) })
+    actor.start()
+    actor.send({ type: 'NOTE' })
+    actor.send({ type: 'NOTE' }, { system: true })
+    actor.send({ type: 'NOTE' }, { system: false, claims: { name: 'grace' } })
+    assert.deepEqual(actor.getSnapshot().context.notes, ['ada', 'system', 'grace'])
+  })
+
+  it("tells a transition's effect who sent the event it follows, though its completion is the system's", async () => {
+    const actor = createActor(Log)
+    actor.start()
+    actor.send({ type: 'FILE' }, { system: false, claims: { name: 'grace' } })
+    actor.send({ type: 'FILE' }, { system: true })
+    await sleep(5)
+    assert.deepEqual(actor.getSnapshot().context.filed, [
+      'grace, told by system',
+      'system, told by system',
+    ])
   })
 })
