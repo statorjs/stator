@@ -78,6 +78,7 @@ export type {
   InstanceOf,
   KeyOf,
   Lifecycle,
+  LoadContext,
   Loaded,
   MachineDef,
   NamedPeers,

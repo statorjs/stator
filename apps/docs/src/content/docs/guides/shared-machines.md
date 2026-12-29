@@ -152,8 +152,17 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 
 A machine named without a key where it has one is a type error, in a page and in `dispatch`.
 
+A `load` that throws fails every request that waited for it, a page as a `500`, and the next request asks again. One that takes longer than ten seconds is treated the same way. `loadTimeout` on the machine sets the time in milliseconds. The framework cannot stop the work itself, so `load` is handed a `signal` that is aborted when its time is up. Pass it to the query or the fetch:
+
+```ts
+loadTimeout: 3_000,
+load: async (orgId, { signal }) => ({ context: { rows: await loadRows(orgId, signal) } }),
+```
+
+For a machine with one instance, a `load` that runs out of time stops the app from starting and the error names the machine.
+
 :::caution[What an instance per key does not do yet]
-Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. A `load` that throws fails the request that reached the instance, and the next request tries again. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
+Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
 :::
 
 ## What a browser may send

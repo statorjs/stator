@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
-import { MachineStore } from '../src/server/machine-store.ts'
+import { LoadTimedOut, MachineStore } from '../src/server/machine-store.ts'
 import { type DiscoveredRoute, sortRoutes } from '../src/server/route-discovery.ts'
 import { defineRoute } from '../src/server/routing.ts'
 import { appSecret } from '../src/server/secret.ts'
@@ -33,7 +33,7 @@ const TITLES: Record<string, string> = { alpha: 'Alpha', beta: 'Beta' }
 
 function fixture() {
   const loads: string[] = []
-  let release: (() => void) | undefined
+  const releases: Array<() => void> = []
   const gate = { hold: false }
   const Docs = defineMachine({
     name: 'Docs',
@@ -42,7 +42,7 @@ function fixture() {
     access: () => true,
     load: async (key) => {
       loads.push(key)
-      if (gate.hold) await new Promise<void>((r) => (release = r))
+      if (gate.hold) await new Promise<void>((r) => releases.push(r))
       else await new Promise((r) => setTimeout(r, 5))
       const title = TITLES[key]
       return title === undefined ? undefined : { state: 'ready', context: { title } }
@@ -98,7 +98,18 @@ function fixture() {
         html`<!doctype html><html><body><p>${read(a, (d: any) => d.title)}+${read(b, (d: any) => d.title)}</p></body></html>`,
     }),
   }
-  return { Docs, store, loads, renders, gate, page, pair, letGo: () => release?.() }
+  return {
+    Docs,
+    store,
+    loads,
+    renders,
+    gate,
+    page,
+    pair,
+    letGo: () => {
+      for (const release of releases.splice(0)) release()
+    },
+  }
 }
 
 async function appOf(f: ReturnType<typeof fixture>) {
@@ -152,15 +163,8 @@ describe('a machine with load', () => {
     // Both loads have started, though neither has finished.
     assert.deepStrictEqual(f.loads, ['alpha', 'beta'])
     f.gate.hold = false
-    // Each load is waiting on its own release: let them go in turn.
     f.letGo()
-    await new Promise((r) => setTimeout(r, 5))
-    f.letGo()
-    const res = await Promise.race([
-      pending,
-      new Promise<null>((r) => setTimeout(() => r(null), 500)),
-    ])
-    if (res) assert.match(await text(res), /Alpha\+Beta|Beta\+Alpha/)
+    assert.match(await text(await pending), /Alpha\+Beta/)
   })
 
   it('is awaited once by two requests that reach one instance together', async () => {
@@ -230,6 +234,144 @@ describe('declaring load', () => {
           access: () => true,
         } as never),
       /anyone could bring an instance into being for any key they make up\. Give it a load/,
+    )
+  })
+})
+
+describe('a load that takes too long', () => {
+  function slow() {
+    const calls: string[] = []
+    const aborted: string[] = []
+    const stuck = { on: true }
+    const Slow = defineMachine({
+      name: 'Slow',
+      lifecycle: 'shared',
+      key: DocId,
+      access: () => true,
+      loadTimeout: 20,
+      load: async (key, { signal }) => {
+        calls.push(key)
+        signal.addEventListener('abort', () => aborted.push(key))
+        if (stuck.on) await new Promise(() => {})
+        return { context: { title: key } }
+      },
+      events: events({}),
+      context: { title: '' },
+      initial: 'on',
+      states: { on: {} },
+      selectors: { title: (ctx) => ctx.title },
+    })
+    const store = new MachineStore([Slow], new InMemoryStore())
+    wireAppEffects(store)
+    const renders: string[] = []
+    const page: DiscoveredRoute = {
+      urlPath: '/slow/:id',
+      paramNames: ['id'],
+      filePath: '<test>/slow/:id',
+      GET: defineRoute({
+        machines: (request) => [Slow.at(request.params.id)],
+        render: (_ctx, _request, [doc]) => {
+          renders.push('render')
+          return html`<!doctype html><html><body><h1>${read(doc, (d: any) => d.title)}</h1></body></html>`
+        },
+      }),
+    }
+    const app = () =>
+      buildHonoApp({ routes: sortRoutes([page]), store, secret: appSecret(undefined) })
+    return { Slow, store, calls, aborted, stuck, renders, app }
+  }
+
+  it('fails the page as a 500 without rendering it, and aborts the signal load was handed', async () => {
+    const f = slow()
+    const app = await f.app()
+    const res = await app.fetch(new Request('http://localhost/slow/alpha'))
+    assert.equal(res.status, 500)
+    assert.deepEqual(f.renders, [])
+    assert.deepEqual(f.aborted, ['alpha'])
+  })
+
+  it('fails every request that waited for it, and the next one asks again', async () => {
+    const f = slow()
+    const app = await f.app()
+    const [a, b] = await Promise.all([
+      app.fetch(new Request('http://localhost/slow/alpha')),
+      app.fetch(new Request('http://localhost/slow/alpha')),
+    ])
+    assert.equal(a.status, 500)
+    assert.equal(b.status, 500)
+    assert.deepEqual(f.calls, ['alpha'])
+    f.stuck.on = false
+    const res = await app.fetch(new Request('http://localhost/slow/alpha'))
+    assert.equal(res.status, 200)
+    assert.match(await text(res), /<h1>alpha<\/h1>/)
+    assert.deepEqual(f.calls, ['alpha', 'alpha'])
+  })
+
+  it('throws out of a dispatch from server code', async () => {
+    const f = slow()
+    await assert.rejects(
+      dispatchShared(f.store, f.Slow.at('alpha'), { type: 'NOPE' } as never),
+      (error: unknown) => error instanceof LoadTimedOut && error.instance === 'Slow["alpha"]',
+    )
+  })
+
+  it('throws away an answer that comes after the time is up', async () => {
+    let answer: (() => void) | undefined
+    const Late = defineMachine({
+      name: 'Late',
+      lifecycle: 'shared',
+      key: DocId,
+      access: () => true,
+      loadTimeout: 20,
+      load: async (key) => {
+        await new Promise<void>((r) => (answer = r))
+        return { context: { title: key } }
+      },
+      events: events({}),
+      context: { title: '' },
+      initial: 'on',
+      states: { on: {} },
+    })
+    const store = new MachineStore([Late], new InMemoryStore())
+    await assert.rejects(store.reachLoaded(Late, 'alpha'), LoadTimedOut)
+    answer?.()
+    await new Promise((r) => setTimeout(r, 5))
+    assert.equal(store.sharedInstance('Late["alpha"]'), undefined)
+  })
+
+  it('stops the start of the app for a machine with one instance, naming it', async () => {
+    const Stuck = defineMachine({
+      name: 'Stuck',
+      lifecycle: 'shared',
+      access: () => true,
+      loadTimeout: 20,
+      load: () => new Promise<undefined>(() => {}),
+      events: events({}),
+      context: {},
+      initial: 'on',
+      states: { on: {} },
+    })
+    const store = new MachineStore([Stuck], new InMemoryStore())
+    await assert.rejects(
+      store.bootSharedMachines(),
+      /the load for Stuck did not answer within 20ms/,
+    )
+  })
+
+  it('is a definition error without a load, or when it is not a time', () => {
+    const base = {
+      name: 'Bad',
+      lifecycle: 'shared' as const,
+      access: () => true,
+      events: events({}),
+      context: {},
+      initial: 'on' as const,
+      states: { on: {} },
+    }
+    assert.throws(() => defineMachine({ ...base, loadTimeout: 50 }), /has no load to time/)
+    assert.throws(
+      () => defineMachine({ ...base, load: () => ({}), loadTimeout: 0 }),
+      /not a number of milliseconds above zero/,
     )
   })
 })

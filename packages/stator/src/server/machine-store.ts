@@ -5,6 +5,7 @@ import {
   type EffectInvocation,
   type InstanceKey,
   instanceId,
+  type Loaded,
   machineNameOf,
   type Snapshot,
 } from '../engine/index.ts'
@@ -54,6 +55,24 @@ export function buildDispatchEvent(
     ...payload,
     ...dispatchBase,
     ...(sourceSessionId !== undefined ? { sourceSessionId } : {}),
+  }
+}
+
+/** How long a `load` may take when its machine does not say. */
+export const DEFAULT_LOAD_TIMEOUT_MS = 10_000
+
+/** A `load` did not answer in the time its machine allows. */
+export class LoadTimedOut extends Error {
+  constructor(
+    readonly instance: string,
+    readonly ms: number,
+  ) {
+    super(
+      `stator: the load for ${instance} did not answer within ${ms}ms. The request that ` +
+        'waited for it is failed and the next one asks again. Set loadTimeout on the machine ' +
+        'if its load needs longer.',
+    )
+    this.name = 'LoadTimedOut'
   }
 }
 
@@ -311,7 +330,10 @@ export class MachineStore {
       const snapshot = def.persist ? await this.loadAppSnapshot(def.name) : undefined
       // A machine with one instance is loaded here, when the app starts. A
       // saved snapshot is the state, and `load` is not asked.
-      const loaded = snapshot === undefined && def.load ? await def.load(undefined) : undefined
+      const loaded =
+        snapshot === undefined && def.load
+          ? await this.runLoad(def, def.name, undefined)
+          : undefined
       this.startShared(def, def.name, undefined, snapshot, loaded ?? undefined)
     }
     this.wireAppSubscriptions()
@@ -422,6 +444,44 @@ export class MachineStore {
     return this.startShared(def, id, checked.key)
   }
 
+  /**
+   * Ask a machine's `load` where an instance starts, for no longer than the
+   * machine allows. A load that never answers would otherwise hold every
+   * request that reaches the instance, and the start of the app for a machine
+   * with one. Past the time the wait is given up with `LoadTimedOut` and the
+   * signal `load` was handed is aborted. The work itself cannot be stopped
+   * from here, so whatever it answers afterwards is thrown away.
+   */
+  private async runLoad(
+    def: AnyMachineDef,
+    id: string,
+    key: InstanceKey | undefined,
+  ): Promise<Loaded<object>> {
+    const load = def.load
+    if (!load) return undefined
+    const ms = def.loadTimeout ?? DEFAULT_LOAD_TIMEOUT_MS
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new LoadTimedOut(id, ms)
+        storeLog.error({ machine: def.name, instance: id, ms }, 'a load took too long')
+        abort.abort(error)
+        reject(error)
+      }, ms)
+    })
+    // Started inside a promise so that a load that throws before it awaits is
+    // a failed load like any other.
+    const work = Promise.resolve().then(() => load(key, { signal: abort.signal }))
+    // A load that fails after its time is up has no one left to tell.
+    work.catch(() => {})
+    try {
+      return await Promise.race([work, expired])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   /** Loads under way, by instance id, so that two requests that reach one
    *  instance at once wait for one load. */
   private loading = new Map<
@@ -460,9 +520,8 @@ export class MachineStore {
       )
       return { refused: 'too many instances' }
     }
-    const load = def.load
     const started = (async () => {
-      const loaded = await load(checked.key)
+      const loaded = await this.runLoad(def, id, checked.key)
       if (loaded === undefined || loaded === null) return { missing: true as const }
       // Another load may not have been under way, but an event sent by
       // server code could have started the instance meanwhile.

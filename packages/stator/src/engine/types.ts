@@ -158,6 +158,14 @@ export type EffectMeta<Key = unknown> = EffectMetaBase &
  */
 export type Loaded<C, S extends string = string> = Seed<C, S> | undefined | null
 
+/** What `load` is handed besides the key. */
+export interface LoadContext {
+  /** Aborted when the load has taken longer than the machine's `loadTimeout`.
+   *  By then the request that waited has been failed and the answer will be
+   *  thrown away, so pass it to the query or the fetch to stop the work. */
+  signal: AbortSignal
+}
+
 /** The type of a machine's key as its schema gives it, `undefined` for a
  *  machine with one instance. */
 export type KeyOf<K> = K extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<K> : undefined
@@ -471,7 +479,9 @@ export interface MachineDef<
    *  hydrates. */
   seed?: (session: EffectSession) => Seed<C, S> | undefined
   /** A shared machine's own way to fill an instance before anything reads it. */
-  load?: (key: any) => Loaded<C, S> | Promise<Loaded<C, S>>
+  load?: (key: any, context: LoadContext) => Loaded<C, S> | Promise<Loaded<C, S>>
+  /** How long a `load` may take, in milliseconds, when the machine says. */
+  loadTimeout?: number
   /** Normalized: every declared emit, possibly with a payload selector. */
   emits: Record<string, EmitDeclaration<C, E>>
   selectors: Sel

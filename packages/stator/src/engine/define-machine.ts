@@ -12,6 +12,7 @@ import type {
   EventObject,
   KeyOf,
   Lifecycle,
+  LoadContext,
   Loaded,
   MachineDef,
   NamedPeers,
@@ -100,10 +101,21 @@ export interface DefineMachineConfig<
    * instance is held, a page that names it is not found, and an event sent
    * to it is refused. A machine with one instance is loaded when the app
    * starts, and is given no key.
+   *
+   * A load that throws fails the request that waited for it, and the next
+   * request asks again. So does one that takes longer than `loadTimeout`.
+   * The second argument carries a `signal` that is aborted then:
+   *
+   *     load: async (key, { signal }) => ({ context: { rows: await rowsOf(key, signal) } })
    */
   load?: (
     key: KeyOf<NoInfer<K>>,
+    context: LoadContext,
   ) => Loaded<NoInfer<C>, NoInfer<S>> | Promise<Loaded<NoInfer<C>, NoInfer<S>>>
+  /** How long `load` may take, in milliseconds. Ten seconds when not given.
+   *  Past it the request that waited is failed, as if `load` had thrown, and
+   *  the next request asks again. When the app starts, it stops the start. */
+  loadTimeout?: number
   emits?: EmitsConfig<C, E>
   context: C
   initial: NoInfer<S>
@@ -361,6 +373,19 @@ export function defineMachine<
     throw new Error(`stator: machine "${config.name}" has a load that is not a function.`)
   }
   // A machine with a key that anyone may reach would start an instance for
+  if (config.loadTimeout !== undefined) {
+    if (config.load === undefined) {
+      throw new Error(
+        `stator: machine "${config.name}" declares loadTimeout but has no load to time.`,
+      )
+    }
+    if (!Number.isFinite(config.loadTimeout) || config.loadTimeout <= 0) {
+      throw new Error(
+        `stator: machine "${config.name}" has a loadTimeout that is not a number of ` +
+          'milliseconds above zero.',
+      )
+    }
+  }
   // every key a visitor cares to type. `load` is what says which keys exist.
   if (config.key && config.access && config.access.length === 0 && !config.load) {
     throw new Error(
@@ -416,6 +441,7 @@ export function defineMachine<
     ...(config.access ? { access: config.access } : {}),
     ...(config.key ? { key: config.key } : {}),
     ...(config.load ? { load: config.load } : {}),
+    ...(config.loadTimeout !== undefined ? { loadTimeout: config.loadTimeout } : {}),
     peers: reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],

@@ -35,9 +35,10 @@ function defineMachine(config: DefineMachineConfig): MachineDef
                                 // (see below). With none, no browser does
   key?: Schema                  // shared machines only: an instance per key, named with
                                 // Machine.at(key). The schema gives a string or a number
-  load?: (key) => { state?: S; context?: Partial<C> } | undefined   // may be async
+  load?: (key, { signal }) => { state?: S; context?: Partial<C> } | undefined   // may be async
                                 // shared machines only: fill an instance before anything
                                 // reads it (see below)
+  loadTimeout?: number          // how long load may take, in milliseconds. 10_000 when not given
   persist?: boolean             // shared machines only: survive restarts (while the machine's
                                 // code is unchanged) via the SharedStore
   seed?: (session) => { state?: S; context?: Partial<C> } | undefined
@@ -52,7 +53,7 @@ Defines a machine: flat states, typed events, and inline transitions. `events` t
 
 **`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`. The key is checked against the schema where the instance is reached, `access` is given it as its second argument, and effects read it as `meta.key`. An instance starts when something first reaches it. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
 
-**`load` fills a shared machine before anything reads it.** For a machine with a key it is given the key and awaited when an instance is first reached, before the page that named it renders, and `undefined` says the key names nothing: the page is not found and an event to it is refused. For a machine with one instance it runs when the app starts, with no key, unless a saved snapshot was restored. It answers what `seed` answers for a session machine. Declaring it on a session machine is an error. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+**`load` fills a shared machine before anything reads it.** For a machine with a key it is given the key and awaited when an instance is first reached, before the page that named it renders, and `undefined` says the key names nothing: the page is not found and an event to it is refused. For a machine with one instance it runs when the app starts, with no key, unless a saved snapshot was restored. It answers what `seed` answers for a session machine. A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one, and the `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
 
 **A keyed collection as a source or a peer.** `subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }]` delivers `{ type, changed, removed }`, each a list of keys, once per batch of writes to the [collection](/reference/collection/). There is no `event` field. `dispatch` may be a function `(change) => event | null`. The subscriber must be a shared machine, and when it starts it is delivered every key a ready collection already holds. `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers and subscriptions, as `collectionPeers` and `collectionSubscribes`.
 
