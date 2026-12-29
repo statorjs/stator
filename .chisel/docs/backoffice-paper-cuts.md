@@ -385,12 +385,32 @@ The list page first named its instance in the middle of the frontmatter. It now 
 - **The function only reads, and the compiler holds it to that.** It runs for every request the page takes, so it has no body of statements and a key in it calls nothing but the request. A key that needs changing into another shape is changed by the key's schema.
 - **Nothing was needed for a signed-out visitor.** `request.claims()?.org` is `undefined` for one, `at(undefined)` names nothing, and `canReach` says no.
 
+### 51. Every form goes through the machine (2026-12-29)
+
+The three write routes and the session's editor machine are gone. `CREATE`, `SAVE` and `DELETE` are events to the organisation's machine, answered with `working`, written by an effect, and finished by a second event that updates the rows and names `navigate: '/'`. Entry 48 is closed by `idle`: an instance nobody looks at is let go and `load` brings it back.
+
+What it took from the framework: `sender()` in actions and effects, and `navigate` on a transition. Both were built for this.
+
+What is still done by hand, and is the thing to watch:
+
+- **A form in progress per person.** The machine keeps `writes` and `last` keyed by staff id, with a selector that takes the staff id and the customer. A page passes both in. Two tabs of one person share a slot. This is the bookkeeping a session machine would do for nothing, and it is in the shared machine only because a shared machine cannot tell a session machine anything.
+- **A late refusal is not a refusal.** A taken email arrives after the submit was accepted, so `error:for` cannot show it. The template renders it from state, beside the `error:for` element for the same field.
+- **No save without script.** A form bound with `submit` sends nothing without the page runtime.
+
+### 52. A control with a changing `disabled` is taken to send nothing (rough edge)
+
+`disabled={!canEdit}` on each input made the form check say the form supplies `{}` to its event, with nothing pointing at `disabled`. Wrapping the controls in `<fieldset disabled={!canEdit}>` passes, since the check does not look at a fieldset. The message should name the cause, and the two spellings should be judged alike.
+
+### 53. A `match` arm cannot render nothing (rough edge)
+
+`none: () => null` is a type error, where `when` and a ternary both take `null`. The arm is written `() => <></>`.
+
 ### What the rebuild says
 
 The design holds for the case it was drawn from. The example lost a machine and two routes, the permission rule is one line, and the row actions are one line each. `load` closed the empty first page. What it wants next is a release when nobody is looking.
 
 ## Not yet exercised
 
-- **The rebuilt list in any browser.** The machine per organisation was run through the example's tests over HTTP and a live connection, and not in a browser.
+- **The rebuilt list and forms in any browser.** The machine per organisation, and the forms that save through it, were run through the example's tests over HTTP and a live connection, and not in a browser. Tony signed in and looked at the list on 2026-12-29, before the forms moved.
 - **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.
 - **A Postgres server.** Only PGlite has been run. The README's `postgres` driver notes are from that package's documented API.

@@ -60,29 +60,24 @@ type Answer = {
   directives?: { type: string; to?: string }[]
 }
 
-/** Post a form the way the page runtime does, and read its answer. */
-async function post(cookie: string, path: string, fields: Record<string, string>): Promise<Answer> {
-  const res = await app.fetch(
-    new Request(`http://test${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', Cookie: cookie },
-      body: new URLSearchParams(fields),
-    }),
-  )
-  return { status: res.status, ...((await res.json()) as object) }
-}
-
 /** Send an event the way a page does, and read its answer. */
 async function send(
   cookie: string,
   machine: string,
   event: Record<string, unknown>,
   path = '/',
+  /** The page load that sends it, as the page runtime names itself. */
+  client?: string,
 ): Promise<Answer & { error?: string; patches?: { op: string; value?: string }[] }> {
   const res = await app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Stator-Route': `GET ${path}`, Cookie: cookie },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Stator-Route': `GET ${path}`,
+        Cookie: cookie,
+        ...(client ? { 'X-Stator-Client': client } : {}),
+      },
       body: JSON.stringify({ machine, event }),
     }),
   )
@@ -99,8 +94,6 @@ async function listPage(cookie: string, path = '/'): Promise<string> {
 
 const NORTHWIND = 'OrgCustomers["northwind"]'
 
-// What the customer form posts: every value is text, and a ticked box is `on`.
-const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: '3', active: 'on' }
 
 describe('the door', () => {
   it('sends anyone who is not signed in to the sign-in page', async () => {
@@ -193,8 +186,6 @@ describe('an edit page', () => {
   it('starts the form from the row, and says so when the id has no customer', async () => {
     const cookie = await signIn('admin@example.test')
     const found = await (await page(cookie, '/customers/3')).text()
-    assert.match(found, /<form[^>]* action="\/customers\/update"/)
-    assert.match(found, /name="id"[^>]*value="3"/)
     assert.match(found, /name="email"[^>]*value="alan\.knuth\.3@fable\.example"/)
 
     const missing = await page(cookie, '/customers/99999')
@@ -330,87 +321,167 @@ describe('an action on a row', () => {
   })
 })
 
-describe('a write', () => {
-  it('is refused for a viewer, with the reason', async () => {
-    const cookie = await signIn('viewer@example.test')
-    const answer = await post(cookie, '/customers/create', fields)
+describe('a form', () => {
+  const editPage = async (cookie: string, id: number) => (await page(cookie, `/customers/${id}`)).text()
+  /** The database answers a form just after the machine has taken it. */
+  const settled = () => new Promise((r) => setTimeout(r, 60))
+  // What the form's controls send: a number and a yes or no, not text.
+  const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: 3, active: true }
+  const submit = (cookie: string, event: Record<string, unknown>, path: string, client?: string) =>
+    send(cookie, NORTHWIND, event, path, client)
+  /** The id of the one customer a search finds. */
+  const idOf = async (cookie: string, q: string) =>
+    Number(/href="\/customers\/(\d+)"/.exec(await listPage(cookie, `/?q=${encodeURIComponent(q)}`))?.[1])
+
+  it('is refused for a viewer, with the reason, and is not offered a save', async () => {
+    const viewer = await signIn('viewer@example.test')
+    const answer = await submit(viewer, { type: 'CREATE', ...fields }, '/customers/new')
     assert.equal(answer.status, 422)
     assert.equal(answer.refusal?.code, 'forbidden')
-    assert.match(await listPage(cookie, '/?q=wire@test'), /No customers match that search\./)
+    assert.equal(answer.refusal?.message, 'Your account can view customers but not change them.')
+    const shown = await editPage(viewer, 3)
+    assert.match(shown, /<fieldset[^>]* disabled/)
+    assert.doesNotMatch(shown, />Save</)
   })
 
-  it('creates, edits and deletes a customer, and the list says so each time', async () => {
+  it('is refused field by field when it is the wrong shape, before anything runs', async () => {
     const cookie = await signIn('admin@example.test')
-
-    const created = await post(cookie, '/customers/create', fields)
-    assert.equal(created.status, 200)
-    assert.deepStrictEqual(created.directives, [{ type: 'navigate', to: '/' }])
-    const listed = await listPage(cookie, '/?q=wire@test')
-    assert.match(listed, /Wire Test was created\./)
-    assert.match(listed, /wire@test\.example/, 'the list was told of the new row')
-
-    // A box left clear is not sent at all, and that reads as inactive.
-    const { active: _active, ...unticked } = fields
-    const edited = await post(cookie, '/customers/update', { ...unticked, id: '277', name: 'Wire Edited', seats: '9' })
-    assert.equal(edited.status, 200)
-    const row = await (await page(cookie, '/customers/277')).text()
-    assert.match(row, /name="name"[^>]*value="Wire Edited"/)
-    assert.match(row, /name="seats"[^>]*value="9"/)
-    assert.doesNotMatch(row, /name="active"[^>]*checked/)
-
-    assert.equal((await post(cookie, '/customers/delete', { id: '277' })).status, 200)
-    const list = await listPage(cookie, '/?q=wire@test')
-    assert.match(list, /Wire Edited was deleted\./)
-    assert.match(list, /No customers match that search\./)
-  })
-
-  it('answers an email the database already holds under the email field', async () => {
-    const cookie = await signIn('admin@example.test')
-    const taken = await post(cookie, '/customers/create', { ...fields, email: 'alan.knuth.3@fable.example' })
-    assert.equal(taken.status, 422)
-    assert.equal(taken.refusal?.code, 'email-taken')
-    assert.deepStrictEqual(taken.refusal?.issues, [
-      { path: ['email'], message: 'Another customer already has that email.' },
-    ])
-  })
-
-  it('answers an edit to a customer that has been deleted', async () => {
-    const cookie = await signIn('admin@example.test')
-    const gone = await post(cookie, '/customers/update', { ...fields, id: '99999' })
-    assert.equal(gone.status, 422)
-    assert.equal(gone.refusal?.code, 'gone')
-  })
-
-  it('refuses a form that is the wrong shape, field by field, before anything runs', async () => {
-    const cookie = await signIn('admin@example.test')
-    const answer = await post(cookie, '/customers/create', { ...fields, seats: '', email: 'nope' })
+    const answer = await submit(cookie, { type: 'CREATE', ...fields, seats: 0, email: 'nope' }, '/customers/new')
     assert.equal(answer.status, 422)
     assert.equal(answer.refusal?.code, 'invalid')
     assert.deepStrictEqual(answer.refusal?.issues?.map((issue) => issue.path[0]).sort(), ['email', 'seats'])
   })
 
-  it('redirects a form posted with no script to the list', async () => {
+  it('is answered with a working state, and the page is patched when the database has answered', async () => {
     const cookie = await signIn('admin@example.test')
-    const res = await app.fetch(
-      new Request('http://test/customers/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html', Cookie: cookie },
-        body: new URLSearchParams({ ...fields, email: 'noscript@test.example' }),
-      }),
-    )
-    assert.equal(res.status, 303)
-    assert.equal(res.headers.get('location'), '/')
+    assert.doesNotMatch(await editPage(cookie, 7), /Saving…/)
+    const answer = await submit(cookie, { type: 'SAVE', id: 7, ...fields, name: 'Machine Saved', email: 'machine.saved@test.example' }, '/customers/7')
+    assert.equal(answer.committed, true)
+    assert.match(JSON.stringify(answer.patches), /Saving…/)
+    await settled()
+    const after = await editPage(cookie, 7)
+    assert.doesNotMatch(after, /Saving…/)
+    assert.match(after, /name="name"[^>]*value="Machine Saved"/)
   })
 
-  it('refuses a browser that says a write happened', async () => {
+  it('creates, edits and deletes a customer, and the list says so each time until it is dismissed', async () => {
+    const cookie = await signIn('admin@example.test')
+
+    assert.equal((await submit(cookie, { type: 'CREATE', ...fields }, '/customers/new')).committed, true)
+    await settled()
+    const listed = await listPage(cookie, '/?q=wire@test')
+    assert.match(listed, /Wire Test was created\./)
+    assert.match(listed, /wire@test\.example/, 'the new row is in the list')
+    const id = await idOf(cookie, 'wire@test')
+    assert.ok(id > 0)
+
+    const edit = { type: 'SAVE', id, ...fields, name: 'Wire Edited', seats: 9, active: false }
+    assert.equal((await submit(cookie, edit, `/customers/${id}`)).committed, true)
+    await settled()
+    const row = await editPage(cookie, id)
+    assert.match(row, /name="name"[^>]*value="Wire Edited"/)
+    assert.match(row, /name="seats"[^>]*value="9"/)
+    assert.doesNotMatch(row, /name="active"[^>]*checked/)
+    assert.match(await listPage(cookie), /Wire Edited was updated\./)
+
+    assert.equal((await submit(cookie, { type: 'DELETE', id }, `/customers/${id}`)).committed, true)
+    await settled()
+    const list = await listPage(cookie, '/?q=wire@test')
+    assert.match(list, /Wire Edited was deleted\./)
+    assert.match(list, /No customers match that search\./)
+    assert.equal((await page(cookie, `/customers/${id}`)).status, 404)
+
+    // The note is this person's, and theirs to dismiss.
+    const viewer = await signIn('viewer@example.test')
+    assert.doesNotMatch(await listPage(viewer), /was deleted\./)
+    assert.equal((await send(cookie, NORTHWIND, { type: 'DISMISS' })).committed, true)
+    assert.doesNotMatch(await listPage(cookie), /was deleted\./)
+  })
+
+  it('takes an email another customer has, and says so under the field once the database has refused it', async () => {
+    const cookie = await signIn('admin@example.test')
+    const taken = /name="email"[^>]*value="([^"]+)"/.exec(await editPage(cookie, 9))?.[1]
+    const answer = await submit(cookie, { type: 'SAVE', id: 8, ...fields, email: taken }, '/customers/8')
+    assert.equal(answer.committed, true)
+    await settled()
+    const after = await editPage(cookie, 8)
+    assert.match(after, /Another customer already has that email\./)
+    assert.doesNotMatch(after, /name="name"[^>]*value="Wire Test"/)
+    // The new-customer form is another form, and shows nothing of this.
+    assert.doesNotMatch(await (await page(cookie, '/customers/new')).text(), /already has that email/)
+  })
+
+  it('says so when the customer was deleted while the form was open', async () => {
+    const cookie = await signIn('admin@example.test')
+    // The row leaves the table behind the machine's back, as a deploy's
+    // script or another service would take it.
+    const { deleteCustomer } = await import('../lib/customers.ts')
+    await deleteCustomer('northwind', 12)
+    const answer = await submit(cookie, { type: 'SAVE', id: 12, ...fields, email: 'gone@test.example' }, '/customers/12')
+    assert.equal(answer.committed, true)
+    await settled()
+    assert.match(await editPage(cookie, 12), /That customer no longer exists\./)
+  })
+
+  it('cannot be told by a browser what the database said', async () => {
     const cookie = await signIn('admin@example.test')
     const res = await app.fetch(
       new Request('http://test/__events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /', Cookie: cookie },
-        body: JSON.stringify({ machine: 'EditorMachine', event: { type: 'WROTE', did: 'created', id: 1, name: 'x' } }),
+        body: JSON.stringify({ machine: NORTHWIND, event: { type: 'WROTE', by: 1, did: 'created', id: 1, name: 'x' } }),
       }),
     )
     assert.equal(res.status, 403)
+  })
+
+  it('sends the page that saved back to the list, over its live connection, and no other page', async () => {
+    const cookie = await signIn('admin@example.test')
+    const path = '/customers/11'
+    await editPage(cookie, 11)
+    const connect = async (route: string, client: string) => {
+      const abort = new AbortController()
+      const res = await app.fetch(
+        new Request(`http://test/__sse?route=${encodeURIComponent(`GET ${route}`)}&client=${client}`, {
+          headers: { Cookie: cookie },
+          signal: abort.signal,
+        }),
+      )
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let pending: ReturnType<typeof reader.read> | undefined
+      const until = async (enough: () => boolean, ms = 2000) => {
+        const deadline = Date.now() + ms
+        while (!enough() && Date.now() < deadline) {
+          pending ??= reader.read()
+          const next = await Promise.race([pending, new Promise<null>((r) => setTimeout(() => r(null), 50))])
+          if (!next) continue
+          pending = undefined
+          if (next.done) break
+          buffer += decoder.decode(next.value, { stream: true })
+        }
+        return buffer
+      }
+      await until(() => buffer.includes('data: '))
+      return {
+        until,
+        close: () => {
+          abort.abort()
+          reader.cancel().catch(() => {})
+        },
+      }
+    }
+    const form = await connect(path, 'edit-tab')
+    const list = await connect('/', 'list-tab')
+    try {
+      const event = { type: 'SAVE', id: 11, ...fields, name: 'Live Saved', email: 'live.saved@test.example' }
+      assert.equal((await submit(cookie, event, path, 'edit-tab')).committed, true)
+      assert.match(await form.until(() => false, 300), /"type":"navigate","to":"\/"/)
+      assert.doesNotMatch(await list.until(() => false, 200), /navigate/)
+    } finally {
+      form.close()
+      list.close()
+    }
   })
 })

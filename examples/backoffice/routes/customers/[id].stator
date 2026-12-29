@@ -1,45 +1,31 @@
 ---
-import { getCustomer } from '../../lib/customers.ts'
+// @stator live
+import OrgCustomers from '../../machines/org-customers.ts'
 import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
 import CustomerForm from '../../templates/customer-form.stator'
 import Layout from '../../templates/layout.stator'
 
-const [staff] = Stator.machines([StaffMachine])
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.claims<StaffClaims>()?.org),
+])
+if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
+// The organisation's machine holds its customers, so the row is read from
+// it here and the page waits for nothing. It is read once: it fills the
+// form's starting values, and after that the inputs hold the typing.
+const staffId = Stator.request.claims<StaffClaims>()?.staffId ?? 0
 const id = Number(Stator.request.params.id)
-const org = Stator.request.claims<StaffClaims>()?.org ?? ''
-const response = Stator.response
-
-// The frontmatter cannot await, so the query is a function the `defer` below
-// calls. The response is not sent until it resolves, so it can still say that
-// the id has no customer.
-const load = async () => {
-  const customer = Number.isInteger(id) ? await getCustomer(org, id) : undefined
-  if (!customer) response.status = 404
-  return customer
-}
+const customer = once(customers, (c) => c.customer(id))
+if (!customer) Stator.response.status = 404
 ---
 <Layout title="Edit customer" staff={staff}>
   <h1>Edit customer</h1>
-  {/* The row is read once, for this request. It fills the form's starting
-      values and is not kept: after that the inputs hold the typing. */}
-  {defer(load, {
-    ready: (customer) =>
-      customer ? (
-        <CustomerForm
-          cid={customer.id}
-          once:canEdit={staff.canEdit}
-          name={customer.name}
-          email={customer.email}
-          plan={customer.plan}
-          seats={customer.seats}
-          active={customer.active}
-        />
-      ) : (
-        <p>
-          No customer has that id. <a href="/">Back to customers</a>
-        </p>
-      ),
-    error: () => <p role="alert">This customer could not be loaded. Reload to try again.</p>,
-  })}
+  {customer ? (
+    <CustomerForm customer={customer} customers={customers} staffId={staffId} once:canEdit={staff.canEdit} />
+  ) : (
+    <p>
+      No customer has that id. <a href="/">Back to customers</a>
+    </p>
+  )}
 </Layout>

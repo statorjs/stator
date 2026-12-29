@@ -1,14 +1,18 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { defineMachine, events, type Sender, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import {
   adjustSeats,
   type Customer,
+  deleteCustomer,
+  insertCustomer,
   type ListQuery,
   orgCustomers,
   pageOf,
   setActive,
+  updateCustomer,
+  type WriteResult,
 } from '../lib/customers.ts'
-import { CustomerId, MAX_SEATS } from '../lib/schemas.ts'
+import { CustomerEdit, CustomerFields, CustomerId, MAX_SEATS } from '../lib/schemas.ts'
 import type { StaffClaims } from './staff.ts'
 
 /** An organisation's id, as it is written in the staff and customers tables. */
@@ -16,22 +20,46 @@ export const OrgId = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]*$/))
 
 const NOT_ALLOWED = 'Your account can view customers but not change them.'
 
+/** Why the database did not take a form. */
+export type WriteProblem = 'email-taken' | 'gone' | 'unreachable'
+
+/** What a form did, for the list to say so. */
+export type Did = 'created' | 'updated' | 'deleted'
+export type Wrote = { did: Did; id: number; name: string }
+
+/**
+ * Where one person's form stands. `on` is the customer it is about, and 0 for
+ * the form that adds one. A form is answered at once with `working`. One the
+ * database takes is done with, and one it refuses is kept for the form to
+ * show why.
+ */
+export type Write = { on: number; status: 'working' } | { on: number; status: WriteProblem }
+
 const CustomerEvents = events({
   /** Add or remove one seat. */
   SEATS: v.object({ id: CustomerId, by: v.picklist([1, -1]) }),
   /** Pause a customer that is active, or resume one that is paused. */
   ACTIVE: v.object({ id: CustomerId }),
-  // What the form routes tell the list once the database has taken a write.
-  SAVED: serverOnly<{ row: Customer }>(),
-  REMOVED: serverOnly<{ id: number }>(),
+  // The three forms.
+  CREATE: CustomerFields,
+  SAVE: CustomerEdit,
+  DELETE: v.object({ id: CustomerId }),
+  /** The list page has shown this person's last write and is done with it. */
+  DISMISS: null,
+  // What the database said to a form, for the person who sent it.
+  WROTE: serverOnly<{ by: number; did: Did; id: number; name: string; row?: Customer }>(),
+  WRITE_REFUSED: serverOnly<{ by: number; on: number; problem: WriteProblem }>(),
   LOADED: serverOnly<{ rows: Customer[] }>(),
   LOAD_FAILED: serverOnly<Record<never, never>>(),
-  /** A write the database refused or could not take. */
+  /** A row action the database refused or could not take. */
   WRITE_FAILED: serverOnly<Record<never, never>>(),
 })
 type CustomerEvent = typeof CustomerEvents
 
-/** Run a write, and say nothing when it worked. */
+/** The person an event is from. The system is nobody's, and is 0. */
+const staffIdOf = (who: Sender<StaffClaims>): number => (who.system ? 0 : (who.claims?.staffId ?? 0))
+
+/** Run a row action's write, and say nothing when it worked. */
 const written = async (write: () => Promise<{ ok: boolean }>): Promise<CustomerEvent | null> => {
   try {
     return (await write()).ok ? null : { type: 'WRITE_FAILED' }
@@ -40,24 +68,45 @@ const written = async (write: () => Promise<{ ok: boolean }>): Promise<CustomerE
   }
 }
 
+/** Run a form's write, and say what the database made of it. */
+const answered = async (
+  by: number,
+  on: number,
+  did: Did,
+  write: () => Promise<WriteResult>,
+): Promise<CustomerEvent> => {
+  try {
+    const result = await write()
+    return result.ok
+      ? { type: 'WROTE', by, did, id: result.id, name: result.name, row: result.row }
+      : { type: 'WRITE_REFUSED', by, on, problem: result.reason }
+  } catch {
+    return { type: 'WRITE_REFUSED', by, on, problem: 'unreachable' }
+  }
+}
+
 /**
  * One organisation's customers, held once for everyone in it who is looking.
- * There is an instance per organisation, named `OrgCustomers.at(org)`, and it
- * starts when the first of its people opens the list.
+ * There is an instance per organisation, named `OrgCustomers.at(org)`.
  *
  * `access` is the whole of who may see an organisation's customers: the
  * session's claims name an organisation, and it must be this one. It is asked
- * for the page, for its live connection and for every event, so nothing else
+ * for a page, for its live connection and for every event, so nothing else
  * in the app repeats the check.
  *
- * A change to a row is an event here, sent by the page that shows it. The
- * guard reads who sent it, so a viewer's press is refused where the data is,
- * and the answer goes back to the page that pressed. Every other page showing
- * that customer is sent the cells that changed.
+ * Every change to a customer is an event here, and this machine is the only
+ * thing that writes the table. A guard reads who sent the event, so a
+ * viewer's is refused where the data is. A row action changes the row at
+ * once and writes it after. A form is different, because only the database
+ * knows whether an email is taken: the form is answered with `working`, the
+ * write runs, and what the database said arrives as a second event. A form
+ * it took sends that person's page back to the list.
  *
  * The rows are a copy of the table. `load` reads them before the first page
- * that names the instance renders, each change is written through, and a
- * write that fails reads them again.
+ * that names the instance renders, and a row action that fails reads them
+ * again. An instance nobody is looking at is let go, and `load` brings it
+ * back, so what is kept here and not in the table (a form in progress, the
+ * last write) does not outlive that.
  */
 export default defineMachine({
   name: 'OrgCustomers',
@@ -66,13 +115,38 @@ export default defineMachine({
   access: (claims: StaffClaims | undefined, key: string) => claims?.org === key,
   events: CustomerEvents,
   refusals: {} as 'forbidden',
-  // Awaited before the first reader's page renders, so nobody is shown an
-  // empty list while it fills. The key is the organisation.
+  // The key is the organisation.
   load: async (org) => ({ state: 'ready', context: { rows: await orgCustomers(org) } }),
-  context: { rows: [] as Customer[], failed: false },
+  context: {
+    rows: [] as Customer[],
+    failed: false,
+    /** A form in progress, by the person who sent it. */
+    writes: {} as Record<number, Write>,
+    /** The last write each person made, until they dismiss it. */
+    last: {} as Record<number, Wrote>,
+  },
   initial: 'loading',
+  // The database answers a form whatever the list is doing by then.
+  on: {
+    WROTE: {
+      do: (ctx, { by, did, id, name, row }) => {
+        const at = ctx.rows.findIndex((r) => r.id === id)
+        if (did === 'deleted') ctx.rows = ctx.rows.filter((r) => r.id !== id)
+        else if (row && at === -1) ctx.rows.push(row)
+        else if (row) ctx.rows[at] = row
+        delete ctx.writes[by]
+        ctx.last[by] = { did, id, name }
+      },
+      // The page that sent the form goes back to the list. Nobody else who
+      // is reading this organisation's customers moves.
+      navigate: '/',
+    },
+    WRITE_REFUSED: (ctx, ev) => {
+      ctx.writes[ev.by] = { on: ev.on, status: ev.problem }
+    },
+  },
   states: {
-    // Entered again when a write fails, to read the table afresh.
+    // Entered again when a row action fails, to read the table afresh.
     loading: {
       entry: async (_ctx, meta): Promise<CustomerEvent> => {
         try {
@@ -101,10 +175,7 @@ export default defineMachine({
       on: {
         SEATS: {
           when: (ctx, ev, { sender, refuse }) => {
-            const who = sender<StaffClaims>()
-            if (!who.system && who.claims?.role !== 'admin') {
-              return refuse('forbidden', { message: NOT_ALLOWED })
-            }
+            if (!mayWrite(sender<StaffClaims>())) return refuse('forbidden', { message: NOT_ALLOWED })
             const row = ctx.rows.find((r) => r.id === ev.id)
             return row !== undefined && row.seats + ev.by >= 1 && row.seats + ev.by <= MAX_SEATS
           },
@@ -116,10 +187,7 @@ export default defineMachine({
         },
         ACTIVE: {
           when: (ctx, ev, { sender, refuse }) => {
-            const who = sender<StaffClaims>()
-            if (!who.system && who.claims?.role !== 'admin') {
-              return refuse('forbidden', { message: NOT_ALLOWED })
-            }
+            if (!mayWrite(sender<StaffClaims>())) return refuse('forbidden', { message: NOT_ALLOWED })
             return ctx.rows.some((r) => r.id === ev.id)
           },
           do: (ctx, ev) => {
@@ -133,13 +201,38 @@ export default defineMachine({
               setActive(meta.key, ev.id, ctx.rows.find((r) => r.id === ev.id)?.active ?? true),
             ),
         },
-        SAVED: (ctx, ev) => {
-          const at = ctx.rows.findIndex((r) => r.id === ev.row.id)
-          if (at === -1) ctx.rows.push(ev.row)
-          else ctx.rows[at] = ev.row
+        CREATE: {
+          when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
+          do: (ctx, _ev, { sender }) => {
+            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: 0, status: 'working' }
+          },
+          effect: (_ctx, fields, meta) =>
+            answered(staffIdOf(meta.sender<StaffClaims>()), 0, 'created', () =>
+              insertCustomer(meta.key, fields),
+            ),
         },
-        REMOVED: (ctx, ev) => {
-          ctx.rows = ctx.rows.filter((r) => r.id !== ev.id)
+        SAVE: {
+          when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
+          do: (ctx, ev, { sender }) => {
+            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: ev.id, status: 'working' }
+          },
+          effect: (_ctx, { id, ...fields }, meta) =>
+            answered(staffIdOf(meta.sender<StaffClaims>()), id, 'updated', () =>
+              updateCustomer(meta.key, id, fields),
+            ),
+        },
+        DELETE: {
+          when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
+          do: (ctx, ev, { sender }) => {
+            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: ev.id, status: 'working' }
+          },
+          effect: (_ctx, { id }, meta) =>
+            answered(staffIdOf(meta.sender<StaffClaims>()), id, 'deleted', () =>
+              deleteCustomer(meta.key, id),
+            ),
+        },
+        DISMISS: (ctx, _ev, { sender }) => {
+          delete ctx.last[staffIdOf(sender<StaffClaims>())]
         },
         WRITE_FAILED: { to: 'loading' },
       },
@@ -149,5 +242,40 @@ export default defineMachine({
     /** One page of the list, for a search and an order a page read from its URL. */
     page: (ctx) => (query: ListQuery) => pageOf(ctx.rows, query),
     failed: (ctx) => ctx.failed,
+    /** One customer, for the edit page. */
+    customer: (ctx) => (id: number) => ctx.rows.find((r) => r.id === id),
+    /** Where a person's form about a customer stands. `on` is 0 for the form
+     *  that adds one. */
+    write:
+      (ctx) =>
+      (staffId: number, on: number): 'none' | 'working' | WriteProblem => {
+        const write = ctx.writes[staffId]
+        return write?.on === on ? write.status : 'none'
+      },
+    /** The last write a person made, for the list to say so. */
+    last: (ctx) => (staffId: number) => ctx.last[staffId],
   },
 })
+
+/** An admin, or the app's own code. `access` has already said which organisation. */
+function mayWrite(who: Sender<StaffClaims>): boolean {
+  return who.system || who.claims?.role === 'admin'
+}
+
+/** A form may start when an admin sent it and has no other form under way. */
+function mayStart(
+  writes: Record<number, Write>,
+  {
+    sender,
+    refuse,
+  }: {
+    sender: <T>() => Sender<T>
+    refuse: (code: 'forbidden', detail?: { message?: string }) => false
+  },
+): boolean {
+  const who = sender<StaffClaims>()
+  if (who.system || who.claims?.role !== 'admin') {
+    return refuse('forbidden', { message: NOT_ALLOWED })
+  }
+  return writes[who.claims.staffId]?.status !== 'working'
+}
