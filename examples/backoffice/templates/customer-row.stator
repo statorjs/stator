@@ -1,42 +1,57 @@
 ---
+import type { Entry } from '@statorjs/stator/collection'
+import type { InstanceOf } from '@statorjs/stator/template'
 import type { Customer } from '../lib/customers.ts'
 import { MAX_SEATS } from '../lib/schemas.ts'
+import type OrgCustomers from '../machines/org-customers.ts'
 
-const { customer, canEdit } = Stator.props<{ customer: Customer; canEdit: boolean }>()
+const { row, customers, canEdit } = Stator.props<{
+  row: Entry<Customer>
+  customers: InstanceOf<typeof OrgCustomers>
+  canEdit: boolean
+}>()
 
+// The row's key is its id as text. The id itself is read off the customer,
+// once: it is what the row is, so it cannot change under the handlers.
+const id = once(row, (c) => c.id)
 const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 ---
-{/* One customer in the list. Each action is a form of its own that posts to
-    a route, so the row waits alone while the rest of the table stays in use.
-    The route answers by loading the page again where it stands, and a
-    refusal is shown in the form that was sent. */}
+{/* One customer in the list. The row is an entry of the organisation's
+    list, so each cell is a read of this customer and is patched alone. An
+    action is an event sent to the organisation's machine, which answers the
+    page that pressed and patches every other page showing this customer. */}
 <tr>
-  <td><a href={`/customers/${customer.id}`}>{customer.name}</a></td>
-  <td>{customer.email}</td>
-  <td>{customer.plan}</td>
+  <td><a href={`/customers/${id}`}>{read(row, (c) => c.name)}</a></td>
+  <td>{read(row, (c) => c.email)}</td>
+  <td>{read(row, (c) => c.plan)}</td>
   <td class="number">
     {canEdit ? (
-      <form method="post" action="/customers/seats" data-stator-enhance aria-label={`Seats for ${customer.name}`}>
-        <input type="hidden" name="id" value={customer.id} />
-        {/* A submit button sends its own name and value, so the button that
-            was pressed is the `by` field. */}
-        <button type="submit" name="by" value="-1" class="quiet" aria-label="Remove a seat" disabled={customer.seats <= 1}>−</button>
-        <span>{customer.seats}</span>
-        <button type="submit" name="by" value="1" class="quiet" aria-label="Add a seat" disabled={customer.seats >= MAX_SEATS}>+</button>
-        <small role="alert" error:form></small>
-      </form>
-    ) : customer.seats}
+      <span class="steps">
+        <button
+          type="button"
+          class="quiet"
+          aria-label="Remove a seat"
+          disabled={read(row, (c) => c.seats <= 1)}
+          on:click={() => customers.send({ type: 'SEATS', id, by: -1 })}
+        >−</button>
+        <span>{read(row, (c) => c.seats)}</span>
+        <button
+          type="button"
+          class="quiet"
+          aria-label="Add a seat"
+          disabled={read(row, (c) => c.seats >= MAX_SEATS)}
+          on:click={() => customers.send({ type: 'SEATS', id, by: 1 })}
+        >+</button>
+      </span>
+    ) : read(row, (c) => c.seats)}
   </td>
-  <td>{since.format(customer.created_at)}</td>
+  <td>{read(row, (c) => since.format(c.created_at))}</td>
   <td>
-    {customer.active ? 'Active' : <em>Paused</em>}
+    <span class={read(row, (c) => (c.active ? '' : 'paused'))}>{read(row, (c) => (c.active ? 'Active' : 'Paused'))}</span>
     {canEdit ? (
-      <form method="post" action="/customers/active" data-stator-enhance aria-label={`Status of ${customer.name}`}>
-        <input type="hidden" name="id" value={customer.id} />
-        <input type="hidden" name="active" value={customer.active ? 'false' : 'true'} />
-        <button type="submit" class="quiet">{customer.active ? 'Pause' : 'Resume'}</button>
-        <small role="alert" error:form></small>
-      </form>
+      <button type="button" class="quiet" on:click={() => customers.send({ type: 'ACTIVE', id })}>
+        {read(row, (c) => (c.active ? 'Pause' : 'Resume'))}
+      </button>
     ) : null}
   </td>
 </tr>
@@ -50,22 +65,16 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
   .number {
     font-variant-numeric: tabular-nums;
   }
-  td em {
+  .paused {
     color: var(--muted);
+    font-style: italic;
   }
-  form {
+  .steps {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
   }
-  td em + form,
-  td form:not(:first-child) {
+  td span + button {
     margin-left: 0.5rem;
-  }
-  form[data-stator-pending] {
-    opacity: 0.5;
-  }
-  small[role='alert']:empty {
-    display: none;
   }
 </style>

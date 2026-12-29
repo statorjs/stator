@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import pino from 'pino'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { logger, setLogLevel } from '../src/server/logger.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { waitFor } from './helpers/mocks.ts'
 
@@ -18,7 +18,7 @@ import { waitFor } from './helpers/mocks.ts'
  */
 
 /** An app store whose next `failNext` writes reject. */
-class FlakyAppStore extends InMemoryAppStore {
+class FlakyAppStore extends InMemorySharedStore {
   failNext = 0
   override async saveAppMachine(name: string, snapshot: unknown): Promise<void> {
     if (this.failNext > 0) {
@@ -92,20 +92,20 @@ describe('app entry effect: a failed settle write', () => {
       },
       selectors: {},
     })
-    const appStore = new FlakyAppStore()
-    const store = new MachineStore([Loader], new InMemoryStore(), { appStore })
+    const sharedStore = new FlakyAppStore()
+    const store = new MachineStore([Loader], new InMemoryStore(), { sharedStore })
     wireAppEffects(store)
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
-    await dispatchToApp(store, Loader, { type: 'START' }) // persisted: loading, pending marker
-    appStore.failNext = 1 // the settle write is the next one
+    await dispatchShared(store, Loader, { type: 'START' }) // persisted: loading, pending marker
+    sharedStore.failNext = 1 // the settle write is the next one
     release()
 
     // The completion is still delivered after the failed settle write, and its
     // own persist (which succeeds) leaves the store settled and in `ready`.
     await waitFor(
       async () => {
-        const saved = (await appStore.loadAppMachine(Loader.name)) as {
+        const saved = (await sharedStore.loadAppMachine(Loader.name)) as {
           value: string[]
           pendingEntry?: unknown
         }
@@ -114,7 +114,7 @@ describe('app entry effect: a failed settle write', () => {
       },
       { timeout: 2000, interval: 5 },
     )
-    assert.equal(appStore.failNext, 0, 'the settle write was attempted and rejected')
+    assert.equal(sharedStore.failNext, 0, 'the settle write was attempted and rejected')
 
     const failed = lines.filter((l) => l.msg === 'entry-effect settle persist failed')
     assert.equal(failed.length, 1)
@@ -124,7 +124,7 @@ describe('app entry effect: a failed settle write', () => {
     assert.match(String(failed[0]!.err), /redis down/)
 
     // A later effect still runs.
-    await dispatchToApp(store, Loader, { type: 'PING' })
+    await dispatchShared(store, Loader, { type: 'PING' })
     await waitFor(() => assert.equal(pinged, 1), { timeout: 2000, interval: 5 })
 
     // Let any stray rejection surface before checking.

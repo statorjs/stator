@@ -18,7 +18,7 @@ type IncomingEvent = { type: string; [key: string]: unknown }
  * with `events()`, and hand back what the machine should be sent.
  *
  * Every door an outside event comes through calls this once: `/__events`, an
- * API route's `dispatch`, and `dispatchToApp`. An event the engine raises (an
+ * API route's `dispatch`, and `dispatch`. An event the engine raises (an
  * effect's completion, a timer, an emit) is already a schema's output and is
  * never passed here.
  *

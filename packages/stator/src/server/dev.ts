@@ -1,9 +1,16 @@
 import type { Hono } from 'hono'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
-import type { AppStore } from './app-store.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { createNativeDevApp as createNative, type NativeDevApp } from './dev-native.ts'
 import type { Sessions } from './sessions.ts'
+import { removedDispatchToApp } from './shared-dispatch.ts'
+import type { SharedStore } from './shared-store.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -46,7 +53,7 @@ export interface DevAppConfig {
     session?: Store
     /** Shared-lifecycle machine state for `persist: true` machines. Defaults to
      *  in-memory. */
-    app?: AppStore
+    shared?: SharedStore
   }
   /** Session policy. */
   sessions?: {
@@ -95,11 +102,11 @@ export interface DevAppConfig {
 export interface DevApp {
   fetch: (request: Request) => Response | Promise<Response>
   /** Server-originated dispatch to an APP-lifecycle machine (webhooks, cron)
-   *  — the dev counterpart of `StatorApp.dispatchToApp`. Closes over the
+   *  — the dev counterpart of `StatorApp.dispatch`. Closes over the
    *  current store, surviving machine-edit rebuilds, so SSE fan-out reaches
    *  live connections. */
-  dispatchToApp<D extends AnyMachineDef>(
-    machine: D,
+  dispatch<D extends AnyMachineDef>(
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   /** End a session by its id, from the server: the dev counterpart of
@@ -121,7 +128,8 @@ export async function createDevApp(config: DevAppConfig): Promise<DevApp> {
     get hono() {
       return app.hono
     },
-    dispatchToApp: (machine, event) => app.dispatchToApp(machine, event),
+    dispatch: (machine, event) => app.dispatch(machine, event),
+    ...removedDispatchToApp,
     sessions: { revoke: (sessionId) => app.sessions.revoke(sessionId) },
     listen: (port) => app.listen(port),
     close: () => app.close(),

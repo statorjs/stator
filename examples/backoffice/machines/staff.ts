@@ -2,11 +2,11 @@ import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import type { Role } from '../lib/staff.ts'
 
 /** The session's claims: who signed in, as the sign-in route recorded it. */
-export type StaffClaims = { staffId: number; name: string; role: Role }
+export type StaffClaims = { staffId: number; name: string; org: string; role: Role }
 
-type StaffContext = { staffId: number; name: string; role: Role | '' }
+type StaffContext = { staffId: number; name: string; org: string; role: Role | '' }
 
-const signedOut: StaffContext = { staffId: 0, name: '', role: '' }
+const signedOut: StaffContext = { staffId: 0, name: '', org: '', role: '' }
 
 /**
  * Who this session is. One per browser, addressed by the session cookie, so
@@ -43,6 +43,7 @@ export default defineMachine({
           do: (ctx, ev) => {
             ctx.staffId = ev.staffId
             ctx.name = ev.name
+            ctx.org = ev.org
             ctx.role = ev.role
           },
         },
@@ -62,6 +63,7 @@ export default defineMachine({
   selectors: {
     isSignedIn: (ctx) => ctx.staffId !== 0,
     name: (ctx) => ctx.name,
+    org: (ctx) => ctx.org,
     role: (ctx) => ctx.role,
     /** Whether this person may change customers, for a page to show or hide
      *  its controls. The editor's guard reads the role from the claims. */

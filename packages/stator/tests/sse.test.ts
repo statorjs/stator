@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { withDispatchContext } from '../src/server/dispatch-context.ts'
@@ -11,6 +10,7 @@ import { initialSyncPatches } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import {
   activeConnectionCount,
   enqueue,
@@ -188,7 +188,7 @@ describe('SSE: cross-session fan-out', () => {
     const app = await boot()
     const cookie = await cookieFor(app, '/board') // page rendered at S0 (count 0)
 
-    await dispatchToApp(app.store, Board, { type: 'BUMP', by: 3 }) // the missed window
+    await dispatchShared(app.store, Board, { type: 'BUMP', by: 3 }) // the missed window
 
     const sse = await openSse(app, 'GET /board', cookie)
     try {
@@ -200,7 +200,7 @@ describe('SSE: cross-session fan-out', () => {
     }
   })
 
-  it('pushes server-originated dispatchToApp updates and diffs subsequent pushes', async () => {
+  it('pushes server-originated dispatch updates and diffs subsequent pushes', async () => {
     const app = await boot()
     const cookieA = await cookieFor(app, '/board')
     const sse = await openSse(app, 'GET /board', cookieA)
@@ -211,11 +211,11 @@ describe('SSE: cross-session fan-out', () => {
       await sse.readUntil((t) => t.includes('"patches"'))
 
       // The webhook/cron path: no HTTP request, no session.
-      await dispatchToApp(app.store, Board, { type: 'BUMP', by: 5 })
+      await dispatchShared(app.store, Board, { type: 'BUMP', by: 5 })
       let buf = await sse.readUntil((t) => (t.match(/"patches"/g) ?? []).length >= 2)
       const firstValue = [...buf.matchAll(/"value":"(\d+)"/g)].at(-1)?.[1]
 
-      await dispatchToApp(app.store, Board, { type: 'BUMP', by: 2 })
+      await dispatchShared(app.store, Board, { type: 'BUMP', by: 2 })
       buf = await sse.readUntil((t) => (t.match(/"patches"/g) ?? []).length >= 3)
       const values = [...buf.matchAll(/"value":"(\d+)"/g)].map((m) => Number(m[1]))
 
@@ -228,10 +228,10 @@ describe('SSE: cross-session fan-out', () => {
   })
 })
 
-describe('app.dispatchToApp method', () => {
-  it('is the store-bound equivalent of dispatchToApp(store, …)', async () => {
+describe('app.dispatch method', () => {
+  it('is the store-bound equivalent of dispatchShared(store, …)', async () => {
     const app = await boot()
-    const result = await app.dispatchToApp(Board, { type: 'BUMP', by: 1 })
+    const result = await app.dispatch(Board, { type: 'BUMP', by: 1 })
     assert.equal(result.committed, true)
   })
 })
@@ -256,7 +256,7 @@ describe('SSE: fan-out unit behavior', () => {
       selectors: { n: (ctx) => ctx.n },
     })
     const store = new MachineStore([Machine], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const runtime = new SessionRuntime('sse-unit', store)
     await runtime.loadGraph([Machine])
     const proxy = runtime.proxyFor('PushMachine') as never
@@ -303,9 +303,9 @@ describe('SSE: fan-out unit behavior', () => {
       selectors: { rows: (ctx) => ctx.rows },
     })
     const store = new MachineStore([List], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id, label: `row${id}` }))
-    await dispatchToApp(store, List, { type: 'SET', rows: rows('1', '2', '3') })
+    await dispatchShared(store, List, { type: 'SET', rows: rows('1', '2', '3') })
 
     // What /__sse does on every connect: a fresh runtime, a render at connect
     // time, then the sync computed from that render.
@@ -332,7 +332,7 @@ describe('SSE: fan-out unit behavior', () => {
     first.runtime.dispose()
 
     // Two rows removed while the page was away.
-    await dispatchToApp(store, List, { type: 'SET', rows: rows('2') })
+    await dispatchShared(store, List, { type: 'SET', rows: rows('2') })
 
     const second = await connect()
     try {
@@ -397,7 +397,7 @@ describe('SSE: fan-out unit behavior', () => {
 
   /** An shared-lifecycle machine, so one fan-out reaches every connection the
    *  test registers without the session rehydrate path. `bump` mutates the
-   *  shared instance directly — not through dispatchToApp, whose own fan-out
+   *  shared instance directly — not through dispatch, whose own fan-out
    *  would get in the way of the one under test. */
   async function appFixture() {
     const Machine = defineMachine({
@@ -419,12 +419,12 @@ describe('SSE: fan-out unit behavior', () => {
       selectors: { n: (ctx) => ctx.n },
     })
     const store = new MachineStore([Machine], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const bump = (): void => {
       const runtime = new SessionRuntime('bump', store)
       try {
         withDispatchContext({ runtime, touched: new Set() }, () => {
-          store.appInstance('QueueMachine')!.actor.send({ type: 'INC' } as never)
+          store.sharedInstance('QueueMachine')!.actor.send({ type: 'INC' } as never)
         })
       } finally {
         runtime.dispose()

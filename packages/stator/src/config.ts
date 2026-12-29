@@ -1,4 +1,4 @@
-import type { AppStore, Store } from './server/index.ts'
+import type { SharedStore, Store } from './server/index.ts'
 
 /** Log verbosity, from most to least severe. Setting a level emits it and
  *  everything above it — `warn` shows `warn`+`error`+`fatal`, hiding
@@ -48,8 +48,8 @@ export interface StatorConfig {
     session?: Store
     /** Shared-lifecycle machine state for `persist: true` machines (no TTL, one
      *  blob per machine). Advanced — most apps never set it. Default:
-     *  in-memory (restart-wipe). Pass a `RedisAppStore` for durable app state. */
-    app?: AppStore
+     *  in-memory (restart-wipe). Pass a `RedisSharedStore` for durable app state. */
+    shared?: SharedStore
   }
   /** Session policy (no adapter here — that lives in `persistence.session`). */
   sessions?: {

@@ -7,7 +7,9 @@ import type {
   Sender,
   SendResult,
 } from '../engine/index.ts'
+import { instanceId, isMachineAt, keyOf, type NamedMachine } from '../engine/index.ts'
 import { withDispatchContext } from './dispatch-context.ts'
+import { idForProxy } from './instance-proxy.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { fanOut } from './sse.ts'
@@ -30,19 +32,37 @@ import { validateEvent } from './validate-event.ts'
  * `{ committed: false, refusal }` with `code: 'invalid'` and the machine is
  * not sent it. The machine receives the schema's output.
  */
-export async function dispatchToApp<D extends AnyMachineDef>(
+export async function dispatchShared<D extends AnyMachineDef>(
   store: MachineStore,
-  machine: D,
+  target: NamedMachine<D>,
   event: EventInputOf<D>,
   opts?: SendAs,
 ): Promise<SendResult<RefusalOf<D>>> {
-  appHandle(store, machine.name)
+  const machine = (isMachineAt(target) ? target.def : target) as D
+  let id = machine.name
+  if (isMachineAt(target)) {
+    // `Machine.at(key)`: the instance is started here if nothing holds it. A
+    // key that does not fit the machine's schema is refused as a payload is.
+    const reached = await store.reachLoaded(machine, target.key)
+    if ('refused' in reached || 'missing' in reached) {
+      const why = 'missing' in reached ? 'names no instance' : reached.refused
+      return {
+        committed: false,
+        refusal: { code: 'invalid', source: 'schema', message: `key: ${why}` },
+      } as SendResult<RefusalOf<D>>
+    }
+    id = instanceId(machine.name, keyOfHandle(reached))
+  } else {
+    appHandle(store, machine)
+  }
   const checked = await validateEvent(machine, event as { type: string })
   if (checked.refusal) {
     return { committed: false, refusal: checked.refusal } as SendResult<RefusalOf<D>>
   }
-  return sendToApp(store, machine, checked.event, senderOf(opts, { system: true }))
+  return sendToShared(store, machine, checked.event, senderOf(opts, { system: true }), id)
 }
+
+const keyOfHandle = (handle: { proxy: object }) => keyOf(idForProxy(handle.proxy) ?? '')
 
 /** Passed as `{ as: system }` to a route's `dispatch`: the event is the
  *  system's own, whoever's request it is sent in. */
@@ -62,37 +82,47 @@ export function senderOf(opts: SendAs | undefined, fallback: Sender): Sender {
   return opts.as === system ? { system: true } : { system: false, claims: opts.as }
 }
 
-function appHandle(store: MachineStore, name: string) {
-  const handle = store.appInstance(name)
+function appHandle(store: MachineStore, machine: AnyMachineDef, id: string = machine.name) {
+  const name = machine.name
+  const handle = store.sharedInstance(id)
   if (handle) return handle
+  if (machine.key && id === name) {
+    throw new Error(
+      `stator: dispatch("${name}") — the machine has a key, so an event goes to one of its ` +
+        'instances: dispatch(Machine.at(key), event).',
+    )
+  }
   const known = store.hasMachine(name)
   throw new Error(
     known
-      ? `stator: dispatchToApp("${name}") — machine is not shared-lifecycle. ` +
+      ? `stator: dispatch("${name}") — machine is not shared-lifecycle. ` +
           `Session machines are dispatched per-session via /__events or an API route.`
-      : `stator: dispatchToApp("${name}") — unknown machine. Is it in the machines directory?`,
+      : `stator: dispatch("${name}") — unknown machine. Is it in the machines directory?`,
   )
 }
 
 /**
- * `dispatchToApp` without the validation: for an event the engine raised (an
+ * `dispatch` without the validation: for an event the engine raised (an
  * app effect's completion, an `after` timer's send). Such an event is already
  * a schema's output, and a schema that transforms would fail on it.
  */
-export async function sendToApp<D extends AnyMachineDef>(
+export async function sendToShared<D extends AnyMachineDef>(
   store: MachineStore,
   machine: D,
   event: EventObject,
   sender: Sender = { system: true },
+  /** The instance the event is for: the machine's one, or the id of one
+   *  instance of a machine with a key. */
+  id: string = machine.name,
 ): Promise<SendResult<RefusalOf<D>>> {
-  const name = machine.name
-  const handle = appHandle(store, name)
+  const name = id
+  const handle = appHandle(store, machine, id)
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:
   // shared machines resolve via its app-instance fallback, and a stray read of a
   // session machine throws (correct — there is no session here).
-  const runtime = new SessionRuntime(`@app-dispatch:${name}`, store)
+  const runtime = new SessionRuntime(`@shared-dispatch:${name}`, store)
   try {
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
@@ -101,7 +131,7 @@ export async function sendToApp<D extends AnyMachineDef>(
     })
     if (handle.actor.getCommitCount() === before) touched.delete(name)
     for (const touchedName of touched) {
-      await store.persistAppMachine(touchedName)
+      await store.persistSharedMachine(touchedName)
     }
     await fanOut(touched)
     // Same contract as client and API-route dispatch: did the TARGET machine
@@ -116,4 +146,18 @@ export async function sendToApp<D extends AnyMachineDef>(
   } finally {
     runtime.dispose()
   }
+}
+
+/**
+ * `dispatchToApp` as 3.x spelled it, for the app object and `boot`'s context.
+ * It is not in their types: it is there so that code which still calls it is
+ * told what to write.
+ */
+export const removedDispatchToApp = {
+  dispatchToApp(): never {
+    throw new Error(
+      'stator: dispatchToApp was renamed in 4.0. Write dispatch(Machine, event): ' +
+        "app.dispatch on the app object, and dispatch in boot's context.",
+    )
+  },
 }

@@ -1,6 +1,6 @@
 /**
  * `/server` is the STABLE app surface (see the docs' stability policy):
- * createApp, the route definers, the stores, logger, dispatchToApp,
+ * createApp, the route definers, the stores, logger, dispatch,
  * middleware and security, images. `defineMachine` is not here: a machine is
  * defined from `/machine`, the engine, wherever it runs. The TOOLCHAIN plumbing the
  * compiled output, dev server and build run on lives on `/server/runtime`,
@@ -14,9 +14,6 @@ export type {
   WireEnvelope,
 } from '../wire/index.ts'
 export { type LocalPath, safeLocalPath } from '../wire/safe-url.ts'
-export { dispatchToApp, type SendAs, system } from './app-dispatch.ts'
-export type { AppStore } from './app-store.ts'
-export { InMemoryAppStore } from './app-store.ts'
 export { BodyTooLargeError } from './body-limit.ts'
 export type { BootContext, BootDefinition, BootFn, BootTeardown } from './boot.ts'
 export { defineBoot } from './boot.ts'
@@ -48,7 +45,7 @@ export { logger, scopedLogger, setLogLevel } from './logger.ts'
 export type { MiddlewareDefinition } from './middleware.ts'
 export { dangerouslyDefineMiddleware, defineMiddleware } from './middleware.ts'
 export type { Presence, PresenceEntry, PresenceFilter } from './presence.ts'
-export { RedisAppStore, RedisStore } from './redis-store.ts'
+export { RedisSharedStore, RedisStore } from './redis-store.ts'
 export type {
   ApiRouteDefinition,
   ApiRouteEnvelope,
@@ -74,8 +71,11 @@ export { defineApiRoute, defineDataRoute, defineRoute } from './routing.ts'
 export type { SecurityHeadersOptions } from './security-headers.ts'
 export { securityHeaders } from './security-headers.ts'
 export type { Sessions } from './sessions.ts'
+export { dispatchShared, type SendAs, system } from './shared-dispatch.ts'
+export type { SharedStore } from './shared-store.ts'
+export { InMemorySharedStore } from './shared-store.ts'
 export { activeConnectionCount } from './sse.ts'
 export type { Store } from './store.ts'
 export { InMemoryStore } from './store.ts'
 export type { StoreFromEnvOptions } from './store-intent.ts'
-export { appStore, sessionStore } from './store-intent.ts'
+export { sessionStore, sharedStore } from './store-intent.ts'

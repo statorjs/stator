@@ -42,7 +42,7 @@ const Rows = defineMachine({
 
 async function setup(initial: Row[]) {
   const store = new MachineStore([Rows], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Rows])
   runtime.processEvent('LiveRows', { type: 'SET', rows: initial })

@@ -72,7 +72,7 @@ export async function buildInspectPayload(opts: {
   const app: Record<string, Snapshot<unknown>> = {}
   for (const def of defs) {
     if (def.lifecycle !== 'shared') continue
-    const handle = opts.store.appInstance(def.name)
+    const handle = opts.store.sharedInstance(def.name)
     if (handle) app[def.name] = handle.actor.getSnapshot()
   }
 

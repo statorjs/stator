@@ -24,6 +24,14 @@ export function defForProxy(proxy: object): AnyMachineDef | undefined {
   return proxyToDef.get(proxy)
 }
 
+const proxyToId = new WeakMap<object, string>()
+
+/** The id of the instance behind a proxy: what its bindings, its patches and
+ *  its events are filed under. */
+export function idForProxy(proxy: object): string | undefined {
+  return proxyToId.get(proxy)
+}
+
 export function createInstanceProxy<TDef extends MachineDef>(
   def: TDef,
   actor: AnyActor,
@@ -31,6 +39,9 @@ export function createInstanceProxy<TDef extends MachineDef>(
    *  called at selector-access time, so graph load order doesn't matter.
    *  Omitted (tests, contexts without a graph): reads access throws. */
   resolveRead?: (name: string) => unknown,
+  /** The instance's id: the machine's name, with the key after it for one
+   *  instance of a machine that has a key. */
+  id: string = def.name,
 ): InstanceHandle<TDef> {
   const proxy = Object.create(null) as Record<string, unknown>
 
@@ -61,7 +72,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
   // it was first rendered with, so a property read during such a pass is
   // answered by the proxy the pass is running against, as a `read()` is.
   const current = (): Record<string, unknown> | undefined => {
-    const live = getCurrentRenderState()?.currentRuntime?.proxyFor(def.name)
+    const live = getCurrentRenderState()?.currentRuntime?.proxyFor(id)
     return live && live !== proxy ? (live as Record<string, unknown>) : undefined
   }
 
@@ -81,13 +92,13 @@ export function createInstanceProxy<TDef extends MachineDef>(
     configurable: false,
     value: (event: { type: string; [k: string]: unknown }): EventDescriptor => {
       if (getCurrentRenderState()) {
-        return createEventDescriptor(def.name, event)
+        return createEventDescriptor(id, event)
       }
       throw new Error(
         `stator: ${def.name}.send() was called outside a render. In a template it describes ` +
           'an event for the page to send, and it does nothing else. Server code sends through ' +
           'the dispatch path, which saves the result and tells the pages that show it: ' +
-          'dispatch() in a command route, dispatchToApp() for a shared machine, and emit with ' +
+          'dispatch() in a command route, dispatch() for a shared machine, and emit with ' +
           'subscribes between machines.',
       )
     },
@@ -116,7 +127,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
           `stator: ${def.name}.submit('${type}'): '${type}' is serverOnly, and a form is sent by the browser.`,
         )
       }
-      return createEventDescriptor(def.name, { ...fixed, type }, true)
+      return createEventDescriptor(id, { ...fixed, type }, true)
     },
   })
 
@@ -140,6 +151,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
   })
 
   proxyToDef.set(proxy, def)
+  proxyToId.set(proxy, id)
 
   return {
     def,

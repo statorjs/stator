@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { registerConnection, unregisterConnection } from '../src/server/sse.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { html } from '../src/template/html.ts'
@@ -58,12 +58,12 @@ describe('a machine subscribes to a collection', () => {
     })
 
   async function start(...defs: AnyMachineDef[]) {
-    const appStore = new InMemoryAppStore()
-    const store = new MachineStore(defs, new InMemoryStore(), { appStore })
-    await store.bootAppMachines()
+    const sharedStore = new InMemorySharedStore()
+    const store = new MachineStore(defs, new InMemoryStore(), { sharedStore })
+    await store.bootSharedMachines()
     const alerts = () =>
-      store.appInstance('Alerts')!.proxy as unknown as InstanceOf<ReturnType<typeof makeAlerts>>
-    return { store, appStore, alerts }
+      store.sharedInstance('Alerts')!.proxy as unknown as InstanceOf<ReturnType<typeof makeAlerts>>
+    return { store, sharedStore, alerts }
   }
 
   beforeEach(() => {
@@ -136,7 +136,7 @@ describe('a machine subscribes to a collection', () => {
     })
     const { store } = await start(Watcher)
     const seen = () =>
-      (store.appInstance('Alerts')!.proxy as unknown as InstanceOf<typeof Watcher>).seen
+      (store.sharedInstance('Alerts')!.proxy as unknown as InstanceOf<typeof Watcher>).seen
     robots.set('r1', { fault: false })
     await settled()
     assert.deepEqual(seen(), [])
@@ -168,13 +168,13 @@ describe('a machine subscribes to a collection', () => {
       },
       selectors: { n: (c) => c.n },
     })
-    const { appStore } = await start(Picky)
+    const { sharedStore } = await start(Picky)
     robots.set('r1', { fault: false })
     await settled()
-    assert.equal(await appStore.loadAppMachine('Alerts'), null)
+    assert.equal(await sharedStore.loadAppMachine('Alerts'), null)
     robots.set('r1', { fault: true })
     await settled()
-    const saved = (await appStore.loadAppMachine('Alerts')) as { context: { n: number } }
+    const saved = (await sharedStore.loadAppMachine('Alerts')) as { context: { n: number } }
     assert.equal(saved.context.n, 1)
   })
 
@@ -205,7 +205,7 @@ describe('a machine subscribes to a collection', () => {
     robots.set('r1', { fault: true })
     await settled()
     assert.equal(
-      (store.appInstance('Pager')!.proxy as unknown as InstanceOf<typeof Pager>).pages,
+      (store.sharedInstance('Pager')!.proxy as unknown as InstanceOf<typeof Pager>).pages,
       1,
     )
   })

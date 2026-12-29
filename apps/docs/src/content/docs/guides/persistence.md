@@ -91,7 +91,7 @@ A URL means Redis, wherever it comes from — so pointing CI at a test Redis is 
 stator: REDIS_URL is empty, so session state is in memory and will not survive a restart
 ```
 
-Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing — or omitting `persistence.session` entirely — chooses in-memory deliberately, and is never reported. `appStore` does the same for [persisted shared machines](/guides/shared-machines/). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
+Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing — or omitting `persistence.session` entirely — chooses in-memory deliberately, and is never reported. `sharedStore` does the same for [persisted shared machines](/guides/shared-machines/). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
 
 ## Knowing what you got
 
@@ -106,7 +106,7 @@ In production, anything actually at risk also logs a warning — session machine
 
 ## What persists
 
-Only `lifecycle: 'session'` machines are stored through the session `Store`. Shared machines live in process memory and re-seed on boot unless they opt in with `persist: true`, which saves them through the `AppStore` — see [Sessions and state](/concepts/sessions-and-state/).
+Only `lifecycle: 'session'` machines are stored through the session `Store`. Shared machines live in process memory and re-seed on boot unless they opt in with `persist: true`, which saves them through the `SharedStore` — see [Sessions and state](/concepts/sessions-and-state/).
 
 ## What survives a deploy
 

@@ -71,7 +71,7 @@ const shown = () =>
 async function openTabA() {
   const Rows = makeList()
   const store = new MachineStore([Rows], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Rows])
   const session = runtime

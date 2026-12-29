@@ -17,7 +17,7 @@
  * accepts for projects on this release and later, and nothing else.
  */
 
-import type { AnyMachineDef } from './engine/index.ts'
+import type { AnyMachineDef, KeySchema, MachineAt } from './engine/index.ts'
 import type { RouteRequest } from './server/routing.ts'
 import type { HandleOf, StatorIntrinsicElements } from './template/index.ts'
 
@@ -26,12 +26,37 @@ import type { HandleOf, StatorIntrinsicElements } from './template/index.ts'
 export interface StatorMacros {
   /** A component's props, typed by `P`. */
   props<P>(): P
-  /** A route's machine bindings, one per def, in order. A shared machine
-   *  whose `access` rule reads the claims is not readable until the page has
-   *  asked `Stator.request.canReach(machine)`. */
-  machines<const T extends readonly AnyMachineDef[]>(
-    defs: T,
-  ): { -readonly [K in keyof T]: HandleOf<T[K]> }
+  /**
+   * A route's machine bindings, one per machine, in order.
+   *
+   *     const [cart, products] = Stator.machines([CartMachine, ProductsMachine])
+   *
+   * A machine with a key is named by one of its instances, and which one is
+   * the request's to say. So the machines are then a function of the request:
+   *
+   *     const [staff, customers] = Stator.machines((request) => [
+   *       StaffMachine,
+   *       OrgCustomers.at(request.params.org),
+   *     ])
+   *
+   * The function runs before the rest of the frontmatter, so that every
+   * instance it names is ready when the page renders. It is given the request
+   * and uses nothing else the frontmatter declares.
+   *
+   * A shared machine whose `access` rule reads the claims is not readable
+   * until the page has asked `Stator.request.canReach(machine)`.
+   */
+  machines<const T extends readonly (AnyMachineDef | MachineAt)[]>(
+    machines: T | ((request: RouteRequest) => T),
+  ): {
+    -readonly [K in keyof T]: T[K] extends MachineAt<infer D extends AnyMachineDef>
+      ? HandleOf<D>
+      : T[K] extends { key: KeySchema }
+        ? NameAnInstance
+        : T[K] extends AnyMachineDef
+          ? HandleOf<T[K]>
+          : never
+  }
   /** A directive a parent forwarded onto this component (`on:*` only). */
   forwarded(name: `on:${string}`): (() => unknown) | undefined
   request: RouteRequest
@@ -49,6 +74,13 @@ export interface StatorMacros {
     redirect(to: `/${string}`, status: 301 | 302 | 303 | 307 | 308): never
     redirect(to: string, status: 301 | 302 | 303 | 307 | 308, options: { external: true }): never
   }
+}
+
+declare const NAME_AN_INSTANCE: unique symbol
+
+/** What `Stator.machines` gives for a machine with a key named without one. */
+export interface NameAnInstance {
+  readonly [NAME_AN_INSTANCE]: 'This machine has a key: name one of its instances with Machine.at(key)'
 }
 
 /** The intrinsic elements the editor's JSX namespace extends. */

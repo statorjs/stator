@@ -102,7 +102,7 @@ describe('route admission: /__sse', () => {
     const res = await sse(app, 'GET /admin/orders', 'role=admin', abort.signal)
     assert.equal(res.status, 200)
     setTimeout(() => {
-      void app.dispatchToApp(Orders, { type: 'ADD', note: 'order 1002: Grace Hopper' })
+      void app.dispatch(Orders, { type: 'ADD', note: 'order 1002: Grace Hopper' })
     }, 100)
     const text = await readUntil(res, abort, (t) => t.includes('order 1002'))
     assert.ok(text.includes('order 1002'))

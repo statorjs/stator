@@ -1,5 +1,5 @@
 import type { LogLevel } from '../config.ts'
-import type { AppStore } from './app-store.ts'
+import type { SharedStore } from './shared-store.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -9,14 +9,14 @@ import type { Store } from './store.ts'
  */
 const REMOVED_KEYS: Record<string, string> = {
   store: 'persistence.session',
-  appStore: 'persistence.app',
+  appStore: 'persistence.shared',
   sessionTtlSeconds: 'sessions.ttlSeconds',
   ssePingMs: 'realtime.pingMs',
   inspector: 'dev.inspector',
 }
 
 export interface NestedReads {
-  persistence?: { session?: Store; app?: AppStore }
+  persistence?: { session?: Store; shared?: SharedStore }
   sessions?: { ttlSeconds?: number; cookie?: { sameSite?: 'Lax' | 'Strict' } }
   realtime?: { pingMs?: number }
   dev?: { inspector?: boolean }
@@ -32,7 +32,7 @@ export interface NestedReads {
 /** The flat internal values `createApp`/`createDevApp` actually consume. */
 export interface ResolvedAppConfig {
   session?: Store
-  app?: AppStore
+  shared?: SharedStore
   sessionTtlSeconds?: number
   ssePingMs?: number
   inspector?: boolean
@@ -71,9 +71,16 @@ export function resolveAppConfig(config: NestedReads): ResolvedAppConfig {
     )
   }
 
+  if ((config.persistence as { app?: unknown } | undefined)?.app !== undefined) {
+    throw new Error(
+      'stator: persistence.app was renamed in 4.0. Write persistence.shared: it holds the ' +
+        'snapshots of shared machines that set persist: true.',
+    )
+  }
+
   return {
     session: config.persistence?.session,
-    app: config.persistence?.app,
+    shared: config.persistence?.shared,
     sessionTtlSeconds: config.sessions?.ttlSeconds,
     ssePingMs: config.realtime?.pingMs,
     inspector: config.dev?.inspector,

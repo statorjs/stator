@@ -52,7 +52,7 @@ describe('read() inside a re-rendered arm is fresh on fan-out (FINDINGS #3)', ()
   it('a match arm flipping loading->ready via fan-out carries FRESH nested-read data', async () => {
     const M = makeM()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's1'
 
     // Connection runtime: renders at 'loading'. The ready-arm renderer closes
@@ -95,7 +95,7 @@ describe('read() inside a re-rendered arm is fresh on fan-out (FINDINGS #3)', ()
   it('a plain property read inside the arm is as fresh as a read()', async () => {
     const M = makeM()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const sid = 's2'
 
     const conn = new SessionRuntime(sid, store)
@@ -132,7 +132,7 @@ describe('read() inside a re-rendered arm is fresh on fan-out (FINDINGS #3)', ()
   it('outside a render, a replaced proxy still reads its own actor', async () => {
     const M = makeM()
     const store = new MachineStore([M], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
     const conn = new SessionRuntime('s3', store)
     await conn.loadGraph([M])
     const m = conn.proxyFor('M') as InstanceOf<ReturnType<typeof makeM>>

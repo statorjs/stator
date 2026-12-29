@@ -46,7 +46,7 @@ async function readsRunFor(initial: Row[], next: Row[]): Promise<number> {
     selectors: { rows: (ctx) => ctx.rows },
   })
   const store = new MachineStore([Machine], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Machine])
   const m = runtime.proxyFor('AnyRows') as InstanceOf<typeof Machine>

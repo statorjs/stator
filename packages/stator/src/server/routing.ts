@@ -1,18 +1,21 @@
-import type {
-  AskCanReachFirst,
-  Reached,
-  Refusal,
-  RefusalOf,
-  SendResult,
-  StandardSchemaV1,
+import {
+  type AskCanReachFirst,
+  type NamedMachine as EngineNamedMachine,
+  isMachineAt,
+  type MachineAt,
+  type Reached,
+  type Refusal,
+  type RefusalOf,
+  type SendResult,
+  type StandardSchemaV1,
 } from '../engine/index.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import type { LocalPath } from '../wire/safe-url.ts'
-import type { SendAs } from './app-dispatch.ts'
 import { assertBodyLimit } from './body-limit.ts'
 import type { CookieJar } from './cookies.ts'
 import type { AnyMachineDef, EventInputOf, PeersMap } from './define-machine.ts'
+import type { SendAs } from './shared-dispatch.ts'
 
 /** Machine context passed to a route's render function. Keyed by machine name. */
 export type RouteContext = Record<string, unknown>
@@ -147,11 +150,30 @@ export type RouteRenderContext = RouteContext & {
 // biome-ignore lint/suspicious/noConfusingVoidType: a frontmatter's bare `return` is void
 export type PageResult = HtmlFragment | undefined | void
 
+/** A machine as a route names it: a machine with one instance by itself,
+ *  and a machine with a key by one of its instances, `Machine.at(key)`. */
+export type RouteMachine = AnyMachineDef | MachineAt
+
+/** A route's machines for one request: which instance of each, from what the
+ *  request carries. */
+export type MachinesOf = (request: RouteRequest) => ReadonlyArray<RouteMachine>
+
 export interface RouteDefinition {
   readonly __isStatorRoute: true
-  /** The machines the page loads (`machines:`). Normalized to `[]`. */
+  /** The machines the page loads (`machines:`). Normalized to `[]`. For a
+   *  route whose machines are a function of the request, the ones the
+   *  compiler could see in it, and none for one written by hand. */
   machines: AnyMachineDef[]
-  render: (ctx: RouteRenderContext, request: RouteRequest) => PageResult
+  /** The route's machines for a request, when they depend on it. Called
+   *  before the render starts, so every instance it names is ready first. */
+  machinesOf?: MachinesOf
+  render: (
+    ctx: RouteRenderContext,
+    request: RouteRequest,
+    /** The route's machines in the order it named them. */
+    // biome-ignore lint/suspicious/noExplicitAny: each is the instance its machine's type gives
+    machines: any[],
+  ) => PageResult
   /** When true, the rendered page opens an SSE channel that receives
    *  patches when any of the route's `machines:` change state — from
    *  any session, not just the viewer's own POSTs. Opt-in: routes without
@@ -160,20 +182,41 @@ export interface RouteDefinition {
 }
 
 export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> {
-  /** The machines the page loads for a request, one render-context entry
-   *  each. */
-  machines?: TReads
-  render: (ctx: RouteRenderContext, request: RouteRequest) => PageResult
+  /**
+   * The machines the page loads for a request. A list, for machines that are
+   * the same for every request:
+   *
+   *     machines: [StaffMachine, CartMachine]
+   *
+   * or a function of the request, for a machine with a key, whose instance
+   * the request names:
+   *
+   *     machines: (request) => [StaffMachine, OrgCustomers.at(request.params.org)]
+   *
+   * The function runs before the render starts and only names instances. It
+   * is given the request and takes nothing else from the route.
+   */
+  machines?: TReads | MachinesOf
+  render: (
+    ctx: RouteRenderContext,
+    request: RouteRequest,
+    // biome-ignore lint/suspicious/noExplicitAny: a route written by hand names its own types
+    machines: any[],
+  ) => PageResult
   live?: boolean
+  /** @internal The machines a compiled page's function names, read from its
+   *  source: what a route's machines are known to be before any request. */
+  __machines?: ReadonlyArray<AnyMachineDef>
 }
 
 export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
   config: DefineRouteConfig<TReads>,
 ): RouteDefinition {
-  const machines = declaredMachines(config, 'defineRoute')
+  const { machines, machinesOf } = declaredMachines(config, 'defineRoute')
   return {
     __isStatorRoute: true,
     machines,
+    ...(machinesOf ? { machinesOf } : {}),
     render: config.render,
     live: config.live ?? false,
   }
@@ -185,16 +228,60 @@ export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
  * it is told so, since a plain JavaScript app has no type to say it.
  */
 function declaredMachines(
-  config: { machines?: ReadonlyArray<AnyMachineDef> },
+  config: {
+    machines?: ReadonlyArray<AnyMachineDef> | MachinesOf
+    __machines?: ReadonlyArray<AnyMachineDef>
+  },
   where: string,
-): AnyMachineDef[] {
+): { machines: AnyMachineDef[]; machinesOf?: MachinesOf } {
   if ('reads' in config) {
     throw new Error(
       `stator: ${where} got reads, which was renamed machines in 3.1 and removed in 4.0. ` +
         'Rename the key: machines: [...].',
     )
   }
-  return [...(config.machines ?? [])]
+  if (typeof config.machines === 'function') {
+    return { machines: [...(config.__machines ?? [])], machinesOf: config.machines }
+  }
+  for (const def of config.machines ?? []) {
+    if (isMachineAt(def)) {
+      throw new Error(
+        `stator: ${where} names Machine.at(key) in a list. An instance is named for a ` +
+          'request, so the machines are a function of it: machines: (request) => [Machine.at(…)].',
+      )
+    }
+  }
+  return { machines: [...(config.machines ?? [])] }
+}
+
+/** One machine a request names: its definition, and the key it was named
+ *  with when it is one instance of a machine with a key. */
+export interface RequestMachine {
+  def: AnyMachineDef
+  /** Set for `Machine.at(key)`, to the key as it was given. */
+  at?: { key: unknown }
+}
+
+/**
+ * The machines a route names for a request, in its order. A machine with a
+ * key that is named without one is an error: the route has to say which
+ * instance.
+ */
+export function machinesFor(
+  route: { machines: AnyMachineDef[]; machinesOf?: MachinesOf },
+  request: RouteRequest,
+): RequestMachine[] {
+  const named = route.machinesOf ? route.machinesOf(request) : route.machines
+  return named.map((machine) => {
+    if (isMachineAt(machine)) return { def: machine.def as AnyMachineDef, at: { key: machine.key } }
+    if (machine.key) {
+      throw new Error(
+        `stator: a route names machine "${machine.name}", which has a key, without one. ` +
+          'Name an instance: machines: (request) => [Machine.at(key)].',
+      )
+    }
+    return { def: machine }
+  })
 }
 
 /** Throw where the route is defined on a `body` that is not a Standard
@@ -258,7 +345,7 @@ export interface ApiRouteHelpers {
    *  the event is the app's own, as for a verified webhook, or
    *  `{ as: claims }` to send for someone else. */
   dispatch: <D extends AnyMachineDef>(
-    machine: D,
+    machine: EngineNamedMachine<D>,
     event: EventInputOf<D>,
     opts?: SendAs,
   ) => Promise<SendResult<RefusalOf<D>>>
@@ -364,7 +451,7 @@ export function defineApiRoute<
   const command = config
   if (command.maxBodyBytes !== undefined)
     assertBodyLimit(command.maxBodyBytes, 'defineApiRoute maxBodyBytes')
-  const machines = declaredMachines(command, 'defineApiRoute')
+  const { machines } = declaredMachines(command, 'defineApiRoute')
   return {
     __isStatorApiRoute: true,
     ...(command.maxBodyBytes !== undefined ? { maxBodyBytes: command.maxBodyBytes } : {}),
@@ -388,16 +475,20 @@ export function isStatorApiRoute(v: unknown): v is ApiRouteDefinition {
 
 /** A data route's machines by name. One whose `access` rule reads the claims
  *  is not readable until the handler has asked `request.canReach(machine)`. */
-export type RouteMachines<TReads extends ReadonlyArray<AnyMachineDef>> = {
-  [D in TReads[number] as D['name']]: Reached<D, PeersMap<readonly [D]>[D['name']]>
+export type RouteMachines<TReads extends ReadonlyArray<RouteMachine>> = {
+  [D in DefOf<TReads[number]> as D['name']]: Reached<D, PeersMap<readonly [D]>[D['name']]>
 }
+
+/** The definition a route's machine stands for. */
+type DefOf<M> =
+  M extends MachineAt<infer D extends AnyMachineDef> ? D : M extends AnyMachineDef ? M : never
 
 /** Helpers available inside a data GET handler. Read-only by construction:
  *  there is no `dispatch` here, and that structural absence is what makes
  *  handler reads safe — a handler that cannot dispatch has nothing to
  *  interleave with effect completions or other sessions' commits. */
 export interface QueryRouteHelpers<
-  TReads extends ReadonlyArray<AnyMachineDef> = ReadonlyArray<AnyMachineDef>,
+  TReads extends ReadonlyArray<RouteMachine> = ReadonlyArray<AnyMachineDef>,
 > {
   /** Read proxies keyed by machine name — the same shape a page's render
    *  context uses (selector + context reads; no send). Typed off the route's
@@ -422,6 +513,8 @@ export interface QueryRouteDefinition {
   readonly __isStatorQueryRoute: true
   /** The machines the handler reads (`machines:`). Normalized to `[]`. */
   machines: AnyMachineDef[]
+  /** The route's machines for a request, when they depend on it. */
+  machinesOf?: MachinesOf
   handler: (
     request: RouteRequest,
     helpers: QueryRouteHelpers,
@@ -432,9 +525,10 @@ export interface QueryRouteDefinition {
 /** A data route's config: `machines`, the read-only `handler`, and an
  *  optional `revision`. No `method` (the export is `GET`) and no `maxBodyBytes` (a
  *  GET has no body). */
-export interface DefineDataRouteConfig<TReads extends ReadonlyArray<AnyMachineDef> = readonly []> {
-  /** The machines the handler reads, as `{ machines }` read proxies. */
-  machines?: TReads
+export interface DefineDataRouteConfig<TReads extends ReadonlyArray<RouteMachine> = readonly []> {
+  /** The machines the handler reads, as `{ machines }` read proxies: a list,
+   *  or a function of the request for a machine with a key, as on a page. */
+  machines?: TReads | ((request: RouteRequest) => TReads)
   handler: (
     request: RouteRequest,
     helpers: QueryRouteHelpers<TReads>,
@@ -460,14 +554,18 @@ export interface DefineDataRouteConfig<TReads extends ReadonlyArray<AnyMachineDe
  * })
  * ```
  */
-export function defineDataRoute<TReads extends ReadonlyArray<AnyMachineDef> = readonly []>(
+export function defineDataRoute<const TReads extends ReadonlyArray<RouteMachine> = readonly []>(
   config: DefineDataRouteConfig<TReads>,
 ): QueryRouteDefinition {
-  const machines = declaredMachines(config, 'defineDataRoute')
+  const { machines, machinesOf } = declaredMachines(
+    config as { machines?: ReadonlyArray<AnyMachineDef> | MachinesOf },
+    'defineDataRoute',
+  )
   return {
     __isStatorQueryRoute: true,
     machines,
-    handler: config.handler,
+    ...(machinesOf ? { machinesOf } : {}),
+    handler: config.handler as QueryRouteDefinition['handler'],
     revision: config.revision,
   }
 }

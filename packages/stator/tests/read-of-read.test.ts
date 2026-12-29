@@ -42,7 +42,7 @@ type CartProxy = InstanceOf<typeof Cart>
 
 async function setup(initial: Line[]) {
   const store = new MachineStore([Cart], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Cart])
   runtime.processEvent('CartMachine', { type: 'SET', lines: initial })

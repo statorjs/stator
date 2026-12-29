@@ -322,7 +322,75 @@ The customer form still writes through its routes, straight to the table. The sh
 
 For a list small enough to hold, a shared machine gives everything the row actions wanted and that a reload could not: one cell patched, the order kept right, and every viewer in step. The four gaps are the ones named before it ran: a key for the machine (one per organisation), loading on first use and release when idle, a send that gets the shared machine's answer, and claims in its guard. A fifth turned up: a row cannot be a component, which is what one `each` is for.
 
+## Rebuilt on a machine per organisation (2026-12-28)
+
+The example now has two organisations and holds each one's customers in an instance of `OrgCustomers`, on the generic machines work for 4.0: `lifecycle: 'shared'`, `key`, `access` and `Machine.at(key)`. The session machine that passed row actions on is gone, and so are the two action routes.
+
+### 41. The four gaps the spike named are closed (result)
+
+- **A key.** `OrgCustomers.at(org)` is an instance per organisation. A second organisation was a seed change and nothing else.
+- **A send that gets the answer.** The row's buttons send to the shared machine, and the page that pressed gets its answer: one patch, of the cell that changed, for a press that worked, and a 422 with `forbidden` and its message for a viewer who sent the event anyway. Entry 35's `200, committed: true` for a refused change is gone.
+- **The check beside the data.** The guard reads `sender()` in the machine that holds the rows. Entry 36's check one machine away is gone.
+- **Who may see it, in one place.** `access: (claims, key) => claims?.org === key` is asked for the page, the connection and every event. No query in a page repeats it, and a test that sends Umbra's page an event for Northwind's list is refused.
+
+A row is a component again (entry 37), since a row is an entry.
+
+### 42. The first reader sees an empty list (design, for `load`)
+
+An instance starts when its first reader names it, and its entry effect loads the rows after that render. So the first person in an organisation to open the list is sent a page with no rows and "Loading customers…", and the live connection then inserts every row. A page that is not live would stay empty until it was loaded again. The example's tests had to wait for the load before reading the list.
+
+**Since**: `load`. A route's render stays synchronous, and the wait happens before it: a page's machines are named by a function of the request, the framework awaits the `load` of every instance it names, and then renders once. The example's instance is `load: async (org) => ({ state: 'ready', context: { rows: await orgCustomers(org) } })`, the first person to open an organisation's list is sent the full list, and the tests no longer wait.
+
+### 43. A page must name a key even when it has none (rough edge)
+
+The list page takes the organisation from the session's claims, and wrote `OrgCustomers.at(claims?.org ?? '')`. The empty string does not fit the key's schema, so a visitor with no claims would have been told the page is not found.
+
+**Since**: `at()` takes `undefined` and `null`. With no key it names nothing, the machine is handed over closed, and the page's `canReach` says no, so the page answers as it does for anyone who may not reach the instance. The page is `OrgCustomers.at(claims?.org)`.
+
+### 44. A write that goes round the machine still leaves the list stale (entry 40, not closed)
+
+The form routes write the table and then tell the instance, with `SAVED` and `REMOVED`. That is three places to remember, and nothing checks them. A fourth write added later, or one made by another program, would leave the list wrong until the process restarts. The row actions do not have the problem, because the event is the write.
+
+### 45. A key in a list is a string, and an id is a number (rough edge)
+
+The first version keyed a row by `String(customer.id)` and the row component turned `row.key` back into a number for its event. The first half was a mistake of mine: `each`'s `key` takes a number. The second half is real: a row's `key` is always text.
+
+Keeping the key's own type on the row was tried and set aside. The row function comes before the options in `each(list, row, { key })`, so the type checker settles the row's type before it has seen what `key` returns, and the row's key came out as `string | number`. That is no better to use than text.
+
+**What to write**: `const id = once(row, (c) => c.id)` in the row. It reads the id off the customer, typed as the number it is. The key is for the framework to find the row again, and the record is where the id lives.
+
+### 46. Three guesses that were wrong (notes)
+
+Written from memory and corrected by the error each time: there is no `class:name` directive (there is `class:list`, which takes objects, arrays and strings together), the `Entry` type is exported from `/collection` and not `/template`, and the `read:` shorthand does not take a pair. Each error said what was wrong and none said what to write.
+
+### 47. The event gate lets a viewer's forged event through (note)
+
+A viewer's page draws no buttons, and the gate still accepts `SEATS` from it, because the gate knows which events a route's templates can offer and not which this render did. The guard is what refuses. That is the gate working as designed, and it means the guard is not optional.
+
+### 48. The instance never lets go (not closed)
+
+An organisation's rows stay in memory until the process restarts, and a restart reads them again on the first visit. `idle` is in the spec for a later step.
+
+### 49. One page computes its view several times (note)
+
+The page reads `c.page(query)` for the rows, the count, the empty message and the next link, and each read filters and sorts the organisation's rows. It was not measured in this rebuild. The spec's table from the shared list spike is the measurement there is.
+
+### 50. A page's machines as a function of the request (DX note, 2026-12-28)
+
+The list page first named its instance in the middle of the frontmatter. It now writes `Stator.machines((request) => [StaffMachine, EditorMachine, OrgCustomers.at(request.claims<StaffClaims>()?.org)])`, and the framework calls that before the render. How it reads in this page:
+
+- **It replaced two lines with one statement**, and the line that read the claims into a variable for the key is gone, since the key is read where the instance is named.
+- **The request has two names in one fence.** Inside the function it is `request`, and four lines later the page asks `Stator.request.canReach(customers)`. That is the cost of the function being a real function with a real argument. Writing `Stator.request` inside it is a compile error that says so.
+- **Using a frontmatter variable for the key is the mistake to expect**, and it is a compile error naming the variable and saying to read from the request.
+- **The function only reads, and the compiler holds it to that.** It runs for every request the page takes, so it has no body of statements and a key in it calls nothing but the request. A key that needs changing into another shape is changed by the key's schema.
+- **Nothing was needed for a signed-out visitor.** `request.claims()?.org` is `undefined` for one, `at(undefined)` names nothing, and `canReach` says no.
+
+### What the rebuild says
+
+The design holds for the case it was drawn from. The example lost a machine and two routes, the permission rule is one line, and the row actions are one line each. `load` closed the empty first page. What it wants next is a release when nobody is looking.
+
 ## Not yet exercised
 
+- **The rebuilt list in any browser.** The machine per organisation was run through the example's tests over HTTP and a live connection, and not in a browser.
 - **Browsers other than Chrome.** The customer form was run in headless Chrome on 2026-12-23: field errors, a taken email, create, edit, delete, a row deleted while its form was open, and a viewer. Firefox and Safari have not been run.
 - **A Postgres server.** Only PGlite has been run. The README's `postgres` driver notes are from that package's documented API.

@@ -1,4 +1,4 @@
-import type { WriteResult } from './customers.ts'
+import type { Customer, WriteResult } from './customers.ts'
 
 const EMAIL_TAKEN = 'Another customer already has that email.'
 const GONE = 'That customer no longer exists. Someone else may have deleted it.'
@@ -14,10 +14,10 @@ type Refusal = { code: string; message?: string; issues?: { path: string[]; mess
  */
 export async function attempt(
   write: () => Promise<WriteResult>,
-): Promise<{ saved: { id: number; name: string } } | { refusal: Refusal }> {
+): Promise<{ saved: { id: number; name: string }; row?: Customer } | { refusal: Refusal }> {
   try {
     const result = await write()
-    if (result.ok) return { saved: { id: result.id, name: result.name } }
+    if (result.ok) return { saved: { id: result.id, name: result.name }, row: result.row }
     return result.reason === 'email-taken'
       ? { refusal: { code: 'email-taken', issues: [{ path: ['email'], message: EMAIL_TAKEN }] } }
       : { refusal: { code: 'gone', message: GONE } }

@@ -13,7 +13,7 @@ import { sidCookie } from './helpers/session-cookie.ts'
 /**
  * Where an event comes in from outside, its payload is checked against the
  * schema its machine declared: `/__events`, an API route's `dispatch`, and
- * `dispatchToApp`. A failure is a refusal and the machine is never sent the
+ * `dispatch`. A failure is a refusal and the machine is never sent the
  * event; a success hands the machine the schema's output. What the engine
  * raises itself is not checked again.
  */
@@ -267,26 +267,23 @@ describe('an API route’s dispatch with a schema', () => {
   })
 })
 
-describe('dispatchToApp with a schema', () => {
+describe('dispatch with a schema', () => {
   const logOf = (app: StatorApp): string[] =>
-    (app.store.appInstance('SchemaLedger')!.actor.getSnapshot().context as { log: string[] }).log
+    (app.store.sharedInstance('SchemaLedger')!.actor.getSnapshot().context as { log: string[] }).log
 
   it('validates a serverOnly(schema) event: a webhook body is outside data', async () => {
     const app = await boot()
-    assert.deepStrictEqual(
-      await app.dispatchToApp(Ledger, { type: 'PAYMENT', id: 'p1', at: 'never' }),
-      {
-        committed: false,
-        refusal: {
-          code: 'invalid',
-          source: 'schema',
-          issues: [{ path: ['at'], message: 'Expected a date.' }],
-        },
+    assert.deepStrictEqual(await app.dispatch(Ledger, { type: 'PAYMENT', id: 'p1', at: 'never' }), {
+      committed: false,
+      refusal: {
+        code: 'invalid',
+        source: 'schema',
+        issues: [{ path: ['at'], message: 'Expected a date.' }],
       },
-    )
+    })
     assert.deepStrictEqual(logOf(app), [])
     assert.deepStrictEqual(
-      await app.dispatchToApp(Ledger, { type: 'PAYMENT', id: 'p1', at: '2026-01-01' }),
+      await app.dispatch(Ledger, { type: 'PAYMENT', id: 'p1', at: '2026-01-01' }),
       { committed: true },
     )
     assert.deepStrictEqual(logOf(app), ['PAYMENT p1 true'])
@@ -295,7 +292,7 @@ describe('dispatchToApp with a schema', () => {
   it('passes a serverOnly<T>() event through as given', async () => {
     const app = await boot()
     const before = calls.n
-    await app.dispatchToApp(Ledger, { type: 'NOTED', note: () => 1 })
+    await app.dispatch(Ledger, { type: 'NOTED', note: () => 1 })
     assert.deepStrictEqual(logOf(app), ['NOTED function'])
     assert.equal(calls.n, before)
   })
@@ -306,7 +303,7 @@ describe('dispatchToApp with a schema', () => {
     // LOAD has no payload; its effect completes with LOADED and the state it
     // enters arms a timer that sends TICKED. Both carry a Date, which the
     // schema of each would refuse: it takes a string.
-    await app.dispatchToApp(Ledger, { type: 'LOAD' })
+    await app.dispatch(Ledger, { type: 'LOAD' })
     for (let i = 0; i < 100 && logOf(app).length < 2; i++) {
       await new Promise((r) => setTimeout(r, 10))
     }
@@ -334,8 +331,8 @@ describe('the unvalidated send', () => {
   it('is not part of the public server surface', async () => {
     const server = await import('../src/server/index.ts')
     const runtime = await import('../src/server/runtime.ts')
-    assert.equal('sendToApp' in server, false)
-    assert.equal('sendToApp' in runtime, false)
+    assert.equal('sendToShared' in server, false)
+    assert.equal('sendToShared' in runtime, false)
   })
 })
 
@@ -347,10 +344,10 @@ void [byHand, sourceless]
 
 // A door is typed by what a schema accepts.
 void (async (app: StatorApp) => {
-  await app.dispatchToApp(Ledger, { type: 'PAYMENT', id: 'p', at: '2026-01-01' })
+  await app.dispatch(Ledger, { type: 'PAYMENT', id: 'p', at: '2026-01-01' })
   // @ts-expect-error — the schema's output, where its input is wanted
-  await app.dispatchToApp(Ledger, { type: 'PAYMENT', id: 'p', at: new Date() })
-  const result = await app.dispatchToApp(Ledger, { type: 'LOAD' })
+  await app.dispatch(Ledger, { type: 'PAYMENT', id: 'p', at: new Date() })
+  const result = await app.dispatch(Ledger, { type: 'LOAD' })
   // A schema refusal's code is part of the result's vocabulary.
   if (result.refusal?.source === 'schema') void (result.refusal.code satisfies string)
   void Desk

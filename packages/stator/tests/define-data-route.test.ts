@@ -65,7 +65,7 @@ describe('defineDataRoute: the definition', () => {
 describe('defineDataRoute: served as a data GET', () => {
   it('serves machine state as JSON through a read proxy', async () => {
     const app = await boot()
-    await app.dispatchToApp(Board, { type: 'BUMP', by: 7 })
+    await app.dispatch(Board, { type: 'BUMP', by: 7 })
     const res = await get(app, '/board')
     assert.equal(res.status, 200)
     assert.ok(res.headers.get('content-type')!.includes('application/json'))
@@ -81,7 +81,7 @@ describe('defineDataRoute: served as a data GET', () => {
     const second = await get(app, '/board', { 'If-None-Match': etag })
     assert.equal(second.status, 304)
     assert.equal(await second.text(), '')
-    await app.dispatchToApp(Board, { type: 'BUMP', by: 1 })
+    await app.dispatch(Board, { type: 'BUMP', by: 1 })
     const third = await get(app, '/board', { 'If-None-Match': etag })
     assert.equal(third.status, 200)
     assert.deepStrictEqual(await third.json(), { total: 1 })

@@ -46,7 +46,7 @@ The rule covers every way a browser reaches a machine, and gives one answer for 
 
 Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
 
-**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatchToApp` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
+**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
 
 ### Asking before reading
 
@@ -94,6 +94,77 @@ handler: (request, { machines }) => {
 - **What a visitor sees** is the page's choice. A selector takes what it needs to know about the viewer as an argument, as in `read(board, (b) => b.visibleTo(isMember))`.
 - **What a visitor may send** is each event's own matter, below.
 
+## An instance per key
+
+A shared machine has one instance. Give it a `key` and it has one per key: an organisation's customers, a document's editors, a room's messages. The key is a schema, as an event's payload is, and it gives a string or a number:
+
+```ts title="machines/org-customers.ts"
+export default defineMachine({
+  name: 'OrgCustomers',
+  lifecycle: 'shared',
+  key: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
+  access: (claims: Member | undefined, key: string) => claims?.orgId === key,
+  events: events({
+    SEATS: v.object({ id: v.string(), by: v.picklist([1, -1]) }),
+    LOADED: serverOnly<{ rows: Customer[] }>(),
+  }),
+  load: async (orgId) => ({ context: { rows: await loadRows(orgId) } }),
+  context: { rows: [] as Customer[] },
+  initial: 'ready',
+  states: {
+    ready: { on: { SEATS: adjustSeats } },
+  },
+})
+```
+
+**`Machine.at(key)` names an instance.** On a page, which instance depends on the request, so the page's machines are a function of it:
+
+```astro title="routes/orgs/[org]/customers.stator"
+---
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.params.org),
+])
+if (!Stator.request.canReach(customers)) return Stator.response.notFound()
+---
+<ul>{each(read(customers, (c) => c.rows), (row) => <CustomerRow row={row} />, { key: (r) => r.id })}</ul>
+```
+
+The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. That is why it is a function and not a line of frontmatter: it is given the request, and it uses nothing else the frontmatter declares. A key comes from what the request carries, such as a URL parameter, a query value or the session's claims. It is an arrow that returns its array directly, with no body of statements, so the page's machines are still known when it is compiled. A key in it is read, and not computed: the request and what is on it, such as `request.claims<Member>()?.orgId` or `request.headers.get('x-org')`, a constant, and `??` for a fallback. Calling anything else there is a compile error, because the function runs for every request the page takes. A key that needs to change shape, from the `'42'` in a URL to the number `42`, is changed by the key's schema. A page whose machines have no key keeps the list: `Stator.machines([StaffMachine, CartMachine])`.
+
+Server code names an instance the same way where it sends:
+
+```ts
+// a route, a webhook, boot
+await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
+```
+
+- **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
+- **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
+- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
+- **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code.
+- **`load` fills it first.** It is given the key, may await, and answers where the instance starts: `{ context, state? }`. The framework awaits it before the page that named the instance renders, every instance a page names at once, so the first reader is shown a full page and the page's render stays synchronous. A second reader finds the instance held and waits for nothing.
+- **`load` says which keys exist.** Answering `undefined` means the key names nothing: no instance is held, the page is not found, and an event sent to it is refused. A machine with a key that anyone may reach must have a `load` for this reason, or anyone could start an instance for every key they type. It is an error to define one without.
+- **Effects are handed the key** as `meta.key`, for a write that follows a change.
+- **Each instance is its own.** Its state, its effects and its `after` timers are separate, and a live page is patched when its own instance changes and not when another does.
+- **A page's events go to the instance it named.** The browser cannot redirect one to another key: an event for an instance the page did not render is refused, with the answer a visitor who may not reach it gets.
+- **A number stays a number.** A schema that turns the `'42'` in a URL into `42` names instance `42`, and `at('42')` and `at(42)` are the same instance.
+
+A machine named without a key where it has one is a type error, in a page and in `dispatch`.
+
+A `load` that throws fails every request that waited for it, a page as a `500`, and the next request asks again. One that takes longer than ten seconds is treated the same way. `loadTimeout` on the machine sets the time in milliseconds. The framework cannot stop the work itself, so `load` is handed a `signal` that is aborted when its time is up. Pass it to the query or the fetch:
+
+```ts
+loadTimeout: 3_000,
+load: async (orgId, { signal }) => ({ context: { rows: await loadRows(orgId, signal) } }),
+```
+
+For a machine with one instance, a `load` that runs out of time stops the app from starting and the error names the machine.
+
+:::caution[What an instance per key does not do yet]
+Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
+:::
+
 ## What a browser may send
 
 A browser the rule lets in may send the machine any event that is not marked `serverOnly`. So an event only server code should send carries the mark, in the [`events()` map](/reference/machine/#declaring-events):
@@ -118,13 +189,21 @@ CLOSE: {
 },
 ```
 
+:::danger[A guard is the only thing that decides who may send an event]
+`access` lets a session reach the machine. After that, every event not marked `serverOnly` can be sent by every session it lets in, whatever the page draws. Hiding a button does not withhold the event: anyone can post it by hand.
+
+So an event that only some of those people may send needs a guard that reads `sender()` and refuses the rest. Write the guard first, and treat the button as decoration. Nothing in the framework can tell that a guard is missing, because an event with no guard is a legitimate thing to write.
+
+Check each event of a shared machine against three questions. Should a browser send it at all? If not, mark it `serverOnly`. May everyone the machine lets in send it? If not, guard it on `sender()`. Does it name a record? Then the guard checks that the record is one this sender may change.
+:::
+
 `stator check` and the editor report a `machine.send(…)` or an island `dispatch(Machine, …)` aimed at a shared machine with no `access` as a type error at the call.
 
 ## Events from the server
 
 **From other machines, through emits.** A machine `emit`s and the shared machine `subscribes`. When the source is a session machine the framework adds `sourceSessionId` to the event, so the shared machine knows which session it came from. This is the path for "every order updates the shared board".
 
-**From server code, through `dispatchToApp`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
+**From server code, through `app.dispatch`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
 
 ```ts
 import Board from './machines/board.ts'
@@ -132,10 +211,10 @@ import Board from './machines/board.ts'
 const app = await createApp({ /* … */ })
 
 // e.g. inside a webhook handler or a setInterval:
-await app.dispatchToApp(Board, { type: 'SWEEP' })
+await app.dispatch(Board, { type: 'SWEEP' })
 ```
 
-`dispatchToApp` sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
+`app.dispatch` sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
 
 ## When the authority lives in a session machine
 
@@ -197,14 +276,14 @@ lifecycle: 'shared',
 persist: true,
 ```
 
-Persisted shared machines snapshot through an **AppStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemoryAppStore` is the default. Pass `RedisAppStore` for real durability:
+Persisted shared machines snapshot through an **SharedStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
 
 ```ts
-import { RedisAppStore } from '@statorjs/stator/server'
+import { RedisSharedStore } from '@statorjs/stator/server'
 
 const app = await createApp({
   // …
-  persistence: { app: new RedisAppStore(process.env.REDIS_URL!) },
+  persistence: { shared: new RedisSharedStore(process.env.REDIS_URL!) },
 })
 ```
 
@@ -214,7 +293,7 @@ Setting `persist: true` on a *session* machine is a define-time error: session m
 
 ## The single-replica caveat
 
-Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the AppStore assumes a single writer. Run one replica of an app with persisted shared machines.
+Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the SharedStore assumes a single writer. Run one replica of an app with persisted shared machines.
 
 ## Mutual machine relationships
 

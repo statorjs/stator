@@ -16,7 +16,7 @@ type InventoryEvent = typeof InventoryEvents
 
 /**
  * Shared, persisted stock — one instance for every session, hydrated from
- * the AppStore across restarts. Input is an explicit list: orders arrive via
+ * the SharedStore across restarts. Input is an explicit list: orders arrive via
  * the cart's `orderPlaced` emit; replenishment via this machine's own
  * restock effect (the supplier simulation).
  */

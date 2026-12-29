@@ -130,7 +130,7 @@ describe('events(): what a def carries', () => {
 
   it('keeps what a def declared when the def is spread into a new one', () => {
     // The list on a def is `string[]`, wider than a config's, hence the cast.
-    const Copy = defineMachine({ ...(Counter as AnyMachineDef), name: 'Copy' })
+    const Copy = defineMachine({ ...(Counter as AnyMachineDef), name: 'Copy' } as never)
     assert.equal(Copy.events?.ADD?.schema, add)
     assert.equal(Copy.events?.RESET?.trust, 'server')
     assert.notEqual(Copy.events, Counter.events)

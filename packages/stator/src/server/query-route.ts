@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
-import { closedTo, isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
+import { isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
 import { isResponseLike } from './api-route.ts'
 import { hydrateForRead } from './hydrate-read.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import { isPass, pass } from './pass.ts'
+import { prepareMachines } from './render.ts'
 import {
   type DerivedCachingConfig,
   deriveCacheControl,
@@ -14,11 +15,12 @@ import {
 } from './response-context.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
-import type {
-  QueryRouteDefinition,
-  QueryRouteHelpers,
-  QueryRouteResult,
-  RouteContext,
+import {
+  machinesFor,
+  type QueryRouteDefinition,
+  type QueryRouteHelpers,
+  type QueryRouteResult,
+  type RouteContext,
 } from './routing.ts'
 import { claimsNow, getOrCreateSessionId, peekSessionId } from './session.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -69,7 +71,13 @@ export async function runQueryRoute(
 ): Promise<Response> {
   // Lazy layer 1: only session-machine reads establish; an app-only data
   // route (a feed, a sitemap) renders sessionless and stays CDN-cacheable.
-  const needsSession = route.machines.some((def) => def.lifecycle === 'session')
+  const request = params
+    ? { ...buildRouteRequest(c, discovered.paramNames), params }
+    : buildRouteRequest(c, discovered.paramNames)
+  // The route's machines for this request, named before anything is loaded.
+  const named = machinesFor(route, request)
+  const defs = named.map((machine) => machine.def)
+  const needsSession = defs.some((def) => def.lifecycle === 'session')
 
   // The revision ledger: when the route declares a cheap fingerprint, the
   // ETag derives from it and a match answers 304 BEFORE the handler — the
@@ -88,30 +96,26 @@ export async function runQueryRoute(
   const sessionId = needsSession
     ? getOrCreateSessionId(c).sessionId
     : (peekSessionId(c) ?? '@anonymous')
-  const request = params
-    ? { ...buildRouteRequest(c, discovered.paramNames), params }
-    : buildRouteRequest(c, discovered.paramNames)
 
   const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
     // A fresh machine whose hydrate fired a load entry effect or armed a timer
     // is saved here, so the next request restores it. The common query is a
     // pure read and writes nothing.
-    await hydrateForRead(runtime, store, route.machines)
+    await hydrateForRead(runtime, store, defs)
 
     // Same shape as a page's render context: proxies keyed by machine name.
     // Session machines come from the hydrated runtime, shared machines resolve
     // through the long-lived app-instance fallback.
+    // A data route reads a shared machine for the person asking, as a page
+    // does: one their session may not reach is handed over closed, and a
+    // key that names no instance is a route that is not found.
+    const prepared = await prepareMachines(named, runtime, {
+      mayReach: (def, key) => mayReach(c, def, key),
+    })
+    if (prepared.notFound) return c.json({ error: 'not found' }, 404)
     const machines: RouteContext = {}
-    for (const def of route.machines) {
-      // A data route reads a shared machine for the person asking, as a
-      // page does: one their session may not reach is handed over closed.
-      const proxy = mayReach(c, def) ? runtime.proxyFor(def.name) : closedTo(def)
-      if (!proxy) {
-        throw new Error(`stator: route reads "${def.name}" but it's not loaded into the runtime`)
-      }
-      machines[def.name] = proxy
-    }
+    for (const { def, proxy } of prepared.entries) machines[def.name] ??= proxy
 
     let result: QueryRouteResult
     try {

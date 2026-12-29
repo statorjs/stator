@@ -45,7 +45,7 @@ export default defineMachine({
 })
 ```
 
-`serverOnly<T>()` types the payload and runs no validator: the only sender is your own server code, which TypeScript already checks. When a server-only event is built from outside data, such as a webhook's body, give it a schema with `serverOnly(schema)`; an API route's `dispatch` and `dispatchToApp` then check the payload before the machine sees it.
+`serverOnly<T>()` types the payload and runs no validator: the only sender is your own server code, which TypeScript already checks. When a server-only event is built from outside data, such as a webhook's body, give it a schema with `serverOnly(schema)`; an API route's `dispatch` and `app.dispatch` then check the payload before the machine sees it.
 
 Now a client POST of `CHARGE_APPROVED` to `/__events` is rejected with **403** at the wire boundary, before any dispatch. Your UI is unaffected — it drives checkout with `BEGIN_CHECKOUT`, `SET_CONTACT`, `SET_SHIPPING`, `SUBMIT`, none of which are server-only. Only the sealed completions are unreachable from the wire.
 

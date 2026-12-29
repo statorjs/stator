@@ -16,14 +16,14 @@ A root-level `boot.ts` is auto-discovered (like `middleware.ts`) and runs **once
 import { defineBoot } from '@statorjs/stator/server'
 import FleetMachine from './machines/fleet.ts'
 
-export default defineBoot(async ({ dispatchToApp }) => {
+export default defineBoot(async ({ dispatch }) => {
   // query config once at boot
   const cfg = await fetchFleetConfig()
-  await dispatchToApp(FleetMachine, { type: 'CONFIGURED', cfg })
+  await dispatch(FleetMachine, { type: 'CONFIGURED', cfg })
 
   // then a long-lived poll feeding the graph
   const timer = setInterval(async () => {
-    await dispatchToApp(FleetMachine, { type: 'TICK', data: await poll() })
+    await dispatch(FleetMachine, { type: 'TICK', data: await poll() })
   }, 30_000)
 
   // teardown — composed into graceful shutdown
@@ -37,7 +37,7 @@ A source whose data is records, not events for a machine to judge, writes a [key
 
 ## Boot is a *source*, not a controller
 
-The `BootContext` is deliberately narrow — `dispatchToApp` and a read-only `config`. There's no `listen`/`fetch`, no raw Hono app, no store. That's the point: boot **supplies events; the machine supplies meaning.** Every policy decision — when to act, whether to act, how to react — belongs in the chart, not this closure.
+The `BootContext` is deliberately narrow — `app.dispatch` and a read-only `config`. There's no `listen`/`fetch`, no raw Hono app, no store. That's the point: boot **supplies events; the machine supplies meaning.** Every policy decision — when to act, whether to act, how to react — belongs in the chart, not this closure.
 
 Concretely: don't debounce the poll in `boot.ts`. Emit a plain `TICK` on the timer and let the machine's **guard** decide:
 
@@ -65,14 +65,14 @@ A poll that refreshes everything at one rate does work nobody sees. `presence.se
 
 ```ts
 // boot.ts
-export default defineBoot(({ dispatchToApp, presence }) => {
+export default defineBoot(({ dispatch, presence }) => {
   let tick = 0
   const timer = setInterval(async () => {
     const watched = new Set((await presence.sessions()).map((p) => p.route))
     const all = ++tick % 60 === 0 // everything, once a minute
     for (const source of SOURCES) {
       if (all || watched.has(source.route)) {
-        await dispatchToApp(Feeds, { type: 'REFRESH', source: source.id })
+        await dispatch(Feeds, { type: 'REFRESH', source: source.id })
       }
     }
   }, 1000)

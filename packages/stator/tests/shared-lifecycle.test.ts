@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { createApp } from '../src/server/create-app.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import CacheMachine from './fixtures/shared-lifecycle/machines/cache.ts'
 import { waitFor } from './helpers/mocks.ts'
 
@@ -17,7 +17,7 @@ const boot = () =>
   })
 type App = Awaited<ReturnType<typeof boot>>
 
-const snap = (app: App) => app.store.appInstance('CacheMachine')!.actor.getSnapshot()
+const snap = (app: App) => app.store.sharedInstance('CacheMachine')!.actor.getSnapshot()
 const stateOf = (app: App) => snap(app).value
 
 describe('shared-machine lifecycle parity (entry effects + `after`)', () => {
@@ -36,8 +36,8 @@ describe('shared-machine lifecycle parity (entry effects + `after`)', () => {
     await waitFor(() => assert.deepStrictEqual(stateOf(app), ['ready']))
 
     // Enter the timed state; no request, no session from here — the 40ms timer
-    // fires purely on wall-clock and re-enters via dispatchToApp, landing `ticked`.
-    await dispatchToApp(app.store, CacheMachine, { type: 'WATCH' })
+    // fires purely on wall-clock and re-enters via dispatch, landing `ticked`.
+    await dispatchShared(app.store, CacheMachine, { type: 'WATCH' })
     assert.deepStrictEqual(stateOf(app), ['watching'])
     await waitFor(() => assert.deepStrictEqual(stateOf(app), ['ticked']), {
       timeout: 2000,
@@ -49,10 +49,10 @@ describe('shared-machine lifecycle parity (entry effects + `after`)', () => {
     const app = await boot()
     await waitFor(() => assert.deepStrictEqual(stateOf(app), ['ready']))
 
-    await dispatchToApp(app.store, CacheMachine, { type: 'WATCH' })
+    await dispatchShared(app.store, CacheMachine, { type: 'WATCH' })
     // Leave `watching` via PIN before its 40ms timeout — onStateExit cancels the
     // TICK timer.
-    const { committed } = await dispatchToApp(app.store, CacheMachine, { type: 'PIN' })
+    const { committed } = await dispatchShared(app.store, CacheMachine, { type: 'PIN' })
     assert.equal(committed, true)
     assert.deepStrictEqual(stateOf(app), ['pinned'])
 

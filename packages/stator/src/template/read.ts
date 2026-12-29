@@ -9,7 +9,7 @@ import {
 } from '../collection/collection.ts'
 import { refuseIfClosed } from '../server/closed.ts'
 import type { AnyMachineDef } from '../server/define-machine.ts'
-import { defForProxy } from '../server/instance-proxy.ts'
+import { defForProxy, idForProxy } from '../server/instance-proxy.ts'
 import {
   allocSlotId,
   bindSource,
@@ -139,13 +139,16 @@ export function read(
   // this machine so arm/list interiors see fresh state — the closure `instance`
   // was frozen at connect-time by `rehydrate()` (FINDINGS #3). On the initial
   // render `currentRuntime` is null and `instance` already IS the current proxy.
-  const live = state.currentRuntime?.proxyFor(def.name)
+  // A binding is filed under the instance it reads: the machine's name, with
+  // the key after it for one instance of a machine that has a key.
+  const id = idForProxy(instance as unknown as object) ?? def.name
+  const live = state.currentRuntime?.proxyFor(id)
   const source = live ?? instance
   const value = selector(source)
   return {
     [READ_RESULT]: true,
     slotId,
-    machineName: def.name,
+    machineName: id,
     selector: selector as ErasedSelector,
     instance: source,
     value,
@@ -245,9 +248,10 @@ function readSeveral(
         `stator: read([…]) source ${i} is not a machine, a collection, an entry or a read`,
       )
     }
-    ids.push(def.name)
+    const id = idForProxy(source as object) ?? def.name
+    ids.push(id)
     // The current proxy under a fan-out recompute, as for a read of one machine.
-    values.push(() => state.currentRuntime?.proxyFor(def.name) ?? source)
+    values.push(() => state.currentRuntime?.proxyFor(id) ?? source)
   })
   const all = (): unknown => selector(...values.map((value) => value()))
   return {

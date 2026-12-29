@@ -179,6 +179,10 @@ export interface RenderState {
    *  first data arrival (FINDINGS #3). Null on the initial render, where the
    *  closure instance already IS the current proxy. */
   currentRuntime: { proxyFor(name: string): unknown } | null
+  /** The ids of the instances this render reached and may read. An event
+   *  from the page for an instance of a machine with a key is taken only
+   *  for one of these. */
+  reached: Set<string>
 }
 
 export function createRenderState(sessionId: SessionId, routeKey: string): RenderState {
@@ -194,6 +198,7 @@ export function createRenderState(sessionId: SessionId, routeKey: string): Rende
     liveDepth: 0,
     resolveDeferred: true,
     currentRuntime: null,
+    reached: new Set(),
   }
 }
 

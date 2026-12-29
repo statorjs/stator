@@ -1,6 +1,7 @@
 import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
+import type { KeySchema, MachineAt } from './instance.ts'
+import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
-  AccessRule,
   AnyMachineDef,
   Capabilities,
   CollectionSource,
@@ -9,7 +10,10 @@ import type {
   EmitDeclaration,
   EmitsConfig,
   EventObject,
+  KeyOf,
   Lifecycle,
+  LoadContext,
+  Loaded,
   MachineDef,
   NamedPeers,
   OnMap,
@@ -36,10 +40,17 @@ export interface DefineMachineConfig<
   Sel extends SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  Acc extends AccessRule | undefined = undefined,
+  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
+  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
+  K extends KeySchema | undefined = undefined,
 > {
   name: Name
   lifecycle: L
+  /** SHARED machines only: a schema for a key, which gives the machine an
+   *  instance per key in place of its one. `Machine.at(key)` names one, an
+   *  instance starts when something first reaches it, and its effects are
+   *  handed the key as `meta.key`. A key is a string or a number. */
+  key?: K
   /** SHARED machines only: who may reach this machine from a browser, to show
    *  it on a page, hold a live connection to it or send it an event:
    *  `access: (claims) => claims?.role === 'admin'`, or `() => true` for a
@@ -78,6 +89,33 @@ export interface DefineMachineConfig<
    *  hydrates — the snapshot is the state. Facts that need I/O still belong in
    *  an entry effect (`meta.session`). */
   seed?: (session: EffectSession) => Seed<C, NoInfer<S>> | undefined
+  /**
+   * SHARED machines only: fill an instance before anything reads it. It is
+   * given the key, may await, and answers where the instance starts:
+   *
+   *     load: async (key) => ({ state: 'ready', context: { rows: await rowsOf(key) } })
+   *
+   * The framework awaits it when an instance is first reached, before the
+   * page that named it renders, so no page is drawn from an instance that is
+   * still empty. Answering `undefined` says the key names nothing: no
+   * instance is held, a page that names it is not found, and an event sent
+   * to it is refused. A machine with one instance is loaded when the app
+   * starts, and is given no key.
+   *
+   * A load that throws fails the request that waited for it, and the next
+   * request asks again. So does one that takes longer than `loadTimeout`.
+   * The second argument carries a `signal` that is aborted then:
+   *
+   *     load: async (key, { signal }) => ({ context: { rows: await rowsOf(key, signal) } })
+   */
+  load?: (
+    key: KeyOf<NoInfer<K>>,
+    context: LoadContext,
+  ) => Loaded<NoInfer<C>, NoInfer<S>> | Promise<Loaded<NoInfer<C>, NoInfer<S>>>
+  /** How long `load` may take, in milliseconds. Ten seconds when not given.
+   *  Past it the request that waited is failed, as if `load` had thrown, and
+   *  the next request asks again. When the app starts, it stops the start. */
+  loadTimeout?: number
   emits?: EmitsConfig<C, E>
   context: C
   initial: NoInfer<S>
@@ -88,16 +126,19 @@ export interface DefineMachineConfig<
    *  Without that, `to:` string literals become competing inference
    *  candidates, and whenever they don't happen to cover every state the
    *  union silently collapses to the covered subset. */
-  states: Record<S, StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>>
+  states: Record<
+    S,
+    StateNode<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
+  >
   /** Machine-level transitions: handlers that apply in ANY state, consulted only
    *  when the current state does not declare the event (a state-scoped handler
    *  always wins). The home for a completion event whose handling must not depend
    *  on an unrelated machine-wide state — e.g. a per-record save completing while
    *  the machine is busy reloading the collection. Without this, such a
    *  completion is dropped wherever the current state has no handler for it. */
-  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>>
+  on?: OnMap<C, Declared<E>, NoInfer<S>, PeersMap<TReads>, NoInfer<Rc>, NoInfer<KeyOf<K>>>
   selectors?: Sel
-  /** SHARED machines only: persist this machine's snapshot through the AppStore
+  /** SHARED machines only: persist this machine's snapshot through the SharedStore
    *  so its state survives restarts. Opt-in — caches and other
    *  reset-on-restart machines should leave it off. Session machines always
    *  persist through the session Store; setting this on one is an error. */
@@ -253,10 +294,12 @@ export function defineMachine<
   Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  Acc extends AccessRule | undefined = undefined,
+  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
+  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
+  K extends KeySchema | undefined = undefined,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc> & DeclaredOnly<E>,
-): MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc } {
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K> & DeclaredOnly<E>,
+): Defined<MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc; key: K }, K> {
   const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
   const reads = declared as AnyMachineDef[]
@@ -288,17 +331,75 @@ export function defineMachine<
         'rule to write. What its owner may do is a guard, which reads claims().',
     )
   }
+  if (config.name.includes('[')) {
+    throw new Error(
+      `stator: machine "${config.name}" has a [ in its name. An instance of a machine with a ` +
+        'key is named by the machine and the key in brackets, so a name cannot hold one.',
+    )
+  }
+  if (config.key !== undefined) {
+    if (config.lifecycle === 'session') {
+      throw new Error(
+        `stator: machine "${config.name}" declares a key but is session-lifecycle. A session ` +
+          'machine has one instance per session already. A key is for a shared machine.',
+      )
+    }
+    if (typeof (config.key as { '~standard'?: unknown })['~standard'] !== 'object') {
+      throw new Error(
+        `stator: machine "${config.name}" has a key that is not a schema. Write a schema for ` +
+          'the key, as for an event: key: v.string().',
+      )
+    }
+    if (config.persist) {
+      throw new Error(
+        `stator: machine "${config.name}" has a key and persist: true. Saving an instance of ` +
+          'a machine with a key is not built yet: its instances are held in memory.',
+      )
+    }
+  }
   if (config.access !== undefined && typeof config.access !== 'function') {
     throw new Error(
       `stator: machine "${config.name}" has an access that is not a function. Write ` +
         'access: (claims) => …, which answers whether a session with those claims may reach it.',
     )
   }
+  if (config.load !== undefined && config.lifecycle === 'session') {
+    throw new Error(
+      `stator: machine "${config.name}" declares load but is session-lifecycle. A session ` +
+        'machine starts from its claims, with seed. load is for a shared machine.',
+    )
+  }
+  if (config.load !== undefined && typeof config.load !== 'function') {
+    throw new Error(`stator: machine "${config.name}" has a load that is not a function.`)
+  }
+  // A machine with a key that anyone may reach would start an instance for
+  if (config.loadTimeout !== undefined) {
+    if (config.load === undefined) {
+      throw new Error(
+        `stator: machine "${config.name}" declares loadTimeout but has no load to time.`,
+      )
+    }
+    if (!Number.isFinite(config.loadTimeout) || config.loadTimeout <= 0) {
+      throw new Error(
+        `stator: machine "${config.name}" has a loadTimeout that is not a number of ` +
+          'milliseconds above zero.',
+      )
+    }
+  }
+  // every key a visitor cares to type. `load` is what says which keys exist.
+  if (config.key && config.access && config.access.length === 0 && !config.load) {
+    throw new Error(
+      `stator: machine "${config.name}" has a key and an access rule that takes no claims, so ` +
+        'anyone could bring an instance into being for any key they make up. Give it a load, ' +
+        'which answers undefined for a key that names nothing, or an access rule that reads ' +
+        'the claims and the key.',
+    )
+  }
   if (config.persist && config.lifecycle === 'session') {
     throw new Error(
       `stator: machine "${config.name}" sets persist: true but is session-lifecycle — ` +
         `session machines always persist through the session Store. ` +
-        `\`persist\` opts a SHARED machine into AppStore persistence.`,
+        `\`persist\` opts a SHARED machine into SharedStore persistence.`,
     )
   }
   if (config.seed && config.lifecycle !== 'session') {
@@ -338,6 +439,9 @@ export function defineMachine<
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
     ...(config.access ? { access: config.access } : {}),
+    ...(config.key ? { key: config.key } : {}),
+    ...(config.load ? { load: config.load } : {}),
+    ...(config.loadTimeout !== undefined ? { loadTimeout: config.loadTimeout } : {}),
     peers: reads,
     collectionPeers,
     subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
@@ -355,5 +459,21 @@ export function defineMachine<
     __context: undefined as unknown as C,
     __event: undefined as unknown as E,
   }
-  return def as typeof def & { access: Acc }
+  if (config.key) {
+    // The key is carried as it was given. It is checked against the schema
+    // where the instance is reached, so a key from a URL that does not fit
+    // is a refusal there and not a throw here.
+    ;(def as { at?: unknown }).at = (key: unknown) => ({ __statorMachineAt: true, def, key })
+  }
+  return def as never
 }
+
+/** A definition as `defineMachine` returns it: with `at(key)` when it has a key. */
+export type Defined<D, K extends KeySchema | undefined> = [K] extends [KeySchema]
+  ? D & {
+      /** One instance of this machine: `Orders.at(orgId)`. With no key to
+       *  give, as for a visitor whose claims name none, it names nothing: a
+       *  page that names it may reach nothing, and `canReach` says no. */
+      at(key: StandardSchemaV1.InferInput<K> | null | undefined): MachineAt<D>
+    }
+  : D

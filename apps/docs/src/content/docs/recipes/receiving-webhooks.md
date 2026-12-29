@@ -9,7 +9,7 @@ A webhook — Stripe telling you a payment cleared, GitHub telling you a branch 
 
 ## Where a webhook lands: a shared machine
 
-[Session machines are addressed by the browser's cookie](/recipes/authentication/) — they *are* the sender's identity. A webhook has no session, so it has no session machine to route into. Its home is a **shared-lifecycle machine**: shared across all sessions, long-lived, the place cross-cutting state (billing, inventory, audit) lives. `dispatchToApp` is that machine's entry point for exactly this — webhooks and cron.
+[Session machines are addressed by the browser's cookie](/recipes/authentication/) — they *are* the sender's identity. A webhook has no session, so it has no session machine to route into. Its home is a **shared-lifecycle machine**: shared across all sessions, long-lived, the place cross-cutting state (billing, inventory, audit) lives. `app.dispatch` is that machine's entry point for exactly this — webhooks and cron.
 
 It isn't on the route helpers (those reach session machines only). You dispatch against the app instance you created:
 
@@ -28,7 +28,7 @@ export const POST = defineApiRoute({
     }
 
     const event = JSON.parse(body)
-    const { committed, refusal } = await app.dispatchToApp(BillingMachine, {
+    const { committed, refusal } = await app.dispatch(BillingMachine, {
       type: 'PAYMENT_EVENT',
       deliveryId: event.id,                        // the provider's unique event id
       kind: event.type,
@@ -43,7 +43,7 @@ export const POST = defineApiRoute({
 })
 ```
 
-`dispatchToApp` checks the payload against the event's schema before the machine sees it, so declare what a delivery must contain. The event is `serverOnly`, since no browser sends it, and it takes a schema because its payload comes from outside your process:
+`app.dispatch` checks the payload against the event's schema before the machine sees it, so declare what a delivery must contain. The event is `serverOnly`, since no browser sends it, and it takes a schema because its payload comes from outside your process:
 
 ```ts
 // machines/billing.ts
@@ -96,7 +96,7 @@ PAYMENT_EVENT: {
 },
 ```
 
-A duplicate hits the guard, which refuses it by name, and *does not transition* — so `dispatchToApp` returns `{ committed: false, refusal: { code: 'duplicate' } }`. That code is what the route reads to tell "processed" from "already handled", and `refusals:` on the machine makes a misspelled code a compile error.
+A duplicate hits the guard, which refuses it by name, and *does not transition* — so `app.dispatch` returns `{ committed: false, refusal: { code: 'duplicate' } }`. That code is what the route reads to tell "processed" from "already handled", and `refusals:` on the machine makes a misspelled code a compile error.
 
 :::note[The refusal code is your idempotency signal]
 `{ committed: true }` means the event moved the machine. `refusal.code === 'duplicate'` means the guard recognised a delivery it has seen. Reading the code rather than `committed: false` keeps a duplicate apart from any other reason the machine might decline (a state that does not handle the event, a second guard added later). Same 200 either way, because the provider's job is done in both cases.

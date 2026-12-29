@@ -19,12 +19,14 @@ const SCHEMA = `
     id serial primary key,
     email text not null unique,
     name text not null,
+    org text not null,
     role text not null check (role in ('admin', 'viewer')),
     pass_salt text not null,
     pass_hash text not null
   );
   create table if not exists customers (
     id serial primary key,
+    org text not null,
     name text not null,
     email text not null unique,
     plan text not null check (plan in ('free', 'team', 'business')),
@@ -32,7 +34,7 @@ const SCHEMA = `
     active boolean not null default true,
     created_at timestamptz not null default now()
   );
-  create index if not exists customers_name_idx on customers (lower(name));
+  create index if not exists customers_org_idx on customers (org);
 `
 
 let opened: Promise<PGlite> | undefined

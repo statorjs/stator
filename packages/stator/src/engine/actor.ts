@@ -1,4 +1,5 @@
 import { collectionPeersOf } from './collection-peer.ts'
+import type { InstanceKey } from './instance.ts'
 import type {
   ActionHelpers,
   EffectInvocation,
@@ -72,6 +73,10 @@ export type EmittedEvent = { type: string; [k: string]: unknown }
 export interface CreateActorOptions<C> {
   /** Hydrate from a persisted snapshot (Store) or a client seed. */
   snapshot?: Snapshot<C>
+  /** For one instance of a machine with a key: its id, which its effects are
+   *  filed under in place of the machine's name, and its key, which they are
+   *  handed as `meta.key`. */
+  instance?: { id: string; key?: InstanceKey }
   /** Host-provided resolver for the action/guard/selector `peers` helper. The
    *  server wires this to the active dispatch context; the client omits it (a
    *  peer-free machine never dereferences it). This injection is what keeps
@@ -172,6 +177,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
   }
 
   let commits = 0
+  const keyMeta = opts.instance?.key === undefined ? {} : { key: opts.instance.key }
 
   const snapshot = (): Snapshot<C> => ({
     value: [...value],
@@ -199,12 +205,14 @@ export function createActor<C extends object, E extends EventObject, S extends s
     pendingEntry = { effectId }
     const ctxSnapshot = structuredClone(context)
     const invocation: EffectInvocation = {
-      machineName: def.name,
+      machineName: opts.instance?.id ?? def.name,
       effectId,
       kind: 'entry',
       stateKey,
       run: (signal, session) =>
-        Promise.resolve(entry(ctxSnapshot, { effectId, signal, ...(session ? { session } : {}) })),
+        Promise.resolve(
+          entry(ctxSnapshot, { effectId, signal, ...keyMeta, ...(session ? { session } : {}) }),
+        ),
     }
     if (opts.onEffect) {
       opts.onEffect(invocation)
@@ -371,7 +379,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
         const ctxSnapshot = structuredClone(context)
         const evSnapshot = structuredClone(event)
         const invocation: EffectInvocation = {
-          machineName: def.name,
+          machineName: opts.instance?.id ?? def.name,
           effectId,
           kind: 'transition',
           run: (signal, session) =>
@@ -379,6 +387,7 @@ export function createActor<C extends object, E extends EventObject, S extends s
               effect(ctxSnapshot, evSnapshot as never, {
                 effectId,
                 signal,
+                ...keyMeta,
                 ...(session ? { session } : {}),
               }),
             ),

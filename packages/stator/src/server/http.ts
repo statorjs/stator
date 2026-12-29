@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { type AnyMachineDef, describeMachine } from '../engine/index.ts'
+import { type AnyMachineDef, describeMachine, keyOf } from '../engine/index.ts'
 import { escapeAttribute } from '../template/parser.ts'
 import type { Directive, WireEnvelope } from '../wire/index.ts'
 import { isNotReachable, mayReach, NOT_REACHABLE } from './access.ts'
@@ -40,7 +40,7 @@ import {
 } from './response-context.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
-import { isStatorQueryRoute, type RouteDefinition } from './routing.ts'
+import { isStatorQueryRoute, machinesFor, type RouteDefinition } from './routing.ts'
 import {
   CLAIMS_KEY,
   claimsNow,
@@ -699,12 +699,18 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       // As a page request does: a machine this connection is the first to
       // load is saved, and its entry effect is scheduled.
-      await hydrateForRead(runtime, config.store, route.machines)
+      const named = machinesFor(route, request)
+      await hydrateForRead(
+        runtime,
+        config.store,
+        named.map((machine) => machine.def),
+      )
       let rendered: RenderResult
       try {
         rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
           images: imagesInfo,
-          mayReach: (def) => mayReach(c, def),
+          mayReach: (def, key) => mayReach(c, def, key),
+          named,
         })
       } catch (err) {
         if (!isPass(err) && !isNotReachable(err)) throw err
@@ -887,7 +893,19 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
 
     // A session machine is the sender's own. A shared machine is reached by
     // those its `access` rule lets in, and by nobody when it has none.
-    if (!mayReach(c, originDef)) return c.json({ error: NOT_REACHABLE }, 403)
+    //
+    // An event for one instance of a machine with a key names it by its id,
+    // and is taken only for an instance the page's own render reached, which
+    // is decided below once the page has been rendered. An id the page did
+    // not render, a key it made up, and an instance its visitor may not reach
+    // all get the one answer.
+    if (originDef.key) {
+      if (keyOf(body.machine) === undefined) return c.json({ error: NOT_REACHABLE }, 403)
+    } else if (body.machine !== originDef.name) {
+      return c.json({ error: `unknown machine "${body.machine}"` }, 404)
+    } else if (!mayReach(c, originDef)) {
+      return c.json({ error: NOT_REACHABLE }, 403)
+    }
 
     // `serverOnly` events are server-generated — effect completions
     // (`CHARGE_APPROVED`), `after:` timers, cross-machine internals — that no
@@ -963,7 +981,8 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       }
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       try {
-        await runtime.loadGraph([...route.machines, originDef])
+        const named = machinesFor(route, request)
+        await runtime.loadGraph([...named.map((machine) => machine.def), originDef])
         runtime.wireSubscriptions()
 
         // Baseline render for the diff runs UNDER the session lock — never
@@ -973,7 +992,8 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           rendered = await renderRoute(route, routeKey, sessionId, runtime, request, {
             resolveDeferred: false,
             images: imagesInfo,
-            mayReach: (def) => mayReach(c, def),
+            mayReach: (def, key) => mayReach(c, def, key),
+            named,
           })
         } catch (err) {
           if (!isPass(err) && !isNotReachable(err)) throw err
@@ -982,6 +1002,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
         }
         const { renderState } = rendered
+        if (originDef.key && !renderState.reached.has(body.machine)) {
+          return c.json({ error: NOT_REACHABLE }, 403)
+        }
 
         // The page's root-scope ids match this baseline's only when their
         // layout fingerprints do. On a mismatch the event still commits, and
@@ -1377,17 +1400,20 @@ async function renderGetCandidate(
   // app-only (or read-free) page renders against the resumed sid when a
   // cookie arrived, or an inert placeholder — loadGraph loads session
   // machines only, so the placeholder never reaches the store.
-  const needsSession = route.machines.some((def) => def.lifecycle === 'session')
-  const sessionId = needsSession
-    ? getOrCreateSessionId(c).sessionId
-    : (peekSessionId(c) ?? ANONYMOUS_SID)
-  const literalPath = c.req.path
-  const routeKey = `GET ${literalPath}`
   const request = {
     ...buildRouteRequest(c, discovered.paramNames),
     params,
     ...(error === undefined ? {} : { error }),
   }
+  // The route's machines for this request, named before anything is loaded.
+  const named = machinesFor(route, request)
+  const machines = named.map((machine) => machine.def)
+  const needsSession = machines.some((def) => def.lifecycle === 'session')
+  const sessionId = needsSession
+    ? getOrCreateSessionId(c).sessionId
+    : (peekSessionId(c) ?? ANONYMOUS_SID)
+  const literalPath = c.req.path
+  const routeKey = `GET ${literalPath}`
 
   const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
   try {
@@ -1395,13 +1421,14 @@ async function renderGetCandidate(
     // render, whether or not this candidate ends up winning: that it was
     // loaded for the first time is a fact about the machine (shared,
     // cross-cutting state), not about which route's response is served.
-    await hydrateForRead(runtime, store, route.machines)
+    await hydrateForRead(runtime, store, machines)
     let result: RenderResult
     try {
       result = await renderRoute(route, routeKey, sessionId, runtime, request, {
         images,
         status: discovered.statusPage ?? (discovered.isNotFoundFallback ? 404 : undefined),
-        mayReach: (def) => mayReach(c, def),
+        mayReach: (def, key) => mayReach(c, def, key),
+        named,
       })
     } catch (err) {
       if (!isNotReachable(err)) throw err

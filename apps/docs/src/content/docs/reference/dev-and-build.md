@@ -19,7 +19,7 @@ interface DevAppConfig {
   staticDir?: string
   persistence?: {
     session?: Store
-    app?: AppStore         // persistence for `persist: true` shared machines
+    app?: SharedStore         // persistence for `persist: true` shared machines
   }
   sessions?: { ttlSeconds?: number }
   dev?: { inspector?: boolean }  // dev inspector toolbar; default true
@@ -28,7 +28,7 @@ interface DevAppConfig {
 
 interface DevApp {
   fetch(request: Request): Response | Promise<Response>
-  dispatchToApp(machine: MachineDef, event: EventOf<typeof machine>): Promise<{ committed: boolean }>
+  dispatch(machine: MachineDef, event: EventOf<typeof machine>): Promise<{ committed: boolean }>
   listen(port: number): Promise<{ port: number }> // the first free port at or above `port`; listen(0) takes any
   close(): Promise<void>                          // stops the watcher and the server it listened on
 }
@@ -52,7 +52,7 @@ The Machines tab is fed by `GET /@stator/inspect`, a dev-server-only endpoint sc
 
 If the requested port is taken, the dev server shifts to the next free one instead of failing — two Stator apps run side by side without ceremony. Production `listen` fails with a one-line message instead; an operator wants the collision, not a silent shift.
 
-`dispatchToApp` is the dev counterpart of [`StatorApp.dispatchToApp`](/reference/server/#dispatchtoapp): it follows the current store across rebuilds, so SSE fan-out reaches live connections. Prefer it (or `boot.ts`'s `ctx.dispatchToApp`) over importing the standalone `dispatchToApp` — the dev server rebuilds its store on machine edits, and the standalone form doesn't follow it.
+`app.dispatch` is the dev counterpart of [`StatorApp.dispatch`](/reference/server/#appdispatch): it follows the current store across rebuilds, so SSE fan-out reaches live connections. Prefer it (or `boot.ts`'s `ctx.dispatch`) over importing the standalone `dispatchShared` — the dev server rebuilds its store on machine edits, and the standalone form doesn't follow it.
 
 ## buildApp
 

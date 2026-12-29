@@ -4,9 +4,13 @@ import { serve } from '@hono/node-server'
 import type { Hono } from 'hono'
 import { reportCollectionErrorsWith } from '../collection/collection.ts'
 import type { LogLevel } from '../config.ts'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
-import { dispatchToApp, type SendAs } from './app-dispatch.ts'
-import type { AppStore } from './app-store.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import { installGracefulShutdown, printStartupNotice } from './banner.ts'
 import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import { discoverMachines } from './discovery.ts'
@@ -23,6 +27,8 @@ import { discoverRoutes } from './route-discovery.ts'
 import { appSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
 import { revokeSession, type Sessions } from './sessions.ts'
+import { dispatchShared, removedDispatchToApp, type SendAs } from './shared-dispatch.ts'
+import type { SharedStore } from './shared-store.ts'
 import { drainAndClose } from './shutdown.ts'
 import { InMemoryStore, type Store } from './store.ts'
 import { persistencePosture } from './store-intent.ts'
@@ -46,8 +52,8 @@ export interface CreateAppConfig {
     session?: Store
     /** Shared-lifecycle machine state for `persist: true` machines (no TTL, one
      *  blob per machine). Defaults to in-memory (restart-wipe); pass
-     *  RedisAppStore for durable app state. */
-    app?: AppStore
+     *  RedisSharedStore for durable app state. */
+    shared?: SharedStore
   }
   /** Session policy. */
   sessions?: {
@@ -186,15 +192,15 @@ export interface StatorApp {
   /** For tests — get the underlying Hono fetch handler. */
   fetch: (request: Request) => Response | Promise<Response>
   /** The machine registry + app actors. Kept exposed for advanced use;
-   *  prefer the `dispatchToApp` method for server-originated events. */
+   *  prefer the `dispatch` method for server-originated events. */
   store: MachineStore
   /** Server-originated dispatch to an APP-lifecycle machine — the entry
    *  point for webhooks and cron. Same contract as the standalone
-   *  `dispatchToApp(store, …)`, bound to this app's store. The event is the
+   *  `dispatchShared(store, …)`, bound to this app's store. The event is the
    *  system's to a guard that reads `sender()`, unless `{ as: claims }` names
    *  the person it is sent for. */
-  dispatchToApp<D extends AnyMachineDef>(
-    machine: D,
+  dispatch<D extends AnyMachineDef>(
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
     opts?: SendAs,
   ): Promise<SendResult<RefusalOf<D>>>
@@ -239,13 +245,13 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
   const sessionStore = resolved.session ?? new InMemoryStore()
   const store = new MachineStore(defs, sessionStore, {
     sessionTtlSeconds: resolved.sessionTtlSeconds,
-    appStore: resolved.app,
+    sharedStore: resolved.shared,
   })
   const sessions: Sessions = { revoke: (sessionId) => revokeSession(store, sessionId) }
   // Wire the effect scheduler BEFORE booting: a fresh shared machine fires its
   // initial-state entry effect during boot, and that must have somewhere to go.
   wireAppEffects(store)
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
 
   const routes = await discoverRoutes(routesDir)
   const middleware = config.middlewareFile
@@ -308,7 +314,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
             // on restart.
             const posture = persistencePosture({
               session: sessionStore,
-              app: store.appStore,
+              shared: store.sharedStore,
               machines: defs,
               production: process.env.NODE_ENV === 'production',
             })
@@ -323,7 +329,8 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
             // subscription) starts here, not during createApp, so tests that only
             // `app.fetch` never trigger it.
             const teardown: BootTeardown | undefined = await runBoot(bootDef, {
-              dispatchToApp: (machine, event) => dispatchToApp(store, machine, event),
+              dispatch: (machine, event) => dispatchShared(store, machine, event),
+              ...removedDispatchToApp,
               presence,
               sessions,
               config: {
@@ -364,7 +371,8 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     },
     fetch: (request: Request) => app.fetch(request),
     store,
-    dispatchToApp: (machine, event, opts) => dispatchToApp(store, machine, event, opts),
+    dispatch: (machine, event, opts) => dispatchShared(store, machine, event, opts),
+    ...removedDispatchToApp,
     presence,
     sessions,
     hono: app,

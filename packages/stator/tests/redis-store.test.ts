@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
-import { RedisAppStore, RedisStore } from '../src/server/redis-store.ts'
+import { RedisSharedStore, RedisStore } from '../src/server/redis-store.ts'
 
 /**
  * Real-Redis integration tests. In CI, the workflow's Redis service container
@@ -59,9 +59,9 @@ describe('RedisStore (session)', { skip: !REDIS_URL }, () => {
   })
 })
 
-describe('RedisAppStore (app)', { skip: !REDIS_URL }, () => {
+describe('RedisSharedStore (app)', { skip: !REDIS_URL }, () => {
   const prefix = `stator-test-app:${process.pid}:${Math.random().toString(36).slice(2, 8)}`
-  const store = new RedisAppStore(REDIS_URL ?? '', prefix)
+  const store = new RedisSharedStore(REDIS_URL ?? '', prefix)
 
   after(async () => {
     await store.close()

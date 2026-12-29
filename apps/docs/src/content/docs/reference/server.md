@@ -9,7 +9,7 @@ sidebar:
 
 ## createApp
 
-Most apps don't call this directly — the [`stator` CLI](/introduction/installation/#the-cli) (`stator dev`/`build`/`start`) is the entry point, and configuration lives in [`stator.config.ts`](/reference/config/). `createApp` underlies `stator start` and is exported for hand-wiring a custom production entry. Its config mirrors `stator.config.ts`. The flat keys of 2.x (`store`, `appStore`, `sessionTtlSeconds`, `ssePingMs`, `inspector`) were removed in 3.0; passing one throws with its nested home.
+Most apps don't call this directly — the [`stator` CLI](/introduction/installation/#the-cli) (`stator dev`/`build`/`start`) is the entry point, and configuration lives in [`stator.config.ts`](/reference/config/). `createApp` underlies `stator start` and is exported for hand-wiring a custom production entry. Its config mirrors `stator.config.ts`. The flat keys of 2.x (`store`, `sharedStore`, `sessionTtlSeconds`, `ssePingMs`, `inspector`) were removed in 3.0; passing one throws with its nested home.
 
 ```ts
 function createApp(config: CreateAppConfig): Promise<StatorApp>
@@ -21,7 +21,7 @@ interface CreateAppConfig {
   staticDir?: string
   persistence?: {
     session?: Store          // session persistence; default InMemoryStore
-    app?: AppStore           // persistence for `persist: true` shared machines; default in-memory
+    app?: SharedStore           // persistence for `persist: true` shared machines; default in-memory
   }
   sessions?: {
     ttlSeconds?: number                 // per-session TTL; default 86400 (24h)
@@ -46,11 +46,11 @@ interface StatorApp {
   hono: Hono                            // break-glass: the raw Hono app
   fetch(request: Request): Response | Promise<Response>
   store: MachineStore
-  dispatchToApp(machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
+  dispatch(machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
 }
 ```
 
-The production entry point. Discovers machines and routes from the given directories, boots shared-lifecycle machines, wires cross-machine effects, and serves over Hono. `fetch` is the raw handler for tests. `close()` stops what `listen()` started: no new connections, the `boot.ts` teardown, live streams hung up, in-flight requests given a bounded deadline, and it resolves once the port is free. It does not exit the process, which `stator start` does on `SIGTERM` after the same steps. `store` is what you hand to [`dispatchToApp`](#dispatchtoapp) for server-originated events. In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config (`headExtras`, `buildId`, and `machines` as `machineHashes` — a machine missing from the supplied hashes is a boot error; omit `machineHashes` and machines are hashed live at boot). The dev server serves the wire inspector toolbar by default; `dev: { inspector: true }` opts a production app in (demo sites want the wire visible).
+The production entry point. Discovers machines and routes from the given directories, boots shared-lifecycle machines, wires cross-machine effects, and serves over Hono. `fetch` is the raw handler for tests. `close()` stops what `listen()` started: no new connections, the `boot.ts` teardown, live streams hung up, in-flight requests given a bounded deadline, and it resolves once the port is free. It does not exit the process, which `stator start` does on `SIGTERM` after the same steps. `store` is what you hand to [`app.dispatch`](#appdispatch) for server-originated events. In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config (`headExtras`, `buildId`, and `machines` as `machineHashes` — a machine missing from the supplied hashes is a boot error; omit `machineHashes` and machines are hashed live at boot). The dev server serves the wire inspector toolbar by default; `dev: { inspector: true }` opts a production app in (demo sites want the wire visible).
 
 ## defineMachine
 
@@ -70,6 +70,8 @@ interface DefineRouteConfig {
 ```
 
 Defines a GET page. `machines` declares the machines the page renders from; `render` receives a context keyed by machine name plus a reserved `response` object (`status`, `headers`, and a `cookies.set`/`cookies.delete` helper) for response-level concerns. `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query`, and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries `claims<T>()`, the session's claims, and `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading) and narrows its type so it can be read. In [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status) it carries `error`, what the page it stands in for threw. In a `.stator` page it is `Stator.request`, typed as this same object.
+
+`machines` is a list, or a function of the request for a machine with a key: `machines: (request) => [StaffMachine, OrgCustomers.at(request.params.org)]`. The function runs before `render` and only names instances. `render` is handed the route's machines in that order as its third argument, `render: (ctx, request, [staff, customers]) => …`, as well as by name on its context.
 
 Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `machines` change — from any session, not just the viewer's own POSTs. Without it, the route operates purely on request/response.
 
@@ -161,16 +163,16 @@ export const GET = defineDataRoute({
 
 Related exports: `QueryRouteDefinition`, `QueryRouteHelpers`, `QueryRouteResult`.
 
-## dispatchToApp
+## app.dispatch
 
 ```ts
-function dispatchToApp(store: MachineStore, machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
+function dispatchShared(store: MachineStore, machine: MachineDef, event: EventOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
 // SendResult<Code>: { committed: boolean; refusal?: { code: Code; message?: string; issues?: RefusalIssue[] } }
 ```
 
 Server-originated dispatch to a **shared-lifecycle** machine — the entry point for webhooks, cron jobs, and out-of-band work. No HTTP request, no session: it sends the event, persists any touched `persist: true` shared machines, and fans the change out to every live SSE connection whose route reads a touched machine. Typed like client dispatch (imported def, checked event union). Returns `{ committed, refusal? }` — a guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate, and `refusal` is present when the guard gave a reason with `refuse()`. Its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none). Throws if the machine is session-lifecycle or unknown.
 
-Prefer the bound method `app.dispatchToApp(machine, event)` — on both `StatorApp` and [`DevApp`](/reference/dev-and-build/) — over the standalone form: the standalone form needs the `store`, which the dev server doesn't expose (and in dev the method also runs in the right module instance, so SSE fan-out reaches live connections).
+Prefer the bound method `app.dispatch(machine, event)` — on both `StatorApp` and [`DevApp`](/reference/dev-and-build/) — over the standalone form: the standalone form needs the `store`, which the dev server doesn't expose (and in dev the method also runs in the right module instance, so SSE fan-out reaches live connections).
 
 To a guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) the event is the system's. `{ as: claims }` sends it for the person those claims describe, so the guard's rule for people applies.
 
@@ -196,13 +198,13 @@ The persistence boundary for session-scoped machine state. TTL is **per-session,
 ## App stores
 
 ```ts
-interface AppStore {
+interface SharedStore {
   loadAppMachine(name: string): Promise<unknown | null>
   saveAppMachine(name: string, snapshot: unknown): Promise<void>
 }
 ```
 
-The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine name, no TTL, no session key. `InMemoryAppStore` is the restart-wipe default; `RedisAppStore` makes app state durable. Two replicas persisting the same shared machine will drift — single-writer is assumed.
+The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine name, no TTL, no session key. `InMemorySharedStore` is the restart-wipe default; `RedisSharedStore` makes app state durable. Two replicas persisting the same shared machine will drift — single-writer is assumed.
 
 ## Wire types
 

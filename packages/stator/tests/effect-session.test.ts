@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation, EffectSession } from '../src/engine/types.ts'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { scheduleSessionEffects, wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { CLAIMS_KEY } from '../src/server/session.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { payload } from './helpers/payload.ts'
 
@@ -128,8 +128,8 @@ describe('meta.session on effects', () => {
     })
     const store = new MachineStore([Tally], new InMemoryStore())
     wireAppEffects(store)
-    await store.bootAppMachines()
-    await dispatchToApp(store, Tally, { type: 'PING' })
+    await store.bootSharedMachines()
+    await dispatchShared(store, Tally, { type: 'PING' })
     await sleep(20)
     assert.equal(session, undefined)
   })

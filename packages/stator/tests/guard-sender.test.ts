@@ -239,10 +239,10 @@ describe('the sender in a guard: a shared machine behind a subscription', () => 
 })
 
 describe('the sender in a guard: a shared machine sent to by the system', () => {
-  it('reads the system for dispatchToApp, and a person when one is named', async () => {
+  it('reads the system for dispatch, and a person when one is named', async () => {
     await start()
     const rename = (name: string, opts?: { as?: unknown }) =>
-      app!.dispatchToApp(Hall, { type: 'RENAME', name }, opts)
+      app!.dispatch(Hall, { type: 'RENAME', name }, opts)
     assert.equal((await rename('cron')).committed, true)
     assert.equal((await rename('x', { as: { role: 'viewer' } })).committed, false)
     assert.equal((await rename('x', { as: undefined })).committed, false)
@@ -259,7 +259,7 @@ describe('the sender in a guard: a shared machine sent to by the system', () => 
   it('has no claims of its own to read, whoever sends', async () => {
     await start()
     const byClaims = (opts?: { as?: unknown }) =>
-      app!.dispatchToApp(Hall, { type: 'BY_CLAIMS', name: 'x' }, opts)
+      app!.dispatch(Hall, { type: 'BY_CLAIMS', name: 'x' }, opts)
     assert.equal((await byClaims()).committed, false)
     assert.equal((await byClaims({ as: { role: 'admin' } })).committed, false)
   })

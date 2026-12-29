@@ -59,7 +59,7 @@ type SettingsEvent = { type: 'TOGGLE_UNITS' } | { type: 'SET_MIN'; min: number }
 async function page() {
   const def = makeSettings()
   const store = new MachineStore([def], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([def])
   const settings = runtime.proxyFor('Settings') as Settings

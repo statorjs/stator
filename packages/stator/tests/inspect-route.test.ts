@@ -21,7 +21,7 @@ const boot = async (inspect?: boolean) => {
   const { defs } = await discoverMachines(resolve(fixtures, 'machines'))
   const store = new MachineStore(defs, new InMemoryStore())
   wireAppEffects(store)
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const routes = await discoverRoutes(resolve(fixtures, 'routes'))
   return buildHonoApp({
     routes,

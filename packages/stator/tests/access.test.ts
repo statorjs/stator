@@ -102,7 +102,7 @@ async function firstFrame(path: string, cookie?: string): Promise<Record<string,
 const shown = (html: string) => /id="n"[^>]*>(?:<span[^>]*>)?([^<]*)</.exec(html)?.[1]
 const stateOf = (name: string): { count: number; notes: number; ticks: number } =>
   (
-    app.store.appInstance(name)!.actor.getSnapshot() as {
+    app.store.sharedInstance(name)!.actor.getSnapshot() as {
       context: { count: number; notes: number; ticks: number }
     }
   ).context
@@ -122,7 +122,7 @@ describe('a shared machine with no access rule', () => {
 
   it('is still the app’s own to send to', async () => {
     const { default: Closed } = await import('./fixtures/access/machines/closed.ts')
-    assert.deepStrictEqual(await app.dispatchToApp(Closed, { type: 'TICK' }), { committed: true })
+    assert.deepStrictEqual(await app.dispatch(Closed, { type: 'TICK' }), { committed: true })
     assert.equal(stateOf('ClosedMachine').ticks, 1)
   })
 })

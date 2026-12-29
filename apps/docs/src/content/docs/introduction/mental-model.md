@@ -34,7 +34,7 @@ export default defineMachine({
 
 ### Shared-machine persistence caveat
 
-Shared-lifecycle machines live in process memory and by default re-seed on boot; a machine that must survive restarts opts in with `persist: true` and an [`AppStore`](/guides/shared-machines/#surviving-restarts-persist-true). Durable server→session delivery does not exist yet — that's the deferred [inbox](/introduction/why-stator/#what-ships-and-whats-deferred) work.
+Shared-lifecycle machines live in process memory and by default re-seed on boot; a machine that must survive restarts opts in with `persist: true` and an [`SharedStore`](/guides/shared-machines/#surviving-restarts-persist-true). Durable server→session delivery does not exist yet — that's the deferred [inbox](/introduction/why-stator/#what-ships-and-whats-deferred) work.
 
 ## Events are the only way state changes
 

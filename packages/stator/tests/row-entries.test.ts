@@ -80,7 +80,7 @@ const order = (id: string, over: Partial<Order> = {}): Order => ({
 
 async function setup(initial: Order[]) {
   const store = new MachineStore([Orders, Other], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Orders, Other])
   runtime.processEvent('OrdersMachine', { type: 'SET', orders: initial })

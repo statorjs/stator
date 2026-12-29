@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { dispatchToApp } from '../src/server/app-dispatch.ts'
-import { InMemoryAppStore } from '../src/server/app-store.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
+import { dispatchShared } from '../src/server/shared-dispatch.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { waitFor } from './helpers/mocks.ts'
 import { payload } from './helpers/payload.ts'
@@ -54,51 +54,51 @@ describe('shared-machine persistence', () => {
     )
   })
 
-  it('persists on dispatchToApp and hydrates on the next boot', async () => {
-    const appStore = new InMemoryAppStore()
+  it('persists on dispatch and hydrates on the next boot', async () => {
+    const sharedStore = new InMemorySharedStore()
     const Tally = makeTally()
 
-    const store1 = new MachineStore([Tally], new InMemoryStore(), { appStore })
-    await store1.bootAppMachines()
-    await dispatchToApp(store1, Tally, { type: 'BUMP', by: 5 })
-    await dispatchToApp(store1, Tally, { type: 'BUMP', by: 2 })
+    const store1 = new MachineStore([Tally], new InMemoryStore(), { sharedStore })
+    await store1.bootSharedMachines()
+    await dispatchShared(store1, Tally, { type: 'BUMP', by: 5 })
+    await dispatchShared(store1, Tally, { type: 'BUMP', by: 2 })
 
-    // "Restart": a fresh MachineStore over the same AppStore.
-    const store2 = new MachineStore([makeTally()], new InMemoryStore(), { appStore })
-    await store2.bootAppMachines()
-    const snapshot = store2.appInstance('TallyMachine')!.actor.getSnapshot()
+    // "Restart": a fresh MachineStore over the same SharedStore.
+    const store2 = new MachineStore([makeTally()], new InMemoryStore(), { sharedStore })
+    await store2.bootSharedMachines()
+    const snapshot = store2.sharedInstance('TallyMachine')!.actor.getSnapshot()
     assert.equal((snapshot.context as { count: number }).count, 7)
   })
 
   it('does not persist machines that did not opt in', async () => {
-    const appStore = new InMemoryAppStore()
+    const sharedStore = new InMemorySharedStore()
     const Tally = makeTally({ persist: false })
 
-    const store1 = new MachineStore([Tally], new InMemoryStore(), { appStore })
-    await store1.bootAppMachines()
-    await dispatchToApp(store1, Tally, { type: 'BUMP', by: 5 })
-    assert.equal(await appStore.loadAppMachine('TallyMachine'), null)
+    const store1 = new MachineStore([Tally], new InMemoryStore(), { sharedStore })
+    await store1.bootSharedMachines()
+    await dispatchShared(store1, Tally, { type: 'BUMP', by: 5 })
+    assert.equal(await sharedStore.loadAppMachine('TallyMachine'), null)
 
     const store2 = new MachineStore([makeTally({ persist: false })], new InMemoryStore(), {
-      appStore,
+      sharedStore,
     })
-    await store2.bootAppMachines()
-    const snapshot = store2.appInstance('TallyMachine')!.actor.getSnapshot()
+    await store2.bootSharedMachines()
+    const snapshot = store2.sharedInstance('TallyMachine')!.actor.getSnapshot()
     assert.equal((snapshot.context as { count: number }).count, 0)
   })
 
   it('boots fresh (loudly) when the persisted snapshot is unusable', async () => {
-    const appStore = new InMemoryAppStore()
-    await appStore.saveAppMachine('TallyMachine', { corrupted: 'yes' })
+    const sharedStore = new InMemorySharedStore()
+    await sharedStore.saveAppMachine('TallyMachine', { corrupted: 'yes' })
 
-    const store = new MachineStore([makeTally()], new InMemoryStore(), { appStore })
-    await store.bootAppMachines() // must not throw
-    const snapshot = store.appInstance('TallyMachine')!.actor.getSnapshot()
+    const store = new MachineStore([makeTally()], new InMemoryStore(), { sharedStore })
+    await store.bootSharedMachines() // must not throw
+    const snapshot = store.sharedInstance('TallyMachine')!.actor.getSnapshot()
     assert.equal((snapshot.context as { count: number }).count, 0)
   })
 
   it('persists shared machines touched via session→app subscriptions', async () => {
-    const appStore = new InMemoryAppStore()
+    const sharedStore = new InMemorySharedStore()
     const Tally = makeTally()
     const Clicker = defineMachine({
       name: 'ClickerMachine',
@@ -143,8 +143,8 @@ describe('shared-machine persistence', () => {
     })
     void Tally
 
-    const store = new MachineStore([Clicker, TallyWithSub], new InMemoryStore(), { appStore })
-    await store.bootAppMachines()
+    const store = new MachineStore([Clicker, TallyWithSub], new InMemoryStore(), { sharedStore })
+    await store.bootSharedMachines()
     const runtime = new SessionRuntime('s1', store)
     try {
       await runtime.loadGraph([Clicker])
@@ -156,7 +156,7 @@ describe('shared-machine persistence', () => {
       runtime.dispose()
     }
 
-    const saved = (await appStore.loadAppMachine('TallyMachine')) as {
+    const saved = (await sharedStore.loadAppMachine('TallyMachine')) as {
       context: { count: number }
     }
     assert.equal(saved.context.count, 1)
@@ -165,7 +165,7 @@ describe('shared-machine persistence', () => {
 
 describe('app-plane effects (stage 2)', () => {
   it('runs a shared-machine effect, dispatches its completion, and persists', async () => {
-    const appStore = new InMemoryAppStore()
+    const sharedStore = new InMemorySharedStore()
     const Settler = defineMachine({
       name: 'SettlerMachine',
       lifecycle: 'shared',
@@ -195,24 +195,24 @@ describe('app-plane effects (stage 2)', () => {
       selectors: {},
     })
 
-    const store = new MachineStore([Settler], new InMemoryStore(), { appStore })
-    await store.bootAppMachines()
+    const store = new MachineStore([Settler], new InMemoryStore(), { sharedStore })
+    await store.bootSharedMachines()
     wireAppEffects(store)
 
-    await dispatchToApp(store, Settler, { type: 'BUMP', by: 3 })
+    await dispatchShared(store, Settler, { type: 'BUMP', by: 3 })
 
     await waitFor(async () => {
-      const snap = store.appInstance('SettlerMachine')!.actor.getSnapshot()
+      const snap = store.sharedInstance('SettlerMachine')!.actor.getSnapshot()
       assert.equal((snap.context as { settled: number }).settled, 30)
     })
     // The completion's state change was persisted too.
-    const saved = (await appStore.loadAppMachine('SettlerMachine')) as {
+    const saved = (await sharedStore.loadAppMachine('SettlerMachine')) as {
       context: { settled: number }
     }
     assert.equal(saved.context.settled, 30)
   })
 
-  it('dispatchToApp rejects session machines and unknown machines', async () => {
+  it('dispatch rejects session machines and unknown machines', async () => {
     const Sess = defineMachine({
       name: 'SessMachine',
       lifecycle: 'session',
@@ -223,20 +223,20 @@ describe('app-plane effects (stage 2)', () => {
       selectors: {},
     })
     const store = new MachineStore([Sess], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
-    await assert.rejects(dispatchToApp(store, Sess, { type: 'X' }), /not shared-lifecycle/)
+    await assert.rejects(dispatchShared(store, Sess, { type: 'X' }), /not shared-lifecycle/)
     const Ghost = { ...Sess, name: 'GhostMachine' }
-    await assert.rejects(dispatchToApp(store, Ghost, { type: 'X' }), /unknown machine/)
+    await assert.rejects(dispatchShared(store, Ghost, { type: 'X' }), /unknown machine/)
   })
 })
 
-describe('dispatchToApp reports committed', () => {
+describe('dispatch reports committed', () => {
   it('a handled event is committed: true; an unhandled one is false', async () => {
     const { defineMachine } = await import('../src/server/define-machine.ts')
     const { MachineStore } = await import('../src/server/machine-store.ts')
     const { InMemoryStore } = await import('../src/server/store.ts')
-    const { dispatchToApp } = await import('../src/server/app-dispatch.ts')
+    const { dispatchShared } = await import('../src/server/shared-dispatch.ts')
     const Gate = defineMachine({
       name: 'GateAppMachine',
       lifecycle: 'shared',
@@ -259,12 +259,12 @@ describe('dispatchToApp reports committed', () => {
       selectors: { open: (ctx) => ctx.open },
     })
     const store = new MachineStore([Gate], new InMemoryStore())
-    await store.bootAppMachines()
+    await store.bootSharedMachines()
 
-    const dropped = await dispatchToApp(store, Gate, { type: 'OPEN', key: 'wrong' })
+    const dropped = await dispatchShared(store, Gate, { type: 'OPEN', key: 'wrong' })
     assert.equal(dropped.committed, false)
 
-    const opened = await dispatchToApp(store, Gate, { type: 'OPEN', key: 'sesame' })
+    const opened = await dispatchShared(store, Gate, { type: 'OPEN', key: 'sesame' })
     assert.equal(opened.committed, true)
   })
 })

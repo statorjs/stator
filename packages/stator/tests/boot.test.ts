@@ -28,7 +28,7 @@ describe('discoverBoot', () => {
 describe('runBoot', () => {
   it('is a no-op (undefined) when there is no definition', async () => {
     const teardown = await runBoot(undefined, {
-      dispatchToApp: async () => ({ committed: false }),
+      dispatch: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
       sessions: { revoke: async () => {} },
@@ -40,8 +40,8 @@ describe('runBoot', () => {
     const seen: string[] = []
     const def = await discoverBoot(resolve(bootDir, 'boot-bump.ts'))
     const teardown = await runBoot(def, {
-      dispatchToApp: async (m: { name: string }, e: { type: string }) => {
-        seen.push(`${m.name}:${e.type}`)
+      dispatch: async (m: unknown, e: { type: string }) => {
+        seen.push(`${(m as { name: string }).name}:${e.type}`)
         return { committed: true }
       },
       config: { trustedOrigins: [], sameSite: 'Lax' },
@@ -56,7 +56,7 @@ describe('runBoot', () => {
   it('returns undefined when the boot function returns nothing', async () => {
     const def = await discoverBoot(resolve(bootDir, 'boot-void.ts'))
     const teardown = await runBoot(def, {
-      dispatchToApp: async () => ({ committed: false }),
+      dispatch: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
       sessions: { revoke: async () => {} },
@@ -66,7 +66,7 @@ describe('runBoot', () => {
 })
 
 describe('boot end-to-end through a real app', () => {
-  it("boot's dispatchToApp lands on the shared machine (rendered via a route)", async () => {
+  it("boot's dispatch lands on the shared machine (rendered via a route)", async () => {
     const app = await createApp({
       machinesDir: resolve(bootDir, 'machines'),
       routesDir: resolve(bootDir, 'routes'),
@@ -75,10 +75,10 @@ describe('boot end-to-end through a real app', () => {
     const before = await (await app.fetch(new Request('http://localhost/count'))).text()
     assert.match(before, /Count: <span>0</)
 
-    // Run boot with the REAL app's dispatchToApp (what listen() wires).
+    // Run boot with the REAL app's dispatch (what listen() wires).
     const def = await discoverBoot(resolve(bootDir, 'boot-bump.ts'))
     await runBoot(def, {
-      dispatchToApp: app.dispatchToApp,
+      dispatch: app.dispatch,
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
       sessions: { revoke: async () => {} },

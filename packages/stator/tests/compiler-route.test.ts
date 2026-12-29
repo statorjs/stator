@@ -34,6 +34,158 @@ const [cart, products] = Stator.reads([CartMachine, ProductsMachine])
     assert.ok(serverCode.includes('return html`'))
   })
 
+  describe('machines as a function of the request', () => {
+    const page = (fence: string) => `---
+import Cart from '../machines/cart.ts'
+import Orders from '../machines/orders.ts'
+${fence}
+---
+<p>{read(orders, (o) => o.count)}</p>`
+    const compiled = (fence: string) =>
+      compile(page(fence), { id: 'routes/orgs/[org].stator', kind: 'route' }).serverCode
+
+    it('is lifted out of the page as written, and the page is handed its machines in order', () => {
+      const code = compiled(
+        'const [cart, orders] = Stator.machines((request) => [Cart, Orders.at(request.params.org)])',
+      )
+      assert.ok(
+        code.includes('machines: (request) => [Cart, Orders.at(request.params.org)],'),
+        code,
+      )
+      // What the route's machines are known to be before any request.
+      assert.ok(code.includes('__machines: [Cart, Orders],'))
+      assert.ok(code.includes('render: (__ctx, __req, __m) => {'))
+      assert.ok(
+        code.includes(
+          'const [cart, orders] = [__m[0] as __InstanceOf<typeof Cart>, ' +
+            '__m[1] as __InstanceOf<typeof Orders>]',
+        ),
+        code,
+      )
+    })
+
+    it('refuses a body of statements, which is where work would go', () => {
+      assert.throws(
+        () =>
+          compiled(
+            'const [cart, orders] = Stator.machines((request) => {\n' +
+              '  const org = request.params.org\n  return [Cart, Orders.at(org)]\n})',
+          ),
+        /is an arrow that returns its array directly/,
+      )
+    })
+
+    it('takes a key read from the request in the ways a key is read', () => {
+      for (const key of [
+        'request.params.org',
+        'request.claims<{ org: string }>()?.org',
+        "request.headers.get('x-org')",
+        "request.query.org ?? 'northwind'",
+        'request.params.org.toLowerCase()',
+        '`${request.params.region}-${request.params.org}`',
+        'DEFAULT_ORG',
+        "'northwind'",
+      ]) {
+        const code = compiled(
+          `const [cart, orders] = Stator.machines((request) => [Cart, Orders.at(${key})])`,
+        )
+        assert.ok(code.includes(`Orders.at(${key})`), key)
+      }
+      // The request taken apart in the parameter is still the request.
+      assert.ok(
+        compiled(
+          'const [cart, orders] = Stator.machines(({ params }) => [Cart, Orders.at(params.org)])',
+        ).includes('machines: ({ params }) => [Cart, Orders.at(params.org)],'),
+      )
+    })
+
+    it('refuses a key that calls anything but the request, and says where a change of shape goes', () => {
+      for (const [key, named] of [
+        ['slugOf(request.params.org)', 'slugOf(request.params.org)'],
+        ['Number(request.params.id)', 'Number(request.params.id)'],
+        ['counter.next()', 'counter.next()'],
+        ['request.params.a + request.params.b', 'request.params.a + request.params.b'],
+        ['await lookup(request)', 'await lookup(request)'],
+      ] as const) {
+        assert.throws(
+          () =>
+            compiled(
+              `const [cart, orders] = Stator.machines((request) => [Cart, Orders.at(${key})])`,
+            ),
+          (err: unknown) =>
+            err instanceof CompileError &&
+            err.message.includes(`"${named}" is not that`) &&
+            /is the key schema's job, on the machine/.test(err.message),
+          key,
+        )
+      }
+    })
+
+    it('refuses an item that is not a machine', () => {
+      assert.throws(
+        () =>
+          compiled('const [cart, orders] = Stator.machines((request) => [Cart, pick(request)])'),
+        /each item is a machine, or Machine\.at\(key\)\. "pick\(request\)" is neither/,
+      )
+    })
+
+    it('refuses one that uses a name the frontmatter declares', () => {
+      assert.throws(
+        () =>
+          compiled(
+            "const org = 'acme'\n" +
+              'const [cart, orders] = Stator.machines(() => [Cart, Orders.at(org)])',
+          ),
+        (err: unknown) =>
+          err instanceof CompileError &&
+          /uses "org", which the frontmatter declares/.test(err.message) &&
+          /Read what it needs from its request/.test(err.message),
+      )
+    })
+
+    it('refuses the request marker inside it, which is its argument there', () => {
+      assert.throws(
+        () =>
+          compiled(
+            'const [cart, orders] = Stator.machines(() => [Cart, Orders.at(Stator.request.params.org)])',
+          ),
+        /uses a Stator marker\. Inside it the request is its argument/,
+      )
+    })
+
+    it('refuses one whose array is not written in place', () => {
+      assert.throws(
+        () => compiled('const [cart, orders] = Stator.machines((request) => listFor(request))'),
+        /is an arrow that returns its array directly/,
+      )
+    })
+
+    it('says what to write for Machine.at(key) in a list', () => {
+      assert.throws(
+        () =>
+          compiled(
+            'const [cart, orders] = Stator.machines([Cart, Orders.at(Stator.request.params.org)])',
+          ),
+        (err: unknown) =>
+          err instanceof CompileError &&
+          /names an instance for this request/.test(err.message) &&
+          /Stator\.machines\(\(request\) => \[/.test(err.message),
+      )
+    })
+
+    it('leaves a page with a list of machines as it was', () => {
+      const src = `---
+import Cart from '../machines/cart.ts'
+const [cart] = Stator.machines([Cart])
+---
+<p>{read(cart, (c) => c.count)}</p>`
+      const { serverCode } = compile(src, { id: 'routes/index.stator', kind: 'route' })
+      assert.ok(serverCode.includes('machines: [Cart],'))
+      assert.ok(serverCode.includes('render: (__ctx, __req) => {'))
+      assert.ok(!serverCode.includes('__machines'))
+    })
+  })
+
   it('emits live: true for the // @stator live pragma', () => {
     const src = `---
 // @stator live

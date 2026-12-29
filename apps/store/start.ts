@@ -2,7 +2,13 @@ import { stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadProductionHead } from '@statorjs/stator/build'
-import { CachedStore, createApp, logger, RedisAppStore, RedisStore } from '@statorjs/stator/server'
+import {
+  CachedStore,
+  createApp,
+  logger,
+  RedisSharedStore,
+  RedisStore,
+} from '@statorjs/stator/server'
 import InventoryMachine from './machines/inventory.ts'
 import OrdersMachine from './machines/orders.ts'
 
@@ -39,7 +45,7 @@ const app = await createApp({
             memoryTtlSeconds: 300,
             maxEntries: 10_000,
           }),
-          app: new RedisAppStore(redisUrl),
+          shared: new RedisSharedStore(redisUrl),
         },
         sessions: { ttlSeconds: 2 * 60 * 60 },
       }
@@ -51,8 +57,8 @@ const app = await createApp({
 const TIDE_MS = 24 * 60 * 60 * 1000
 setInterval(() => {
   void (async () => {
-    await app.dispatchToApp(InventoryMachine, { type: 'TIDE_RESET' })
-    await app.dispatchToApp(OrdersMachine, { type: 'TIDE_RESET' })
+    await app.dispatch(InventoryMachine, { type: 'TIDE_RESET' })
+    await app.dispatch(OrdersMachine, { type: 'TIDE_RESET' })
     logger.info({}, 'tide reset: stock reseeded, orders cleared')
   })().catch((err) => logger.error({ err: String(err) }, 'tide reset failed'))
 }, TIDE_MS)

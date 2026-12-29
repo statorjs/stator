@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import type { AnyMachineDef } from '../engine/index.ts'
+import type { AnyMachineDef, InstanceKey } from '../engine/index.ts'
 import { markClosed } from './closed.ts'
 import { claimsNow, sessionUse } from './session.ts'
 
@@ -13,13 +13,15 @@ import { claimsNow, sessionUse } from './session.ts'
  * A rule that takes nothing (`() => true`) says the same to everyone and
  * reads nothing, so a page of open machines stays as cacheable as it was.
  */
-export function mayReach(c: Context, def: AnyMachineDef): boolean {
+export function mayReach(c: Context, def: AnyMachineDef, key?: InstanceKey): boolean {
   if (def.lifecycle === 'session') return true
   const rule = def.access
   if (!rule) return false
-  if (rule.length === 0) return rule(undefined) === true
+  // A page that names an instance by key is this visitor's own answer.
+  if (key !== undefined) sessionUse(c).varied = true
+  if (rule.length === 0) return rule(undefined, key) === true
   sessionUse(c).claimsRead = true
-  return rule(claimsNow(c)()) === true
+  return rule(claimsNow(c)(), key) === true
 }
 
 /** What a browser is told when it may not reach a machine. The same words

@@ -42,7 +42,7 @@ type PostsProxy = InstanceOf<typeof Posts>
 
 async function setup(posts: Post[], note = '') {
   const store = new MachineStore([Posts], new InMemoryStore())
-  await store.bootAppMachines()
+  await store.bootSharedMachines()
   const runtime = new SessionRuntime('s1', store)
   await runtime.loadGraph([Posts])
   runtime.processEvent('PostsMachine', { type: 'SET', posts })

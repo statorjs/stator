@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { AnyMachineDef, EventInputOf, RefusalOf, SendResult } from '../engine/index.ts'
+import type {
+  AnyMachineDef,
+  EventInputOf,
+  NamedMachine,
+  RefusalOf,
+  SendResult,
+} from '../engine/index.ts'
 import type { StatorConfigData } from './context.ts'
 import type { ModuleLoader } from './discovery.ts'
 import type { Presence } from './presence.ts'
@@ -23,10 +29,10 @@ const BOOT_BRAND = Symbol.for('stator.boot.definition')
  * loaded before boot runs).
  */
 export interface BootContext {
-  /** Feed an event into an APP-lifecycle machine — the bound `dispatchToApp`.
+  /** Feed an event into an APP-lifecycle machine — the bound `dispatch`.
    *  Boot has no session, so it operates on the app plane only. */
-  dispatchToApp<D extends AnyMachineDef>(
-    machine: D,
+  dispatch<D extends AnyMachineDef>(
+    machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
   /** Curated framework config (the same view middleware sees via `stator(c)`):
@@ -74,9 +80,9 @@ export function isBootDefinition(value: unknown): value is BootDefinition {
  *
  * ```ts
  * // boot.ts
- * export default defineBoot(async ({ dispatchToApp }) => {
+ * export default defineBoot(async ({ dispatch }) => {
  *   const timer = setInterval(
- *     () => dispatchToApp(FleetMachine, { type: 'TICK', data: await poll() }),
+ *     () => dispatch(FleetMachine, { type: 'TICK', data: await poll() }),
  *     30_000,
  *   )
  *   return () => clearInterval(timer)
