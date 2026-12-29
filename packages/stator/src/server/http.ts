@@ -339,6 +339,12 @@ function resolvePageRoute(
  *  attempt outlives a reload that hands the same page back. */
 const STALE_ROUTE_RELOAD: Directive = { type: 'reload', reason: 'layout', layout: 'pattern' }
 
+/** Whether a render ended in the fence sending the request somewhere else. */
+const redirects = (rendered: RenderResult): boolean =>
+  rendered.response.status >= 300 &&
+  rendered.response.status < 400 &&
+  rendered.response.headers.has('Location')
+
 /** Parse a route key like "GET /p/abc-123" into method + literal path. */
 function parseRouteKey(
   routeKey: string,
@@ -723,6 +729,14 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
         return
       }
+      // The page's own fence now sends this session somewhere else, as it
+      // does a session that may no longer reach what the page shows. There
+      // is nothing here to patch, and loading again follows the redirect.
+      if (redirects(rendered)) {
+        runtime.dispose()
+        await stream.writeSSE({ data: JSON.stringify({ directives: [STALE_ROUTE_RELOAD] }) })
+        return
+      }
       const { renderState } = rendered
 
       // Layout handshake: the page echoes the fingerprint of the HTML it holds
@@ -999,6 +1013,12 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           if (!isPass(err) && !isNotReachable(err)) throw err
           // As on /__sse: the page is another route's, or shows what this
           // session may no longer reach.
+          return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
+        }
+        // The page's fence now redirects this session, so the page that sent
+        // this is not one the session is shown any more. The event is not
+        // taken, and loading again follows the redirect.
+        if (redirects(rendered)) {
           return c.json({ patches: [], directives: [STALE_ROUTE_RELOAD], committed: false })
         }
         const { renderState } = rendered

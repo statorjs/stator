@@ -40,7 +40,11 @@ function defineMachine(config: DefineMachineConfig): MachineDef
                                 // reads it (see below)
   loadTimeout?: number          // how long load may take, in milliseconds. 10_000 when not given
   persist?: boolean             // shared machines only: survive restarts (while the machine's
-                                // code is unchanged) via the SharedStore
+                                // code is unchanged) via the SharedStore. With a key, each
+                                // instance is saved under its own id
+  idle?: number                 // a machine with a key and persist or load: how long an
+                                // instance is kept once nobody needs it, in milliseconds.
+                                // 60_000 when not given
   seed?: (session) => { state?: S; context?: Partial<C> } | undefined
                                 // session machines only: where a fresh start begins, given
                                 // the session's claims (see below)

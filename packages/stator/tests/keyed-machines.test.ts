@@ -159,8 +159,8 @@ describe('a machine with a key', () => {
   it('starts an instance for the key an event is sent to, and keeps instances apart', async () => {
     const store = await boot()
     // Each instance opens once its entry effect has loaded it.
-    store.reach(Orders, 'acme')
-    store.reach(Orders, 'globex')
+    await store.reachLoaded(Orders, 'acme')
+    await store.reachLoaded(Orders, 'globex')
     await settle()
     await dispatchShared(store, Orders.at('acme'), { type: 'ADD' })
     await dispatchShared(store, Orders.at('acme'), { type: 'ADD' })
@@ -171,8 +171,8 @@ describe('a machine with a key', () => {
 
   it('hands an effect the key of its instance, and delivers the completion to it', async () => {
     const store = await boot()
-    store.reach(Orders, 'acme')
-    store.reach(Orders, 'globex')
+    await store.reachLoaded(Orders, 'acme')
+    await store.reachLoaded(Orders, 'globex')
     await settle()
     assert.equal(contextOf(store, 'Orders["acme"]')?.loadedFor, 'acme')
     assert.equal(contextOf(store, 'Orders["globex"]')?.loadedFor, 'globex')
@@ -180,9 +180,9 @@ describe('a machine with a key', () => {
 
   it('runs a timer for each instance on its own', async () => {
     const store = await boot()
-    store.reach(Orders, 'acme')
+    await store.reachLoaded(Orders, 'acme')
     await settle(15)
-    store.reach(Orders, 'globex')
+    await store.reachLoaded(Orders, 'globex')
     await settle(15)
     assert.equal(stateOf(store, 'Orders["acme"]'), 'closed')
     assert.equal(stateOf(store, 'Orders["globex"]'), 'open')
@@ -205,7 +205,7 @@ describe('a machine with a key', () => {
       committed: false,
       refusal: { code: 'invalid', source: 'schema', message: 'key: no such key' },
     })
-    assert.deepStrictEqual(store.reach(Orders, 7), { refused: 'no such key' })
+    assert.deepStrictEqual(await store.reachLoaded(Orders, 7), { refused: 'no such key' })
   })
 
   it('is not sent to without a key', async () => {

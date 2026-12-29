@@ -44,6 +44,8 @@ The rule covers every way a browser reaches a machine, and gives one answer for 
 | sends it an event | `403`, and the machine does not see the event |
 | holds a live connection to a page that reads it | the page is told to load again |
 
+The rule is asked again whenever the session's claims change. Writing claims closes the session's live connections, in every tab. Each page connects again by itself and is asked afresh: a page the session may no longer see is told to load again, and that request gets the route's own answer, the `403` or the redirect the fence writes after `canReach`. Nothing the machine does in between is sent to the closed connection. A session that gains access is let in by its next request.
+
 Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
 
 **Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
@@ -161,8 +163,37 @@ load: async (orgId, { signal }) => ({ context: { rows: await loadRows(orgId, sig
 
 For a machine with one instance, a `load` that runs out of time stops the app from starting and the error names the machine.
 
+### How long an instance is kept
+
+An instance is in memory while it is needed, and is let go a minute after:
+
+- **It is needed while a live page that named it is open**, and while one of its effects is running.
+- **A page with no live connection, an event and a `dispatch` each keep it a minute more.**
+- **Then it is let go.** It leaves memory, and its `after` timers are cancelled. A timer does not keep an instance, so a machine that polls on a timer stops when nobody is looking and starts again when somebody is.
+- **The next reach brings it back**, awaited as the first was.
+
+What it comes back with depends on what the machine has:
+
+| The machine has | An instance comes back from | So it comes back with |
+| --- | --- | --- |
+| `persist: true` | its saved snapshot | everything it held. A timer whose time passed while it was away fires when it is back |
+| `load` | `load`, asked again | what `load` answers. Anything else starts from the defaults |
+| both | the snapshot when one is saved, and `load` when not | |
+| neither | nothing | it is never let go, and is held until the process ends |
+
+A machine with `load` alone is a view of what `load` reads, so what it changes it writes there. A machine with `persist` is its own record: each instance is saved under its own id when it changes, and read back by a process that starts later.
+
+`idle` sets the time in milliseconds:
+
+```ts
+persist: true,
+idle: 10 * 60_000,
+```
+
+A machine holds at most 10,000 instances at once. At that limit the one reached longest ago that nobody needs is let go to make room, and when none can be, the new key is refused.
+
 :::caution[What an instance per key does not do yet]
-Instances are held in memory until the process restarts, up to 10,000 per machine, after which a new key is refused. `persist: true`, `peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can.
+`peers` and `subscribes` are not available on a machine with a key, and an island cannot `dispatch` to one. A page's own `send` and server code both can. A timer that must fire while nobody is looking needs something outside the process to send its event.
 :::
 
 ## What a browser may send

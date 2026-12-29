@@ -17,4 +17,4 @@ A shared machine can have an instance per key.
 - `defineRoute` and `defineDataRoute` take the same function as `machines`, and a page's `render` is handed its machines in order as a third argument.
 - A machine's name cannot hold a `[`.
 
-Not built yet for a machine with a key: `persist`, `peers`, `subscribes`, and `dispatch` from an island. A machine holds at most 10,000 instances.
+Not built yet for a machine with a key: `peers`, `subscribes`, and `dispatch` from an island.
