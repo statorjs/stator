@@ -119,6 +119,7 @@ export async function sendToShared<D extends AnyMachineDef>(
 ): Promise<SendResult<RefusalOf<D>>> {
   const name = id
   const handle = appHandle(store, machine, id)
+  store.keep(id)
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:

@@ -92,6 +92,14 @@ export function enqueueOrdered(conn: Connection, envelope: WireEnvelope): void {
 const connections = new Map<string, Connection>()
 let nextId = 0
 
+/** Whether an open live connection's page named this instance. */
+export function isInstanceWatched(id: string): boolean {
+  for (const conn of connections.values()) {
+    if (!conn.closed && conn.renderState.reached.has(id)) return true
+  }
+  return false
+}
+
 /**
  * Send one page somewhere, over its live connection: the page load `origin`
  * names, in its own session. `false` when that page holds no connection,

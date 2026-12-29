@@ -17,14 +17,14 @@ import {
   stampOrigin,
   withDispatchContext,
 } from './dispatch-context.ts'
-import { abortEntryEffects, isEffectInFlight } from './effects.ts'
+import { abortEntryEffects, hasEffectInFlight, isEffectInFlight } from './effects.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { RESERVED_KEY_PREFIX } from './session.ts'
 import { InMemorySharedStore, type SharedStore } from './shared-store.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
-import { closeSessionConnections } from './sse.ts'
+import { closeSessionConnections, isInstanceWatched } from './sse.ts'
 import type { Store } from './store.ts'
 import { APP_SCOPE, armAfterTimers, cancelAfterTimers } from './timers.ts'
 
@@ -62,6 +62,11 @@ export function buildDispatchEvent(
     ...(sourceSessionId !== undefined ? { sourceSessionId } : {}),
   }
 }
+
+/** How long an instance with a key is kept once nobody needs it, when its
+ *  machine does not say. Long enough to cover a reload and a move from one
+ *  page to the next. */
+export const DEFAULT_IDLE_MS = 60_000
 
 /** How long a `load` may take when its machine does not say. */
 export const DEFAULT_LOAD_TIMEOUT_MS = 10_000
@@ -417,41 +422,6 @@ export class MachineStore {
   }
 
   /**
-   * The instance of a machine with a key, started if nothing holds it yet.
-   * `refused` when the key does not fit the machine's schema, and when the
-   * machine already holds as many instances as it may.
-   */
-  reach(def: AnyMachineDef, rawKey: unknown): InstanceHandle | { refused: string } {
-    if (!def.key) {
-      throw new Error(
-        `stator: machine "${def.name}" has no key, so it has one instance and is named by ` +
-          'itself: drop the .at(…).',
-      )
-    }
-    const checked = checkKey(def.key, rawKey)
-    if ('refused' in checked) return checked
-    const id = instanceId(def.name, checked.key)
-    const held = this.sharedInstances.get(id)
-    if (held) return held
-    if (def.load) {
-      throw new Error(
-        `stator: machine "${def.name}" fills its instances with load, which is awaited: reach ` +
-          'it with reachLoaded.',
-      )
-    }
-    const count = (this.instanceCounts.get(def.name) ?? 0) + 1
-    if (count > MAX_INSTANCES_PER_MACHINE) {
-      storeLog.error(
-        { machine: def.name, limit: MAX_INSTANCES_PER_MACHINE },
-        'a machine with a key holds as many instances as it may: a new key is refused',
-      )
-      return { refused: 'too many instances' }
-    }
-    this.instanceCounts.set(def.name, count)
-    return this.startShared(def, id, checked.key)
-  }
-
-  /**
    * Ask a machine's `load` where an instance starts, for no longer than the
    * machine allows. A load that never answers would otherwise hold every
    * request that reaches the instance, and the start of the app for a machine
@@ -497,10 +467,16 @@ export class MachineStore {
   >()
 
   /**
-   * `reach`, for a machine that fills its instances with `load`: the load is
-   * awaited before the instance is held, so nothing reads one that is still
-   * empty. `missing` when `load` answered that the key names nothing, and
-   * then nothing is held.
+   * The instance of a machine with a key, brought into memory if nothing
+   * holds it: from its saved snapshot when the machine has `persist` and one
+   * is saved, from `load` otherwise, and from the defaults when it has
+   * neither. Whatever it takes is awaited before the instance is held, so
+   * nothing reads one that is still empty.
+   *
+   * `refused` when the key does not fit the machine's schema, and when the
+   * machine holds as many instances as it may and none can be let go.
+   * `missing` when `load` answered that the key names nothing, and then
+   * nothing is held.
    */
   async reachLoaded(
     def: AnyMachineDef,
@@ -512,33 +488,159 @@ export class MachineStore {
           'itself: drop the .at(…).',
       )
     }
-    if (!def.load) return this.reach(def, rawKey)
     const checked = checkKey(def.key, rawKey)
     if ('refused' in checked) return checked
     const id = instanceId(def.name, checked.key)
     const held = this.sharedInstances.get(id)
-    if (held) return held
+    if (held) {
+      this.needed(def, id)
+      return held
+    }
     const under = this.loading.get(id)
     if (under) return under
     if ((this.instanceCounts.get(def.name) ?? 0) >= MAX_INSTANCES_PER_MACHINE) {
-      storeLog.error(
-        { machine: def.name, limit: MAX_INSTANCES_PER_MACHINE },
-        'a machine with a key holds as many instances as it may: a new key is refused',
-      )
-      return { refused: 'too many instances' }
+      if (!this.makeRoom(def)) {
+        storeLog.error(
+          { machine: def.name, limit: MAX_INSTANCES_PER_MACHINE },
+          'a machine with a key holds as many instances as it may: a new key is refused',
+        )
+        return { refused: 'too many instances' }
+      }
     }
-    const started = (async () => {
-      const loaded = await this.runLoad(def, id, checked.key)
-      if (loaded === undefined || loaded === null) return { missing: true as const }
-      // Another load may not have been under way, but an event sent by
-      // server code could have started the instance meanwhile.
+    const start = (snapshot?: Snapshot<object>, loaded?: Loaded<object>) => {
+      // An event sent by server code could have started the instance while
+      // this one was being read.
       const now = this.sharedInstances.get(id)
       if (now) return now
       this.instanceCounts.set(def.name, (this.instanceCounts.get(def.name) ?? 0) + 1)
-      return this.startShared(def, id, checked.key, undefined, loaded)
+      const handle = this.startShared(def, id, checked.key, snapshot, loaded ?? undefined)
+      this.needed(def, id)
+      return handle
+    }
+    // Nothing to wait for: the instance starts from the defaults, at once.
+    if (!def.persist && !def.load) return start()
+    const started = (async () => {
+      // A saved snapshot is the state, and `load` is not asked.
+      await this.releasing.get(id)
+      const snapshot = def.persist ? await this.loadAppSnapshot(id) : undefined
+      if (snapshot !== undefined || !def.load) return start(snapshot)
+      const loaded = await this.runLoad(def, id, checked.key)
+      if (loaded === undefined || loaded === null) return { missing: true as const }
+      return start(undefined, loaded)
     })().finally(() => this.loading.delete(id))
     this.loading.set(id, started)
     return started
+  }
+
+  /** When each instance that can be let go was last reached, and the timer
+   *  that asks whether it is still needed. */
+  private lastNeeded = new Map<string, number>()
+  private idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  /** An instance can be let go when something can bring it back. */
+  private canRelease(def: AnyMachineDef): boolean {
+    return def.key !== undefined && (def.persist || def.load !== undefined)
+  }
+
+  /** Something reached this instance, so it is kept for its idle time more. */
+  private needed(def: AnyMachineDef, id: string): void {
+    if (!this.canRelease(def)) return
+    this.lastNeeded.set(id, Date.now())
+    if (this.idleTimers.has(id)) return
+    const ms = def.idle ?? DEFAULT_IDLE_MS
+    const ask = (wait: number): void => {
+      const timer = setTimeout(() => {
+        this.idleTimers.delete(id)
+        if (!this.sharedInstances.has(id)) return
+        const since = Date.now() - (this.lastNeeded.get(id) ?? 0)
+        if (since < ms) ask(ms - since)
+        else if (this.inUse(id)) ask(ms)
+        else this.release(id)
+      }, wait)
+      // Waiting to let an instance go is no reason to keep the process up.
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      this.idleTimers.set(id, timer)
+    }
+    ask(ms)
+  }
+
+  /** An event was delivered to an instance that is held, so it is kept for
+   *  its idle time more. */
+  keep(id: string): void {
+    const handle = this.sharedInstances.get(id)
+    if (handle) this.needed(handle.def, id)
+  }
+
+  /** A live page that named the instance is open, or one of its effects is
+   *  running, or it is being read in. */
+  private inUse(id: string): boolean {
+    return isInstanceWatched(id) || hasEffectInFlight(APP_SCOPE, id) || this.loading.has(id)
+  }
+
+  /**
+   * Let an instance go: cancel its timers, stop it and drop it from memory.
+   * A machine with `persist` saved its snapshot when it last changed, and it
+   * is saved once more here. The next reach brings the instance back.
+   */
+  private release(id: string): void {
+    const handle = this.sharedInstances.get(id)
+    if (!handle) return
+    const def = handle.def
+    const snapshot = handle.actor.getPersistedSnapshot()
+    for (const stateKey of snapshot.value) {
+      cancelAfterTimers(APP_SCOPE, id, stateKey)
+      abortEntryEffects(APP_SCOPE, id, stateKey)
+    }
+    handle.actor.stop()
+    this.sharedInstances.delete(id)
+    this.lastNeeded.delete(id)
+    const timer = this.idleTimers.get(id)
+    if (timer) clearTimeout(timer)
+    this.idleTimers.delete(id)
+    this.instanceCounts.set(def.name, Math.max(0, (this.instanceCounts.get(def.name) ?? 1) - 1))
+    storeLog.debug({ instance: id }, 'an instance nobody needs was let go')
+    if (def.persist) {
+      // While the save is under way a reach waits for it, so it cannot read
+      // the snapshot from before.
+      const saved = this.sharedStore
+        .saveAppMachine(id, stampSnapshot(def, snapshot))
+        .catch((err) => {
+          storeLog.error({ instance: id, err: String(err) }, 'saving a released instance failed')
+        })
+        .finally(() => {
+          if (this.releasing.get(id) === saved) this.releasing.delete(id)
+        })
+      this.releasing.set(id, saved)
+    }
+  }
+
+  /** Saves of instances just let go, by id. */
+  private releasing = new Map<string, Promise<void>>()
+
+  /** At the limit, let go the instance of this machine that has gone longest
+   *  without being reached and is not in use. `false` when there is none. */
+  private makeRoom(def: AnyMachineDef): boolean {
+    if (!this.canRelease(def)) return false
+    let oldest: string | undefined
+    let at = Number.POSITIVE_INFINITY
+    for (const [id, handle] of this.sharedInstances) {
+      if (handle.def !== def || this.inUse(id)) continue
+      const last = this.lastNeeded.get(id) ?? 0
+      if (last < at) {
+        at = last
+        oldest = id
+      }
+    }
+    if (oldest === undefined) return false
+    this.release(oldest)
+    return true
+  }
+
+  /** Stop asking after instances: for a store that is being replaced or shut
+   *  down. Nothing is let go, and nothing more will be. */
+  stopReleasing(): void {
+    for (const timer of this.idleTimers.values()) clearTimeout(timer)
+    this.idleTimers.clear()
   }
 
   /**
@@ -660,7 +762,7 @@ export class MachineStore {
       }
       // Hydration policy: written by different code / newer format / vanished
       // state ⇒ boot fresh (logged by the policy).
-      const def = this.defs.get(name)
+      const def = this.defs.get(machineNameOf(name))
       return def ? reconcileSnapshot(def, snap, APP_SCOPE) : snap
     } catch (err) {
       storeLog.error(

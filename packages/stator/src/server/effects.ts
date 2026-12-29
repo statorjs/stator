@@ -47,6 +47,15 @@ export function isEffectInFlight(effectId: string): boolean {
   return inFlight.has(effectId)
 }
 
+/** Whether an effect of this machine, in this scope, is still running or has
+ *  yet to deliver what it completed with. */
+export function hasEffectInFlight(scope: string, machineName: string): boolean {
+  for (const fx of inFlight.values()) {
+    if (fx.scope === scope && fx.machineName === machineName) return true
+  }
+  return false
+}
+
 /** Abort the entry effect(s) owned by (scope, machine, state) — called from the
  *  host's state-exit hook alongside timer cancellation. */
 export function abortEntryEffects(scope: string, machineName: string, stateKey: string): void {

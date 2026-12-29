@@ -480,6 +480,9 @@ export interface MachineDef<
   /** Shared machines only: snapshot persists through the SharedStore across
    *  restarts (opt-in; see DefineMachineConfig.persist). */
   persist: boolean
+  /** How long an instance with a key is kept once nobody needs it, in
+   *  milliseconds, when the machine says. */
+  idle?: number
   /** The machines this one consults (`peers:`). Normalized to `[]`. */
   peers: AnyMachineDef[]
   /** The keyed collections declared in `peers:`, kept apart so `peers` stays

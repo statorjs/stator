@@ -141,8 +141,26 @@ export interface DefineMachineConfig<
   /** SHARED machines only: persist this machine's snapshot through the SharedStore
    *  so its state survives restarts. Opt-in — caches and other
    *  reset-on-restart machines should leave it off. Session machines always
-   *  persist through the session Store; setting this on one is an error. */
+   *  persist through the session Store; setting this on one is an error.
+   *  For a machine with a key, each instance is saved under its own id and
+   *  read back when the instance is next reached. */
   persist?: boolean
+  /**
+   * How long an instance of a machine with a key is kept once nobody needs
+   * it, in milliseconds. A minute when not given.
+   *
+   * An instance is needed while a live page that named it is open and while
+   * one of its effects is running. After that, and this long after it was
+   * last reached, it is let go: its timers are cancelled and it leaves
+   * memory. The next reach brings it back, from its snapshot when the
+   * machine has `persist` and from `load` otherwise, so what `load` does not
+   * answer starts again from the defaults.
+   *
+   * Only a machine with `persist` or `load` lets its instances go. One with
+   * neither has nothing to bring them back from, and keeps them until the
+   * process ends.
+   */
+  idle?: number
 }
 
 function normalizeEmits<C, E extends EventObject>(
@@ -350,10 +368,24 @@ export function defineMachine<
           'the key, as for an event: key: v.string().',
       )
     }
-    if (config.persist) {
+  }
+  if (config.idle !== undefined) {
+    if (!config.key) {
       throw new Error(
-        `stator: machine "${config.name}" has a key and persist: true. Saving an instance of ` +
-          'a machine with a key is not built yet: its instances are held in memory.',
+        `stator: machine "${config.name}" declares idle but has no key. A machine with one ` +
+          'instance is held for as long as the app runs. idle is for a machine with a key.',
+      )
+    }
+    if (!config.persist && !config.load) {
+      throw new Error(
+        `stator: machine "${config.name}" declares idle with neither persist nor load, so an ` +
+          'instance it let go could not come back as it was. Give it one of them.',
+      )
+    }
+    if (!Number.isFinite(config.idle) || config.idle <= 0) {
+      throw new Error(
+        `stator: machine "${config.name}" has an idle that is not a number of milliseconds ` +
+          'above zero.',
       )
     }
   }
@@ -438,6 +470,7 @@ export function defineMachine<
     name: config.name,
     lifecycle: config.lifecycle,
     persist: config.persist ?? false,
+    ...(config.idle !== undefined ? { idle: config.idle } : {}),
     ...(config.access ? { access: config.access } : {}),
     ...(config.key ? { key: config.key } : {}),
     ...(config.load ? { load: config.load } : {}),

@@ -457,6 +457,8 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     defs = (await discoverMachines(machinesDir, bust)).defs
     machineCount = defs.length
     const changed = defs.filter((d) => before.has(d.name) && before.get(d.name) !== codeHashOf(d))
+    // The store being replaced holds nothing any more, so it lets nothing go.
+    store?.stopReleasing()
     store = new MachineStore(defs, sessionStore, {
       sessionTtlSeconds: resolved.sessionTtlSeconds,
       sharedStore: resolved.shared,
