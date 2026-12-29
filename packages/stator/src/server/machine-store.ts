@@ -545,6 +545,9 @@ export class MachineStore {
   /** Something reached this instance, so it is kept for its idle time more. */
   private needed(def: AnyMachineDef, id: string): void {
     if (!this.canRelease(def)) return
+    // A finished instance is on its way out, and a reach does not keep it.
+    const held = this.sharedInstances.get(id)
+    if (held && this.isFinished(held)) return
     this.lastNeeded.set(id, Date.now())
     if (this.idleTimers.has(id)) return
     const ms = def.idle ?? DEFAULT_IDLE_MS
@@ -562,6 +565,33 @@ export class MachineStore {
       this.idleTimers.set(id, timer)
     }
     ask(ms)
+  }
+
+  /** Whether an instance stands in a state its machine marks final. */
+  private isFinished(handle: InstanceHandle): boolean {
+    return handle.actor.getSnapshot().value.some((state) => handle.def.states[state]?.final)
+  }
+
+  /** How often a finished instance that is still in use is asked after. */
+  private static readonly FINISHED_ASK_MS = 250
+
+  /** Let a finished instance go as soon as it is not in use. A live page
+   *  that named it goes on showing where it ended until that page closes. */
+  private finish(id: string): void {
+    const waiting = this.idleTimers.get(id)
+    if (waiting) clearTimeout(waiting)
+    const ask = (): void => {
+      const timer = setTimeout(() => {
+        this.idleTimers.delete(id)
+        const handle = this.sharedInstances.get(id)
+        if (!handle) return
+        if (this.inUse(id)) ask()
+        else this.release(id)
+      }, MachineStore.FINISHED_ASK_MS)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      this.idleTimers.set(id, timer)
+    }
+    ask()
   }
 
   /** An event was delivered to an instance that is held, so it is kept for
@@ -599,7 +629,7 @@ export class MachineStore {
     this.idleTimers.delete(id)
     this.instanceCounts.set(def.name, Math.max(0, (this.instanceCounts.get(def.name) ?? 1) - 1))
     storeLog.debug({ instance: id }, 'an instance nobody needs was let go')
-    if (def.persist) {
+    if (def.persist && !snapshot.value.some((state) => def.states[state]?.final)) {
       // While the save is under way a reach waits for it, so it cannot read
       // the snapshot from before.
       const saved = this.sharedStore
@@ -783,9 +813,17 @@ export class MachineStore {
    *  pass raw touched-set entries. */
   async persistSharedMachine(name: string): Promise<void> {
     const def = this.defs.get(machineNameOf(name))
-    if (def?.lifecycle !== 'shared' || !def.persist) return
+    if (def?.lifecycle !== 'shared') return
     const handle = this.sharedInstances.get(name)
     if (!handle) return
+    // An instance in a final state is finished: nothing of it is kept, and
+    // it leaves memory once nobody is looking at it.
+    if (this.isFinished(handle)) {
+      this.finish(name)
+      if (def.persist) await this.sharedStore.deleteAppMachine(name)
+      return
+    }
+    if (!def.persist) return
     await this.sharedStore.saveAppMachine(
       name,
       stampSnapshot(def, handle.actor.getPersistedSnapshot()),

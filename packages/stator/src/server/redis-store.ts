@@ -138,6 +138,10 @@ export class RedisSharedStore implements SharedStore {
     await this.client.set(`${this.keyPrefix}:${name}`, JSON.stringify(snapshot))
   }
 
+  async deleteAppMachine(name: string): Promise<void> {
+    await this.client.del(`${this.keyPrefix}:${name}`)
+  }
+
   /** Close the connection. Call on graceful shutdown. */
   async close(): Promise<void> {
     await disconnect(this.client)

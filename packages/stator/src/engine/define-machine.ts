@@ -385,6 +385,21 @@ export function defineMachine<
       )
     }
   }
+  for (const [stateName, node] of Object.entries(config.states) as [string, StateNode<C, E, S>][]) {
+    if (!node.final) continue
+    if (!config.key) {
+      throw new Error(
+        `stator: machine "${config.name}" marks state "${stateName}" final but has no key. ` +
+          'A final state finishes one instance of a machine with a key.',
+      )
+    }
+    if (node.on || node.entry || node.after) {
+      throw new Error(
+        `stator: machine "${config.name}" marks state "${stateName}" final, and gives it ` +
+          'on, entry or after. A final state is where an instance ends: it declares nothing more.',
+      )
+    }
+  }
   if (config.idle !== undefined) {
     if (!config.key) {
       throw new Error(

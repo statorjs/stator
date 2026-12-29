@@ -15,6 +15,9 @@
 export interface SharedStore {
   loadAppMachine(name: string): Promise<unknown | null>
   saveAppMachine(name: string, snapshot: unknown): Promise<void>
+  /** Forget a machine's saved snapshot: an instance that reached a final
+   *  state. Deleting one that is not saved is not an error. */
+  deleteAppMachine(name: string): Promise<void>
 }
 
 /** Process-memory implementation — same restart-wipe semantics as no
@@ -31,5 +34,9 @@ export class InMemorySharedStore implements SharedStore {
     // Clone through JSON so callers can't mutate stored state by reference —
     // and so anything non-serializable fails here, not in a Redis swap later.
     this.data.set(name, JSON.parse(JSON.stringify(snapshot)))
+  }
+
+  async deleteAppMachine(name: string): Promise<void> {
+    this.data.delete(name)
   }
 }
