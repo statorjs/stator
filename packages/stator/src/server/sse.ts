@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Patch, WireEnvelope } from '../wire/index.ts'
 import { isNotReachable } from './access.ts'
 import { setPageHandler, watchCollection } from './collection-delivery.ts'
+import type { Origin } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
 import { type RenderState, setCollectionBoundHook, sourceId } from './render-context.ts'
@@ -90,6 +91,24 @@ export function enqueueOrdered(conn: Connection, envelope: WireEnvelope): void {
 
 const connections = new Map<string, Connection>()
 let nextId = 0
+
+/**
+ * Send one page somewhere, over its live connection: the page load `origin`
+ * names, in its own session. `false` when that page holds no connection,
+ * because it has closed, has moved on, or was never live. Then nothing is
+ * sent, and nobody is moved from a page they did not ask from.
+ */
+export function navigateOrigin(origin: Origin, to: string): boolean {
+  for (const conn of connections.values()) {
+    if (conn.closed || conn.sessionId !== origin.sessionId || conn.clientId !== origin.clientId) {
+      continue
+    }
+    enqueueOrdered(conn, { patches: [], directives: [{ type: 'navigate', to }] })
+    return true
+  }
+  sseLog.debug({ to }, 'navigate: the page that asked holds no live connection, so it is not sent')
+  return false
+}
 
 export function registerConnection(init: ConnectionInit): Connection {
   const id = `sse${nextId++}`

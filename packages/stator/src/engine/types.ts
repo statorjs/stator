@@ -296,6 +296,18 @@ export interface TransitionConfig<
   emit?: string | string[]
   /** Async I/O, host-scheduled after commit. See `Effect`. */
   effect?: Effect<C, E, EAll, Key>
+  /**
+   * Where the page that asked goes once this transition has committed: a
+   * path, or a function of the context as the action left it and the event.
+   * `undefined` from the function sends it nowhere.
+   *
+   * The page that asked is the one whose event led here. That is the event
+   * this transition handles, or the event whose effect completed with it,
+   * however long the effect took. No other page reading the machine moves,
+   * and an event with no page behind it (a timer, `boot`, `app.dispatch`)
+   * moves nothing.
+   */
+  navigate?: string | ((ctx: C, ev: E) => string | undefined | null)
 }
 
 export type Transition<

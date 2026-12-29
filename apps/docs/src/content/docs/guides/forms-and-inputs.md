@@ -170,6 +170,14 @@ states: {
 
 Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it, and [the tutorial's last chapter](/tutorial/09-async-effects/) builds it. A form whose event leaves the machine in the same state stays as the visitor typed it.
 
+When the next thing to show is another page, the transition says so with [`navigate`](/reference/machine/#sending-the-page-somewhere), and the page that submitted the form goes there:
+
+```ts
+REGISTER: { when: /* … */, to: 'registered', emit: 'REGISTERED', navigate: '/thanks' },
+```
+
+It works the same when the form's event starts an effect and the answer comes later. The transition for the effect's completion names the page, and the form's page is sent there when the effect is done. That page has to be live to hear it.
+
 ## A form that goes somewhere else
 
 A form that ends on another page posts to a [command route](/guides/api-routes/). `data-stator-enhance` has the page runtime send it, so the page stays put while the route decides:

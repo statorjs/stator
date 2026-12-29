@@ -63,3 +63,58 @@ export function outsideDispatch<T>(fn: () => T): T {
 export function recordTouch(machineName: string): void {
   if (current) current.touched.add(machineName)
 }
+
+/** The page an event came from: a session and the page load within it. It is
+ *  an address for an answer and gives nothing: an effect's completion is sent
+ *  by the system whoever's page it started from. */
+export interface Origin {
+  sessionId: string
+  clientId: string
+}
+
+interface Asking {
+  origin?: Origin
+  navigate?: string
+}
+
+let asking: Asking | null = null
+
+/**
+ * Run one event's synchronous dispatch as asked from `origin`, and report
+ * where a transition it committed sends that page. Every machine the event
+ * reaches, through emits and subscriptions, is inside the one asking, so a
+ * dispatch started within another keeps the outer one's.
+ */
+export function askedFrom<T>(
+  origin: Origin | undefined,
+  fn: () => T,
+): { result: T; navigate?: string } {
+  if (asking) return { result: fn() }
+  const mine: Asking = origin ? { origin } : {}
+  asking = mine
+  try {
+    const result = fn()
+    return mine.navigate !== undefined ? { result, navigate: mine.navigate } : { result }
+  } finally {
+    asking = null
+  }
+}
+
+/** A transition that committed names somewhere to go. One event sends its
+ *  page to one place: the first transition to name one, which is the
+ *  machine the event was sent to before any subscriber. */
+export function recordNavigate(to: string): void {
+  if (asking && asking.navigate === undefined) asking.navigate = to
+}
+
+const origins = new WeakMap<object, Origin>()
+
+/** Remember, for an effect queued during this dispatch, the page whose event
+ *  started it, so the effect's completion can answer that page. */
+export function stampOrigin(invocation: object): void {
+  if (asking?.origin) origins.set(invocation, asking.origin)
+}
+
+export function originOf(invocation: object): Origin | undefined {
+  return origins.get(invocation)
+}

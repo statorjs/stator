@@ -1011,10 +1011,15 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // the response reloads the page instead of patching it.
         let reload = layoutReload(c.req.header('X-Stator-Layout'), rendered, routeKey)
 
-        const { touched, refusal } = runtime.dispatchEvent(body.machine, event, {
-          system: false,
-          claims: claimsNow(c)(),
-        })
+        // The page that sent this: where a transition's `navigate` is
+        // answered, now or when an effect it starts completes.
+        const clientId = c.req.header('X-Stator-Client')
+        const { touched, refusal, navigate } = runtime.dispatchEvent(
+          body.machine,
+          event,
+          { system: false, claims: claimsNow(c)() },
+          clientId ? { sessionId, clientId } : undefined,
+        )
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —
@@ -1060,7 +1065,11 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         const committed = touched.size > 0
         const envelope: WireEnvelope = {
           patches: originatorQueued ? [] : patches,
-          directives: reload ? [reload] : [],
+          directives: reload
+            ? [reload]
+            : navigate !== undefined
+              ? [{ type: 'navigate', to: navigate }]
+              : [],
           committed,
           // Where this page's patches fall among the ones its event stream
           // delivers, when the response is what delivers them.

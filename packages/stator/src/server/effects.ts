@@ -1,12 +1,12 @@
 import type { AnyMachineDef, EffectInvocation, EventObject } from '../engine/index.ts'
-import { outsideDispatch } from './dispatch-context.ts'
+import { type Origin, originOf, outsideDispatch } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import { CLAIMS_KEY } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { sendToShared } from './shared-dispatch.ts'
-import { fanOut } from './sse.ts'
+import { fanOut, navigateOrigin } from './sse.ts'
 
 const effectLog = scopedLogger('effect')
 
@@ -126,13 +126,18 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
     try {
       const def = store.getDef(machineName)
       if (!def) return // graph changed under us (dev reload) — drop
+      // The completion is the system's, and it answers the page whose event
+      // started the effect, when a transition it commits names somewhere.
+      const origin = originOf(invocation)
       const result = await sendToShared(
         store,
         def as AnyMachineDef,
         completion,
         { system: true },
         machineName,
+        origin,
       )
+      if (result.navigate !== undefined && origin) navigateOrigin(origin, result.navigate)
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {
@@ -227,7 +232,10 @@ async function runSessionEffect(
     }
 
     try {
-      await reenterSessionEvent(store, sessionId, machineName, completion, { settles })
+      await reenterSessionEvent(store, sessionId, machineName, completion, {
+        settles,
+        origin: originOf(invocation),
+      })
     } catch (err) {
       effectLog.error(
         { machine: machineName, effectId, err: String(err) },
@@ -278,7 +286,7 @@ export async function reenterSessionEvent(
   sessionId: string,
   machineName: string,
   event: EventObject,
-  opts?: { settles?: string },
+  opts?: { settles?: string; origin?: Origin },
 ): Promise<void> {
   await withSessionLock(sessionId, async () => {
     const def = store.getDef(machineName)
@@ -299,7 +307,12 @@ export async function reenterSessionEvent(
       // cross-machine listeners like any other event.
       await runtime.loadGraph([def])
       runtime.wireSubscriptions()
-      const { touched, refusal } = runtime.dispatchEvent(machineName, event, { system: true })
+      const { touched, refusal, navigate } = runtime.dispatchEvent(
+        machineName,
+        event,
+        { system: true },
+        opts?.origin,
+      )
       // A timer or a completion has no caller to tell: the log only.
       if (refusal) logRefusal(effectLog, machineName, event.type, refusal.code)
       // Settle the entry-effect marker this completion belongs to (no-op if
@@ -314,6 +327,8 @@ export async function reenterSessionEvent(
       // keeps its own session immortal.
       await runtime.persistTouched(toPersist, { refreshTtl: false })
       await fanOut(touched, { sessionId })
+      // After the patches, so the page is not sent on before it is told why.
+      if (navigate !== undefined && opts?.origin) navigateOrigin(opts.origin, navigate)
       // A transition or entry effect chained off this event surfaces here.
       scheduleSessionEffects(runtime, store, sessionId)
     } finally {

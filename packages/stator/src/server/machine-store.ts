@@ -11,7 +11,12 @@ import {
 } from '../engine/index.ts'
 import { announceExisting, type MachineDelivery, setMachineHandler } from './collection-delivery.ts'
 import type { AnyMachineDef, CollectionSubscribeEntry, SubscribeEvent } from './define-machine.ts'
-import { recordTouch, withDispatchContext } from './dispatch-context.ts'
+import {
+  recordNavigate,
+  recordTouch,
+  stampOrigin,
+  withDispatchContext,
+} from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
@@ -357,7 +362,9 @@ export class MachineStore {
       // wireAppEffects (server/effects.ts) — injected post-construction
       // to avoid an import cycle. Unwired: dropped loudly rather than
       // half-run without fan-out or persistence.
+      onNavigate: recordNavigate,
       onEffect: (invocation) => {
+        stampOrigin(invocation)
         if (this.appEffectScheduler) this.appEffectScheduler(invocation)
         else
           storeLog.warn(
