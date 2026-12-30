@@ -334,3 +334,100 @@ describe('a machine that holds as many instances as it may', () => {
     assert.deepEqual(await store.reachLoaded(Fixed, 'onemore'), { refused: 'too many instances' })
   })
 })
+
+describe('an instance that reaches a final state', () => {
+  function auctions() {
+    const loads: string[] = []
+    const Auction = defineMachine({
+      name: 'Auction',
+      lifecycle: 'shared',
+      key: Name,
+      access: (claims: unknown) => claims !== undefined,
+      persist: true,
+      events: events({ BID: null, CLOSE: null }),
+      context: { bids: 0 },
+      initial: 'open',
+      states: {
+        open: {
+          on: {
+            BID: (ctx) => {
+              ctx.bids += 1
+            },
+            CLOSE: { to: 'closed' },
+          },
+        },
+        closed: { final: true },
+      },
+      selectors: { bids: (ctx) => ctx.bids },
+    })
+    /** One with neither `persist` nor `load`: a final state is the only way
+     *  its instances are ever let go. */
+    const Round = defineMachine({
+      name: 'Round',
+      lifecycle: 'shared',
+      key: Name,
+      access: (claims: unknown) => claims !== undefined,
+      events: events({ END: null }),
+      context: {},
+      initial: 'on',
+      states: { on: { on: { END: { to: 'over' } } }, over: { final: true } },
+    })
+    const shared = new InMemorySharedStore()
+    const store = new MachineStore([Auction, Round], new InMemoryStore(), { sharedStore: shared })
+    wireAppEffects(store)
+    return { Auction, Round, store, shared, loads }
+  }
+  const gone = () => sleep(400)
+
+  it('has its snapshot deleted and leaves memory, and the next reach starts a new one', async () => {
+    const f = auctions()
+    await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
+    assert.ok(await f.shared.loadAppMachine('Auction["vase"]'))
+    await dispatchShared(f.store, f.Auction.at('vase'), { type: 'CLOSE' })
+    assert.equal(await f.shared.loadAppMachine('Auction["vase"]'), null)
+    await gone()
+    assert.equal(f.store.sharedInstance('Auction["vase"]'), undefined)
+    await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
+    assert.deepEqual(contextOf(f.store, 'Auction["vase"]'), { bids: 1 })
+  })
+
+  it('takes nothing more while it is still held, and is not saved again', async () => {
+    const f = auctions()
+    await dispatchShared(f.store, f.Auction.at('vase'), { type: 'CLOSE' })
+    const late = await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
+    assert.equal(late.committed, false)
+    await gone()
+    assert.equal(await f.shared.loadAppMachine('Auction["vase"]'), null)
+  })
+
+  it('lets go an instance of a machine that nothing else could', async () => {
+    const f = auctions()
+    await dispatchShared(f.store, f.Round.at('one'), { type: 'END' })
+    await gone()
+    assert.equal(f.store.sharedInstance('Round["one"]'), undefined)
+  })
+
+  it('is a rule of the definition: a key, and nothing more on the state', () => {
+    const base = {
+      name: 'Bad',
+      lifecycle: 'shared' as const,
+      access: (claims: unknown) => claims !== undefined,
+      events: events({ GO: null }),
+      context: {},
+      initial: 'on' as const,
+    }
+    assert.throws(
+      () => defineMachine({ ...base, states: { on: {}, done: { final: true } } }),
+      /final but has no key/,
+    )
+    assert.throws(
+      () =>
+        defineMachine({
+          ...base,
+          key: Name,
+          states: { on: {}, done: { final: true, on: { GO: { to: 'on' } } } },
+        }),
+      /declares nothing more/,
+    )
+  })
+})

@@ -376,6 +376,15 @@ export interface StateNode<
   /** State timeouts: each fires `send` after its `delay` ms in this state
    *  (armed on entry, cancelled on exit). See `AfterEntry`. */
   after?: AfterEntry<C, E>[]
+  /**
+   * A machine with a key only: an instance that enters this state is
+   * finished. Its saved snapshot is deleted, and it leaves memory as soon as
+   * no live page that named it is open, without waiting out its idle time.
+   * The next reach of that key starts a new instance: from `load` when the
+   * machine has one, and from the defaults when not. A final state is an end,
+   * so it declares no `on`, `entry` or `after`.
+   */
+  final?: boolean
 }
 
 /** Payload selector runs synchronously AFTER the transition's action, so it

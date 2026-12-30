@@ -201,6 +201,7 @@ The persistence boundary for session-scoped machine state. TTL is **per-session,
 interface SharedStore {
   loadAppMachine(name: string): Promise<unknown | null>
   saveAppMachine(name: string, snapshot: unknown): Promise<void>
+  deleteAppMachine(name: string): Promise<void>   // an instance that reached a final state
 }
 ```
 

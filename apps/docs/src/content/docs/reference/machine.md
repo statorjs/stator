@@ -18,7 +18,9 @@ function defineMachine(config: DefineMachineConfig): MachineDef
   lifecycle: 'shared' | 'session'
   context: C                    // initial context
   initial: S                    // initial state name
-  states: Record<S, { on?: OnMap; entry?: EntryEffect; after?: AfterEntry[] }>
+  states: Record<S, { on?: OnMap; entry?: EntryEffect; after?: AfterEntry[]; final?: boolean }>
+                                // final: a machine with a key only. An instance that enters
+                                // the state is finished (see the shared machines guide)
   on?: OnMap                    // machine-level transitions: apply in ANY state, consulted only
                                 // when the current state doesn't declare the event (a state-
                                 // scoped handler always wins, even if its guard drops)

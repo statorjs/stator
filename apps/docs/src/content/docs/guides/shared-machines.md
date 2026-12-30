@@ -191,6 +191,25 @@ persist: true,
 idle: 10 * 60_000,
 ```
 
+### An instance that is finished
+
+Some instances end: an auction closes, a game is over, a draft is published. Mark the state `final`:
+
+```ts
+states: {
+  open: { on: { BID: { /* … */ }, CLOSE: { to: 'closed' } } },
+  closed: { final: true },
+},
+```
+
+An instance that enters a final state is finished:
+
+- **Its saved snapshot is deleted.**
+- **It leaves memory as soon as no live page that named it is open**, without waiting out its idle time. A page that is open goes on showing where it ended.
+- **The next reach of that key starts a new instance**, from `load` when the machine has one and from the defaults when not. What should outlast the instance is written somewhere `load` reads, by the transition that ends it.
+
+A final state is an end, so it declares no `on`, `entry` or `after`. It is also the one way a machine with neither `persist` nor `load` lets an instance go.
+
 A machine holds at most 10,000 instances at once. At that limit the one reached longest ago that nobody needs is let go to make room, and when none can be, the new key is refused.
 
 :::caution[What an instance per key does not do yet]
