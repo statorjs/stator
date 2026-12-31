@@ -407,17 +407,16 @@ Two rules:
 
 ```ts
 interface EffectSession {
-  readonly id: string
   claims<T = unknown>(): T | undefined
 }
 ```
 
-For session machines the server host sets `meta.session` on every effect: the session id and its app-defined claims as of the moment the effect started. These are the same claims middleware reads with `stator(c).claims()`. With it, an entry effect can reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
+For session machines the server host sets `meta.session` on every effect: the session's app-defined claims as of the moment the effect started. The session's id is not there, because it is the session's credential. These are the same claims middleware reads with `stator(c).claims()`. With it, an entry effect can reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
 
 ### seed
 
 ```ts
-seed?: (session: { id: string; claims<T>(): T | undefined }) =>
+seed?: (session: { claims<T>(): T | undefined }) =>
   { state?: S; context?: Partial<C> } | undefined
 ```
 
