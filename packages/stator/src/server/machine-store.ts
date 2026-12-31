@@ -6,16 +6,18 @@ import {
   type EffectInvocation,
   type InstanceKey,
   instanceId,
+  isMachineAt,
   type Loaded,
   machineNameOf,
   type Snapshot,
+  settlePeers,
 } from '../engine/index.ts'
 import { announceExisting, setMachineHandler } from './collection-delivery.ts'
 import type { AnyMachineDef } from './define-machine.ts'
 import { recordNavigate, stampOrigin } from './dispatch-context.ts'
 import { abortEntryEffects, hasEffectInFlight, isEffectInFlight } from './effects.ts'
 import { announceCollectionChange, hearFlows, type NamedFlow } from './flows.ts'
-import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
+import { createInstanceProxy, type InstanceHandle, idForProxy } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { RESERVED_KEY_PREFIX } from './session.ts'
@@ -52,6 +54,37 @@ export class LoadTimedOut extends Error {
         'if its load needs longer.',
     )
     this.name = 'LoadTimedOut'
+  }
+}
+
+/** How many instances deep a reader's peers may themselves read peers. A
+ *  chain is a few long: a document, its folder, the folder's owner. */
+export const MAX_PEER_DEPTH = 16
+
+/**
+ * Instances that read one another in a circle, so that making one ready
+ * waits on making itself ready. It is thrown where the circle closes, and
+ * every instance in it fails to load: the request that asked is failed, and
+ * nothing waits.
+ */
+export class PeerCycle extends Error {
+  constructor(
+    /** The instances in the order each one's peer led to the next. */
+    readonly chain: readonly string[],
+    tooDeep = false,
+  ) {
+    super(
+      tooDeep
+        ? `stator: peers read peers ${MAX_PEER_DEPTH} instances deep, which is taken for a chain ` +
+            `that never ends: ${chain.slice(0, 4).join(' → ')} → … → ${chain.at(-1)}. Each ` +
+            'instance is loaded before the one that reads it, so a chain this long is every ' +
+            'request waiting on all of it.'
+        : `stator: these instances read one another in a circle: ${chain.join(' → ')}. Each ` +
+            'is made ready before the one that reads it, so none of them can start. One of ' +
+            'them must not name the other in peers: what both need belongs in one machine, ' +
+            'or in a third that both read.',
+    )
+    this.name = 'PeerCycle'
   }
 }
 
@@ -107,6 +140,8 @@ export class MachineStore {
       }
       this.defs.set(def.name, def)
     }
+    for (const def of this.defs.values()) settlePeers(def)
+    this.refusePeerCircles()
     this.indexFlows()
     this.validatePeers()
     this.buildReaderIndex()
@@ -119,7 +154,7 @@ export class MachineStore {
 
   private buildReaderIndex(): void {
     for (const def of this.defs.values()) {
-      for (const r of def.peers) {
+      for (const r of [...def.peers, ...def.keyedPeers]) {
         let list = this.readersBySource.get(r.name)
         if (!list) {
           list = []
@@ -148,7 +183,10 @@ export class MachineStore {
     const queue = [...touched]
     while (queue.length > 0) {
       const name = queue.shift()!
-      for (const reader of this.readersBySource.get(name) ?? []) {
+      // A reader of one instance is indexed under the machine's name.
+      for (const reader of this.readersBySource.get(name) ??
+        this.readersBySource.get(machineNameOf(name)) ??
+        []) {
         if (!all.has(reader)) {
           all.add(reader)
           derived.add(reader)
@@ -185,6 +223,7 @@ export class MachineStore {
         snapshot === undefined && def.load
           ? await this.runLoad(def, def.name, undefined)
           : undefined
+      await this.bindPeers(def, def.name, undefined)
       this.startShared(def, def.name, undefined, snapshot, loaded ?? undefined)
     }
     await this.wireCollections()
@@ -202,7 +241,7 @@ export class MachineStore {
     const actor = createActor(def, {
       snapshot,
       ...(key === undefined ? {} : { instance: { id, key } }),
-      resolveHelpers: serverReadsResolver(def),
+      resolveHelpers: serverReadsResolver(def, (name) => this.boundPeer(id, name)),
       // App effects run through the host scheduler wired by
       // wireAppEffects (server/effects.ts) — injected post-construction
       // to avoid an import cycle. Unwired: dropped loudly rather than
@@ -255,11 +294,64 @@ export class MachineStore {
       actor,
       // Shared machines resolve selector reads among shared instances only:
       // "which session?" has no answer here.
-      (name) => this.sharedInstance(name)?.proxy,
+      (name) =>
+        this.peerBindings.get(id)?.has(name)
+          ? this.boundPeer(id, name)
+          : this.sharedInstance(name)?.proxy,
       id,
     )
     this.sharedInstances.set(id, handle)
     return handle
+  }
+
+  /** For each instance that reads a peer by key: which instance that is. */
+  private readonly peerBindings = new Map<string, Map<string, string | undefined>>()
+  /** For each instance read as a peer: the instances reading it, which keep
+   *  it in memory for as long as they are. */
+  private readonly heldAsPeer = new Map<string, Set<string>>()
+
+  /**
+   * Work out which instance each of a machine's keyed peers is for one
+   * reader, from the reader's own key, and make each ready before the reader
+   * starts. A key that is absent, or that names nothing, leaves the peer
+   * absent.
+   */
+  private async bindPeers(
+    def: AnyMachineDef,
+    id: string,
+    key: InstanceKey | undefined,
+    /** This reader and the readers whose peers led to it, outermost first. */
+    readers: readonly string[] = [id],
+  ): Promise<void> {
+    if (!def.peersOf || def.keyedPeers.length === 0) return
+    const bound = new Map<string, string | undefined>()
+    for (const peer of def.peersOf({ key })) {
+      if (!isMachineAt(peer)) continue
+      const peerDef = peer.def as AnyMachineDef
+      const reached =
+        peer.key == null ? undefined : await this.reachLoaded(peerDef, peer.key, readers)
+      const peerId = reached && 'proxy' in reached ? idForProxy(reached.proxy) : undefined
+      bound.set(peerDef.name, peerId)
+      if (peerId) {
+        const readers = this.heldAsPeer.get(peerId) ?? new Set<string>()
+        readers.add(id)
+        this.heldAsPeer.set(peerId, readers)
+      }
+    }
+    this.peerBindings.set(id, bound)
+  }
+
+  private boundPeer(readerId: string, name: string): unknown {
+    const peerId = this.peerBindings.get(readerId)?.get(name)
+    return peerId === undefined ? undefined : this.sharedInstances.get(peerId)?.proxy
+  }
+
+  /** A reader that leaves memory no longer keeps the instances it read. */
+  private unbindPeers(readerId: string): void {
+    for (const peerId of this.peerBindings.get(readerId)?.values() ?? []) {
+      if (peerId !== undefined) this.heldAsPeer.get(peerId)?.delete(readerId)
+    }
+    this.peerBindings.delete(readerId)
   }
 
   /**
@@ -322,6 +414,9 @@ export class MachineStore {
   async reachLoaded(
     def: AnyMachineDef,
     rawKey: unknown,
+    /** The instances already being made ready for whoever asks: each is a
+     *  reader whose peer led here. Only the store passes one. */
+    readers: readonly string[] = [],
   ): Promise<InstanceHandle | { refused: string } | { missing: true }> {
     if (!def.key) {
       throw new Error(
@@ -337,6 +432,10 @@ export class MachineStore {
       this.needed(def, id)
       return held
     }
+    // A reader that is still being made ready cannot be read by its own
+    // peer: each would wait for the other, and neither would ever start.
+    if (readers.includes(id)) throw new PeerCycle([...readers, id])
+    if (readers.length >= MAX_PEER_DEPTH) throw new PeerCycle([...readers, id], true)
     const under = this.loading.get(id)
     if (under) return under
     if ((this.instanceCounts.get(def.name) ?? 0) >= MAX_INSTANCES_PER_MACHINE) {
@@ -359,10 +458,11 @@ export class MachineStore {
       return handle
     }
     // Nothing to wait for: the instance starts from the defaults, at once.
-    if (!def.persist && !def.load) return start()
+    if (!def.persist && !def.load && def.keyedPeers.length === 0) return start()
     const started = (async () => {
       // A saved snapshot is the state, and `load` is not asked.
       await this.releasing.get(id)
+      await this.bindPeers(def, id, checked.key, [...readers, id])
       const snapshot = def.persist ? await this.loadAppSnapshot(id) : undefined
       if (snapshot !== undefined || !def.load) return start(snapshot)
       const loaded = await this.runLoad(def, id, checked.key)
@@ -445,7 +545,12 @@ export class MachineStore {
   /** A live page that named the instance is open, or one of its effects is
    *  running, or it is being read in. */
   private inUse(id: string): boolean {
-    return isInstanceWatched(id) || hasEffectInFlight(APP_SCOPE, id) || this.loading.has(id)
+    return (
+      isInstanceWatched(id) ||
+      hasEffectInFlight(APP_SCOPE, id) ||
+      this.loading.has(id) ||
+      (this.heldAsPeer.get(id)?.size ?? 0) > 0
+    )
   }
 
   /**
@@ -464,6 +569,7 @@ export class MachineStore {
     }
     handle.actor.stop()
     this.sharedInstances.delete(id)
+    this.unbindPeers(id)
     this.lastNeeded.delete(id)
     const timer = this.idleTimers.get(id)
     if (timer) clearTimeout(timer)
@@ -600,6 +706,52 @@ export class MachineStore {
       name,
       stampSnapshot(def, handle.actor.getPersistedSnapshot()),
     )
+  }
+
+  /**
+   * Machines that name one another in `peers` by key, round in a circle. An
+   * instance is made ready before whatever reads it, so the instances of
+   * such machines would each wait for the other and none would start. Said
+   * here, when the app starts, with the machines by name.
+   */
+  private refusePeerCircles(): void {
+    const quoted = (names: readonly string[]) => names.map((n) => `"${n}"`)
+    const walk = (def: AnyMachineDef, path: AnyMachineDef[]): AnyMachineDef[] | undefined => {
+      for (const peer of def.keyedPeers) {
+        const at = path.indexOf(peer)
+        if (at !== -1) return path.slice(at)
+        const found = walk(peer, [...path, peer])
+        if (found) return found
+      }
+      return undefined
+    }
+    for (const def of this.defs.values()) {
+      const circle = walk(def, [def])
+      if (!circle) continue
+      const names = circle.map((d) => d.name)
+      const [first, second] = quoted(names)
+      const why =
+        '  An instance is loaded before whatever reads it, so none of them could ever start.\n'
+      if (names.length === 1) {
+        throw new Error(
+          `stator: machine ${first} names itself in peers.\n${why}` +
+            '  Fix: keep in one instance what it would read from another of its kind.',
+        )
+      }
+      const fix =
+        '  Fix: keep what they share in one of them, or move it to another machine that ' +
+        'each of them reads.'
+      if (names.length === 2) {
+        throw new Error(
+          `stator: machines ${first} and ${second} read each other.\n` +
+            `  ${first} names ${second} in peers, and ${second} names ${first}.\n${why}${fix}`,
+        )
+      }
+      throw new Error(
+        `stator: machines ${quoted(names).join(', ')} read one another in a circle.\n` +
+          `  ${[...names, names[0]].join(' → ')}\n${why}${fix}`,
+      )
+    }
   }
 
   /** The app's flows, and each machine's by the machine's name. */

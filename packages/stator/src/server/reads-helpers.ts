@@ -8,7 +8,12 @@ import { getDispatchContext } from './dispatch-context.ts'
  * machine never invokes this; a machine that dereferences peers outside an
  * active dispatch gets a clear error (matching prior behavior).
  */
-export function serverReadsResolver(def: AnyMachineDef): () => PeerHelpers {
+export function serverReadsResolver(
+  def: AnyMachineDef,
+  /** The instance behind each peer that is named by a key, for this reader.
+   *  It answers `undefined` for a key that names nothing. */
+  keyed?: (name: string) => unknown,
+): () => PeerHelpers {
   return () => {
     const dc = getDispatchContext()
     // A collection is the same in every session, so it needs no runtime.
@@ -37,6 +42,7 @@ export function serverReadsResolver(def: AnyMachineDef): () => PeerHelpers {
       }
       peers[r.name] = proxy
     }
+    for (const peer of def.keyedPeers) peers[peer.name] = keyed?.(peer.name)
     return { peers }
   }
 }

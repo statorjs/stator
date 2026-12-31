@@ -19,7 +19,7 @@
  */
 
 import type { CHECKED, SameAsOutput } from './events.ts'
-import type { InstanceKey, KeySchema } from './instance.ts'
+import type { InstanceKey, KeySchema, MachineAt } from './instance.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 
 /** Every event is a discriminated union member keyed on `type`. */
@@ -339,7 +339,12 @@ export type Transition<
 
 /** The `on` map: each event type maps to a transition (or an ordered array of
  *  guarded candidates — first whose `when` passes wins) whose action/guard see
- *  the event NARROWED to exactly that type. */
+ *  the event NARROWED to exactly that type.
+ *
+ *  The map itself is a plain mapped type, and the rule for a machine with no
+ *  events is a second type beside it. Written as one conditional, the whole
+ *  map would be worked out at once, peers and all, before a machine's
+ *  `peers` function had been read to say what they are. */
 export type OnMap<
   C,
   E extends EventObject,
@@ -348,15 +353,15 @@ export type OnMap<
   Rc extends string = string,
   Key = unknown,
   Lc extends Lifecycle = Lifecycle,
-> = [E] extends [never]
-  ? // A machine that declares no events handles none: any key here is an
-    // event that is not in an `events()` map.
-    { [type: string]: never }
-  : {
-      [K in E['type']]?:
-        | Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>
-        | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>>
-    }
+> = {
+  [K in E['type']]?:
+    | Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>
+    | Array<Transition<C, Extract<E, { type: K }>, S, R, E, Rc, Key, Lc>>
+} & NoEventsNoHandlers<E>
+
+/** A machine that declares no events handles none: any key in its `on` is an
+ *  event that is not in an `events()` map. */
+type NoEventsNoHandlers<E> = [E] extends [never] ? { [type: string]: never } : unknown
 
 export interface StateNode<
   C,
@@ -482,7 +487,16 @@ export interface CollectionPeer<V> {
 }
 
 /** What `peers:` takes: a machine, or a keyed collection. */
-export type Peer = AnyMachineDef | CollectionSource
+export type Peer = AnyMachineDef | CollectionSource | MachineAt<AnyMachineDef>
+
+/**
+ * What a machine's `peers` is worked out from, when it is written as a
+ * function: who the machine is. A session machine is its session, and has
+ * the session's claims. A machine with a key is one instance, and has its key.
+ */
+export type PeerWho<L extends Lifecycle = Lifecycle, K = undefined> = [L] extends ['session']
+  ? { claims<T = unknown>(): T | undefined }
+  : { readonly key: KeyOf<K> }
 
 export interface MachineDef<
   C = any,
@@ -510,6 +524,17 @@ export interface MachineDef<
   idle?: number
   /** The machines this one consults (`peers:`). Normalized to `[]`. */
   peers: AnyMachineDef[]
+  /** The machines it reads one instance of, each named by a key that is
+   *  worked out from who the reader is. Normalized to `[]`. */
+  keyedPeers: AnyMachineDef[]
+  /** `peers:` as a function, when it was written as one. */
+  peersOf?: (who: {
+    claims?: <T = unknown>() => T | undefined
+    key?: InstanceKey
+  }) => readonly Peer[]
+  /** Why `peers:` could not be asked when the machine was defined, until it
+   *  is asked again. */
+  peersPending?: unknown
   /** The keyed collections declared in `peers:`, kept apart so `peers` stays
    *  machines only. Normalized to `[]`. */
   collectionPeers: CollectionSource[]
@@ -571,22 +596,28 @@ export type InstanceOf<TDef extends AnyMachineDef> =
  *  one's literal `name`, valued by a machine's instance type or a collection's
  *  read-only view. */
 export type PeersMap<TPeers extends readonly Peer[]> = {
-  [P in TPeers[number] as PeerName<P>]: P extends AnyMachineDef
-    ? InstanceOf<P>
-    : P extends CollectionSource<infer V>
-      ? CollectionPeer<V>
-      : never
+  [P in TPeers[number] as PeerName<P>]: P extends MachineAt<infer D extends AnyMachineDef>
+    ? // One instance, named by a key that may name nothing.
+      InstanceOf<D> | undefined
+    : P extends AnyMachineDef
+      ? InstanceOf<P>
+      : P extends CollectionSource<infer V>
+        ? CollectionPeer<V>
+        : never
 }
 
 /** A collection is keyed by its name only when the name is known as a literal:
  *  `collection<Robot, 'robots'>({ name: 'robots' })`. */
-type PeerName<P> = P extends AnyMachineDef
-  ? P['name']
-  : P extends CollectionSource
-    ? string extends P['name']
-      ? never
-      : P['name']
-    : never
+type PeerName<P> =
+  P extends MachineAt<infer D extends AnyMachineDef>
+    ? D['name']
+    : P extends AnyMachineDef
+      ? P['name']
+      : P extends CollectionSource
+        ? string extends P['name']
+          ? never
+          : P['name']
+        : never
 
 /**
  * The `peers:` tuple as it must be written. A collection whose name is not a

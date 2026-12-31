@@ -1,5 +1,5 @@
 import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
-import type { KeySchema, MachineAt } from './instance.ts'
+import { isMachineAt, type KeySchema, type MachineAt } from './instance.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
   AnyMachineDef,
@@ -18,6 +18,7 @@ import type {
   OnMap,
   Peer,
   PeersMap,
+  PeerWho,
   Seed,
   SelectorMap,
   StateNode,
@@ -29,13 +30,16 @@ import type {
  *  distribute, so a handler's event would narrow to `never`.) */
 type Declared<E> = E & {}
 
+/** Every peer a machine names: those of its list and those of its function. */
+type AllPeers<A extends readonly Peer[], F extends readonly Peer[]> = readonly [...A, ...F]
+
 export interface DefineMachineConfig<
   C extends object,
   E extends EventObject,
   S extends string,
   Name extends string,
   TReads extends readonly Peer[],
-  Sel extends SelectorMap<C, PeersMap<TReads>>,
+  Sel extends SelectorMap<C, PeersMap<AllPeers<TReads, TFn>>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
   // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
@@ -43,6 +47,7 @@ export interface DefineMachineConfig<
   K extends KeySchema | undefined = undefined,
   EmN extends string = never,
   EmP = Record<never, never>,
+  TFn extends readonly Peer[] = readonly [],
 > {
   name: Name
   lifecycle: L
@@ -62,7 +67,13 @@ export interface DefineMachineConfig<
   /** Machines and keyed collections this one consults. Inferred as a tuple so
    *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
    *  or a collection's read-only view). */
-  peers?: TReads & NamedPeers<TReads>
+  /** A list, or a function of who the machine is, where a peer is one
+   *  instance of a machine with a key: `peers: (who) => [OrgPlan.at(who.key)]`,
+   *  or for a session machine `OrgPlan.at(who.claims<Staff>()?.org)`. The
+   *  list names the same machines whoever asks: only the keys differ. */
+  peers?:
+    | (readonly [...TReads] & NamedPeers<TReads>)
+    | ((who: PeerWho<NoInfer<L>, NoInfer<K>>) => TFn)
   /** The machine's events: `events({ ... })`, a map of payload schemas keyed
    *  by event type. It is the only way a machine is given events. Guards,
    *  actions and effects are typed from the map, a handler for an event the
@@ -134,7 +145,7 @@ export interface DefineMachineConfig<
       C,
       Declared<E>,
       NoInfer<S>,
-      PeersMap<TReads>,
+      PeersMap<AllPeers<TReads, TFn>>,
       NoInfer<Rc>,
       NoInfer<KeyOf<K>>,
       NoInfer<L>
@@ -150,7 +161,7 @@ export interface DefineMachineConfig<
     C,
     Declared<E>,
     NoInfer<S>,
-    PeersMap<TReads>,
+    PeersMap<AllPeers<TReads, TFn>>,
     NoInfer<Rc>,
     NoInfer<KeyOf<K>>,
     NoInfer<L>
@@ -203,7 +214,10 @@ function normalizeEmits<C, E extends EventObject>(
  * the name before 3.1 and is gone: a config that still has it is told so,
  * since a plain JavaScript app has no type to say it.
  */
-function declaredPeers(name: string, config: { peers?: readonly Peer[] }): Peer[] {
+function declaredPeers(
+  name: string,
+  config: { peers?: readonly Peer[] | ((who: never) => readonly Peer[]) },
+): Peer[] {
   if ('reads' in config) {
     throw new Error(
       `stator: machine "${name}" declares reads, which was renamed peers in 3.1 and removed ` +
@@ -211,7 +225,76 @@ function declaredPeers(name: string, config: { peers?: readonly Peer[] }): Peer[
         'is helpers.peers.',
     )
   }
-  return [...(config.peers ?? [])]
+  if (typeof config.peers !== 'function') return [...(config.peers ?? [])]
+  // Which machines are read is the same whoever asks, so it is learnt here by
+  // asking as nobody: no claims and no key.
+  return [...config.peers({ claims: () => undefined, key: undefined } as never)]
+}
+
+interface SortedPeers {
+  reads: AnyMachineDef[]
+  keyedPeers: AnyMachineDef[]
+  collectionPeers: CollectionSource[]
+}
+
+/** An error this module wrote, which is passed on as it is. */
+const isOurs = (err: unknown): boolean => err instanceof Error && err.message.startsWith('stator:')
+
+/** A declared list as the three kinds a definition keeps apart. */
+function sortPeers(name: string, declared: Peer[]): SortedPeers {
+  const collectionPeers = declared.filter(isCollectionSource)
+  const keyedPeers = declared
+    .filter((peer): peer is MachineAt<AnyMachineDef> => isMachineAt(peer))
+    .map((at) => at.def)
+  const reads = declared.filter(
+    (peer) => !isCollectionSource(peer) && !isMachineAt(peer),
+  ) as AnyMachineDef[]
+  for (const peer of keyedPeers) {
+    if (
+      reads.some((r) => r.name === peer.name) ||
+      keyedPeers.filter((k) => k === peer).length > 1
+    ) {
+      throw new Error(
+        `stator: machine "${name}" names "${peer.name}" in peers more than once. One ` +
+          'name under `peers` is one machine, or one instance of it.',
+      )
+    }
+  }
+  for (const c of collectionPeers) {
+    if (reads.some((r) => r.name === c.name)) {
+      throw new Error(
+        `stator: machine "${name}" has a machine and a collection both named ` +
+          `"${c.name}" in peers. They would share one key under \`peers\`: rename one.`,
+      )
+    }
+  }
+  return { reads, keyedPeers, collectionPeers }
+}
+
+/**
+ * Learn a machine's peers where defining it could not, because a machine it
+ * names was not defined yet. Called once every machine of the app is. A
+ * machine whose list was learnt when it was defined is left as it is.
+ */
+export function settlePeers(def: AnyMachineDef): void {
+  if (def.peersPending === undefined || !def.peersOf) return
+  let declared: Peer[]
+  try {
+    declared = [...def.peersOf({ claims: () => undefined })]
+  } catch (err) {
+    throw new Error(
+      `stator: machine "${def.name}" could not say which machines it reads.\n` +
+        `  Its peers function threw when asked with no claims and no key: ${String(err)}\n` +
+        '  It must name the same machines whoever asks. Let a key be absent, as in ' +
+        'Machine.at(who.claims<T>()?.org).',
+    )
+  }
+  const sorted = sortPeers(def.name, declared)
+  def.peers.push(...sorted.reads)
+  def.keyedPeers.push(...sorted.keyedPeers)
+  def.collectionPeers.push(...sorted.collectionPeers)
+  def.capabilities = computeCapabilities(def.peers, def.collectionPeers)
+  def.peersPending = undefined
 }
 
 /**
@@ -288,7 +371,11 @@ export function defineMachine<
   S extends string = string,
   Name extends string = string,
   const TReads extends readonly Peer[] = readonly [],
-  Sel extends SelectorMap<C, PeersMap<TReads>> = SelectorMap<C, PeersMap<TReads>>,
+  const TFn extends readonly Peer[] = readonly [],
+  Sel extends SelectorMap<C, PeersMap<AllPeers<TReads, TFn>>> = SelectorMap<
+    C,
+    PeersMap<AllPeers<TReads, TFn>>
+  >,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
   // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
@@ -297,7 +384,7 @@ export function defineMachine<
   const EmN extends string = never,
   EmP = Record<never, never>,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K, EmN, EmP> &
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K, EmN, EmP, TFn> &
     DeclaredOnly<E>,
 ): Defined<
   MachineDef<C, E, S, Sel, Name, Rc> & {
@@ -308,20 +395,19 @@ export function defineMachine<
   },
   K
 > {
-  const declared = declaredPeers(config.name, config)
-  const collectionPeers = declared.filter(isCollectionSource)
-  const reads = declared as AnyMachineDef[]
-  for (let i = reads.length - 1; i >= 0; i--) {
-    if (isCollectionSource(reads[i])) reads.splice(i, 1)
+  // A machine named in `peers` may not be defined yet, when its module and
+  // this one import each other. Then the list is asked for again once every
+  // machine is, by `settlePeers`, which is where two machines that read each
+  // other are told so by name.
+  let sorted: SortedPeers = { reads: [], keyedPeers: [], collectionPeers: [] }
+  let peersPending: unknown
+  try {
+    sorted = sortPeers(config.name, declaredPeers(config.name, config))
+  } catch (err) {
+    if (typeof config.peers !== 'function' || isOurs(err)) throw err
+    peersPending = err
   }
-  for (const c of collectionPeers) {
-    if (reads.some((r) => r.name === c.name)) {
-      throw new Error(
-        `stator: machine "${config.name}" has a machine and a collection both named ` +
-          `"${c.name}" in peers. They would share one key under \`peers\`: rename one.`,
-      )
-    }
-  }
+  const { reads, keyedPeers, collectionPeers } = sorted
   if ((config.lifecycle as string) === 'app') {
     throw new Error(
       `stator: machine "${config.name}" has lifecycle: 'app', which 4.0 renamed. Write ` +
@@ -488,6 +574,9 @@ export function defineMachine<
     ...(config.load ? { load: config.load } : {}),
     ...(config.loadTimeout !== undefined ? { loadTimeout: config.loadTimeout } : {}),
     peers: reads,
+    keyedPeers,
+    ...(typeof config.peers === 'function' ? { peersOf: config.peers } : {}),
+    ...(peersPending !== undefined ? { peersPending } : {}),
     collectionPeers,
     serverOnly,
     events,

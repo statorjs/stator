@@ -2,6 +2,7 @@ import {
   createActor,
   type EffectInvocation,
   type EffectSession,
+  isMachineAt,
   type Refusal,
 } from '../engine/index.ts'
 import type { Sender } from '../engine/types.ts'
@@ -114,9 +115,10 @@ export class SessionRuntime {
     const snapshot = reconcileSnapshot(def, persisted, this.sessionId)
     const seed = await this.seedFor(def, snapshot)
     if (!this.claimsNow) this.storedClaims = (await this.session()).claims()
+    const keyed = await this.bindKeyedPeers(def)
     const actor = createActor(def, {
       snapshot,
-      resolveHelpers: serverReadsResolver(def),
+      resolveHelpers: serverReadsResolver(def, (name) => keyed.get(name)),
       claims: this.guardClaims,
       // Server plane: never run effects inline — queue them for the entry
       // point to schedule after persist + lock release.
@@ -157,8 +159,34 @@ export class SessionRuntime {
     hearFlows(this.store, def, actor, def.name)
     this.actors.set(
       def.name,
-      createInstanceProxy(def, actor, (name) => this.proxyFor(name)),
+      createInstanceProxy(def, actor, (name) =>
+        keyed.has(name) ? keyed.get(name) : this.proxyFor(name),
+      ),
     )
+  }
+
+  /** The instance behind each of a machine's peers that is named by a key,
+   *  as this session names it. Kept so a fresh actor for the machine reads
+   *  the same ones. */
+  private readonly keyedPeers = new Map<string, Map<string, unknown>>()
+
+  /**
+   * Work out which instance each keyed peer is for this session, from its
+   * claims, and make each ready. A key that is absent, or that names
+   * nothing, leaves the peer absent.
+   */
+  private async bindKeyedPeers(def: AnyMachineDef): Promise<Map<string, unknown>> {
+    const bound = new Map<string, unknown>()
+    this.keyedPeers.set(def.name, bound)
+    if (!def.peersOf) return bound
+    const claims = this.guardClaims()
+    for (const peer of def.peersOf({ claims: <T>() => claims as T | undefined })) {
+      if (!isMachineAt(peer)) continue
+      const peerDef = peer.def as AnyMachineDef
+      const reached = peer.key == null ? undefined : await this.store.reachLoaded(peerDef, peer.key)
+      bound.set(peerDef.name, reached && 'proxy' in reached ? reached.proxy : undefined)
+    }
+    return bound
   }
 
   /** Facts this runtime's dispatches raised that a flow hears. */
@@ -193,9 +221,10 @@ export class SessionRuntime {
     const persisted = await this.store.persistence.get(this.sessionId, def.name)
     const snapshot = reconcileSnapshot(def, persisted, this.sessionId)
     const seed = await this.seedFor(def, snapshot)
+    const keyed = this.keyedPeers.get(name) ?? new Map<string, unknown>()
     const actor = createActor(def, {
       snapshot,
-      resolveHelpers: serverReadsResolver(def),
+      resolveHelpers: serverReadsResolver(def, (peer) => keyed.get(peer)),
       claims: this.guardClaims,
       onEffect: (invocation) => {
         stampOrigin(invocation)
@@ -208,7 +237,7 @@ export class SessionRuntime {
     this.actors.get(name)?.actor.stop()
     this.actors.set(
       name,
-      createInstanceProxy(def, actor, (n) => this.proxyFor(n)),
+      createInstanceProxy(def, actor, (n) => (keyed.has(n) ? keyed.get(n) : this.proxyFor(n))),
     )
   }
 

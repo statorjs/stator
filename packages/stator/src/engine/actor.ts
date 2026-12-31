@@ -1,7 +1,9 @@
 import { collectionPeersOf } from './collection-peer.ts'
+import { settlePeers } from './define-machine.ts'
 import type { InstanceKey } from './instance.ts'
 import type {
   ActionHelpers,
+  AnyMachineDef,
   EffectInvocation,
   EventObject,
   GuardHelpers,
@@ -164,6 +166,8 @@ export function createActor<C extends object, E extends EventObject, S extends s
   def: MachineDef<C, E, S>,
   opts: CreateActorOptions<C> = {},
 ): Actor<C, E> {
+  // A machine whose peers could not be asked when it was defined is asked now.
+  settlePeers(def as AnyMachineDef)
   let value: string[] = opts.snapshot ? [...opts.snapshot.value] : [def.initial]
   let context: C = opts.snapshot
     ? (structuredClone(opts.snapshot.context) as C)
