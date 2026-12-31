@@ -133,9 +133,11 @@ export function armAfterTimers(
       timers.delete(k) // a state has one arm-set; drop the whole key on fire
       const fire =
         def.lifecycle === 'shared'
-          ? sendToShared(store, def, entry.send, { system: true }, id).then((result) => {
-              if (result.refusal) logRefusal(timerLog, id, entry.send.type, result.refusal.code)
-            })
+          ? sendToShared(store, def, entry.send, { system: true }, id, undefined, false).then(
+              (result) => {
+                if (result.refusal) logRefusal(timerLog, id, entry.send.type, result.refusal.code)
+              },
+            )
           : reenterSessionEvent(store, scope, def.name, entry.send)
       void fire.catch((err) => {
         timerLog.error(

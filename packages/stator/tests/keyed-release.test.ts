@@ -67,7 +67,7 @@ function fixture() {
           },
           SLOW: {
             effect: async () => {
-              await sleep(IDLE * 4)
+              await sleep(IDLE * 3.5)
               return { type: 'DONE' } as const
             },
           },
@@ -112,6 +112,44 @@ function fixture() {
       },
     },
   })
+  const polls: string[] = []
+  /** Polls on a timer shorter than its idle time, each poll an effect. */
+  const Poll = defineMachine({
+    name: 'Poll',
+    lifecycle: 'shared',
+    key: Name,
+    access: () => true,
+    idle: IDLE,
+    load: async () => ({ context: { polled: 0 } }),
+    events: events({ NOTE: null, POLL: null, POLLED: null }),
+    context: { polled: 0 },
+    initial: 'waiting',
+    states: {
+      waiting: {
+        after: [{ delay: IDLE / 4, send: { type: 'POLL' } }],
+        on: {
+          NOTE: () => {},
+          POLL: {
+            to: 'polling',
+            effect: async (_ctx, _ev, meta) => {
+              polls.push(meta.key)
+              return { type: 'POLLED' } as const
+            },
+          },
+        },
+      },
+      polling: {
+        on: {
+          POLLED: {
+            to: 'waiting',
+            do: (ctx) => {
+              ctx.polled += 1
+            },
+          },
+        },
+      },
+    },
+  })
   /** Nothing could bring one of these back, so they are never let go. */
   const Scratch = defineMachine({
     name: 'Scratch',
@@ -132,11 +170,11 @@ function fixture() {
     },
   })
   const shared = new InMemorySharedStore()
-  const store = new MachineStore([Stock, Tally, Scratch], new InMemoryStore(), {
+  const store = new MachineStore([Stock, Tally, Scratch, Poll], new InMemoryStore(), {
     sharedStore: shared,
   })
   wireAppEffects(store)
-  return { Stock, Tally, Scratch, store, shared, loads, table }
+  return { Stock, Tally, Scratch, Poll, polls, store, shared, loads, table }
 }
 
 const contextOf = (store: MachineStore, id: string) =>
@@ -171,11 +209,23 @@ describe('an instance nobody needs', () => {
     await dispatchShared(f.store, f.Stock.at('acme'), { type: 'SLOW' })
     await sleep(IDLE * 3)
     assert.ok(f.store.sharedInstance('Stock["acme"]'), 'held past its idle time')
-    // The completion is delivered to the instance, which is kept a while more.
-    await sleep(IDLE * 1.5)
+    // The completion is delivered to the instance while it is still held.
+    await sleep(IDLE * 0.7)
     assert.equal(contextOf(f.store, 'Stock["acme"]')?.note, 'done')
-    await sleep(IDLE * 3)
+    // Its own effect finishing is not somebody needing it.
+    await sleep(IDLE * 1.5)
     assert.equal(f.store.sharedInstance('Stock["acme"]'), undefined)
+  })
+
+  it('is let go though a timer of its own keeps firing', async () => {
+    const f = fixture()
+    await dispatchShared(f.store, f.Poll.at('acme'), { type: 'NOTE' })
+    await sleep(IDLE * 4)
+    assert.equal(f.store.sharedInstance('Poll["acme"]'), undefined)
+    const polled = f.polls.length
+    assert.ok(polled >= 3, 'it polled while it was held')
+    await sleep(IDLE * 2)
+    assert.equal(f.polls.length, polled, 'and stopped when it was let go')
   })
 
   it('is kept while a live page that named it is open, and let go once the page has closed', async () => {
