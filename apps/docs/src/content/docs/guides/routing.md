@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-Routes are files under `routes/`. A `.stator` file is a page; a `.ts` file is an [API route](/guides/api-routes/).
+Routes are files under `routes/`. A `.stator` file is a page, and a `.ts` file is an [API route](/guides/api-routes/).
 
 ## File-based pages
 
@@ -23,14 +23,14 @@ routes/product/[id].stator   →   /product/p1   →   params.id === "p1"
 
 More specific routes win over param routes (`/product/new` beats `/product/[id]`).
 
-A `[...name]` segment is a catch-all: it must be the last segment, matches zero or more segments, and captures the raw remainder — slashes included:
+A `[...name]` segment is a catch-all: it must be the last segment, matches zero or more segments, and captures the raw remainder, slashes included:
 
 ```
 routes/media/[...path].ts   →   /media/2026/08/x.jpg   →   params.path === "2026/08/x.jpg"
                             →   /media                 →   params.path === ""
 ```
 
-Specificity per segment runs static > extension-suffixed param (`[id].json`) > param > catch-all, so `/media/pinned.ts` and `/media/[id].ts` both win before the catch-all sees anything. A catch-all can't carry an extension suffix (`[...path].jpg` is a discovery error) — parse the extension from the captured remainder instead, and return a `Response` with an explicit `Content-Type`.
+Specificity per segment runs static > extension-suffixed param (`[id].json`) > param > catch-all, so `/media/pinned.ts` and `/media/[id].ts` both win before the catch-all sees anything. A catch-all can't carry an extension suffix (`[...path].jpg` is a discovery error). Parse the extension from the captured remainder instead, and return a `Response` with an explicit `Content-Type`.
 
 ## Query and request
 
@@ -130,7 +130,19 @@ Nothing after the call runs, so the markup below it needs no guard for a missing
 
 What the visitor sees depends on whether the app has a not-found page. `routes/404.stator` is that page, written once for the whole app. With one, every page 404 is answered by it. With none, the response is a bare 404. A path that no route matches gets the same answer.
 
-`notFound()` is a shorthand. Setting the status yourself works as it always has, and a frontmatter can `return` at any point to end the route with no markup of its own:
+```astro title="routes/404.stator"
+---
+// Shown for every page 404, and for every path nothing matches.
+---
+<h1>Never stocked that.</h1>
+<p><a href="/">Back to the shop.</a></p>
+```
+
+Its response starts at status 404, so the page needs no status line of its own. Set `Stator.response.status` only to answer with something else, such as 410.
+
+A data route's 404 is its own response, with or without a not-found page: a request for JSON is not answered with a page.
+
+`notFound()` is a shorthand. Setting the status yourself works too, and a frontmatter can `return` at any point to end the route with no markup of its own:
 
 ```astro
 ---
@@ -196,18 +208,6 @@ return Stator.response.redirect(authorizeUrl, 302, { external: true })
 An external URL without it is a type error where it is written, in the editor and in `stator check`. A target that would leave the site and got past the types anyway, through a cast or from plain JavaScript, throws.
 
 A browser caches a 301, so use it only for a move that will not be undone. 303, 307 and 308 are taken as well. A page is asked for with GET, where they behave as 302 and 301 do, so they are for a route that knows it needs one.
-
-```astro title="routes/404.stator"
----
-// Shown for every page 404, and for every path nothing matches.
----
-<h1>Never stocked that.</h1>
-<p><a href="/">Back to the shop.</a></p>
-```
-
-Its response starts at status 404, so the page needs no status line of its own. Set `Stator.response.status` only to answer with something else, such as 410.
-
-A data route's 404 is its own response, with or without a not-found page: a request for JSON is not answered with a page.
 
 ### A page for any other status
 

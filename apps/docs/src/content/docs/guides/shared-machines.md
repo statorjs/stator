@@ -132,7 +132,9 @@ if (!Stator.request.canReach(customers)) return Stator.response.notFound()
 <ul>{each(read(customers, (c) => c.rows), (row) => <CustomerRow row={row} />, { key: (r) => r.id })}</ul>
 ```
 
-The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. That is why it is a function and not a line of frontmatter: it is given the request, and it uses nothing else the frontmatter declares. A key comes from what the request carries, such as a URL parameter, a query value or the session's claims. It is an arrow that returns its array directly, with no body of statements, so the page's machines are still known when it is compiled. A key in it is read, and not computed: the request and what is on it, such as `request.claims<Member>()?.orgId` or `request.headers.get('x-org')`, a constant, and `??` for a fallback. Calling anything else there is a compile error, because the function runs for every request the page takes. A key that needs to change shape, from the `'42'` in a URL to the number `42`, is changed by the key's schema. A page whose machines have no key keeps the list: `Stator.machines([StaffMachine, CartMachine])`.
+The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. That is why it is a function and not a line of frontmatter: it is given the request, and it uses nothing else the frontmatter declares. A key comes from what the request carries, such as a URL parameter, a query value or the session's claims.
+
+The function is an arrow that returns its array directly, with no body of statements, so the page's machines are still known when it is compiled. A key in it is read, not computed: the request and what is on it, such as `request.claims<Member>()?.orgId` or `request.headers.get('x-org')`, a constant, and `??` for a fallback. Calling anything else there is a compile error, because the function runs for every request the page takes. A key that needs to change shape, from the `'42'` in a URL to the number `42`, is changed by the key's schema. A page whose machines have no key keeps the list: `Stator.machines([StaffMachine, CartMachine])`.
 
 Server code names an instance the same way where it sends:
 
@@ -392,7 +394,7 @@ peers: (who) => [Plan.at(who.claims<Member>()?.orgId)],
 
 ## Effects and timers on shared machines
 
-[Entry effects and `after` timers](/guides/effects/) work on shared machines exactly as on session machines, with one difference in *when*: they fire on wall clock, with no session attached — a shared machine's clock is process housekeeping, not work done on behalf of a viewer. That makes shared machines the right home for a self-revalidating cache or a circuit breaker:
+[Entry effects and `after` timers](/guides/effects/) work on shared machines as they do on session machines, with one difference: they fire on wall clock, with no session attached. A shared machine's clock is process housekeeping, not work done for a viewer. That makes a shared machine the right home for a self-revalidating cache or a circuit breaker:
 
 ```ts
 states: {
@@ -429,9 +431,9 @@ const app = await createApp({
 })
 ```
 
-On boot, a persisted snapshot restores the actor before it starts. An unusable snapshot logs loudly and boots fresh, which is the safe default. Writes are event-driven: whenever a transition touches the machine, the new snapshot is saved.
+On boot, a persisted snapshot restores the actor before it starts. An unusable snapshot is logged as an error and the machine boots fresh, which is the safe default. Writes are event-driven: whenever a transition touches the machine, the new snapshot is saved.
 
-Setting `persist: true` on a *session* machine is a define-time error: session machines always persist through the session store.
+Setting `persist: true` on a session machine is a define-time error: session machines always persist through the session store.
 
 ## The single-replica caveat
 

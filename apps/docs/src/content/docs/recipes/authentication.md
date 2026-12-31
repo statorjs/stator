@@ -1,21 +1,19 @@
 ---
 title: Authentication
-description: "Identity is addressing: sessions route requests into the right machines, so most auth vulnerabilities become unrepresentable rather than defended."
+description: "Identity is addressing: the session cookie routes each request into that browser's own machines, so most auth bugs cannot be written."
 sidebar:
   order: 1
 ---
 
-Most frameworks make auth a *discipline* problem — a list of things you must remember in every handler: check the session, compare the owner, don't trust the client's `userId`. Stator's architecture removes most of that list. This recipe is the distilled version of the [`with-auth` example](https://github.com/statorjs/stator/tree/main/examples/with-auth) (`pnpm create stator my-app --template with-auth`) — read the example to see it run; read this to graft it into your app. Protecting pages once people *are* signed in is its own recipe: [Gated routes and redirects](/recipes/gated-routes-and-redirects/).
+Most frameworks make auth a list of things to remember in every handler: check the session, compare the owner, don't trust the client's `userId`. Stator's architecture removes most of that list. This recipe is the short version of the [`with-auth` example](https://github.com/statorjs/stator/tree/main/examples/with-auth) (`pnpm create stator my-app --template with-auth`). Read the example to see it run, and read this to add it to your app. Protecting pages once people are signed in is its own recipe: [Gated routes and redirects](/recipes/gated-routes-and-redirects/).
 
 ## The one idea: identity is addressing
 
-There is no `userId` on any wire event. The HttpOnly session cookie routes every request into *that browser's* session machines — so a session machine structurally **is** the sender's identity. `CartMachine` never checks who sent `ADD`; it can only ever be the sender's cart. The most common access- control bug (trusting a client-supplied user id) isn't defended against — there's no parameter to forge.
-
-Everything below builds on that.
+No wire event carries a `userId`. The HttpOnly session cookie routes every request into that browser's session machines, so a session machine is the sender's identity. `CartMachine` never checks who sent `ADD`, because it can only be the sender's cart. The most common access-control bug is trusting a user id the client supplied, and here there is no parameter to forge.
 
 ## Accounts live in a database, not a machine
 
-Machines hold live, reactive state. User accounts are *reference data* nothing re-renders against — so they belong in real storage. `node:sqlite` (Node 24+) is a good default: its synchronous API is exactly what guards and frontmatter (both synchronous) can call directly.
+Machines hold live state that pages render against. User accounts are reference data that nothing re-renders against, so they belong in real storage. `node:sqlite` (Node 24+) is a good default: its API is synchronous, so guards and frontmatter, which are synchronous too, can call it directly.
 
 ```ts
 // lib/db.ts
@@ -32,7 +30,7 @@ export const findUserById = (id: string) =>
   db.prepare('SELECT * FROM users WHERE id = ?').get(id)
 ```
 
-Passwords: hash with `node:crypto` scrypt — no dependency.
+Hash passwords with `node:crypto` scrypt, which needs no dependency.
 
 ```ts
 // lib/passwords.ts
@@ -65,7 +63,7 @@ export function verifyPasswordConstantTime(
 
 ## Login is a guarded transition
 
-Credentials travel as a **form** (values → forms; events → intents), and the `LOGIN` guard does the verification. A wrong password is a *guard drop* — `committed: false`, the machine did not move, and there's no half-authenticated state to fall into. Authentication fails closed by construction.
+Credentials travel as a form, and the `LOGIN` guard verifies them. A wrong password is a guard drop: `committed: false`, the machine does not move, and there is no half-authenticated state to fall into. Authentication fails closed.
 
 ```ts
 // machines/auth.ts
@@ -113,10 +111,10 @@ export default defineMachine({
 })
 ```
 
-The password only ever transits one event into one guard — events aren't persisted (only context snapshots are), and context stores *identity*, not the credential.
+The password passes through one event into one guard. Events are not persisted (only context snapshots are), and context stores identity, never the credential.
 
 :::danger[The one anti-pattern]
-Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything dispatchable is dispatchable from browser devtools via `/__events` — that would be instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework blocks its *own* generic writes — reserved `@`-prefixed events (a framework-internal namespace) are rejected at `/__events` — but it can't stop you from *authoring* a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The next section uses one.
+Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything a machine handles can be sent from browser devtools through `/__events`, so that event is instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework rejects its own reserved `@`-prefixed events at `/__events`, but it cannot stop you from writing a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The next section uses one.
 :::
 
 ## The sign-in route writes claims
@@ -262,14 +260,14 @@ What keeps this safe:
 
 - **`SIGNED_IN` is [`serverOnly`](/recipes/server-only-events/).** It is the bare identity-granting event the warning above describes, and the mark is what makes it allowed. A browser that posts it to `/__events` gets a 403 before the chart sees it. Only server code can send it, and here that is the flow.
 - **A wrong password sets no claims.** Nothing is announced, the session never leaves `anonymous`, and it still fails closed.
-- **The password stays in the handler.** It never becomes an event, so it never reaches a machine at all.
+- **The password stays in the handler.** It never becomes an event, so it never reaches a machine.
 - **The claims carry what the first render needs.** `seed` is synchronous too, so it cannot read the row again. The claims hold the name and role and are trusted for the life of the session. [What survives a deploy](/guides/persistence/#what-survives-a-deploy) covers what that means when the row changes.
 
-A visitor who is not signed in is sent to the sign-in page by middleware, and that request may create a session. That is the intended flow. [Gated routes and redirects](/recipes/gated-routes-and-redirects/) covers the gate. The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs this version against Postgres.
+A visitor who is not signed in is sent to the sign-in page by middleware, and that request may create a session. That is intended. [Gated routes and redirects](/recipes/gated-routes-and-redirects/) covers the gate. The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs this version against Postgres.
 
 ## Register: hash at the edge
 
-Registration is the one place plaintext exists — and it exists in a single handler scope and dies there, hashed before anything else touches it. Then log the new user in through the *same* guarded `LOGIN`.
+Registration is the one place the plaintext password exists. It lives in a single handler scope and is hashed before anything else touches it. The route then signs the new user in through the same guarded `LOGIN`.
 
 ```ts
 // routes/auth/register.ts
@@ -308,9 +306,7 @@ export const POST = defineApiRoute({
 
 ## Authorization is guards
 
-Two flavors, both plain guards:
-
-**The state chart is the ACL.** Posting only exists in the `authenticated` state — an anonymous `POST_NOTICE` isn't a 403, it's *not a transition*. To audit your attack surface, read the chart: every state, every accepted event, every guard.
+**The state chart is the ACL.** Posting exists only in the `authenticated` state. An anonymous `POST_NOTICE` is not a 403, it is not a transition. To audit your attack surface, read the chart: every state, every accepted event, every guard.
 
 **Guards are the security of the app.** A page that hides a button protects nothing, because anyone can send the button's event without the page. The guard on the transition is the only thing that decides whether it happens, so every event that not everyone may send needs one.
 
@@ -329,7 +325,7 @@ WITHDRAW: {
 
 ## Identity in emits comes from context, never the event
 
-When identity must cross into shared state (a member posts to a shared board), the emit's **payload selector stamps identity from the machine's own context** — never from the client's event. This is the trust boundary, and it's a pure function you can grep for (`grep "payload:" machines/` is your complete identity audit).
+When identity must cross into shared state, such as a member posting to a shared board, the emit's **payload selector stamps identity from the machine's own context**, never from the client's event. This is the trust boundary, and it is a pure function you can search for: `grep "payload:" machines/` is your complete identity audit.
 
 ```ts
 emits: {
@@ -342,7 +338,7 @@ emits: {
 },
 ```
 
-A hostile client can put `authorId: 'someone-else'` in the event; the selector doesn't read it.
+A hostile client can put `authorId: 'someone-else'` in the event. The selector does not read it.
 
 A [flow](/guides/flows/) carries the fact to the shared board. The board's events are all `serverOnly`, so the flow is the only road to it and nothing arrives that `AuthMachine` did not first allow:
 
@@ -395,7 +391,7 @@ if (!Stator.request.canReach(prefs)) return Stator.response.redirect('/login', 3
 
 ## Sessions rotate on privilege change
 
-`rotateSession()` (an API-route helper) is the session-fixation defense: on login it moves the whole session to a fresh id, so a cookie captured while anonymous becomes worthless. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. On logout, `rotateSession({ clear: true })` deletes the old session's state and issues a fresh anonymous id.
+`rotateSession()` is an API-route helper and the defense against session fixation. On login it moves the whole session to a fresh id, so a cookie captured while anonymous becomes worthless. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. On logout, `rotateSession({ clear: true })` deletes the old session's state and issues a fresh anonymous id.
 
 ```ts
 // login handler
@@ -408,7 +404,7 @@ The sign-in form posts with `data-stator-enhance`, so a returned refusal is show
 
 ## Sign out everywhere
 
-`rotateSession({ clear: true })` ends the session the request came in on. Ending *other* sessions, such as every browser a member left signed in, is done by a machine that announces a fact and a flow that hears it.
+`rotateSession({ clear: true })` ends the session the request came in on. Ending other sessions, such as every browser a member left signed in, takes a machine that announces a fact and a flow that hears it.
 
 The member's own `AuthMachine` announces it. The event carries nothing, and the payload is the machine's own `userId`:
 
@@ -472,23 +468,23 @@ export const POST = defineApiRoute({
 :::danger[The machine's guard is the only thing deciding who may end sessions]
 Ending somebody's sessions is the most dangerous thing in this app, and **nothing in the flow or the route decides who may do it**. The route names no user. The flow acts on whatever fact it hears. The decision is made where the fact is announced: `AuthMachine` announces `signedOutEverywhere` only from `authenticated`, with a `userId` that is its own, so a member can end their own sessions and nobody else's.
 
-If you add a way to sign *another* person out, such as an admin suspending an account, write the guard on the machine that announces it. That guard is all that stands between any signed-in member and everyone's sessions. An `endSessions` in a flow whose source announces the fact unguarded, or with an id taken from an event's payload, lets anyone end anyone's session.
+If you add a way to sign another person out, such as an admin suspending an account, write the guard on the machine that announces it. That guard is all that stands between any signed-in member and everyone's sessions. An `endSessions` in a flow whose source announces the fact unguarded, or with an id taken from an event's payload, lets anyone end anyone's session.
 :::
 
 The framework also ends a session itself when its time runs out. `Sessions` announces `ended` with the reason `cleared`, `ended` or `expired`, so a machine that tracks who is signed in can hear an expiry through a [flow](/guides/flows/) as it hears a sign-out.
 
 ## CSRF: cookie writes are origin-checked
 
-Every state-changing request is authenticated by the `stator_sid` cookie, so cross-site request forgery is a concern the framework handles — no per-form token required. Two defenses cover the classic cross-site POST: the cookie is `SameSite=Lax` (a cross-site POST won't carry it), and every mutating route (form POSTs **and** `/__events`) rejects browser requests whose `Sec-Fetch-Site` / `Origin` header says `cross-site`. Cookieless server-to-server callers (webhooks) send no such header and are unaffected.
+Every state-changing request is authenticated by the `stator_sid` cookie, so the framework handles cross-site request forgery and no per-form token is required. Two defenses cover the classic cross-site POST. The cookie is `SameSite=Lax`, so a cross-site POST does not carry it. Every mutating route, form POSTs **and** `/__events`, rejects browser requests whose `Sec-Fetch-Site` / `Origin` header says `cross-site`. Cookieless server-to-server callers such as webhooks send no such header and are unaffected.
 
-Two caveats worth keeping in your threat model:
+Two caveats for your threat model:
 
-- A sibling **subdomain** is `same-site`, not `cross-site`, so neither defense blocks it — use `SameSite=Strict` or an app-level check if you don't trust every subdomain on your registrable domain.
-- **Login CSRF** (making a victim's browser sign in as the attacker) isn't fully neutralized by `SameSite` alone; add a per-form token on the login route if it's in scope for you.
+- A sibling **subdomain** is `same-site`, not `cross-site`, so neither defense blocks it. Use `SameSite=Strict` or an app-level check if you do not trust every subdomain on your registrable domain.
+- **Login CSRF** (making a victim's browser sign in as the attacker) is not fully neutralized by `SameSite` alone. Add a per-form token on the login route if it is in scope for you.
 
 ## Bonus: private content never crosses the wire
 
-To show members more than visitors, filter with a **viewer-aware selector**, server-side — don't ship everything and hide with CSS. A visitor's HTML (and their live-update stream) simply won't contain members-only content: absent, not hidden.
+To show members more than visitors, filter on the server with a **viewer-aware selector**. Do not ship everything and hide it with CSS. A visitor's HTML and live-update stream do not contain members-only content: it is absent, not hidden.
 
 ```ts
 selectors: {
@@ -503,11 +499,11 @@ selectors: {
 
 ## In production you'd add
 
-None of these teach a Stator-specific pattern, so the example leaves them out — but a real app wants them:
+None of these teach a Stator-specific pattern, so the example leaves them out. A real app wants them:
 
-- **Rate limiting** on login (scrypt's cost is a floor, not a strategy; `/__events` is a brute-force channel for the `LOGIN` guard without per-IP limits in front).
-- **Account enumeration**: login is constant-time above, but registration still reveals whether an email is taken (the `exists` refusal). Swap it for an email-verification flow if enumeration matters.
-- **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, revoke server-side. (A first-class token cookie is a roadmap candidate.)
-- **Role revocation**: context and claims copy the role at login, so demoting a user in the database doesn't reach their live session. End that person's sessions so they sign in again, because a session can hold other state built for the old role. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions<Claims>({ userId })`.
-- **Password reset** via your mailer, and HTTPS (the session cookie is `Secure` under `NODE_ENV=production`).
+- **Rate limiting** on login. scrypt's cost is a floor, not a strategy, and without per-IP limits in front `/__events` is a brute-force channel for the `LOGIN` guard.
+- **Account enumeration.** Login is constant-time above, but registration still reveals whether an email is taken (the `exists` refusal). Swap it for an email-verification step if enumeration matters.
+- **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, and revoke server-side. A first-class token cookie is not built. It is a roadmap candidate.
+- **Role revocation.** Context and claims copy the role at login, so demoting a user in the database does not reach their live session. End that person's sessions so they sign in again, because a session can hold other state built for the old role. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions<Claims>({ userId })`.
+- **Password reset** via your mailer, and HTTPS. The session cookie is `Secure` under `NODE_ENV=production`.
 - **`STATOR_SECRET`** on every deployment. The session cookie is signed with it, and an app does not start in production without one. `stator secret` prints a new one.

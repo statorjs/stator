@@ -1,23 +1,23 @@
 ---
 title: 1. Project setup
-description: "Start the tutorial: scaffold the Desksmith catalog + cart app we'll build across this section."
+description: "Start the tutorial: set up the project for Desksmith, the catalog and cart app you build across this section."
 sidebar:
   order: 1
 ---
 
 import { PackageManagers } from 'starlight-package-managers'
 
-This tutorial builds **Desksmith** — a small storefront with a product catalog, an add-to-cart flow, a cart page, a client-only theme toggle, persistence, live updates, and a checkout flow with an async payment call. Each page adds one capability, and every step maps to real, working patterns from [`examples/desksmith`](https://github.com/statorjs/stator/tree/main/examples/desksmith) in the Stator repository — and you can skip to the finished app any time with `pnpm create stator my-shop --template desksmith`.
+In this tutorial you build **Desksmith**, a small storefront. It has a product catalog, an "Add to cart" button, a cart page, a theme toggle that runs in the browser, persistence, live updates, and a checkout with an async payment call. Each page adds one capability. Every step follows the working code in [`examples/desksmith`](https://github.com/statorjs/stator/tree/main/examples/desksmith) in the Stator repository, and you can skip to the finished app at any time with `pnpm create stator my-shop --template desksmith`.
 
-By the end you'll have touched every distinctive part of Stator: machines, server rendering with `read()`, events, a client island, the store, SSE, and async effects.
+By the end you will have used each main part of Stator: machines, server rendering with `read()`, events, a client island, the store, SSE, and async effects.
 
 ## What we're building
 
-A catalog of desk goods grouped into categories, with an "Add to cart" button on each product, a cart page that lets you change quantities, and a theme toggle that lives entirely in the browser. We'll start with the catalog and grow outward.
+Desksmith is a catalog of desk goods grouped into categories, with an "Add to cart" button on each product, a cart page where you change quantities, and a theme toggle that lives in the browser. You start with the catalog and grow outward.
 
 ### The shape of a Stator app
 
-Desksmith follows the standard layout — state in `machines/`, what happens between machines in `flows/`, pages in `routes/`, reusable components in `templates/`:
+Desksmith follows the standard layout. State goes in `machines/`, what happens between machines in `flows/`, pages in `routes/`, and reusable components in `templates/`:
 
 ```
 desksmith/
@@ -42,19 +42,19 @@ desksmith/
 └── stator.config.ts       # optional — added in step 7 for Redis
 ```
 
-This is the **end state** — what you'll have built by the last step. Create each file when the step that introduces it tells you to; don't pre-create them now.
+This is the **end state**, what you will have by the last step. Create each file when its step tells you to, and not before.
 
 :::note[The installable version goes further]
-To keep each step focused on one Stator idea, this tutorial builds a flat version — plain class names and a single `static/app.css`. The `pnpm create stator --template desksmith` scaffold is the same app taken further — every component keeps its styles in a scoped `<style>` block, and repeated markup like a product card or a cart line is pulled into its own small component. The machines, `read()` bindings, events, and effects are identical. Once these concepts click, that source is a good look at how the pieces factor for a real project.
+To keep each step on one Stator idea, this tutorial builds a flat version, with plain class names and a single `static/app.css`. The `pnpm create stator --template desksmith` scaffold is the same app taken further: every component keeps its styles in a scoped `<style>` block, and repeated markup like a product card or a cart line is its own small component. The machines, `read()` bindings, events, and effects are identical. After the tutorial, that source shows how the pieces divide up in a real project.
 :::
 
 :::caution[Don't create empty machine files]
-Files in `machines/` and `routes/` are discovered automatically — there's no registry to keep in sync. The flip side: Stator validates that **every** file in `machines/` is a real machine, so a blank `machines/cart.ts` errors on boot ("default export is not a stator machine"). Add a machine file only when you're ready to fill it in — which for `machines/` is the next step. The same holds for `routes/`: a file there that exports no route stops the app at start and names the file.
+Stator finds the files in `machines/` and `routes/` by itself, so there is no registry to keep in sync. In return it checks that every file in `machines/` is a machine, so a blank `machines/cart.ts` fails at start ("default export is not a stator machine"). Add a machine file only when you are ready to fill it in, which is the next step. The same holds for `routes/`: a file there that exports no route stops the app at start and names the file.
 :::
 
 ## Prerequisites & scaffold
 
-Follow [Installation](/introduction/installation/) first: install `@statorjs/stator` and `typescript`. There's no entry file to write — the `stator` CLI is the entry point. Add `"type": "module"` and the CLI scripts to `package.json`:
+Follow [Installation](/introduction/installation/) first: install `@statorjs/stator` and `typescript`. There is no entry file to write, because the `stator` CLI is the entry point. Add `"type": "module"` and the CLI scripts to `package.json`:
 
 ```json title="package.json"
 {
@@ -67,11 +67,16 @@ Follow [Installation](/introduction/installation/) first: install `@statorjs/sta
 }
 ```
 
-`"type": "module"` is required — machines, routes, and `stator.config.ts` are ES modules.
+`"type": "module"` is required, because machines, routes, and `stator.config.ts` are ES modules.
 
 ## Configure TypeScript
 
-Stator generates per-component type declarations into `.stator/types/` so your editor and `tsc` can type-check component props. A few settings make that work — `rootDirs` (so the generated declarations resolve alongside your source), `allowImportingTsExtensions` (the code imports machines with explicit `.ts` paths), `jsx: preserve` (the `.stator` template body is JSX), and including `**/*.stator` (so the [editor language server](/introduction/installation/) applies these options to your components rather than TS defaults):
+Stator generates type declarations for each component into `.stator/types/`, so your editor and `tsc` can type-check component props. Four settings make that work:
+
+- `rootDirs` lets the generated declarations resolve alongside your source.
+- `allowImportingTsExtensions` allows the explicit `.ts` paths the code imports machines with.
+- `jsx: preserve` is needed because the body of a `.stator` template is JSX.
+- Including `**/*.stator` makes the [editor language server](/introduction/installation/) apply these options to your components in place of the TypeScript defaults.
 
 ```json
 // tsconfig.json
@@ -92,7 +97,7 @@ Stator generates per-component type declarations into `.stator/types/` so your e
 }
 ```
 
-`tsc` ignores the `**/*.stator` glob (it only compiles the generated `.ts`), but the language server uses it to give your `.stator` files completions and type errors with the same options as the rest of the project.
+`tsc` ignores the `**/*.stator` glob, because it only compiles the generated `.ts`. The language server uses the glob to give your `.stator` files completions and type errors with the same options as the rest of the project.
 
 The `.stator/` directory is generated, so add it to `.gitignore`:
 
@@ -101,24 +106,24 @@ The `.stator/` directory is generated, so add it to `.gitignore`:
 dist/
 ```
 
-Now install dependencies and run `stator check` — it generates the `.stator` type declarations and typechecks the whole stack in one step:
+Install dependencies and run `stator check`. It generates the `.stator` type declarations and type-checks the whole app in one step:
 
 <PackageManagers type="install" />
 
 <PackageManagers type="run" args="check" />
 
-`stator dev` keeps these declarations current as you work, and `stator build` runs `check` first — so you rarely run it by hand.
+`stator dev` keeps these declarations current as you work, and `stator build` runs `check` first, so you rarely run it by hand.
 
 ## The dev server
 
-`stator dev` boots the dev server, auto-discovering `machines/`, `routes/`, and `static/`. For the tutorial the default in-memory store is fine — we'll add a `stator.config.ts` for Redis in [step 7](/tutorial/07-persisting-state/). During development, `.stator` files compile as they're imported — there's no separate build step to run while you work, and your app runs from its source tree exactly as it will in production.
+`stator dev` starts the dev server and finds `machines/`, `routes/`, and `static/`. The default in-memory store is fine for the tutorial, and you add a `stator.config.ts` for Redis in [step 7](/tutorial/07-persisting-state/). During development, `.stator` files compile as they are imported. There is no separate build step to run while you work, and your app runs from its source tree exactly as it will in production.
 
 ## Run it
 
 <PackageManagers type="run" args="dev" />
 
-Visit `http://localhost:3000`. You'll get a 404 until we add a route — that's next.
+Visit `http://localhost:3000`. You get a 404 until the app has a route.
 
 ## What you built · next
 
-A project skeleton with a running dev server. In [step 2](/tutorial/02-your-first-machine/) we define the two machines that hold Desksmith's state.
+You have a project skeleton with a running dev server. In [step 2](/tutorial/02-your-first-machine/) you define the two machines that hold Desksmith's state.

@@ -7,7 +7,7 @@ sidebar:
 
 import { PackageManagers } from 'starlight-package-managers'
 
-This page gets a Stator project onto disk and the dev loop running.
+This page puts a Stator project on disk and gets the dev loop running.
 
 ## The fast path
 
@@ -18,26 +18,26 @@ pnpm create stator my-app
 cd my-app && pnpm install && pnpm dev
 ```
 
-The scaffold is a complete working app — a counter machine, a `.stator` page, and the `stator` CLI scripts (`dev`, `build`, `start`, `check`, `test`). The rest of this page is a tour of what `create-stator` just wired for you.
+The scaffold is a complete working app: a counter machine, a `.stator` page, and the `stator` CLI scripts (`dev`, `build`, `start`, `check`, `test`). The rest of this page explains what `create-stator` set up.
 
 ## Requirements
 
 - **Node.js 24** or newer (the current LTS) and a package manager (npm, pnpm, or yarn).
-- **TypeScript** — Stator is TypeScript-first; machines and props are fully typed.
+- **TypeScript.** Stator is TypeScript-first, and machines and props are fully typed.
 
 ## Install
 
 <PackageManagers pkg="@statorjs/stator" />
 
-Stator publishes several entry points; you import from the one that matches the layer you're in:
+Stator publishes several entry points. Import from the one that matches the layer you are in:
 
-- `@statorjs/stator/machine` — `defineMachine`, `events`, `serverOnly` and `createActor`. The one place a machine is defined from, wherever it runs.
-- `@statorjs/stator/server` — stores, `logger`, `createApp`, the route definers, and `defineFlow` with `to`, `Sessions`, `endSession` and `endSessions`.
-- `@statorjs/stator/config` — `defineConfig` for `stator.config.ts`.
-- `@statorjs/stator/template` — `read`, `each`, `when`, `raw`, …
-- `@statorjs/stator/client` — `StatorElement`, `use`, `machine` (client islands).
-- `@statorjs/stator/components` — shipped components like `<JsonLd>`.
-- `@statorjs/stator/dev` and `@statorjs/stator/build` — `createDevApp` / `buildApp` for hand-wiring a custom entry (most apps use the CLI instead — see below).
+- `@statorjs/stator/machine`: `defineMachine`, `events`, `serverOnly` and `createActor`. The one place a machine is defined from, wherever it runs.
+- `@statorjs/stator/server`: stores, `logger`, `createApp`, the route definers, and `defineFlow` with `to`, `Sessions`, `endSession` and `endSessions`.
+- `@statorjs/stator/config`: `defineConfig` for `stator.config.ts`.
+- `@statorjs/stator/template`: `read`, `each`, `when`, `raw`, …
+- `@statorjs/stator/client`: `StatorElement`, `use`, `machine` (client islands).
+- `@statorjs/stator/components`: shipped components like `<JsonLd>`.
+- `@statorjs/stator/dev` and `@statorjs/stator/build`: `createDevApp` / `buildApp` for hand-wiring a custom entry. Most apps use the CLI instead, described below.
 
 ## Project layout
 
@@ -53,7 +53,7 @@ my-app/
 └── stator.config.ts   # optional — store, sessions, port (defaults apply if absent)
 ```
 
-Files in `machines/`, `flows/` and `routes/` are **auto-discovered** — there's no central registry to maintain, and no entry file to hand-wire: the `stator` CLI is the entry point.
+Files in `machines/`, `flows/` and `routes/` are **auto-discovered**. There is no central registry to maintain and no entry file to write. The `stator` CLI is the entry point.
 
 ## The CLI
 
@@ -71,17 +71,17 @@ The scaffold's `package.json` scripts are thin wrappers over the `stator` CLI, w
 }
 ```
 
-- **`stator dev`** — the dev server: live reload, the wire inspector, and on-the-fly `.stator` compilation. Replaces the hand-written `server.ts` earlier versions needed.
-- **`stator check`** — typechecks the whole stack: it regenerates the per-component `.stator.d.ts` declarations *and* runs `tsc` over the server in one step, so a broken import or a bad prop fails `check` (this replaces the old `sync.ts` + `tsc` dance). It also refuses mistakes the types cannot see, such as a machine's value in markup outside a `read`, flows that set one another off without end, and an event a flow sends to a shared machine that a browser could send too.
-- **`stator build`** — compiles the app to `dist/`, running `check` first so a broken build can't ship.
-- **`stator start`** — serves a built `dist/` in production. It does not start without a secret.
-- **`stator secret`** — prints a new secret for `STATOR_SECRET` and writes nothing.
+- **`stator dev`** is the dev server: live reload, the wire inspector, and on-the-fly `.stator` compilation.
+- **`stator check`** typechecks the whole stack. It regenerates the per-component `.stator.d.ts` declarations and runs `tsc` over the server in one step, so a broken import or a bad prop fails `check`. It also refuses mistakes the types cannot see, such as a machine's value in markup outside a `read`, flows that set one another off without end, and an event a flow sends to a shared machine that a browser could send too.
+- **`stator build`** compiles the app to `dist/`, running `check` first so a broken build can't ship.
+- **`stator start`** serves a built `dist/` in production. It does not start without a secret.
+- **`stator secret`** prints a new secret for `STATOR_SECRET` and writes nothing.
 
-The compiler writes its declarations into a framework-managed `.stator/` directory — add it to `.gitignore`.
+The compiler writes its declarations into a framework-managed `.stator/` directory. Add it to `.gitignore`.
 
 ## Configuration
 
-Defaults — in-memory state, port 3000, dev inspector on — need no config file at all. To change them, add a `stator.config.ts` at the app root:
+The defaults (in-memory state, port 3000, dev inspector on) need no config file. To change them, add a `stator.config.ts` at the app root:
 
 ```ts title="stator.config.ts"
 import { defineConfig } from '@statorjs/stator/config'
@@ -94,10 +94,10 @@ export default defineConfig({
 })
 ```
 
-Config is grouped by concern (`persistence`, `sessions`, `realtime`, `dev`, `port`, …), and every field is optional. `.env` and `.env.local` are loaded automatically, so a `REDIS_URL` or a `secret` can come from the environment rather than source.
+Config is grouped by concern (`persistence`, `sessions`, `realtime`, `dev`, `port`, …), and every field is optional. `.env` and `.env.local` are loaded automatically, so a `REDIS_URL` or a `secret` can come from the environment instead of source.
 
 One setting is required where the app is deployed: a secret, which signs the session cookie. Set `STATOR_SECRET` in the environment, or `secret` in `stator.config.ts`. `stator dev` makes its own and keeps it in `.stator/dev-secret`, so development needs none. See [Production](/guides/production/).
 
 ## Where to go next
 
-- [Quick start](/introduction/quick-start/) — a machine, a route, and an event, end to end.
+- [Quick start](/introduction/quick-start/): a machine, a route, and an event, end to end.

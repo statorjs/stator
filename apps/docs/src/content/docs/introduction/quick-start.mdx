@@ -7,11 +7,11 @@ sidebar:
 
 import { PackageManagers } from 'starlight-package-managers'
 
-This walks the smallest complete loop in Stator: a machine holds state, a route reads it, an event changes it, and the page updates. It assumes you've [scaffolded a project](/introduction/installation/) (`pnpm create stator`) — or wired the same `machines/`, `routes/`, and `stator` CLI scripts by hand — and can run `stator dev`.
+This page walks the smallest complete loop in Stator: a machine holds state, a route reads it, an event changes it, and the page updates. It assumes you have [scaffolded a project](/introduction/installation/) (`pnpm create stator`), or set up the same `machines/`, `routes/`, and `stator` CLI scripts by hand, and can run `stator dev`.
 
 ## What we're building
 
-A counter. One session-scoped machine with a `count`, a page that displays it, and two buttons that send events. When you click, only the count updates — the server sends back a single DOM patch.
+A counter. One session-scoped machine with a `count`, a page that displays it, and two buttons that send events. When you click, only the count updates. The server sends back a single DOM patch.
 
 ## Define a machine
 
@@ -42,7 +42,7 @@ export default defineMachine({
 })
 ```
 
-`lifecycle: 'session'` means each browser session gets its own counter. `events({ … })` declares the events the machine accepts, each with the schema of its payload, or `null` when it has none, as here; `do` mutates a draft of the context; `selectors` are the read surface.
+`lifecycle: 'session'` means each browser session gets its own counter. `events({ … })` declares the events the machine accepts, each with the schema of its payload, or `null` when it has none, as here. `do` mutates a draft of the context, and `selectors` are the read surface.
 
 ## Write a route that reads it
 
@@ -61,11 +61,11 @@ const [counter] = Stator.machines([CounterMachine])
 </main>
 ```
 
-`Stator.machines([CounterMachine])` hands the route a live instance of the machine. `read(counter, c => c.count)` binds the `<h1>`'s text to the `count` selector — that's the slot that will update.
+`Stator.machines([CounterMachine])` hands the route a live instance of the machine. `read(counter, c => c.count)` binds the `<h1>`'s text to the `count` selector. That is the slot that updates.
 
 ## Change state with an event
 
-The `on:click` handlers send a typed event with `counter.send(...)`. There's no fetch to write, no client store to update: the click POSTs the event, the machine transitions on the server, and the recompute pass diffs the `count` binding.
+The `on:click` handlers send a typed event with `counter.send(...)`. There is no fetch to write and no client store to update. The click POSTs the event, the machine transitions on the server, and the recompute pass diffs the `count` binding.
 
 ## Run it
 
@@ -75,9 +75,9 @@ Start the dev server:
 
 `stator dev` generates the type declarations and keeps them current as you work. `stator check` runs the full typecheck.
 
-Open the page and click. In your browser's network panel you'll see each click return a tiny patch list targeting just the count's slot — not the whole page. That's "the DOM renders where its state lives" in practice.
+Open the page and click. In your browser's network panel, each click returns a small patch list that targets only the count's slot, not the whole page. That is "the DOM renders where its state lives" in practice.
 
 ## Where to go next
 
-- [The mental model](/introduction/mental-model/) — why this works the way it does.
-- [Tutorial](/tutorial/01-setup/) — build a real catalog-and-cart app step by step.
+- [The mental model](/introduction/mental-model/): why this works the way it does.
+- [Tutorial](/tutorial/01-setup/): build a real catalog-and-cart app step by step.

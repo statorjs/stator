@@ -5,11 +5,11 @@ sidebar:
   order: 2
 ---
 
-`@statorjs/stator/server` is the Node-side surface: everything that assembles, serves, and persists an app.
+`@statorjs/stator/server` is the Node-side surface: everything that assembles, serves and persists an app.
 
 ## createApp
 
-Most apps don't call this directly — the [`stator` CLI](/introduction/installation/#the-cli) (`stator dev`/`build`/`start`) is the entry point, and configuration lives in [`stator.config.ts`](/reference/config/). `createApp` underlies `stator start` and is exported for hand-wiring a custom production entry. Its config mirrors `stator.config.ts`.
+Most apps don't call this directly. The [`stator` CLI](/introduction/installation/#the-cli) (`stator dev`/`build`/`start`) is the entry point, and configuration lives in [`stator.config.ts`](/reference/config/). `createApp` sits under `stator start` and is exported for hand-wiring a custom production entry. Its config mirrors `stator.config.ts`.
 
 ```ts
 function createApp(config: CreateAppConfig): Promise<StatorApp>
@@ -59,11 +59,18 @@ interface StatorApp {
 }
 ```
 
-The production entry point. Discovers machines and routes from the given directories and [flows](#defineflow) from the `flows/` directory beside `machinesDir`, boots shared-lifecycle machines, and serves over Hono. Under `NODE_ENV=production` it throws when there is no `secret` and no `STATOR_SECRET`, and anywhere else it makes a secret for the process. `fetch` is the raw handler for tests. `close()` stops what `listen()` started: no new connections, the `boot.ts` teardown, live streams hung up, in-flight requests given a bounded deadline, and it resolves once the port is free. It does not exit the process, which `stator start` does on `SIGTERM` after the same steps. `dispatch` is [`app.dispatch`](#appdispatch), for server-originated events, and `store` is what the standalone `dispatchShared` takes. In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config (`headExtras`, `buildId`, and `machines` as `machineHashes` — a machine missing from the supplied hashes is a boot error; omit `machineHashes` and machines are hashed live at boot). The dev server serves the wire inspector toolbar by default; `dev: { inspector: true }` opts a production app in (demo sites want the wire visible).
+The production entry point. It discovers machines and routes from the given directories and [flows](#defineflow) from the `flows/` directory beside `machinesDir`, boots shared-lifecycle machines, and serves over Hono. Under `NODE_ENV=production` it throws when there is no `secret` and no `STATOR_SECRET`. Anywhere else it makes a secret for the process.
+
+- **`fetch`** is the raw handler for tests.
+- **`close()`** stops what `listen()` started: no new connections, the `boot.ts` teardown, live streams hung up, and in-flight requests given a bounded deadline. It resolves once the port is free. It does not exit the process, which `stator start` does on `SIGTERM` after the same steps.
+- **`dispatch`** is [`app.dispatch`](#appdispatch), for server-originated events.
+- **`store`** is what the standalone `dispatchShared` takes.
+
+In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config: `headExtras`, `buildId`, and `machines` as `machineHashes`. A machine missing from the supplied hashes is a boot error. Omit `machineHashes` and machines are hashed live at boot. The dev server serves the wire inspector toolbar by default. `dev: { inspector: true }` opts a production app in, for a demo site that wants the wire visible.
 
 ## defineMachine
 
-Not exported here. A machine is defined with `defineMachine` from [`@statorjs/stator/machine`](/reference/machine/#definemachine), whether it runs on the server, in a client island, or both; this entry is server code and a browser bundle can't import it. The machine-side types (`MachineDef`, `DefineMachineConfig`, `ActionHelpers`, `Lifecycle`, `SelectorMap`, `CollectionKeys`) are exported from here too, for typing server code.
+Not exported here. A machine is defined with `defineMachine` from [`@statorjs/stator/machine`](/reference/machine/#definemachine), whether it runs on the server, in a client island, or both. This entry is server code and a browser bundle can't import it. The machine-side types (`MachineDef`, `DefineMachineConfig`, `ActionHelpers`, `Lifecycle`, `SelectorMap`, `CollectionKeys`) are also exported from here, for typing server code.
 
 ## defineRoute
 
@@ -77,11 +84,21 @@ interface DefineRouteConfig {
 }
 ```
 
-Defines a GET page. `machines` declares the machines the page renders from. `render` receives a context keyed by machine name plus a reserved `response` object for response-level concerns: `status`, `headers`, a `cookies.set`/`cookies.delete` helper, and `pass()`, `notFound()` and `redirect(to, status)`, each of which stops the route (see [`Stator.response`](/reference/template/#statorresponse)). A `render` that returns nothing answers with an empty body under whatever status it set. `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query`, and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries `claims<T>()`, the session's claims, and `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading) and narrows its type so it can be read. In [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status) it carries `error`, what the page it stands in for threw. In a `.stator` page it is `Stator.request`, typed as this same object.
+Defines a GET page. `machines` declares the machines the page renders from.
+
+`render` receives a context keyed by machine name, plus a reserved `response` object for response-level concerns: `status`, `headers`, a `cookies.set`/`cookies.delete` helper, and `pass()`, `notFound()` and `redirect(to, status)`, each of which stops the route (see [`Stator.response`](/reference/template/#statorresponse)). A `render` that returns nothing answers with an empty body under whatever status it set.
+
+`request` wraps the underlying `Request` (`raw`) with parsed `params`, `query` and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries:
+
+- `claims<T>()`, the session's claims.
+- `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading) and narrows its type so it can be read.
+- `error`, in [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status): what the page it stands in for threw.
+
+In a `.stator` page it is `Stator.request`, typed as this same object.
 
 `machines` is a list, or a function of the request for a machine with a key: `machines: (request) => [StaffMachine, OrgCustomers.at(request.params.org)]`. The function runs before `render` and only names instances. `render` is handed the route's machines in that order as its third argument, `render: (ctx, request, [staff, customers]) => …`, as well as by name on its context.
 
-Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `machines` change — from any session, not just the viewer's own POSTs. Without it, the route operates purely on request/response.
+Set `live: true` and the rendered page opens an SSE channel that receives patches whenever any of the route's `machines` change, from any session and not only the viewer's own POSTs. Without it, the route works by request and response alone.
 
 `RouteDefinition`, `RouteRequest`, `RouteRenderContext`, `RouteResponseContext`, and `RouteCookieOptions` are all exported.
 
@@ -102,9 +119,18 @@ interface DefineApiRouteConfig {
 type CommandRequest<Body = undefined>
 ```
 
-Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method; there is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope` (the same `{ patches?, directives?, refusal? }` wire envelope the client already knows how to apply), and `helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def, type-checked against that machine's event union. A session machine must be in the route's `machines` graph. A shared machine is reached too, and one instance of a machine with a key is `dispatch(Machine.at(key), event)`. The event is sent for the person whose request it is, so a shared machine's `access` rule is asked and a dispatch it refuses answers the request `403`. A third argument `{ as: system }` or `{ as: claims }` [says otherwise](/reference/machine/#reading-who-sent-the-event), and `system` is not asked. It resolves `{ committed, refusal?, navigate? }`, with `refusal` present when the machine's guard refused with `refuse()` and `navigate` when the transition [named somewhere to go](/reference/machine/#sending-the-page-somewhere). The handler decides what either becomes. A refusal the handler writes itself needs no `source` and goes out as `source: 'route'`. An envelope with a `refusal` is answered `422` with `{ patches, directives, committed: false, refusal }` to a caller that accepts JSON, the shape `/__events` refuses with, so a form posted with `data-stator-enhance` shows it. The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, `string` when it declares none.
+Defines a **command** route. The export name (`POST`/`PUT`/`PATCH`/`DELETE`) is the HTTP method. There is no `method` field, and `method: 'POST'` is a type error. The handler returns either a raw `Response` or an `ApiRouteEnvelope`, the same `{ patches?, directives?, refusal? }` wire envelope the client already knows how to apply.
 
-`maxBodyBytes` caps this route's request body for its method, overriding `requests.maxBodyBytes` in [config](/reference/config/) up or down; `Infinity` accepts any size, and anything else that is not a positive number throws when the route is defined. A body over the limit is answered `413` whatever the handler does: a declared `Content-Length` over it is refused before the handler runs, and a chunked body makes the handler's read (`request.formData()`, `json()`, `text()`, `arrayBuffer()`, or `request.raw`) reject with a **`BodyTooLargeError`** (`name: 'BodyTooLargeError'`, `limit: number`, exported from `@statorjs/stator/server`). The handler can let it throw. A data route has no `maxBodyBytes`: a GET has no body.
+`helpers.dispatch(machine, event)` sends an event to a machine addressed by its imported def, type-checked against that machine's event union.
+
+- A session machine must be in the route's `machines` graph.
+- A shared machine is reached too, and one instance of a machine with a key is `dispatch(Machine.at(key), event)`.
+- The event is sent for the person whose request it is, so a shared machine's `access` rule is asked, and a dispatch it refuses answers the request `403`. A third argument `{ as: system }` or `{ as: claims }` [says otherwise](/reference/machine/#reading-who-sent-the-event), and `system` is not asked.
+- It resolves `{ committed, refusal?, navigate? }`, with `refusal` present when the machine's guard refused with `refuse()` and `navigate` when the transition [named somewhere to go](/reference/machine/#sending-the-page-somewhere). The handler decides what either becomes.
+
+A refusal the handler writes itself needs no `source` and goes out as `source: 'route'`. An envelope with a `refusal` is answered `422` with `{ patches, directives, committed: false, refusal }` to a caller that accepts JSON. That is the shape `/__events` refuses with, so a form posted with `data-stator-enhance` shows it. The refusal's `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary, or `string` when it declares none.
+
+`maxBodyBytes` caps this route's request body for its method, overriding `requests.maxBodyBytes` in [config](/reference/config/) up or down. `Infinity` accepts any size, and anything else that is not a positive number throws when the route is defined. A body over the limit is answered `413` whatever the handler does. A declared `Content-Length` over it is refused before the handler runs. A chunked body makes the handler's read (`request.formData()`, `json()`, `text()`, `arrayBuffer()`, or `request.raw`) reject with a `BodyTooLargeError` (`name: 'BodyTooLargeError'`, `limit: number`, exported from `@statorjs/stator/server`). The handler can let it throw. A data route has no `maxBodyBytes`, since a GET has no body.
 
 `body` takes a Standard Schema. The request body is read as JSON or as a form and checked against it before the handler runs, and the handler reads the schema's output as `request.body`. A body that fails is answered `422` with `{ patches: [], directives: [], committed: false, refusal }`, where `refusal` is `{ code: 'invalid', source: 'schema', issues }`. A body that is JSON or a form and cannot be read is answered `400`, and any other content type is answered `415`. A `body` that is not a Standard Schema throws when the route is defined. See [checking the body](/guides/api-routes/#checking-the-body).
 
@@ -143,7 +169,7 @@ interface ApiRouteHelpers {
 }
 ```
 
-**`rotateSession(opts?: { clear?: boolean })`** is the session-fixation defense for privilege changes. Call it on login (state moves to a fresh session id; a captured old id becomes worthless) and on logout with `{ clear: true }` (the old session's state is deleted and the browser starts anonymous). It applies after the handler returns: state persists under the new id and the response carries the new cookie. It returns nothing, and no handler is handed a session's id. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. A request that changes its session's claims is announced to flows as [`Sessions`](#sessions) `claimsChanged`. See the [authentication recipe](/recipes/authentication/).
+**`rotateSession(opts?: { clear?: boolean })`** is the session-fixation defense for privilege changes. Call it on login: state moves to a fresh session id, and a captured old id becomes worthless. Call it on logout with `{ clear: true }`: the old session's state is deleted and the browser starts anonymous. It applies after the handler returns, so state persists under the new id and the response carries the new cookie. It returns nothing, and no handler is handed a session's id. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. A request that changes its session's claims is announced to flows as [`Sessions`](#sessions) `claimsChanged`. See the [authentication recipe](/recipes/authentication/).
 
 **Claims are the server's record of who a session is.** Set them only from what the server checked itself, such as a password it verified or a token it issued, and never from a field the request carried.
 
@@ -172,7 +198,15 @@ interface DefineDataRouteConfig {
 }
 ```
 
-Defines a read-only **data route**, exported as `GET`. The handler receives `helpers.machines` (read proxies keyed by machine name and typed off `machines`, the same shape a page render context uses) and no `dispatch`. A plain return value is served as JSON; a string takes its `Content-Type` from the URL's extension; a raw `Response` passes through verbatim. Synthesized responses carry a strong `ETag` and answer `If-None-Match` with 304. `revision` is a cheap fingerprint of everything the body depends on: when set, the `ETag` derives from it and a matching `If-None-Match` is answered 304 without running the handler. There is no `method` field (the export is `GET`) and no `maxBodyBytes` (a GET has no body). Exported under any other name, discovery rejects it. See the [API routes guide](/guides/api-routes/#data-get-routes). `helpers.pass()` says the request is not this route's to answer: it stops the handler and the next route that matches the path is tried. `machines` takes the function form a page takes, for a machine with a key. A shared machine whose `access` rule reads the claims cannot be read until the handler has asked `request.canReach(machine)`, and reading one the visitor may not reach answers `403`.
+Defines a read-only **data route**, exported as `GET`. Exported under any other name, discovery rejects it. There is no `method` field (the export is `GET`) and no `maxBodyBytes` (a GET has no body).
+
+- **The handler** receives `helpers.machines` (read proxies keyed by machine name and typed off `machines`, the same shape a page render context uses) and no `dispatch`.
+- **The return value** decides the response. A plain value is served as JSON. A string takes its `Content-Type` from the URL's extension. A raw `Response` passes through verbatim.
+- **Caching.** Synthesized responses carry a strong `ETag` and answer `If-None-Match` with 304. `revision` is a cheap fingerprint of everything the body depends on. When it is set, the `ETag` derives from it and a matching `If-None-Match` is answered 304 without running the handler.
+- **`helpers.pass()`** says the request is not this route's to answer. It stops the handler and the next route that matches the path is tried.
+- **`machines`** takes the function form a page takes, for a machine with a key. A shared machine whose `access` rule reads the claims cannot be read until the handler has asked `request.canReach(machine)`, and reading one the visitor may not reach answers `403`.
+
+See the [API routes guide](/guides/api-routes/#data-get-routes).
 
 ```ts title="routes/cart.json.ts"
 import { defineDataRoute } from '@statorjs/stator/server'
@@ -284,9 +318,14 @@ function dispatchShared(store: MachineStore, machine: Machine | MachineAt, event
 const system: unique symbol   // { as: system }: the app's own authority, in a route's dispatch
 ```
 
-Server-originated dispatch to a **shared-lifecycle** machine — the entry point for webhooks, cron jobs, and out-of-band work. No HTTP request, no session: it sends the event, persists any touched `persist: true` shared machines, and fans the change out to every live SSE connection whose route reads a touched machine. Typed like client dispatch (imported def, checked event union). Returns `{ committed, refusal? }` — a guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate, and `refusal` is present when the guard gave a reason with `refuse()`. Its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none). One instance of a machine with a key is `app.dispatch(Machine.at(key), event)`, which starts the instance if nothing holds it, and a key that does not fit the schema or that `load` says names nothing is refused with `code: 'invalid'`. The payload is checked against the event's schema, since a webhook body is outside data. Throws if the machine is session-lifecycle or unknown.
+Server-originated dispatch to a **shared-lifecycle** machine. It is the entry point for webhooks, cron jobs and out-of-band work. There is no HTTP request and no session. It sends the event, persists any touched `persist: true` shared machines, and fans the change out to every live SSE connection whose route reads a touched machine. It is typed like client dispatch (imported def, checked event union).
 
-Prefer the bound method `app.dispatch(machine, event)` — on both `StatorApp` and [`DevApp`](/reference/dev-and-build/) — over the standalone form: the standalone form needs the `store`, which the dev server doesn't expose (and in dev the method also runs in the right module instance, so SSE fan-out reaches live connections).
+- It returns `{ committed, refusal? }`. A guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate. `refusal` is present when the guard gave a reason with `refuse()`, and its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none).
+- One instance of a machine with a key is `app.dispatch(Machine.at(key), event)`, which starts the instance if nothing holds it. A key that does not fit the schema, or that `load` says names nothing, is refused with `code: 'invalid'`.
+- The payload is checked against the event's schema, since a webhook body is outside data.
+- It throws if the machine is session-lifecycle or unknown.
+
+Prefer the bound method `app.dispatch(machine, event)`, on both `StatorApp` and [`DevApp`](/reference/dev-and-build/), over the standalone form. The standalone form needs the `store`, which the dev server doesn't expose. In dev the method also runs in the right module instance, so SSE fan-out reaches live connections.
 
 To a guard that reads [`sender()`](/reference/machine/#reading-who-sent-the-event) the event is the system's, and the machine's `access` rule is not asked. `{ as: claims }` sends it for the person those claims describe, so the guard's rule for people applies. **Nothing checks an `app.dispatch` but the machine's own guards.** Code that calls it for something that arrived from outside verifies it first.
 
@@ -305,7 +344,7 @@ interface Store {
 }
 ```
 
-The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. Every method is required, and the app refuses to start on a store that lacks one and names it.
+The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. Every method is required. The app refuses to start on a store that lacks one, and names it.
 
 - **`renameSession(from, to)`** moves everything stored for one session id to another. A session is moved when it gains claims and when a route rotates it.
 - **`expiresAt(sessionId)`** answers when the session is due, in epoch milliseconds: `Infinity` for one held with no expiry, and `null` when the store holds nothing for it.
@@ -314,9 +353,9 @@ The persistence boundary for session-scoped machine state. TTL is **per-session,
 
 A store does not drop a session at its time. It holds a due session, still readable, until the framework deletes it with `deleteSession`, which is what lets the framework announce [`Sessions`](#sessions) `ended` with the reason `expired`. A store may drop one on its own a day past due. See [persistence](/guides/persistence/#the-framework-expires-sessions). Implementations:
 
-- **`InMemoryStore`** — the default. Gone on restart. Fine for dev.
-- **`RedisStore`** — one Redis hash per session, machine names as fields, with a sorted set at `<prefix>-due` that keeps the order sessions fall due. Takes a `redis://`/`rediss://` URL or ioredis options. Exposes `close()` and the raw client.
-- **`CachedStore`** — a write-through, read-cached decorator over any backing `Store`. Bounded LRU (`maxEntries`, default 10 000) with a memory TTL capped at the backing TTL (`memoryTtlSeconds`, default 300). Single-replica only. Options type: `CachedStoreOptions`.
+- **`InMemoryStore`** is the default. It is gone on restart, which is fine for dev.
+- **`RedisStore`** keeps one Redis hash per session, machine names as fields, with a sorted set at `<prefix>-due` that keeps the order sessions fall due. It takes a `redis://`/`rediss://` URL or ioredis options, and exposes `close()` and the raw client.
+- **`CachedStore`** is a write-through, read-cached decorator over any backing `Store`. It is a bounded LRU (`maxEntries`, default 10 000) with a memory TTL capped at the backing TTL (`memoryTtlSeconds`, default 300). Single-replica only. Options type: `CachedStoreOptions`.
 
 ```ts
 function sessionStore(opts?: StoreFromEnvOptions): Store
@@ -342,7 +381,7 @@ interface SharedStore {
 }
 ```
 
-The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine, or per instance of a machine with a key, with no TTL and no session key. All three methods are required. `deleteAppMachine` forgets the snapshot of an instance that reached a [`final`](/reference/machine/#definemachine) state, and deleting one that is not saved is not an error. `InMemorySharedStore` is the restart-wipe default; `RedisSharedStore` makes shared state durable. Two replicas persisting the same shared machine will drift — single-writer is assumed.
+The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine, or per instance of a machine with a key, with no TTL and no session key. All three methods are required. `deleteAppMachine` forgets the snapshot of an instance that reached a [`final`](/reference/machine/#definemachine) state, and deleting one that is not saved is not an error. `InMemorySharedStore` is the default and is wiped on restart. `RedisSharedStore` makes shared state durable. Two replicas persisting the same shared machine will drift, so a single writer is assumed.
 
 ## Wire types
 
@@ -357,7 +396,7 @@ type Patch =
 interface WireEnvelope { patches?: Patch[]; directives?: Directive[] }
 ```
 
-The shapes that cross the server/client boundary, re-exported for API routes and custom tooling: `Patch`, `PatchTarget`, `SlotTarget`, `ElementTarget`, `WireEnvelope`. Slot targets address `data-slot` positions; element targets address `data-stator-id` identities. The keyed-list ops (`insert`/`remove`/`move`) index element children sequentially — each op assumes the previous ops in the batch have been applied.
+The shapes that cross the server/client boundary, re-exported for API routes and custom tooling: `Patch`, `PatchTarget`, `SlotTarget`, `ElementTarget`, `WireEnvelope`. Slot targets address `data-slot` positions, and element targets address `data-stator-id` identities. The keyed-list ops (`insert`/`remove`/`move`) index element children sequentially: each op assumes the previous ops in the batch have been applied.
 
 ## Images
 
@@ -371,7 +410,11 @@ function probeImage(bytes: Uint8Array, transformer?: ImageTransformer): Promise<
 function servedWidth(widths: readonly number[], requested: number): number | null  // the allowlisted width that answers a requested one
 ```
 
-The transformer seam behind the [image endpoint](/guides/styling-and-assets/#images): pure bytes-in/bytes-out, so the default (sharp, lazy-imported — image-free apps never load it) can be swapped via `images.transformer` in config. The framework owns everything around the adapter — path resolution, the variant disk cache, conditional GET. `probeImage` is for upload handlers: probe intrinsic dimensions **once at write time** and store them beside the file path; renders are synchronous and never do image IO, which is why [`<Image>`](/reference/components/#image--picture) requires dimensions from data. EXIF orientation is normalized on both sides of the seam: `probeImage` reports *display* dimensions for transposing orientations, and the default transformer bakes the rotation into every variant's pixels — stored dims and served bytes agree by construction.
+The transformer seam behind the [image endpoint](/guides/styling-and-assets/#images). It is pure bytes in, bytes out, so the default can be swapped with `images.transformer` in config. The default is sharp, imported lazily, so an app without images never loads it. The framework owns everything around the adapter: path resolution, the variant disk cache and conditional GET.
+
+`probeImage` is for upload handlers. Probe intrinsic dimensions **once at write time** and store them beside the file path. Renders are synchronous and never do image IO, which is why [`<Image>`](/reference/components/#image--picture) requires dimensions from data.
+
+EXIF orientation is normalized on both sides of the seam. `probeImage` reports display dimensions for transposing orientations, and the default transformer bakes the rotation into every variant's pixels, so stored dimensions and served bytes agree.
 
 ## logger
 
@@ -381,7 +424,7 @@ function scopedLogger(scope: string): Logger
 function setLogLevel(level: string): void  // the root logger and every scoped child
 ```
 
-The framework's pino logger, exported for application use. Pretty colored output in dev (when `pino-pretty` is installed), JSON in production. Level defaults to `warn` from `createApp`/production (errors and warnings only — successful per-request and per-connection lines log at `debug`) and `info` from the dev server; precedence is `LOG_LEVEL` env > `stator.config.ts`'s `logging.level` > default. `scopedLogger('checkout')` returns a child tagged with a `scope` field for filtering.
+The framework's pino logger, exported for application use. Output is pretty and colored in dev (when `pino-pretty` is installed) and JSON in production. The level defaults to `warn` from `createApp` and in production: errors and warnings only, with successful per-request and per-connection lines logged at `debug`. It defaults to `info` from the dev server. Precedence is `LOG_LEVEL` env > `stator.config.ts`'s `logging.level` > default. `scopedLogger('checkout')` returns a child tagged with a `scope` field for filtering.
 
 ## Middleware & security
 
@@ -396,12 +439,12 @@ function securityHeaders(opts?: SecurityHeadersOptions): MiddlewareHandler
 function stator(c: Context): StatorContext  // resolved config on the request context
 ```
 
-- **`defineMiddleware`** — the app's `middleware.ts` default export. Framework security defaults run first, then these handlers, then the route.
-- **`dangerouslyDefineMiddleware`** — the same, without the security defaults (a greppable opt-out; skips only security, never framework plumbing).
-- **`crossSiteGuard`** — the default cross-site (CSRF) write guard, exported so a `dangerously…` app can re-add it. On by default; reads `trustedOrigins` from the context.
-- **`cors`** — cross-origin *read* policy. `origins` defaults to `trustedOrigins`.
-- **`securityHeaders`** — opt-in baseline headers (nosniff always; frame/referrer by default; HSTS/CSP opt-in).
-- **`stator(c)`** — read resolved config (`origin`, `trustedOrigins`, `cors`, `sameSite`) inside a middleware, and the session: `claims<T>()`, `setClaims(claims)`, `clearClaims()`, `rotateSession(opts?)`, `clearSession()` and `cookies`. It hands out no session id. Type: `StatorContext`.
+- **`defineMiddleware`** is the app's `middleware.ts` default export. Framework security defaults run first, then these handlers, then the route.
+- **`dangerouslyDefineMiddleware`** is the same without the security defaults. It is a greppable opt-out that skips only security, never framework plumbing.
+- **`crossSiteGuard`** is the default cross-site (CSRF) write guard, exported so a `dangerously…` app can re-add it. It is on by default and reads `trustedOrigins` from the context.
+- **`cors`** is the cross-origin read policy. `origins` defaults to `trustedOrigins`.
+- **`securityHeaders`** adds opt-in baseline headers: nosniff always, frame and referrer by default, HSTS and CSP opt-in.
+- **`stator(c)`** reads resolved config (`origin`, `trustedOrigins`, `cors`, `sameSite`) inside a middleware, and the session: `claims<T>()`, `setClaims(claims)`, `clearClaims()`, `rotateSession(opts?)`, `clearSession()` and `cookies`. It hands out no session id. Type: `StatorContext`.
 
 ```ts
 function safeLocalPath(target: string | null | undefined, fallback?: LocalPath): LocalPath
@@ -432,7 +475,7 @@ The default export of `boot.ts` at the app root: code that runs once when the se
 function activeConnectionCount(): number
 ```
 
-How many live pages currently hold an SSE channel to this process. A dashboard machine's natural read — the desksmith admin page shows it beside the cart totals.
+How many live pages currently hold an SSE channel to this process. It is a natural read for a dashboard machine.
 
 ## presence
 
@@ -448,7 +491,7 @@ interface PresenceEntry {
 }
 ```
 
-Which sessions have a live page open right now. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.presence`. There is one entry per session, route and params: two tabs on the same page are one entry with `connections: 2`, and the query string is not part of the key. The list is read from the live connections on every call, so a closed connection is simply absent from the next read.
+Which sessions have a live page open right now. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.presence`. There is one entry per session, route and params: two tabs on the same page are one entry with `connections: 2`, and the query string is not part of the key. The list is read from the live connections on every call, so a closed connection is absent from the next read.
 
 - Only `live: true` pages hold a connection, so only they are present. A hidden tab releases its connection after 30 seconds, so "connected" means the page is in front of someone, or was within about 30 seconds.
 - An entry does not say which session it is for. Two sessions on the same page are two entries.
@@ -499,19 +542,21 @@ Everything stored for the session is deleted, its machines' state and its claims
 
 ## Runtime subpath
 
-`@statorjs/stator/server/runtime` carries the plumbing the framework itself runs on — exported because compiled `.stator` output, the dev server and the build import it across the package boundary, not because your app should need it. It is the **Toolchain** tier of the [stability policy](/reference/overview/#stability-policy): these may change in a minor, and the import path says so. They are reachable only here, and `/server` carries the Stable surface alone.
+`@statorjs/stator/server/runtime` carries the plumbing the framework itself runs on. It is exported because compiled `.stator` output, the dev server and the build import it across the package boundary, not because your app should need it. It is the Toolchain tier of the [stability policy](/reference/overview/#stability-policy): these may change in a minor, and the import path says so. They are reachable only here, and `/server` carries the Stable surface alone.
 
-- `MachineStore` — the machine registry + actor manager behind `StatorApp.store`.
-- `findPollLoops` (+ `PollLoopFinding`) — the dev-plane lint that detects self-rescheduling poll loops on session machines; the dev server runs it at boot and logs findings.
-- `discoverMachines` / `discoverRoutes` / `discoverMiddleware` / `discoverBoot` (+ `DiscoveryResult`, `DiscoveredRoute`) — filesystem discovery `createApp` runs.
-- `buildHonoApp` (+ `HttpConfig`) — assembles the Hono app from routes and a store.
-- `renderRoute` (+ `RenderResult`) / `runQueryRoute` — render one page route, or run one data route, for one session.
-- `recompute` — re-evaluates bindings after a dispatch and emits wire patches.
-- `withDispatchContext` / `getDispatchContext` / `recordTouch` (+ `DispatchContext`) — the ambient context a dispatch runs under.
-- `scheduleSessionEffects` / `wireAppEffects` / `runBoot` — host-side effect and boot scheduling.
-- `createInstanceProxy` / `defForProxy` (+ `InstanceHandle`) — the machine instance proxies `read()` resolves against.
-- Render context: `createRenderState`, `runInRender`, `getCurrentRenderState`, `requireCurrentRenderState`, `registerBinding`, `unregisterBindingsForScope`, `allocElementId`, `allocSlotId`, `pushListScope`, `popListScope`, `createEventDescriptor`, `isEventDescriptor` (+ `Binding`, `BindingKind`, `ElementId`, `EventDescriptor`, `MachineName`, `RenderState`, `SessionId`, `SlotId`) — slot/binding bookkeeping during render.
+- `MachineStore`: the machine registry + actor manager behind `StatorApp.store`.
+- `findPollLoops` (+ `PollLoopFinding`): the dev-plane lint that detects self-rescheduling poll loops on session machines. The dev server runs it at boot and logs findings.
+- `discoverMachines` / `discoverRoutes` / `discoverMiddleware` / `discoverBoot` (+ `DiscoveryResult`, `DiscoveredRoute`): filesystem discovery `createApp` runs.
+- `buildHonoApp` (+ `HttpConfig`): assembles the Hono app from routes and a store.
+- `renderRoute` (+ `RenderResult`) / `runQueryRoute`: render one page route, or run one data route, for one session.
+- `recompute`: re-evaluates bindings after a dispatch and emits wire patches.
+- `withDispatchContext` / `getDispatchContext` / `recordTouch` (+ `DispatchContext`): the ambient context a dispatch runs under.
+- `scheduleSessionEffects` / `wireAppEffects` / `runBoot`: host-side effect and boot scheduling.
+- `createInstanceProxy` / `defForProxy` (+ `InstanceHandle`): the machine instance proxies `read()` resolves against.
+- Render context: `createRenderState`, `runInRender`, `getCurrentRenderState`, `requireCurrentRenderState`, `registerBinding`, `unregisterBindingsForScope`, `allocElementId`, `allocSlotId`, `pushListScope`, `popListScope`, `createEventDescriptor`, `isEventDescriptor` (+ `Binding`, `BindingKind`, `ElementId`, `EventDescriptor`, `MachineName`, `RenderState`, `SessionId`, `SlotId`): slot/binding bookkeeping during render.
 - Sessions: `getOrCreateSessionId`, `SESSION_COOKIE`, `setSessionSameSite`, `SessionRuntime`.
 - SSE registry: `registerConnection`, `unregisterConnection`, `fanOut` (+ `Connection`).
-- Machine code hashing: `codeHashOf`, `codeInputsOf`; the dev inspector's `buildInspectPayload` (+ `InspectPayload`, `InspectRoute`, `InspectRouteMethod`); images: `resolveImagesConfig` (+ `ResolvedImagesConfig`), `DEFAULT_IMAGE_WIDTHS`.
+- Machine code hashing: `codeHashOf`, `codeInputsOf`.
+- Dev inspector: `buildInspectPayload` (+ `InspectPayload`, `InspectRoute`, `InspectRouteMethod`).
+- Images: `resolveImagesConfig` (+ `ResolvedImagesConfig`), `DEFAULT_IMAGE_WIDTHS`.
 - Brand guards: `isStatorMachine`, `isStatorRoute`, `isStatorApiRoute`, `isStatorQueryRoute`, `isMiddlewareDefinition`, `isBootDefinition`.

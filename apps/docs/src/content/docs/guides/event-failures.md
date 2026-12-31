@@ -5,7 +5,7 @@ sidebar:
   order: 8.5
 ---
 
-A visitor clicks, the event goes to the server, and most of the time it commits. When it doesn't, Stator tells you what happened and leaves what to show to you. This page covers how to tell the outcomes apart and where to handle each one: in an island, which has the result in hand, and on a server-rendered page, which gets an event instead.
+A visitor clicks, the event goes to the server, and most of the time it commits. When it doesn't, Stator tells you what happened and leaves what to show to you. An island has the result in hand, and a server-rendered page gets an event instead.
 
 ## Three outcomes
 
@@ -26,9 +26,9 @@ Every send ends one of three ways:
 | No response, after two retries | nothing | `error: { phase: 'network' }` | `stator:dispatch-error` |
 | Too slow: each attempt aborts at 10 seconds, after two retries | nothing | `error: { phase: 'timeout' }` | `stator:dispatch-error` |
 
-Read it as two questions. `ok` asks whether the machine answered; `committed` asks whether it said yes. `refusal` and `error` are never both present: a refusal is an answer, so it is never reported as `stator:dispatch-error`, and a listener for "something went wrong" does not fire for a mistyped email.
+Read it as two questions. `ok` asks whether the machine answered, and `committed` asks whether it said yes. `refusal` and `error` are never both present: a refusal is an answer, so it is never reported as `stator:dispatch-error`, and a listener for "something went wrong" does not fire for a mistyped email.
 
-A refusal is `{ code, source, message?, issues? }`, where each issue is `{ path, message }` and `path` names a field of the event (`['email']`). `source` says who refused: `'schema'` when the payload failed the event's schema, with the code `'invalid'`, `'guard'` when a guard called [`refuse()`](/reference/machine/#refusing-with-a-reason), and `'route'` when a command route's handler refused on its own account. Branch on `code`; show `message` and `issues` to the visitor. A 422 whose body has no `refusal` object (an app middleware's own 422, or a proxy's error page) counts as a failure, not a refusal.
+A refusal is `{ code, source, message?, issues? }`, where each issue is `{ path, message }` and `path` names a field of the event (`['email']`). `source` says who refused: `'schema'` when the payload failed the event's schema, with the code `'invalid'`, `'guard'` when a guard called [`refuse()`](/reference/machine/#refusing-with-a-reason), and `'route'` when a command route's handler refused on its own account. Branch on `code`, and show `message` and `issues` to the visitor. A 422 whose body has no `refusal` object (an app middleware's own 422, or a proxy's error page) counts as a failure, not a refusal.
 
 A refusal with no reason is usually a stale click: the button's state moved on before the event arrived. It carries nothing to show, and the server answers it with a 200 on purpose. The recipes below say nothing for it.
 
@@ -159,7 +159,7 @@ A template button has no caller to return a result to. Instead, the page runtime
 | `stator:dispatch-refused` | `{ machine, event, refusal?, timestamp }`. `refusal` is present only when the guard gave a reason. |
 | `stator:dispatch-error` | `{ machine?, event?, phase, status?, message?, timestamp }`, the same `phase`, `status` and `message` as `DispatchError`. `machine` and `event` are absent for an [enhanced form submit](/reference/client/#runtime-signals) to an API route. |
 
-An enhanced submit posts to an API route, not to a machine, so it only ever fires `stator:dispatch-error`, with `status: 422` when the route refused. A refused form also shows the refusal in its own `error:for` and `error:form` elements, whichever way it is bound. `event.target` is the element that sent. Two sends have no element in the page to fire from, and fire on `window` directly: an island's `dispatch()`, and a send whose element a patch removed while the POST was in flight. A listener on `window` still hears them; a listener on an ancestor does not.
+An enhanced submit posts to an API route, not to a machine, so it only ever fires `stator:dispatch-error`, with `status: 422` when the route refused. A refused form also shows the refusal in its own `error:for` and `error:form` elements, whichever way it is bound. `event.target` is the element that sent. Two sends have no element in the page to fire from, and fire on `window` directly: an island's `dispatch()`, and a send whose element a patch removed while the POST was in flight. A listener on `window` still hears them, and a listener on an ancestor does not.
 
 The listener itself is script, and app script lives in an island. The buttons stay in the server template: a small island placed once beside them does the listening.
 
@@ -292,9 +292,9 @@ A scope is any element. Nest them and the nearest one that stops the event wins.
 
 ## What none of this catches
 
-These outcomes are about one send. Three things are not, and need their own handling:
+These outcomes are about one send. Four things are not, and need their own handling:
 
-- **A patch that fails to apply.** The answer arrived, but a patch threw while it was applied. The runtime skips it, applies the rest of the batch and the response's directives, and fires `stator:patch-error` on `window` with `{ patch, error, timestamp }`. No element sent it and no scope contains it: the page no longer matches the server in that spot. On a live route the next reconnect's sync converges it; on any other route a reload does.
+- **A patch that fails to apply.** The answer arrived, but a patch threw while it was applied. The runtime skips it, applies the rest of the batch and the response's directives, and fires `stator:patch-error` on `window` with `{ patch, error, timestamp }`. No element sent it and no scope contains it: the page no longer matches the server in that spot. On a live route the next reconnect's sync converges it, and on any other route a reload does.
 - **A list that no longer matches the server.** A keyed `each` is patched row by row, and each patch names the row it expects to find. A page that is not live can fall behind, for example when the same visitor changes the list in a second tab. When the next answer finds a different row where it expected one, the runtime applies none of that list's remaining patches, fires `stator:patch-diverged` on `window` with `{ patch, timestamp }`, and reloads the page. The event itself was committed, so the reloaded page shows it. Nothing needs handling here. Listen for the event only to record how often it happens: a page that diverges often is a candidate for `live: true`.
 - **A fault in an island's own code.** A handler that throws, or an async handler that rejects, goes to `window.onerror` or `unhandledrejection`, like any other script error. The island stays mounted. Point your error tracker at those.
 - **Connection state on a live page.** Whether the live channel is up is page-level state, not the outcome of a send: `data-stator-connection` on `<html>` and the `stator:connection-state` event, described in [runtime signals](/reference/client/#runtime-signals). During an outage a click also fails with `phase: 'network'`, so the visitor can get a banner and a toast at once. For one voice, hide the toast with `html[data-stator-connection='disconnected'] fault-toast { display: none; }`.

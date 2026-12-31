@@ -21,41 +21,30 @@ import { Card, CardGrid } from '@astrojs/starlight/components'
 
 ## Your business logic doesn't know the UI exists
 
-Most frameworks put canonical state in the browser and spend the rest of their API surface keeping it honest with the server. Stator inverts that: a typed state machine on the server is the single source of truth, templates declare exactly what they read from it, and every interaction is an event. The server diffs what changed and sends the DOM a few small patches. No hydration, no client store, no second copy of the truth.
+Most frameworks put canonical state in the browser and spend much of their API surface keeping it in agreement with the server. Stator inverts that. A typed state machine on the server is the single source of truth, templates declare exactly what they read from it, and every interaction is an event. The server diffs what changed and sends the DOM a few small patches. No hydration, no client store, no second copy of the truth.
 
 Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
 
-If you're a TypeScript developer building the kind of software that is fundamentally *sessions and server state* — shops, dashboards, admin tools, multi-step flows — you've been shipping a SPA plus an API to build what is, architecturally, one program. Stator lets you write that one program.
+Shops, dashboards, admin tools and multi-step flows are sessions and server state. Building one as a SPA plus an API means shipping two programs for what is, architecturally, one. Stator lets you write that one program in TypeScript.
 
 <CardGrid stagger>
   <Card title="UI-blind machines" icon="setting">
-    Business logic lives in `defineMachine` — typed events, guarded
-    transitions, async effects — with zero knowledge of templates or the DOM.
-    You can read a checkout flow like a spec, and test it without rendering
-    anything.
+    Business logic lives in `defineMachine`: typed events, guarded transitions and async effects, with no knowledge of templates or the DOM. You can read a checkout flow like a spec, and test it without rendering anything.
   </Card>
   <Card title="Server-canonical reactivity" icon="random">
-    `read(machine, selector)` binds a DOM position to state. When an event
-    changes the answer, that position gets a patch — over the POST response,
-    or pushed live to every connected session via SSE. Fine-grained updates
-    without owning a client state stack.
+    `read(machine, selector)` binds a DOM position to state. When an event changes the answer, that position gets a patch, over the POST response or pushed live to every connected session via SSE. You get fine-grained updates without owning a client state stack.
   </Card>
   <Card title="Islands without coloring" icon="laptop">
-    When state genuinely belongs in the browser — a theme toggle, a quantity
-    stepper — the same machine engine runs there as a custom element. No
-    `"use client"` pragma: a file is a client island because of what it
-    structurally is, and the compiler keeps server code out of your bundles.
+    When state belongs in the browser (a theme toggle, a quantity stepper), the same machine engine runs there as a custom element. There is no `"use client"` pragma. A file is a client island because of its structure, and the compiler keeps server code out of your bundles.
   </Card>
   <Card title="Honest by construction" icon="approve-check">
-    Events are typed against each machine's declared union, on both sides of
-    the wire. Escaping is automatic. The server–client boundary is a line you
-    can point to in every file.
+    Events are typed against each machine's declared union, on both sides of the wire. Escaping is automatic. The server–client boundary is a line you can point to in every file.
   </Card>
 </CardGrid>
 
-## When to reach for it — and when not to
+## When to reach for it, and when not to
 
-**A strong fit:** server-authoritative apps — carts and checkouts, internal tools, live dashboards, guarded multi-step flows, and server-rendered content sites with an admin or live parts. Anything where the database is the truth and users share a view of it.
+**A strong fit:** server-authoritative apps, such as carts and checkouts, internal tools, live dashboards, guarded multi-step flows, and server-rendered content sites with an admin or live parts. That is anything where the database is the truth and users share a view of it.
 
 **Not the tool:** offline-first or local-first apps, canvas-heavy interactive surfaces where nearly everything is client state, or systems that must run multi-replica from day one (horizontal scaling is designed but not shipped). Stator is also not a static site generator: every page needs a running server.
 
@@ -76,4 +65,4 @@ const [cart] = Stator.machines([Cart])
 </button>
 ```
 
-The button POSTs a typed event. `CartMachine` transitions. The `<p>` gets a text patch. That's the whole model — the [tutorial](/tutorial/01-setup/) builds a real app on it in nine short chapters.
+The button POSTs a typed event. `CartMachine` transitions. The `<p>` gets a text patch. That is the whole model. The [tutorial](/tutorial/01-setup/) builds a real app on it in nine short chapters.

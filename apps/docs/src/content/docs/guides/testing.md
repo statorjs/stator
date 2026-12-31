@@ -5,11 +5,11 @@ sidebar:
   order: 16
 ---
 
-In client-canonical frameworks, business logic lives inside components, so testing it means rendering — jsdom, testing-library, mock servers, and a slow suite that still misses things. Stator's architecture inverts that: your business logic is a machine that **doesn't know the UI exists**, so the bulk of your tests are millisecond-fast functions of events in, state out. The examples below use Node's built-in test runner, which is what `stator test` runs, but nothing here is runner-specific.
+In client-canonical frameworks, business logic lives inside components, so testing it means rendering: jsdom, testing-library, mock servers, and a slow suite that still misses things. In Stator your business logic is a machine that **doesn't know the UI exists**, so most of your tests are fast functions of events in, state out. The examples below use Node's built-in test runner, which is what `stator test` runs, but nothing here is runner-specific.
 
 ## Machines: test the logic without rendering anything
 
-`createActor` (from `@statorjs/stator/machine`) spins up an [actor](/concepts/state-machines/#definition-actor-instance) — a running machine — anywhere, including a plain test file. Send events, assert snapshots. Tests use Node's own runner and assertions (`node:test`, `node:assert/strict`), so there is nothing to install:
+`createActor` (from `@statorjs/stator/machine`) starts an [actor](/concepts/state-machines/#definition-actor-instance), a running machine, anywhere, including a plain test file. Send events and assert snapshots. Tests use Node's own runner and assertions (`node:test`, `node:assert/strict`), so there is nothing to install:
 
 ```ts
 import assert from 'node:assert/strict'
@@ -33,11 +33,11 @@ it('a full cart moves to submitting', () => {
 })
 ```
 
-Notice the second test: the `snapshot` option **arranges any starting state directly** — no clicking through the app to reach step three of a flow. That, plus typed events (a misspelled event type is a compile error in the test too), is most of what makes this style pay off.
+In the second test, the `snapshot` option **arranges any starting state directly**, with no clicking through the app to reach step three of a flow. That, plus typed events (a misspelled event type is a compile error in the test too), is most of what makes this style pay off.
 
 An actor is the machine itself, past the doors: `actor.send` does not run the event's [schema](/reference/machine/#declaring-events), which is checked where an event arrives from outside. So test guards and transitions here with well-formed events, and test what a schema refuses over HTTP, below.
 
-Selectors are plain functions of context — test the interesting ones the same way you'd test any pure function, through the actor:
+Selectors are plain functions of context. Test the interesting ones as you would any pure function, through the actor:
 
 ```ts
 assert.equal(actor.getSnapshot().context.items.length, 1)
@@ -75,7 +75,7 @@ With no sender given, an event is from a person with the actor's claims, which i
 
 ## Effects: deterministic async without mocking timers
 
-In a bare actor, [effects](/guides/effects/) run on a microtask and feed their completion straight back — so the whole pending→complete arc is testable with one `await`:
+In a bare actor, [effects](/guides/effects/) run on a microtask and feed their completion straight back, so the whole pending→complete arc is testable with one `await`:
 
 ```ts
 it('a declined charge lands back in reviewing with the error', async () => {
@@ -89,7 +89,7 @@ it('a declined charge lands back in reviewing with the error', async () => {
 })
 ```
 
-When you want full control over timing (or to assert an effect *would* fire without running it), inject `onEffect` — the same seam the server uses:
+When you want full control over timing, or to assert that an effect would fire without running it, inject `onEffect`, the same seam the server uses:
 
 ```ts
 const invocations: EffectInvocation[] = []
@@ -101,7 +101,7 @@ const completion = await invocations[0].run() // …run it when YOU choose
 actor.send(completion!)                       // …and deliver it when you choose
 ```
 
-Stale-completion behavior needs no special machinery either: send a completion event in a state that doesn't handle it and assert nothing changed — that's the framework's own semantics doing the work.
+Stale-completion behavior needs no special machinery either: send a completion event in a state that doesn't handle it and assert nothing changed.
 
 ## The full HTTP loop: no server, no browser
 
@@ -149,7 +149,7 @@ assert.equal(refusal.code, 'invalid')
 assert.deepStrictEqual(refusal.issues.map((i: { path: string[] }) => i.path), [['productId']])
 ```
 
-The first GET establishes the session and its render bindings; the POST asserts the *wire contract* — that this event produces this patch. These are your integration tests, and there are far fewer of them than machine tests: they exist to prove the binding between machines and pages, not to re-test the logic.
+The first GET establishes the session and its render bindings. The POST asserts the wire contract: this event produces this patch. These are your integration tests, and there are far fewer of them than machine tests. They prove the binding between machines and pages, and do not re-test the logic.
 
 The same loop is how to test what happens between machines. A [flow](/guides/flows/#testing-a-flow) is found in `flows/` beside `machinesDir`, so an app made with `createApp` runs it: post the event a page would send, then read the page that shows the machine the flow sent to. A shared machine's `access` rule is tested here too, by asking for its page with and without a signed-in session and asserting the `403`.
 
@@ -157,11 +157,11 @@ The same loop is how to test what happens between machines. A [flow](/guides/flo
 
 ## Client islands: the same engine, so the same tests
 
-Island state is built from `machine()` and the same actor engine, so its logic tests exactly like server machines — in Node, no DOM. When you do want DOM assertions (bindings, `attrs` coercion), [happy-dom](https://github.com/capricorn86/happy-dom) is enough: add it as a dev dependency and put `// @env happy-dom` on its own line in that test file, and `stator test` gives that file, and only that file, browser globals. Reserve real-browser tests for the few interactions that earn them.
+Island state is built from `machine()` and the same actor engine, so its logic tests as a server machine's does: in Node, with no DOM. When you do want DOM assertions (bindings, `attrs` coercion), [happy-dom](https://github.com/capricorn86/happy-dom) is enough: add it as a dev dependency and put `// @env happy-dom` on its own line in that test file, and `stator test` gives that file, and only that file, browser globals. Reserve real-browser tests for the few interactions that earn them.
 
 ## Running the suite
 
-`stator test` runs every `*.test.ts` and `*.spec.ts` under the app with Node's test runner, each file in its own process. Arguments pass through: name files to run only those (`stator test tests/cart.test.ts`), or add Node's flags (`stator test --watch`, `--test-name-pattern`, `--experimental-test-coverage`). Framework logging is silent during tests; export `LOG_LEVEL` to bring it back while debugging. Spies and fake timers come from `node:test`'s `mock` (`mock.fn`, `mock.method`, `mock.timers`).
+`stator test` runs every `*.test.ts` and `*.spec.ts` under the app with Node's test runner, each file in its own process. Arguments pass through: name files to run only those (`stator test tests/cart.test.ts`), or add Node's flags (`stator test --watch`, `--test-name-pattern`, `--experimental-test-coverage`). Framework logging is silent during tests. Export `LOG_LEVEL` to bring it back while debugging. Spies and fake timers come from `node:test`'s `mock` (`mock.fn`, `mock.method`, `mock.timers`).
 
 A test file's process ends when nothing in it is still open, so close what a test starts: `await app.close()` in `after()` for an app you called `listen()` on, and the same for a database handle or a timer of your own. A test that needs a real port (a browser-driven one) can take a free one: `const { port } = await app.listen(0)`. A file that leaves something open makes the run wait. `stator test --test-force-exit` ends each file as soon as its tests finish, but Node can then drop the last results of a file before the runner has read them, and the run reports fewer tests with no failure. Prefer closing things.
 
@@ -180,8 +180,8 @@ Without it, the failure looks like `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`
 
 ## Where to spend your budget
 
-- **Most tests: machines.** Guards, transitions, effects, selectors — every business rule, at unit-test speed, arranged via snapshots.
-- **A thin layer: `app.fetch` integration.** One or two per page proving the wiring — render, dispatch, patch.
+- **Most tests: machines.** Guards, transitions, effects and selectors: every business rule, at unit-test speed, arranged via snapshots.
+- **A thin layer: `app.fetch` integration.** One or two per page proving the wiring: render, dispatch, patch.
 - **A few: DOM/browser.** Islands and anything that only exists client-side.
 
-If you find yourself wanting a browser test to check a business rule, that's usually the rule asking to move into a machine — where it becomes a three-line test.
+If you find yourself wanting a browser test to check a business rule, the rule usually belongs in a machine, where it becomes a three-line test.

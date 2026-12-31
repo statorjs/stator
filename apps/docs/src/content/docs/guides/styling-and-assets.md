@@ -1,23 +1,23 @@
 ---
 title: Styling and assets
-description: "Global CSS, Tailwind, fonts, images, and WASM without a bundler plugin — why there is none, and what to do instead."
+description: "Global CSS, Tailwind, fonts, images, and WASM without a bundler plugin: why there is none, and what to do instead."
 sidebar:
   order: 3.5
 ---
 
-Stator has no bundler plugin surface. There is no `vite.config.ts` to fill in, no `plugins` key in `stator.config.ts`, and a bundler plugin you install does nothing. That is a decision, not a gap, and this page is what to do instead.
+Stator has no bundler plugin surface. There is no `vite.config.ts` to fill in, no `plugins` key in `stator.config.ts`, and a bundler plugin you install does nothing. That is a decision, not a gap. This page says what to do instead.
 
 ## Why there is no plugin surface
 
-Server templates never pass through a bundler. A `.stator` file compiles to a plain server module and runs as-is, in development and in production — no module graph, no transform pipeline. The only code Stator bundles is the [client island](/guides/client-components/) layer, and islands are deliberately thin leaves.
+Server templates never pass through a bundler. A `.stator` file compiles to a plain server module and runs as it is, in development and in production, with no module graph and no transform pipeline. The only code Stator bundles is the [client islands](/guides/client-components/), and islands are thin leaves by design.
 
-A bundler plugin would therefore reach islands and nothing else. Tailwind wired through a bundler plugin scans the island module graph and misses every class in a server template. An image plugin rewrites imports in island code and never sees the `<img>` in a route. Each of these works in a demo and quietly splits your app into a tier where the plugin applies and a tier where it doesn't — the server/client and dev/prod divergence Stator exists to remove.
+A bundler plugin would reach islands and nothing else. Tailwind as a bundler plugin scans the island module graph and misses every class in a server template. An image plugin rewrites imports in island code and never sees the `<img>` in a route. Each works in a demo and splits your app into a tier where the plugin applies and a tier where it does not. That is the divergence between server and client, and between dev and prod, that Stator exists to remove.
 
-So the needs people reach for plugins to solve are met outside the bundler, where they apply to the whole app.
+So the needs that plugins usually meet are met outside the bundler, where they apply to the whole app.
 
 ## Global CSS
 
-`static/` is served as-is under `/static/`. A stylesheet there is linked from your layout like any other:
+`static/` is served as it is under `/static/`. Link a stylesheet there from your layout like any other:
 
 ```astro
 <link rel="stylesheet" href="/static/site.css">
@@ -25,11 +25,11 @@ So the needs people reach for plugins to solve are met outside the bundler, wher
 
 `static/assets/` is the exception. The build writes its hashed files there (island bundles and the assets they import), and everything under `/static/assets/` is served to be cached for a year with no revalidation. Keep your own files out of it: a `logo.png` put there would not be fetched again after it changes.
 
-Component-scoped rules live in each file's `<style>` block — see [Scoped styles](/guides/scoped-styles/). The two compose: global CSS for the design system, scoped blocks for the component.
+Rules for one component live in that file's `<style>` block. See [Scoped styles](/guides/scoped-styles/). Use the two together: global CSS for the design system, and scoped blocks for the component.
 
 ## Tailwind
 
-Tailwind is a file scanner that emits one stylesheet. It wants source globs, not a module graph — which is why it works with Rails, Django, and PHP, and why it works here. Point it at every directory that carries classes, server templates and islands alike, and link the output:
+Tailwind is a file scanner that emits one stylesheet. It wants source globs, not a module graph, which is why it works with Rails, Django, and PHP, and why it works here. Point it at every directory that carries classes, server templates and islands alike, and link the output:
 
 ```bash
 pnpm add -D tailwindcss @tailwindcss/cli
@@ -56,13 +56,13 @@ pnpm add -D tailwindcss @tailwindcss/cli
 <link rel="stylesheet" href="/static/tailwind.css">
 ```
 
-Run `css` beside `stator dev` (a second terminal, or a `concurrently` script). Because the scan covers `routes/` and `templates/`, a class used only in a server template is generated — the thing the island-plugin setup gets wrong.
+Run `css` beside `stator dev`, in a second terminal or a `concurrently` script. The scan covers `routes/` and `templates/`, so a class used only in a server template is generated. A bundler plugin would miss it.
 
 ## Fonts
 
-A webfont is files plus CSS — no bundler is involved anywhere in the pipeline. What font tooling in other frameworks actually automates is self-hosting, `@font-face` generation, preload tags, and fallback metrics; all four are a few lines you own here.
+A webfont is files plus CSS, and no bundler is involved. Font tooling in other frameworks automates four things: self-hosting, `@font-face` generation, preload tags, and fallback metrics. Here each is a few lines you own.
 
-Put the font files in `static/fonts/` — variable-weight `woff2` is usually the only format you need, and a [Fontsource](https://fontsource.org) package is the standard place to get them. A small copy script keeps the package as the source of truth (the `indie-blog` example's `scripts/sync-fonts.mjs` is the whole pattern: resolve the package, copy the latin variable files, run it from `predev`/`prebuild` and gitignore the output). Then declare the faces in your global stylesheet:
+Put the font files in `static/fonts/`. Variable-weight `woff2` is usually the only format you need, and a [Fontsource](https://fontsource.org) package is the standard place to get the files. A small copy script keeps the package as the source of truth. The `indie-blog` example's `scripts/sync-fonts.mjs` shows the pattern: resolve the package, copy the latin variable files, run it from `predev` and `prebuild`, and gitignore the output. Then declare the faces in your global stylesheet:
 
 ```css
 @font-face {
@@ -77,13 +77,13 @@ Put the font files in `static/fonts/` — variable-weight `woff2` is usually the
 }
 ```
 
-Preload the face your first paint uses, in the layout `<head>` — note `crossorigin` is required on font preloads even for same-origin files:
+Preload the face your first paint uses, in the layout `<head>`. `crossorigin` is required on font preloads, even for same-origin files:
 
 ```html
 <link rel="preload" href="/static/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
 ```
 
-`font-display: swap` means text renders immediately in the fallback and swaps when the font arrives. The layout shift that swap causes is tamed by a metrics-adjusted fallback — a second `@font-face` for a local system font with `size-adjust`/`ascent-override`/`descent-override` matched to the webfont, so the swap changes glyphs but not geometry. The numbers come from font metrics: [`@capsizecss/metrics`](https://github.com/seek-oss/capsize) publishes them per family, and the [fontaine](https://github.com/unjs/fontaine) formula turns them into overrides (`size-adjust` = the ratio of average character widths, then divide each vertical metric by it). Worked example — Literata falling back to Georgia, from the `indie-blog` example:
+`font-display: swap` renders text at once in the fallback and swaps when the font arrives. The swap shifts the layout unless the fallback has matching metrics. Add a second `@font-face` for a local system font, with `size-adjust`, `ascent-override` and `descent-override` matched to the webfont, so the swap changes glyphs and not geometry. The numbers come from font metrics. [`@capsizecss/metrics`](https://github.com/seek-oss/capsize) publishes them per family, and the [fontaine](https://github.com/unjs/fontaine) formula turns them into overrides: `size-adjust` is the ratio of average character widths, and each vertical metric is divided by it. This example, from `indie-blog`, is Literata falling back to Georgia:
 
 ```css
 @font-face {
@@ -96,15 +96,15 @@ Preload the face your first paint uses, in the layout `<head>` — note `crossor
 }
 ```
 
-Stack it between the webfont and the raw system font: `font-family: 'Literata Variable', 'Literata Fallback', Georgia, serif`. Generating these numbers automatically is the part that becomes first-class here when a real app's log demands it.
+Put it between the webfont and the raw system font: `font-family: 'Literata Variable', 'Literata Fallback', Georgia, serif`. Stator does not generate these numbers for you. That waits until a real app shows the need.
 
-Like everything in `static/`, font files are immutable in practice — put long-lived cache headers on them at the CDN or proxy.
+Like everything in `static/`, font files rarely change. Put long-lived cache headers on them at the CDN or proxy.
 
 ## Images
 
-Design-asset images (logos, icons, decorative art) belong in `static/`, referenced by URL, cached by the framework's static headers.
+Images that are part of the design (logos, icons, decorative art) belong in `static/`, referenced by URL and cached by the framework's static headers.
 
-Content images — uploads, photos, anything runtime-written — get the framework's image endpoint. Declare where they live and the endpoint mounts:
+Content images, such as uploads, photos and anything written at run time, go through the framework's image endpoint. Declare where they live and the endpoint mounts:
 
 ```ts
 // stator.config.ts
@@ -113,11 +113,19 @@ export default defineConfig({
 })
 ```
 
-The endpoint's contract: **the URL's extension is the delivery format** — request `/media/2026/08/x.webp?w=800` and the stored `x.jpg` is converted and resized to honor it; the server never returns bytes that contradict an extension, and there is no `Accept`-header or user-agent negotiation. Widths come from an allowlist (`images.widths`, default `[400, 800, 1200, 1600]` — an open resize parameter is a denial-of-service invitation). A width that is not on the list is not an error: the endpoint redirects it to the next listed width up, and a width past the largest to the original, so a caller always gets pixels at least as large as it asked for and no variant exists outside the list. Variants cache on disk beside the originals, and every response carries a content-hash ETag with bodyless 304 revalidation — reseeding or copying media never busts caches, and how long browsers cache is a [config dial](/reference/config/) (`maxAge` / `staleWhileRevalidate` / `immutable`). Transformation is sharp behind a swappable `ImageTransformer` adapter, loaded only when `images` is configured. GIF and SVG serve as originals only — never resized or transcoded in either direction — and SVG responses carry script-neutralizing security headers (`CSP: default-src 'none'` + `nosniff`), so uploaded vector art is safe to serve while `<img>` and favicon uses work untouched.
+The endpoint works like this:
 
-Rendering pairs with [`<Image>`/`<Picture>`](/reference/components/#image--picture): CLS-safe `width`/`height` always emitted, `srcset` over the endpoint, lazy by default with a `priority` mode for the one above-the-fold image, and art direction on `<Picture>` (different crops per media condition — the endpoint cover-crops with `?w=&h=`, widths from the allowlist and heights derived from the aspect allowlist). Dimensions always come from you — probe them **once at upload** with `probeImage()` and store them beside the file's path (renders are synchronous and never do image IO; intrinsic size is write-time data). Remote URLs render untouched (no proxying, no transforms) and require dimensions like everything else.
+- **The URL's extension is the delivery format.** Request `/media/2026/08/x.webp?w=800` and the stored `x.jpg` is converted and resized to match. The server never returns bytes that contradict an extension, and there is no negotiation by `Accept` header or user agent.
+- **Widths come from an allowlist.** It is `images.widths`, and the default is `[400, 800, 1200, 1600]`. An open resize parameter would invite denial of service. A width that is not on the list is not an error: the endpoint redirects it to the next listed width up, and a width past the largest to the original. A caller always gets pixels at least as large as it asked for, and no variant exists outside the list.
+- **Variants are cached on disk** beside the originals. Every response carries a content-hash ETag, and revalidation is a 304 with no body, so reseeding or copying media never invalidates caches. How long browsers cache is set in [config](/reference/config/) (`maxAge` / `staleWhileRevalidate` / `immutable`).
+- **Transformation uses sharp**, behind a swappable `ImageTransformer` adapter. It is loaded only when `images` is configured.
+- **GIF and SVG are served as originals only**, never resized or converted to or from another format. SVG responses carry security headers that neutralize scripts (`CSP: default-src 'none'` + `nosniff`), so uploaded vector art is safe to serve, and `<img>` and favicon uses still work.
 
-Uploads themselves stay app code: `request.formData()` delivers the `File`, you write it under `images.dir` (dated subpaths keep directories sane) and store the probed dimensions — the `indie-blog` example is the worked reference.
+To render, use [`<Image>`/`<Picture>`](/reference/components/#image--picture). They always emit `width` and `height`, which prevents layout shift. They build a `srcset` over the endpoint. They load lazily by default, with a `priority` mode for the one image above the fold. `<Picture>` adds art direction, a different crop per media condition: the endpoint cover-crops with `?w=&h=`, with widths from the allowlist and heights derived from the aspect allowlist.
+
+Dimensions always come from you. Probe them **once at upload** with `probeImage()` and store them beside the file's path. Renders are synchronous and never do image IO, so intrinsic size is data you record at write time. Remote URLs render untouched, with no proxying and no transforms, and need dimensions like everything else.
+
+Uploads stay app code. `request.formData()` delivers the `File`. You write it under `images.dir`, where dated subpaths keep directories manageable, and store the probed dimensions. The `indie-blog` example shows the whole thing.
 
 ## WASM
 
@@ -128,8 +136,8 @@ const wasmUrl = new URL('./filter.wasm', import.meta.url)
 const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl))
 ```
 
-The island bundler emits the file beside the island's script with a hashed name and rewrites the URL, and it is served as `application/wasm`. No import syntax, no plugin — the same two lines work in any bundler and in none. A module hosted inside a Web Worker follows the same idiom with more wiring of your own, and is the one shape not yet exercised in the framework's own tests.
+The island bundler emits the file beside the island's script with a hashed name and rewrites the URL, and it is served as `application/wasm`. There is no import syntax and no plugin. The same two lines work in any bundler and in none. A module hosted inside a Web Worker follows the same idiom with more wiring of your own. It is the one shape the framework's own tests do not exercise.
 
 ## What this is not
 
-It is not a promise that every bundler feature has a Stator equivalent. Code splitting between islands, and transforms of island code itself, are the bundler's business and stay inside it. If something genuinely needs a transform on island code, open an issue with the use case — that evidence is what decides whether a mechanism gets built.
+It is not a promise that every bundler feature has a Stator equivalent. Code splitting between islands, and transforms of island code itself, are the bundler's business and stay inside it. If something needs a transform on island code, open an issue with the use case. That evidence decides whether a mechanism gets built.

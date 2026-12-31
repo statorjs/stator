@@ -42,7 +42,7 @@ const { line, cart } = Stator.props<{
 
 `read:text={line.qty}` is short for `read(line, (l) => l.qty)`. Both are live: when that line's quantity changes, that one cell is patched and no other row is touched.
 
-Because a field can only be reached through a read, a row cannot go stale by accident. There is no plain `{line.qty}` to write and forget about. The type says so, and so does the page: state that is live in the machine is live in the row, whether or not anything changes it today.
+A field can only be reached through a read, so a row cannot go stale by accident. There is no plain `{line.qty}` to write and forget about. State that is live in the machine is live in the row.
 
 An entry is an ordinary value. Pass it to a component, read it inside a `when()` arm, use it as one source of a read of several, or read it in a list nested inside the row. It is live in all of them.
 
@@ -85,7 +85,7 @@ If a row shows a derived value, such as a percentage or a formatted price, compu
 )}
 ```
 
-State that lives outside the item, such as which row is being edited, stays a read of its machine: `when(read(todos, (t) => t.editingId === row.key), …)`. The two sit in one row, each for what it is.
+State that lives outside the item, such as which row is being edited, stays a read of its machine: `when(read(todos, (t) => t.editingId === row.key), …)`.
 
 ## A value a row starts from
 
@@ -99,11 +99,11 @@ Sometimes a row should take a value once and then leave it alone. The starting v
 
 `once:` takes the value as it is when that part of the page renders and binds nothing. Inside an arm it is taken again each time the arm is rendered, so a field that opens later starts from the title as it is then. See [once](/guides/templates/#a-value-rendered-once).
 
-One platform note on form controls: `checked` and `value` are attributes, and once the user has touched a control the browser keeps its own state. A live `read:checked` on a touched checkbox will not visibly toggle it. That is the [forms model](/guides/forms-and-inputs/): the control owns its draft, and the machine owns the commit.
+On form controls, `checked` and `value` are attributes, and once the user has touched a control the browser keeps its own state. A live `read:checked` on a touched checkbox will not visibly toggle it. That is the [forms model](/guides/forms-and-inputs/): the control owns its draft, and the machine owns the commit.
 
 ## A list that is not live
 
-`each` is only for lists a machine or a collection holds. An array that is a constant, or was loaded for the request, is rendered once with `map`:
+`each` is for lists a machine or a collection holds. An array that is a constant, or was loaded for the request, is rendered once with `map`:
 
 ```astro
 {tags.map((tag) => <li>{tag}</li>)}
@@ -111,7 +111,7 @@ One platform note on form controls: `checked` and `value` are attributes, and on
 
 Rows of a mapped array are ordinary markup, so they can hold reads, arms and live lists of their own. Handing `each` a plain array is a type error that says to use `map`.
 
-If the array came from a machine, `map` is the wrong tool: the rows would be rendered once and keep their values when the machine changes. `stator check` reports that as an error. Give `each` a read of the list.
+If the array came from a machine, do not use `map`: the rows would be rendered once and keep their values when the machine changes. `stator check` reports that as an error. Give `each` a read of the list.
 
 ## When the list is a collection
 
@@ -123,6 +123,6 @@ A list belongs in one machine when the machine decides it: a cart's lines, a que
 
 A session's context is cloned on every transition, so a selector over it returns a fresh array after every event to that machine, including one that never touched the list. The list is compared by key and each row by content, so an event that changed nothing in the list sends nothing for it, and an event that changed one row runs that row's reads and no others.
 
-Row ids are derived from the key and not the position (`s0:kp1:s0`), which is what lets a patch address the row for `p1` wherever it is now, and what keeps `on:` handlers, bound attributes and islands inside a row pointing at the right node across a reorder.
+Row ids are derived from the key and not the position (`s0:kp1:s0`). That lets a patch address the row for `p1` wherever it is, and it keeps `on:` handlers, bound attributes and islands inside a row pointing at the right node across a reorder.
 
 For a worked example of a live `<tbody>` with a row component and per-row workflows, see the [`stockroom` example](https://github.com/statorjs/stator/tree/main/examples/stockroom) and the [collections of workflows recipe](/recipes/collections-of-workflows/).

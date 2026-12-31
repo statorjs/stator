@@ -5,13 +5,13 @@ sidebar:
   order: 3.7
 ---
 
-A package can ship `.stator` components, scoped styles included. A consuming app composes them like its own — `import { Hero } from '@acme/blocks/components'` and `<Hero />` — and picks up their CSS per route, in dev and in the production build alike. The framework's own `<Image>` and `<Picture>` ship this way.
+A package can ship `.stator` components, scoped styles included. A consuming app uses them like its own, with `import { Hero } from '@acme/blocks/components'` and `<Hero />`, and picks up their CSS per route, in dev and in the production build alike. The framework's own `<Image>` and `<Picture>` ship this way.
 
 ## What a library ships
 
-**Compiled output, not `.stator` source.** Both the dev server and the production build treat `node_modules` as an already-resolved boundary: they never compile anything inside it. So a library compiles its components before publishing — each `x.stator` becomes a sibling `x.stator.ts` (the server render module) plus `x.stator.css` when it has a `<style>` block. Svelte and Vue libraries have always worked this way.
+**A library ships compiled output, not `.stator` source.** The dev server and the production build never compile anything inside `node_modules`. So a library compiles its components before publishing. Each `x.stator` becomes a sibling `x.stator.ts` (the server render module), plus `x.stator.css` when it has a `<style>` block. Svelte and Vue libraries work the same way.
 
-The CLI owns that step. `stator build:lib [dir]` walks the directory (default `src`), writes each component's siblings, rewrites `.stator` imports between them to the compiled modules, and aggregates the stylesheet described below. Scope ids are qualified by the package name from `package.json`, so two libraries with the same file layout never share a `data-s-<hash>` and one's scoped rules can't reach the other's markup. Wire it into `prepublishOnly`, or a workspace `build` script, and commit nothing it writes:
+The CLI does that step. `stator build:lib [dir]` walks the directory (default `src`), writes each component's siblings, rewrites `.stator` imports between them to the compiled modules, and aggregates the stylesheet described below. Scope ids are qualified by the package name from `package.json`, so two libraries with the same file layout never share a `data-s-<hash>`, and one's scoped rules cannot reach the other's markup. Run it from `prepublishOnly`, or a workspace `build` script, and commit nothing it writes:
 
 ```json
 {
@@ -39,7 +39,7 @@ The same operation is `compileLibrary()` on `@statorjs/stator/build` for a scrip
 }
 ```
 
-`tsc` tries the `rootDirs` in order, and `build:lib` writes each compiled `x.stator.ts` beside its source. With `.` first, `./x.stator` resolves to that compiled module and shadows the generated `.stator/types` declaration, so the check reads whatever the last build left behind instead of the source. An app has no compiled siblings and can keep `.` first.
+`tsc` tries the `rootDirs` in order, and `build:lib` writes each compiled `x.stator.ts` beside its source. With `.` first, `./x.stator` resolves to that compiled module and shadows the generated `.stator/types` declaration, so the check reads whatever the last build left behind and not the source. An app has no compiled siblings and can keep `.` first.
 
 Exclude the compiled siblings if you like, but never `.stator/check`: excluded, the islands go unchecked and `check` still passes. Gitignore `.stator/`. Then make `check` the library's typecheck:
 
@@ -49,11 +49,11 @@ Exclude the compiled siblings if you like, but never `.stator/check`: excluded, 
 }
 ```
 
-The contract check walks `src/routes` when the library has one, for the pages it ships (`--routes <dir>` names another), and is skipped with a note when it doesn't.
+The contract check walks `src/routes` when the library has one, for the pages it ships (`--routes <dir>` names another). When the library has none, the check is skipped with a note.
 
 ## What build:lib checks and stamps
 
-`build:lib` runs `stator check` over the same directory first, the way `stator build` does for an app, and compiles nothing when it fails, so a component with a type error can't be published.
+`build:lib` runs `stator check` over the same directory first, the way `stator build` does for an app, and compiles nothing when it fails, so a component with a type error cannot be published.
 
 Every compiled module starts with a stamp naming the compiled-shape contract it speaks and the Stator version that produced it, `/* @stator contract=2 compiler=4.0.0 */`. The contract is the interface between compiled components and the runtime they run on, and it changes only when that interface does, not with every release.
 
@@ -80,7 +80,7 @@ So the `exports` map only needs entries for what an app imports, a barrel or per
 
 ## Packaging the compiled siblings
 
-The compiled `.stator.ts` and `.css` files are usually gitignored, and packing — `npm pack`, and `pnpm deploy` for a workspace package — reads `.gitignore` unless an `.npmignore` exists. A `files` field alone doesn't rescue gitignored files inside the directories it lists, so the siblings silently don't ship and the consumer's first import fails to resolve. Declare `files`, and add an `.npmignore` so packing stops consulting `.gitignore`:
+The compiled `.stator.ts` and `.css` files are usually gitignored. Packing (`npm pack`, and `pnpm deploy` for a workspace package) reads `.gitignore` unless an `.npmignore` exists. A `files` field alone does not include gitignored files inside the directories it lists, so the siblings are left out with no warning and the consumer's first import fails to resolve. Declare `files`, and add an `.npmignore` so packing stops reading `.gitignore`:
 
 ```json
 { "files": ["src", "scripts"] }
@@ -94,18 +94,18 @@ node_modules
 
 ## Consuming a library
 
-Nothing to configure. `stator dev` and `stator build` fold each reached library component's sibling CSS into the stylesheet of every route that reaches it, including through an inactive `match`/`when`/`each` arm, since a live update can activate the arm with no fresh request. The walk follows a library into the packages it imports, to any depth, as long as they are Stator packages (`@statorjs/stator` itself, or a package that depends on it), so a library component that renders `<Image>` brings `<Image>`'s CSS with it. Packages that don't depend on Stator are never walked. See [Scoped styles](/guides/scoped-styles/).
+There is nothing to configure. `stator dev` and `stator build` fold each reached library component's sibling CSS into the stylesheet of every route that reaches it, including through an inactive `match`/`when`/`each` arm, since a live update can activate the arm with no fresh request. The walk follows a library into the packages it imports, to any depth, as long as they are Stator packages (`@statorjs/stator` itself, or a package that depends on it), so a library component that renders `<Image>` brings `<Image>`'s CSS with it. Packages that do not depend on Stator are never walked. See [Scoped styles](/guides/scoped-styles/).
 
 ## Shipping islands
 
-An island ships like any other component: its compiled `x.stator.ts` shell, the `x.stator.client.ts` entry `build:lib` writes beside it, its `.css`, and its `.stator` source. A consuming app needs nothing more than the import. When a route reaches the shell, directly or through the library's own server components, `stator dev` and `stator build` bundle the client entry with the app's islands, sharing one copy of the client runtime, and add its script to that route's `<head>`. Its manifest key and asset name come from the package name and its path inside the package, so they can't clash with the app's.
+An island ships like any other component: its compiled `x.stator.ts` shell, the `x.stator.client.ts` entry `build:lib` writes beside it, its `.css`, and its `.stator` source. A consuming app needs only the import. When a route reaches the shell, directly or through the library's own server components, `stator dev` and `stator build` bundle the client entry with the app's islands, sharing one copy of the client runtime, and add its script to that route's `<head>`. Its manifest key and asset name come from the package name and its path inside the package, so they cannot clash with the app's.
 
 Three things are checked where the walk finds them, and `stator build` fails, listing every problem at once:
 
-- **The contract stamp.** Every reached library component has to carry the contract the app's Stator reads. A component compiled for another contract, or before stamps existed, refuses the build, naming the package and both versions. Install a version of the library built for your Stator, or ask its author to republish. `stator check` runs the same check.
+- **The contract stamp.** Every reached library component has to carry the contract the app's Stator reads. A component compiled for another contract, or one with no stamp, refuses the build, naming the package and both versions. Install a version of the library built for your Stator, or ask its author to republish. `stator check` runs the same check.
 - **Custom element tags.** Two islands defining one tag, from two libraries or a library and the app, fail the build naming both sources, since the page could upgrade only one of them. Give a library's tags a package prefix, as design systems do. `stator dev` logs the collision with the route that reached the second island, and keeps serving the first.
-- **Machines.** A library island dispatches by machine name, and the app is what registers machines. When a reached island dispatches to a machine the app's `machines/` doesn't have, the build fails naming the island and the machine. Re-export the library's machine from `machines/`. `stator dev` logs the same message.
+- **Machines.** A library island dispatches by machine name, and the app is what registers machines. When a reached island dispatches to a machine the app's `machines/` does not have, the build fails naming the island and the machine. Re-export the library's machine from `machines/`. `stator dev` logs the same message.
 
 ## Limits
 
-- **Type declarations ride the compiled `.ts`.** Each compiled module carries the component's prop signature, so `stator check` and the editor see library props without a separate `.d.ts` step.
+- **Type declarations come with the compiled `.ts`.** Each compiled module carries the component's prop signature, so `stator check` and the editor see library props without a separate `.d.ts` step.

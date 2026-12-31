@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A template body is JSX-flavored markup. This page covers the body itself; [directives](/guides/directives/) (`on:`, `ref:`, `class:list`) have their own page.
+A template body is JSX-flavored markup. This page covers the body. [Directives](/guides/directives/) (`on:`, `ref:`, `class:list`) have their own page.
 
 ## Showing a machine's state
 
@@ -81,17 +81,17 @@ const q = Stator.request.query.q ?? ''
 <SearchForm query={q} />
 ```
 
-Attribute bindings understand **boolean semantics**: a selector returning `false`/`null`/`undefined` renders the attribute *absent* (and a change patches it away with `removeAttribute`), and `true` renders it present-and-empty. That's how presence-toggled attributes work end to end:
+An attribute binding treats booleans as presence. A selector that returns `false`, `null` or `undefined` leaves the attribute off, and a change to one of those removes it with `removeAttribute`. A selector that returns `true` renders the attribute present and empty:
 
 ```astro
 <button disabled={read(cart, (c) => c.count === 0)}>Begin checkout</button>
 ```
 
-One platform caveat that is also the design: `checked`, `value`, and `selected` as *attributes* set defaults only — a form control the user has touched ignores them. That is precisely what pre-fill wants (state provides the start, the visitor owns the draft), and commits flow back as typed events. See [Forms and inputs](/guides/forms-and-inputs/).
+`checked`, `value`, and `selected` as attributes set defaults only, and a form control the user has touched ignores them. That is the browser's rule, and it is what a pre-filled form wants: state provides the start, the visitor owns the draft, and a commit comes back as a typed event. See [Forms and inputs](/guides/forms-and-inputs/).
 
 ## Conditionals: when and match
 
-Both are callbacks, not components, so a branch's body isn't evaluated unless it's chosen.
+Both are callbacks, not components, so a branch's body is not evaluated unless it is chosen.
 
 ```astro
 {when(read(cart, c => c.isEmpty), () =>
@@ -104,7 +104,7 @@ Both are callbacks, not components, so a branch's body isn't evaluated unless it
 })}
 ```
 
-Use `when` for one condition, `match` to pick one of several by value.
+Use `when` for one condition, and `match` to pick one of several by value.
 
 ## Lists: each and map
 
@@ -134,7 +134,7 @@ An array that is not a machine's, such as a constant or rows loaded for the requ
 
 ## Async data: defer
 
-Frontmatter renders synchronously — an `await db.query()` has no home there. `defer()` is where request-scoped async data goes: pass a thunk and arms, and the framework runs the thunk in parallel with every other `defer` on the page, then renders the matching arm inline in the complete HTML response:
+Frontmatter renders synchronously, so an `await db.query()` cannot go there. Async data for one request goes in `defer()`. Pass a thunk and arms. The framework runs the thunk in parallel with every other `defer` on the page, then renders the matching arm inline in the complete HTML response:
 
 ```astro
 {defer(() => db.getProduct(id), {
@@ -143,11 +143,11 @@ Frontmatter renders synchronously — an `await db.query()` has no home there. `
 })}
 ```
 
-A `defer` region is **one-shot**: it renders once per page load and never re-diffs, and the thunk is never re-run by later events on the page. For the same reason it cannot sit inside a part of the page that is rendered again, which is an arm of a `when()` or `match()` that a read drives, or a row of `each()`. The compiler says so. Data that must change after first render belongs in a machine instead — [Defer vs. machine](/recipes/defer-vs-machine/) is the decision guide. The `error` arm is optional; without it, a rejection bubbles to route-level error handling.
+A `defer` region is **one-shot**. It renders once per page load and is never diffed again, and later events on the page never run the thunk again. For the same reason it cannot sit inside a part of the page that is rendered again: an arm of a `when()` or `match()` that a read drives, or a row of `each()`. The compiler says so. Data that must change after first render belongs in a machine, and [Defer vs. machine](/recipes/defer-vs-machine/) helps you decide. The `error` arm is optional. Without it, a rejection goes to the route's error handling.
 
 ## Trusted HTML with raw()
 
-`raw()` emits a string verbatim, bypassing escaping. Pass only markup you constructed or trust:
+`raw()` emits a string as it is, with no escaping. Pass only markup you constructed or trust:
 
 ```astro
 import { raw } from '@statorjs/stator/template'
@@ -163,7 +163,7 @@ A read can give markup. In text position it is rendered with no element around i
 
 ## Structured data with `<JsonLd>`
 
-For a schema.org block, use the typed component rather than a hand-written `<script>`:
+For a schema.org block, use the typed component and not a hand-written `<script>`:
 
 ```astro
 import { JsonLd } from '@statorjs/stator/components'
@@ -172,7 +172,7 @@ import { JsonLd } from '@statorjs/stator/components'
 
 ## Composing components
 
-A capitalized tag invokes a component; lowercase is HTML. Pass machines and data as props:
+A capitalized tag renders a component, and a lowercase tag is HTML. Pass machines and data as props:
 
 ```astro
 <ProductList products={products} cart={cart} />
@@ -182,7 +182,7 @@ Layouts and named children (`<children>`) are covered in [Routing](/guides/routi
 
 ### Attribute spread
 
-`{...rest}` spreads a bag of attributes onto an element or a component — the usual shape for a wrapper that forwards native attributes it doesn't handle:
+`{...rest}` spreads a bag of attributes onto an element or a component. It is the usual shape for a wrapper that forwards native attributes it does not handle:
 
 ```astro
 ---
@@ -191,15 +191,15 @@ const { label, ...rest } = Stator.props<{ label: string } & HTMLAttributes<'butt
 <button {...rest}>{label}</button>
 ```
 
-Machine reads inside the bag become live attribute bindings. Directives can't ride a spread — `on:`/`ref:` stay explicit attributes. `style` and `class` spread like any other attribute. Two kinds of name are refused, with an error: `srcdoc`, which is a whole document as markup, and the attributes the page runtime reads (`data-stator-*`, `data-event-*`, `data-slot`, `data-ref`), which Stator sets itself.
+Machine reads inside the bag become live attribute bindings. A spread cannot carry directives, so `on:` and `ref:` stay explicit attributes. `style` and `class` spread like any other attribute. Two kinds of name are refused, with an error: `srcdoc`, which is a whole document as markup, and the attributes the page runtime reads (`data-stator-*`, `data-event-*`, `data-slot`, `data-ref`), which Stator sets itself.
 
 ### Typed native attributes
 
-`HTMLAttributes<Tag>` types a component's pass-through surface with the real per-element attribute set, so `<Button type="sbumit">` is a compile error at the call site. Per-element typing also backs plain elements: every intrinsic tag checks its own attributes.
+`HTMLAttributes<Tag>` types the attributes a component passes through with that element's own attribute set, so `<Button type="sbumit">` is a compile error at the call site. Plain elements are typed the same way: every intrinsic tag checks its own attributes.
 
 ### Forwarding events to a component
 
-`on:*` on a component tag doesn't attach anywhere by itself — the component chooses the element that receives it with `Stator.forwarded(name)`, which returns that one directive's handler (or `undefined` when the caller didn't pass it — an absent handler renders no binding):
+`on:*` on a component tag does not attach anywhere by itself. The component chooses the element that receives it with `Stator.forwarded(name)`, which returns that one directive's handler. It returns `undefined` when the caller did not pass one, and an absent handler renders no binding:
 
 ```astro
 <Button on:click={() => cart.send({ type: 'CLEAR' })}>Reset</Button>
@@ -213,6 +213,6 @@ const onClick = Stator.forwarded('on:click')
 <button on:click={onClick}>{children}</button>
 ```
 
-Only `on:*` forwards, and only in a server component — a route has no parent to forward from, and client islands wire their own handlers. `ref:` applies to elements directly.
+Only `on:*` forwards, and only in a server component. A route has no parent to forward from, and a client island binds its own handlers. `ref:` applies to elements directly.
 
-The worked example of spread + forwarding together is the reference store's [`<Button>`](https://github.com/statorjs/stator/tree/main/apps/store) — one component rendering `<a>` or `<button>` off a discriminated union, native attributes through `{...rest}`, caller `class` folded into `class:list`, and `on:click` forwarded to the real element.
+The reference store's [`<Button>`](https://github.com/statorjs/stator/tree/main/apps/store) uses spread and forwarding together. One component renders `<a>` or `<button>` from a discriminated union, passes native attributes through `{...rest}`, folds the caller's `class` into `class:list`, and forwards `on:click` to the element it renders.

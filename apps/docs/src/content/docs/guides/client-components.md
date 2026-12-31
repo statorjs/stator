@@ -5,11 +5,11 @@ sidebar:
   order: 4
 ---
 
-A client component is a whole `.stator` file that compiles to a custom element running in the browser. Reach for one when state should stay [client-side](/concepts/server-client-boundary/) — instant, local, no round trip.
+A client component is a whole `.stator` file that compiles to a custom element running in the browser. Use one when state should stay [client-side](/concepts/server-client-boundary/): instant, local, with no round trip. A client component is also called an island.
 
 ## Define an island
 
-The root is a custom element; the `<script>` exports a name-matched `StatorElement` subclass:
+The root is a custom element, and the `<script>` exports a `StatorElement` subclass whose name matches the tag:
 
 ```astro title="templates/theme-toggle.stator"
 <theme-toggle>
@@ -32,11 +32,11 @@ The root is a custom element; the `<script>` exports a name-matched `StatorEleme
 </script>
 ```
 
-`<theme-toggle>` ↔ `ThemeToggle` must match. Name the file for the tag too, one island per file: `templates/theme-toggle.stator` defines `<theme-toggle>`.
+The tag `<theme-toggle>` and the class `ThemeToggle` must match. Name the file for the tag as well, with one island per file: `templates/theme-toggle.stator` defines `<theme-toggle>`.
 
 ## The server fence
 
-An island file may open with a `---` fence, just like a server component — and it behaves exactly like one: it runs **on the server, per shell render**, and its bindings are in scope for the template. The `<script>` never sees it, in either direction — fence bindings are not client globals, and script members are not fence scope. Three regions, two worlds, one file:
+An island file may open with a `---` fence, as a server component does, and the fence behaves the same way. It runs **on the server, once per render of the shell**, and its bindings are in scope for the template. The shell is the island's markup as the server renders it. The `<script>` and the fence never see each other: fence bindings are not client globals, and script members are not in the fence's scope.
 
 ```astro title="templates/reg-form.stator" side="none"
 ---
@@ -58,9 +58,9 @@ import { TICKETS } from '../lib/rules.ts'
 </script>
 ```
 
-The rule of thumb: **fences are for server work the island owns; per-use data stays props.** A catalog the form always renders, a computed constant, a DB query — fence. A per-visitor pre-fill value or a parent's `read()` — prop, because it varies by use site.
+As a rule of thumb, **the fence is for server work the island owns, and data that differs per use stays a prop.** A catalog the form always renders, a computed constant or a database query goes in the fence. A pre-fill value for one visitor, or a parent's `read()`, is a prop, because it varies by use site.
 
-Because the fence runs per shell render, an island placed three times runs its fence three times, and a server re-render containing the island re-runs it — identical to a server component's frontmatter.
+The fence runs once per render of the shell. An island placed three times runs its fence three times, and a server re-render that contains the island runs it again, as a server component's frontmatter does.
 
 ### Typing the shell's props
 
@@ -83,25 +83,25 @@ const { colorways } = Stator.props<{ colorways: Colorway[] }>()
 </script>
 ```
 
-The island's props are then that type plus its attrs, and closed: `<VariantPicker colorwys={…} />` is a type error, and so is a missing `colorways`. The two declarations stay separate on purpose. `static attrs` is what crosses to the browser; the fence type is what only the shell needs. To destructure an attr in the fence, name it in the type as well.
+The island's props are then that type plus its attrs, and closed: `<VariantPicker colorwys={…} />` is a type error, and so is a missing `colorways`. The two declarations stay separate on purpose. `static attrs` is what crosses to the browser, and the fence type is what only the shell needs. To destructure an attr in the fence, name it in the type as well.
 
-A type the fence declares or imports with `import type` can be used in the `<script>`: types erase, so nothing follows them into the bundle. A fence *value* cannot, and the compiler says so, naming it.
+A type the fence declares or imports with `import type` can be used in the `<script>`: types are erased, so nothing follows them into the bundle. A fence value cannot, and the compiler says so and names it.
 
-Three guardrails, all compile errors:
+Three mistakes are compile errors:
 
 - **Route-only markers stay route-only.** `Stator.machines`, `Stator.request`, and `Stator.response` are rejected in an island's fence, as in any component.
 - **No fence values in the `<script>`.** The fence runs on the server and the script in the browser. Import the module in the script too, or hand the value over as an attribute.
-- **No name collisions with `use()` fields.** A fence `const theme = …` alongside a `theme = use(Theme)` field is ambiguous by construction — the template couldn't tell the server value from the client machine — so the compiler makes you rename one.
+- **No name collisions with `use()` fields.** A fence `const theme = …` beside a `theme = use(Theme)` field is ambiguous, because the template could not tell the server value from the client machine. The compiler makes you rename one.
 
 ## machine() and use()
 
-`machine(context, behavior?)` defines a small client machine inline — plain data first, then `on` (events) and `select` (derived values). The split is what makes the types work: handlers and selectors see the context fully typed (`s.mode` above is a `string`), and `use(Def, seed?)` returns an instance whose context keys and selector results are real typed properties — `this.theme.mode` and `this.theme.label` type-check like anything else.
+`machine(context, behavior?)` defines a small client machine inline: plain data first, then `on` (events) and `select` (derived values). The split is what makes the types work. Handlers and selectors see the context fully typed (`s.mode` above is a `string`). `use(Def, seed?)` returns an instance whose context keys and selector results are typed properties, so `this.theme.mode` and `this.theme.label` type-check like anything else.
 
 Events are typed in three tiers:
 
-- **No `on` map** — a data-only machine accepts nothing: its context is set at construction and read for display, and `send` is a compile error.
-- **An `on` map** — the event NAMES derive from its keys, so `send('TOGLE')` is a compile error. Payloads stay open.
-- **A declared union** — `events: {} as E` gives full payload typing, with each handler narrowed to its own event. A client machine's events never arrive from outside, so they are a type and need no schemas:
+- **No `on` map.** A machine that only holds data accepts nothing. Its context is set at construction and read for display, and `send` is a compile error.
+- **An `on` map.** The event names derive from its keys, so `send('TOGLE')` is a compile error. Payloads stay open.
+- **A declared union.** `events: {} as E` gives full payload typing, with each handler narrowed to its own event. A client machine's events never arrive from outside, so they are a type and need no schemas:
 
 ```ts
 const Checks = machine(
@@ -118,7 +118,7 @@ const Checks = machine(
 
 ### Machines with real states
 
-`machine()` has one implicit state. When an island needs a real chart (named states, `to` transitions), define it with `defineMachine` in its own module and pass the import to `use()`:
+`machine()` has one implicit state. When an island needs a chart with named states and `to` transitions, define it with `defineMachine` in its own module and pass the import to `use()`:
 
 ```ts
 // lib/wizard.ts
@@ -149,7 +149,7 @@ export default defineMachine({
 </script>
 ```
 
-Passing the import to `use()` is what puts the machine's code in the island's bundle; see [running a machine, or addressing one](/concepts/server-client-boundary/#running-a-machine-or-addressing-one). It is an ordinary machine module, written like any other, and the same file tests in Node with `createActor`. Its `events()` map is emptied in the bundle: the browser needs the event types, which are erased, and never the schemas, so a validator the map uses is not shipped. Keep it [portable](/concepts/state-machines/#capabilities): a machine that reads another machine fails the build when an island runs it.
+Passing the import to `use()` is what puts the machine's code in the island's bundle. See [running a machine, or addressing one](/concepts/server-client-boundary/#running-a-machine-or-addressing-one). It is an ordinary machine module, written like any other, and the same file tests in Node with `createActor`. Its `events()` map is emptied in the bundle: the browser needs the event types, which are erased, and never the schemas, so a validator the map uses is not shipped. Keep it [portable](/concepts/state-machines/#capabilities): a machine that reads another machine fails the build when an island runs it.
 
 The handle carries the current state's name as `state`, typed to the machine's state names: `read(wizard, (w) => w.state === 'details')`. A `machine()` handle has it too (always `'active'`), unless the context or a selector is itself named `state`.
 
@@ -182,7 +182,7 @@ export const makeToggle = (name: string) =>
 
 ### Eager vs deferred seeds
 
-The optional seed sets initial context. Pass a **plain object** for static values, or a **thunk** when the seed reads `this.attrs` or the browser (these aren't available at field-construction; a thunk defers to connect):
+The optional seed sets the initial context. Pass a plain object for static values. Pass a thunk when the seed reads `this.attrs` or the browser. Neither is available when the field is constructed, and a thunk waits until the element connects:
 
 ```js
 qty = use(Qty, () => ({ unitPrice: this.attrs.unitPrice }))
@@ -190,7 +190,7 @@ qty = use(Qty, () => ({ unitPrice: this.attrs.unitPrice }))
 
 ## this.attrs
 
-Declare an attribute surface with a static coercer map. Author names are camelCase ↔ kebab DOM attrs; `Boolean` is a presence flag:
+Declare an island's attributes with a static map of coercers. A camelCase name in the map is the kebab-case DOM attribute, and `Boolean` is a presence flag:
 
 ```js
 static attrs = { unitPrice: Number, selected: Boolean }
@@ -201,11 +201,11 @@ static attrs = { unitPrice: Number, selected: Boolean }
 
 ## this.refs
 
-Elements marked [`ref:name`](/guides/directives/#ref--element-handles) are reachable as `this.refs.name`.
+Elements marked [`ref:name`](/guides/directives/#ref-element-handles) are reachable as `this.refs.name`.
 
 ## Lifecycle
 
-Machine [actors](/concepts/state-machines/#definition-actor-instance) start on `connectedCallback` and stop on disconnect. Client-machine `read()`s and `effect()` subscribe to state and write the DOM natively — no client re-render.
+Machine [actors](/concepts/state-machines/#definition-actor-instance) start on `connectedCallback` and stop on disconnect. A client machine's `read()`s and `effect()` subscribe to state and write the DOM directly. Nothing is re-rendered on the client.
 
 ### Before the island connects
 
@@ -222,11 +222,11 @@ The fallback is an ordinary shell expression, evaluated once on the server: a li
 
 ## Islands are leaves
 
-Islands are also the only code Stator bundles, and there is no bundler plugin to configure — by design. Tailwind, global CSS, images, and WASM are handled outside the bundler so they apply to the whole app, not just the island tier: see [Styling and assets](/guides/styling-and-assets/).
+Islands are the only code Stator bundles, and by design there is no bundler plugin to configure. Tailwind, global CSS, images, and WASM are handled outside the bundler, so they apply to the whole app and not only to islands. See [Styling and assets](/guides/styling-and-assets/).
 
-An island's markup is its own template — server-rendered content does not flow *through* it, and that's a deliberate boundary (like early Astro shipping without SSR: a known edge, owned). Four sanctioned channels cover composition with the server:
+An island's markup is its own template. Server-rendered content does not pass through it, and that boundary is deliberate. Four channels cover composition with the server:
 
-1. **Live attrs in.** Pass a `read()` as an island prop and the attribute becomes a live server binding. Declared attrs are observed: implement `${key}Changed(next)` and every patch lands there, coerced per your `static attrs` declaration.
+1. **Live attrs in.** Pass a `read()` as an island prop and the attribute becomes a live server binding. Declared attrs are observed: implement `${key}Changed(next)` and every patch arrives there, coerced as your `static attrs` declares.
 
    ```astro
    <StockBadge stock={read(inventory, (i) => String(i.stock[sku]))} />
@@ -237,11 +237,11 @@ An island's markup is its own template — server-rendered content does not flow
    stockChanged(next) { this.render(next) }
    ```
 
-2. **`dispatch` out.** The one visible boundary crossing (below).
+2. **`dispatch` out.** This is the one place an island visibly crosses to the server. See "Committing to the server" below.
 
-3. **Observing server-owned DOM.** For regions the server keeps fresh *outside* the island, plain platform tools (`querySelector`, `MutationObserver`) are legitimate — islands are custom elements. Prefer channel 1 when the data can arrive as an attr.
+3. **Observing server-owned DOM.** For regions the server keeps current outside the island, use the platform's own tools (`querySelector`, `MutationObserver`). An island is a custom element. Prefer channel 1 when the data can arrive as an attr.
 
-4. **Server-rendered sections (the adopt pattern).** Island templates may contain server-evaluated expressions — props-driven maps with nested JSX, even a full component render passed as a prop. The shell renders them per use; the class adopts them by querying:
+4. **Server-rendered sections (the adopt pattern).** An island's template may contain expressions the server evaluates: maps over props with nested JSX, or a whole rendered component passed as a prop. The shell renders them per use, and the class adopts them by querying:
 
    ```astro
    <div class="opts" ref:opts>
@@ -258,7 +258,7 @@ An island's markup is its own template — server-rendered content does not flow
    }
    ```
 
-   Note: `on:` directives and client-machine `read()`s don't reach inside these server sections — wiring happens in the class, which is the point of the pattern.
+   `on:` directives and a client machine's `read()`s do not reach inside these server sections. The class does the wiring, which is the point of the pattern.
 
 ## Checking a form with the machine's schema
 
@@ -278,13 +278,19 @@ A schema kept in a module that also holds functions a machine calls stays in any
 
 ## Committing to the server
 
-To change *server* state from an island, dispatch to a server machine:
+To change server state from an island, dispatch to a server machine:
 
 ```js
 const result = await dispatch(CartMachine, { type: 'ADD_ITEM', productId: id })
 ```
 
-`dispatch` resolves `{ ok, committed, patchCount }` — three different facts. `ok` is transport; **`committed`** is whether the event actually transitioned a machine (a guard-dropped event is `ok && !committed`); `patchCount` is how many patches landed on *this* page. Buttons that announce success should look at `committed`. An answer that did not commit carries the guard's `refusal` when it gave one.
+`dispatch` resolves `{ ok, committed, patchCount }`, which are three different facts:
+
+- `ok` says the request reached the server and was answered.
+- **`committed`** says the event transitioned a machine. An event a guard dropped is `ok && !committed`.
+- `patchCount` is how many patches were applied to this page.
+
+A button that announces success should look at `committed`. An answer that did not commit carries the guard's `refusal` when it gave one.
 
 A [shared machine](/guides/shared-machines/) takes the same call when its `access` rule lets this visitor in. One instance of a machine with a key is named with `Machine.at(key)`:
 

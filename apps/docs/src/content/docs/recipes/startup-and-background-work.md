@@ -1,13 +1,13 @@
 ---
 title: Startup work & background sources
-description: "A boot.ts hook runs once when the server starts — the home for a long-lived source that polls or subscribes to an external system and feeds the shared-machine graph. A source somebody has to be watching is a machine with a key that polls on its own timer."
+description: "A boot.ts hook runs once when the server starts. It is the home for a long-lived source that polls or subscribes to an external system and feeds the shared-machine graph. A source somebody has to be watching is a machine with a key that polls on its own timer."
 sidebar:
   order: 11
 ---
 
-Some state doesn't come from a request. A fleet's telemetry, an upstream price feed, a queue you drain — these are driven by the *server's* clock, not a user's click, and they should run whether or not anyone is looking. That's what `boot.ts` is for.
+Some state does not come from a request. A fleet's telemetry, an upstream price feed and a queue you drain are driven by the server's clock, not a user's click, and they run whether or not anyone is looking. That is what `boot.ts` is for.
 
-A root-level `boot.ts` is auto-discovered (like `middleware.ts`) and runs **once when the server starts listening**. Its job is to install a long-lived *source* — a poll, a subscription — that dispatches events into the shared-machine graph.
+A `boot.ts` at the project root is discovered automatically, like `middleware.ts`, and runs **once when the server starts listening**. Its job is to install a long-lived source, such as a poll or a subscription, that dispatches events into the shared-machine graph.
 
 ## The pattern: source in, events out
 
@@ -50,13 +50,13 @@ export const robotsChanged = defineFlow({
 })
 ```
 
-`boot.ts` runs once per process. A dev restart re-runs it; an in-process rebuild does not; tests that only call `app.fetch` never trigger it (it fires from `listen`). Return a teardown and the framework runs it on `SIGTERM`/`SIGINT`, before closing the server — so a subscription's `unsubscribe` or a timer's `clearInterval` isn't left racing the exit.
+`boot.ts` runs once per process. A dev restart runs it again, and an in-process rebuild does not. Tests that only call `app.fetch` never trigger it, because it fires from `listen`. Return a teardown and the framework runs it on `SIGTERM`/`SIGINT` before closing the server, so a subscription's `unsubscribe` or a timer's `clearInterval` is not left racing the exit.
 
 ## Boot is a *source*, not a controller
 
-The `BootContext` is deliberately narrow — `app.dispatch` and a read-only `config`. There's no `listen`/`fetch`, no raw Hono app, no store. That's the point: boot **supplies events; the machine supplies meaning.** Every policy decision — when to act, whether to act, how to react — belongs in the chart, not this closure.
+The `BootContext` is narrow on purpose: `app.dispatch` and a read-only `config`. There is no `listen`/`fetch`, no raw Hono app and no store. Boot supplies events, and the machine supplies meaning. Every policy decision (when to act, whether to act, how to react) belongs in the chart, not in this closure.
 
-Concretely: don't debounce the poll in `boot.ts`. Emit a plain `TICK` on the timer and let the machine's **guard** decide:
+For example, do not debounce the poll in `boot.ts`. Send a plain `TICK` on the timer and let the machine's **guard** decide:
 
 ```ts title="machines/fleet.ts"
 // the guard owns the cadence policy
@@ -66,7 +66,7 @@ TICK: {
 }
 ```
 
-Now the behavior is readable in the single file and unit-testable with no server, no timers:
+The behavior is then readable in one file, and you can unit-test it with no server and no timers:
 
 ```ts
 const fleet = createActor(FleetMachine).start()
@@ -74,11 +74,11 @@ fleet.send({ type: 'TICK' })
 expect(fleet.getSnapshot().value).toEqual(['idle'])  // guard-dropped while idle
 ```
 
-Env is ambient — read `process.env.MY_KEY` directly (`.env` is loaded before boot runs). Pass `config` when you need the framework's own settings (`config.origin` for outbound URLs).
+Environment variables are ambient: read `process.env.MY_KEY` directly (`.env` is loaded before boot runs). Use `config` when you need the framework's own settings, such as `config.origin` for outbound URLs.
 
 ## Work only for what someone is watching: a machine with a key
 
-A source that matters only while somebody is looking at it does not belong in `boot.ts` at all. Make it a shared machine with a `key`. There is an instance for each thing being watched, `load` fills it before the first page renders, and an `after` timer fetches again while the instance is held.
+A source that matters only while somebody is looking at it does not belong in `boot.ts`. Make it a shared machine with a `key`. There is an instance for each thing being watched, `load` fills it before the first page renders, and an `after` timer fetches again while the instance is held.
 
 ```ts
 // machines/forecast.ts
@@ -184,9 +184,9 @@ export default defineBoot(({ dispatch, presence }) => {
 
 ## When *not* to reach for it
 
-`boot.ts` is for sources that run regardless of viewers. If your data is **viewer-driven**, there are better tools:
+`boot.ts` is for sources that run whether or not anyone is viewing. If your data is **viewer-driven**, there are better tools:
 
-- **Someone is looking at it** (a forecast, a dashboard they opened) — make it [a machine with a key that polls on an `after` timer](#work-only-for-what-someone-is-watching-a-machine-with-a-key). It's demand-aware for free: when the last page closes the instance is let go, and you never poll for data nobody wants.
-- **It reacts to something in the app** (an order was placed, a threshold crossed) — that's a machine **effect** on the transition, or a [flow](/guides/flows/) from the machine that announced it. No boot hook needed.
+- **Someone is looking at it** (a forecast, a dashboard they opened). Make it [a machine with a key that polls on an `after` timer](#work-only-for-what-someone-is-watching-a-machine-with-a-key). When the last page closes the instance is let go, so you never poll for data nobody wants.
+- **It reacts to something in the app** (an order was placed, a threshold crossed). That is a machine **effect** on the transition, or a [flow](/guides/flows/) from the machine that announced it. No boot hook is needed.
 
-Reach for `boot.ts` when the source is autonomous and server-lived — telemetry, an external feed, a queue — and there's no request to hang it on.
+Reach for `boot.ts` when the source is autonomous and lives as long as the server (telemetry, an external feed, a queue) and there is no request to hang it on.

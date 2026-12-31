@@ -5,11 +5,11 @@ sidebar:
   order: 3
 ---
 
-Now we put the machines on screen. A `.stator` file is a server-rendered component; a route is just a `.stator` file in `routes/`.
+In this step you put the machines on screen. A `.stator` file is a component rendered on the server, and a route is a `.stator` file in `routes/`.
 
 ## The .stator file
 
-A `.stator` file has up to four regions. For a page you need two: the **frontmatter** (between `---` fences) for imports and machine access, and the **body** for markup. Create `routes/index.stator`:
+A `.stator` file has up to four regions. A page needs two: the **frontmatter** (between `---` fences) for imports and machines, and the **body** for markup. Create `routes/index.stator`:
 
 ```astro title="routes/index.stator"
 ---
@@ -26,21 +26,21 @@ const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 
 ### Stator.machines([...]) and props
 
-`Stator.machines([ProductsMachine, CartMachine])` is how a **route** gets live machine instances — it returns them in the order you asked. (Reusable components in `templates/` receive machines as props via `Stator.props<...>()` instead; we'll see that below.)
+`Stator.machines([ProductsMachine, CartMachine])` is how a route gets live machine instances. It returns them in the order you asked for. A reusable component in `templates/` receives machines as props through `Stator.props<...>()`, which you use below.
 
-You've now met the constructs that read machine state: the route's `Stator.machines`, the template's `read()` below, and chapter 2's machine option `peers:`. They're distinct mechanisms with a family resemblance; the [read family table](/concepts/reactivity-and-reads/#four-altitudes-the-read-family) puts them side by side.
+That makes three ways to read machine state: the route's `Stator.machines`, the template's `read()` below, and the machine option `peers:` from step 2. They are separate mechanisms that resemble each other. The [read family table](/concepts/reactivity-and-reads/#four-altitudes-the-read-family) puts them side by side.
 
 ## read(machine, selector)
 
-`read(machine, selector)` is the heart of rendering. It runs the selector and registers a **binding** on the surrounding node:
+`read(machine, selector)` is how a page shows machine state. It runs the selector and registers a **binding** on the surrounding node:
 
 ```astro
 <p>Cart: {read(cart, c => c.itemCount)} items</p>
 ```
 
-That `<p>`'s count is now bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches just this slot. A bare `{expr}` without `read()` renders once and never updates. That is right for a constant or a prop, and `stator check` refuses it for a machine's state, so a value that should be live cannot be left behind by accident.
+The count in that `<p>` is bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches this one slot. A bare `{expr}` without `read()` renders once and never updates. That is right for a constant or a prop, and `stator check` refuses it for a machine's state, so a value that should be live cannot be left behind by accident.
 
-Let's render the actual catalog. Pull the product grid into a reusable component, `templates/product-list.stator`, which takes the machines as props:
+Next, render the catalog. The product grid goes in a reusable component that takes the machines as props. Create `templates/product-list.stator`:
 
 ```astro title="templates/product-list.stator"
 ---
@@ -70,9 +70,9 @@ const { products, cart } = Stator.props<{
 
 `each` renders a list a machine holds. The `key` says what a row is known by, and the row the callback is given is a handle on that product: its fields are read through it. `read:text={product.name}` is short for `{read(product, (p) => p.name)}`, written on the element it fills.
 
-Note the imports are **type-only** (`import type`): a template references a machine's *shape* via `InstanceOf<typeof ProductsMachine>`, never its runtime value. The route passes the real instances down.
+The imports are type-only (`import type`). A template refers to a machine's shape through `InstanceOf<typeof ProductsMachine>` and never to its runtime value. The route passes the real instances down.
 
-Wire it into the page:
+Use the component in the page:
 
 ```astro title="routes/index.stator"
 ---
@@ -88,11 +88,11 @@ const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 </main>
 ```
 
-A capitalized tag (`<ProductList>`) invokes a component; lowercase tags are plain HTML.
+A capitalized tag (`<ProductList>`) renders a component. Lowercase tags are plain HTML.
 
 ## The cart page
 
-Now the cart. Create `routes/cart.stator` — here's the **whole file**; we'll unpack the new pieces right after:
+Next comes the cart. Create `routes/cart.stator`. This is the whole file, and the new pieces are explained after it:
 
 ```astro title="routes/cart.stator"
 ---
@@ -130,11 +130,11 @@ const [cart] = Stator.machines([CartMachine])
 </main>
 ```
 
-That's the complete route. It uses two of Stator's three control-flow helpers — `when` and `each`. Let's look at each.
+The route uses two of Stator's three control-flow helpers, `when` and `each`.
 
 ### when()
 
-`when(condition, body)` renders a region only when the condition holds. It's a callback, not a `<When>` component — the body isn't evaluated unless the condition is true (so a hidden branch costs nothing). The cart page uses it twice, for the two mutually-exclusive states: one `when(isEmpty)` for the empty message, one `when(!isEmpty)` for the populated view.
+`when(condition, body)` renders a region only when the condition holds. It is a callback, not a `<When>` component. The body is not evaluated unless the condition is true, so a hidden branch costs nothing. The cart page uses it twice, for two states that exclude each other: one `when(isEmpty)` for the empty message, and one `when(!isEmpty)` for the cart's lines.
 
 ### each()
 
@@ -142,7 +142,7 @@ That's the complete route. It uses two of Stator's three control-flow helpers �
 
 ### match()
 
-The third helper, `match`, picks one of several branches by value rather than a true/false condition. Desksmith doesn't need it, but for example — if a machine tracked an order's status — it would read:
+The third helper, `match`, picks one of several branches by value. The catalog and cart do not need it. If a machine tracked an order's status, it would read:
 
 ```astro
 {match(read(order, o => o.status), {
@@ -152,8 +152,8 @@ The third helper, `match`, picks one of several branches by value rather than a 
 })}
 ```
 
-So: `when` for one condition, `match` for many, `each` for lists.
+Use `when` for one condition, `match` for many, and `each` for lists.
 
 ## What you built · next
 
-The catalog and cart both render from server state, and you've seen the three control-flow callbacks. They're still bare fragments, though — no document shell, no shared chrome. In [step 4](/tutorial/04-layouts/) we wrap them in a layout, then [step 5](/tutorial/05-handling-events/) makes them interactive.
+The catalog and the cart both render from server state, and you have seen the three control-flow helpers. The pages are still bare fragments, with no document around them and no shared header. In [step 4](/tutorial/04-layouts/) you wrap them in a layout, and in [step 5](/tutorial/05-handling-events/) you make them interactive.

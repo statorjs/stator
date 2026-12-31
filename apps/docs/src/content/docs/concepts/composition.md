@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-Stator composes at two levels: **machines** compose into a state graph, and **components** compose into a UI tree. They're separate mechanisms with separate jobs.
+Stator composes at two levels. Machines compose into a state graph, and components compose into a UI tree. The two are separate mechanisms with separate jobs.
 
 ## Reading and telling
 
@@ -67,7 +67,7 @@ export const clearCart = defineFlow({
 
 Neither machine imports the other. The cart is whole without the checkout, the checkout is whole without the cart, and the one line that connects them is in a file whose only job is to say what happens between machines.
 
-Where `peers` is "I need your state right now", a flow is "when this happened, send that". A flow holds no state and awaits nothing. It can read machines through its own `peers`, decide with `when` whether to act, and return one event, several, or none. Work that waits belongs in an [effect](/guides/effects/) of the machine the flow sends to.
+Where `peers` is "I need your state as it is", a flow is "when this happened, send that". A flow holds no state and awaits nothing. It can read machines through its own `peers`, decide with `when` whether to act, and return one event, several, or none. Work that waits belongs in an [effect](/guides/effects/) of the machine the flow sends to.
 
 Machines are not the only sources. `Sessions` announces `claimsChanged` and `ended`, so a machine learns of a sign-in or an expiry as a fact, and a [keyed collection](/guides/collections/) announces `changed`. A flow can also end sessions, by returning `endSession` or `endSessions` from `send`. The [flows guide](/guides/flows/) covers each of these.
 
@@ -80,7 +80,7 @@ Machines are not the only sources. `Sessions` announces `claimsChanged` and `end
 - **A session machine** is named by itself and means the one in the session the fact came from. A flow reaches no other session, and a fact with no session behind it (a timer, `boot`, a collection) is not delivered to a session machine.
 
 :::caution[Deferred]
-Sending an event to another session's machine needs the durable inbox and is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). What other sessions *see* still updates: a shared machine's change reaches every live page that reads it over [SSE fan-out](/guides/realtime-sse/).
+Sending an event to another session's machine needs the durable inbox and is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). What other sessions see still updates: a shared machine's change reaches every live page that reads it over [SSE fan-out](/guides/realtime-sse/).
 :::
 
 ## Guards decide, flows only carry
@@ -91,7 +91,7 @@ It also means nothing in a flow is a security check. **Who may cause a fact is t
 
 ## Component invocation
 
-In a template, a **capitalized** tag invokes a Stator component; a lowercase tag is a plain HTML element:
+In a template, a capitalized tag invokes a Stator component, and a lowercase tag is a plain HTML element:
 
 ```astro
 <CartPage cart={cart} products={products} />   <!-- component -->
@@ -118,8 +118,8 @@ A component declares insertion points for content with `<children>`, and callers
 </BaseLayout>
 ```
 
-Note this is `<children>` + `child="..."`, **not** the Web Components `<slot>` element — it's a compile-time composition feature, resolved in a single eager render pass, with no shadow DOM involved. We deliberately don't call these *slots*: in Stator docs a **slot** is always a patch target on the [wire](/concepts/rendering-and-patches/), and `<slot>` already belongs to Web Components. The compiler validates that a `child="x"` marker matches a declared `<children name="x" />`.
+`<children>` with `child="..."` is not the Web Components `<slot>` element. It is a compile-time composition feature, resolved in a single eager render pass, with no shadow DOM involved. These docs do not call them *slots*: in Stator a **slot** is always a patch target on the [wire](/concepts/rendering-and-patches/), and `<slot>` already belongs to Web Components. The compiler checks that a `child="x"` marker matches a declared `<children name="x" />`.
 
 ## .stator route pages
 
-A route page is the same composition model with a frontmatter that uses `Stator.machines([...])` instead of `Stator.props`. It pulls the machines it needs and composes layout and page components in its body — see [Routing](/guides/routing/). The page *is* a component; "route" just means "discovered under `routes/` and given request access."
+A route page uses the same composition model, with a frontmatter that calls `Stator.machines([...])` instead of `Stator.props`. It pulls the machines it needs and composes layout and page components in its body. See [Routing](/guides/routing/). The page is a component. "Route" means it was discovered under `routes/` and given request access.

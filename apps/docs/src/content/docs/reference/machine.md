@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-`@statorjs/stator/machine` is the engine itself — browser-safe (no server imports), running identically on the server and in a client island. It is the only entry that exports `defineMachine`: every machine imports it from here, and nothing in the import says where the machine runs.
+`@statorjs/stator/machine` is the engine itself. It is browser-safe (no server imports) and runs identically on the server and in a client island. It is the only entry that exports `defineMachine`: every machine imports it from here, and nothing in the import says where the machine runs.
 
 ## defineMachine
 
@@ -53,21 +53,32 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 }
 ```
 
-Defines a machine: flat states, typed events, and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action/guard then sees the event **narrowed** to exactly its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards, **and selectors** — peer-aware selectors project cross-machine verdicts as display state, and bindings on the reading machine re-diff when a read machine changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
+Defines a machine: flat states, typed events and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action and guard then sees the event narrowed to its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards and selectors. A selector that reads a peer shows another machine's verdict as display state, and bindings on the reading machine re-diff when a machine it reads changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
 
-**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none, and it gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person. With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone, and a rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
+**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none. It gates three things:
+
+- A page or data route that reads the machine.
+- A live connection to such a page.
+- An event sent from a browser or by a route for a person.
+
+With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone. A rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
 
 **`access` is the guard on who reaches the machine, and it is not the guard on what they may do.** A session the rule lets in may send any event that is not marked [`serverOnly`](#declaring-events). Mark every event that only server code sends, and write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
 
-**`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`. The key is checked against the schema where the instance is reached, `access` is given it as its second argument, and effects read it as `meta.key`. An instance starts when something first reaches it. Naming a machine that has a key without one is a type error, and `at(undefined)` and `at(null)` name nothing, so a page that names one from a claim its visitor may not have is told no by `canReach`. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+**`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`. The key is checked against the schema where the instance is reached. `access` is given it as its second argument, and effects read it as `meta.key`. An instance starts when something first reaches it. Naming a machine that has a key without one is a type error. `at(undefined)` and `at(null)` name nothing, so a page that names one from a claim its visitor may not have is told no by `canReach`. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
 
-**`load` fills a shared machine before anything reads it.** For a machine with a key it is given the key and awaited when an instance is first reached, before the page that named it renders, and `undefined` says the key names nothing: the page is not found and an event to it is refused. For a machine with one instance it runs when the app starts, with no key, unless a saved snapshot was restored. It answers what `seed` answers for a session machine. A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one, and the `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+**`load` fills a shared machine before anything reads it.** It answers what `seed` answers for a session machine.
 
-**`load` is the guard on which keys exist.** A machine with a key whose `access` takes no claims must have a `load`, and `defineMachine` throws when it has none: without one, anyone could start an instance for any key they make up. Answer `undefined` for every key that names nothing real.
+- **For a machine with a key**, it is given the key and awaited when an instance is first reached, before the page that named it renders. `undefined` says the key names nothing: the page is not found and an event to it is refused.
+- **For a machine with one instance**, it runs when the app starts, with no key, unless a saved snapshot was restored.
+
+A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one. The `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+
+**`load` is the guard on which keys exist.** A machine with a key whose `access` takes no claims must have a `load`, and `defineMachine` throws when it has none. Without one, anyone could start an instance for any key they make up. Answer `undefined` for every key that names nothing real.
 
 **`persist` keeps a shared machine across restarts.** Its snapshot is saved through the [`SharedStore`](/reference/server/#shared-stores) and read back while the machine's code is unchanged. With a key, each instance is saved under its own id and read back when the instance is next reached. Declaring it on a session machine is an error, since a session machine is always saved through the session store.
 
-**`idle` says how long an instance with a key is kept once nobody needs it.** An instance is needed while a live page that named it is open and while one of its effects is running. That long after it was last reached, a minute when `idle` is not given, it leaves memory and its timers are cancelled. Its own timers firing and its own effects finishing are not a reach. The next reach brings it back, from its snapshot with `persist` and from `load` otherwise. A machine with neither keeps its instances until the process ends, and `idle` on one is an error, as it is on a machine with no key. At 10,000 instances a machine lets go the one reached longest ago that nobody needs, and refuses a new key only when none can be let go. See [How long an instance is kept](/guides/shared-machines/#how-long-an-instance-is-kept).
+**`idle` says how long an instance with a key is kept once nobody needs it.** An instance is needed while a live page that named it is open and while one of its effects is running. It leaves memory, and its timers are cancelled, that long after it was last reached: a minute when `idle` is not given. Its own timers firing and its own effects finishing are not a reach. The next reach brings it back, from its snapshot with `persist` and from `load` otherwise. A machine with neither keeps its instances until the process ends, and `idle` on one is an error, as it is on a machine with no key. At 10,000 instances a machine lets go the one reached longest ago that nobody needs, and refuses a new key only when none can be let go. See [How long an instance is kept](/guides/shared-machines/#how-long-an-instance-is-kept).
 
 **`final: true` on a state finishes the instance that enters it.** Its saved snapshot is deleted, and it leaves memory as soon as no live page that named it is open. The next reach of that key starts a new instance, from `load` when the machine has one. A final state declares no `on`, `entry` or `after`, and only a machine with a key may have one. See [An instance that is finished](/guides/shared-machines/#an-instance-that-is-finished).
 
@@ -90,9 +101,9 @@ peers: (who) => [Plan.at(who.claims<Staff>()?.org)]         // on a session mach
 
 **`emits` declares the facts a machine announces.** A transition names one with `emit`, and the fact carries what its `payload` returns, computed after the action. Nothing hears a fact but a flow, written with [`defineFlow`](/reference/server/#defineflow) in `flows/`, and a flow is the only way one machine's event leads to another's.
 
-**Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken), and a snapshot whose hash no longer matches the running machine is discarded at hydration — the machine starts fresh. Machine state is working state, not persistence; see [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
+**Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken). A snapshot whose hash no longer matches the running machine is discarded at hydration, and the machine starts fresh. Machine state is working state, not persistence. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
 
-Each entry in an `on` map is a transition (or an ordered array of guarded candidates — first passing `when` wins):
+Each entry in an `on` map is a transition, or an ordered array of guarded candidates where the first passing `when` wins:
 
 ```ts
 {
@@ -125,23 +136,23 @@ type CheckoutEvent = typeof CheckoutEvents
 defineMachine({ name: 'CheckoutMachine', lifecycle: 'session', events: CheckoutEvents, /* … */ })
 ```
 
-`events()` takes a map keyed by event type and returns a value typed as the event union, so every handler, guard and `send` is typed from it. The key is the `type`; an entry describes the payload without it. There are four kinds of entry:
+`events()` takes a map keyed by event type and returns a value typed as the event union, so every handler, guard and `send` is typed from it. The key is the `type`, and an entry describes the payload without it. There are four kinds of entry:
 
 | Entry | The payload | Who may send it |
 |---|---|---|
 | a schema | checked against the schema wherever the event comes in from outside | a page, an island, server code |
-| `null` | none; any other key is dropped | a page, an island, server code |
+| `null` | none, and any other key is dropped | a page, an island, server code |
 | `serverOnly<T>()` | typed as `T`, checked by nothing at runtime | server code only |
 | `serverOnly(schema)` | checked against the schema when server code dispatches it | server code only |
 
-A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none; the docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `null` or `serverOnly<T>()` needs no validator.
+A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none. The docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `null` or `serverOnly<T>()` needs no validator.
 
 **Where a payload is checked.** Once, where an event comes in from outside the machine: `POST /__events` (a template's `send`, an island's `dispatch`), `dispatch` in an API route, and `app.dispatch`. A payload that fails is refused before any guard runs: the dispatch reports `committed: false` with `refusal: { code: 'invalid', source: 'schema', issues }`, and over the wire that is a 422. An event the engine raises itself (an effect's completion, an `after` send, a flow's delivery) is not checked again.
 
 **What a handler receives is the schema's output.** Keys the schema does not declare are gone, and a transform, a default or a coercion has been applied. So an event has two types when its schema changes the value, and they are used in different places:
 
-- handlers, guards, effects' completions and `EventOf<typeof Machine>` use the output;
-- everything that sends an event in from outside (`send` in a template, `dispatch` in an island or an API route, `app.dispatch`) is typed by the input, `EventInputOf<typeof Machine>`.
+- Handlers, guards, effects' completions and `EventOf<typeof Machine>` use the output.
+- Everything that sends an event in from outside (`send` in a template, `dispatch` in an island or an API route, `app.dispatch`) is typed by the input, `EventInputOf<typeof Machine>`.
 
 For most schemas the two are the same type.
 
@@ -153,11 +164,11 @@ For most schemas the two are the same type.
 
 **A chart that names an undeclared event fails at definition.** `defineMachine` throws when an `on` key or an `after` send is not in the map, and lists the missing types.
 
-**In an island.** A schema never reaches the browser unless an island asks for one by name. An island that only dispatches to a machine gets a `{ name }` stub. A machine an island runs with `use()` is bundled with its map emptied, and the validator goes with it. `Machine.events` is not readable in an island script; to check a form before it is sent, import the schema itself. See [Client components](/guides/client-components/#checking-a-form-with-the-machines-schema).
+**In an island.** A schema never reaches the browser unless an island asks for one by name. An island that only dispatches to a machine gets a `{ name }` stub. A machine an island runs with `use()` is bundled with its map emptied, and the validator goes with it. `Machine.events` is not readable in an island script. To check a form before it is sent, import the schema itself. See [Client components](/guides/client-components/#checking-a-form-with-the-machines-schema).
 
-**In a published library.** A package that emits declarations for a machine it exports needs one extra import in the machine's file: `import { type CHECKED, defineMachine, events } from '@statorjs/stator/machine'`. The event union carries a symbol key that records what a sender writes, and a declaration can only name a symbol its file imports; without it `tsc` reports that `CHECKED` cannot be named. A linter that removes unused imports needs telling to keep it. An app never emits declarations, so it never needs this.
+**In a published library.** A package that emits declarations for a machine it exports needs one extra import in the machine's file: `import { type CHECKED, defineMachine, events } from '@statorjs/stator/machine'`. The event union carries a symbol key that records what a sender writes, and a declaration can only name a symbol its file imports. Without the import, `tsc` reports that `CHECKED` cannot be named. A linter that removes unused imports needs telling to keep it. An app never emits declarations, so it never needs this.
 
-**Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not; a major does.
+**Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not. A major does.
 
 **`events()` is the only way a machine is given events.** A union written as a type (`events: {} as MyEvents`) is a type error, and `defineMachine` throws for it, because it gives the server nothing to check a payload against. A machine with no `events` handles none. The value `events()` returns is still the event union, so `type CartEvent = typeof CartEvents` names it for an effect's return type. A client `machine()` is not affected: its events never come from outside, so `events: {} as MyEvents` there is a type and nothing more.
 
@@ -361,7 +372,7 @@ interface SendResult<Code extends string = string> {
 }
 ```
 
-Instantiates a running machine. The two injection points are what keep the engine isomorphic: the server wires `resolveHelpers` to the active dispatch context and `onEffect` to its post-commit queue; the client omits both, so effects run locally on a microtask and a `peers` dereference throws with a clear error. You call this directly in unit tests; the framework calls it everywhere else. `send` returns whether a transition fired and, when none did and a guard called `refuse`, the reason. `CreateActorOptions` also carries the host's state hooks, `onStateEnter`, `onStateExit` and `onStateRestore`, which the server arms timers with and a test does not need.
+Instantiates a running machine. Two injection points keep the engine isomorphic. The server wires `resolveHelpers` to the active dispatch context and `onEffect` to its post-commit queue. The client omits both, so effects run locally on a microtask and a `peers` dereference throws with a clear error. You call this directly in unit tests, and the framework calls it everywhere else. `send` returns whether a transition fired and, when none did and a guard called `refuse`, the reason. `CreateActorOptions` also carries the host's state hooks, `onStateEnter`, `onStateExit` and `onStateRestore`, which the server arms timers with and a test does not need.
 
 ## Effects
 
@@ -385,12 +396,12 @@ interface EffectInvocation {
 }
 ```
 
-An effect is async I/O declared on a transition and run by the **host** after the transition commits — the engine itself never performs I/O. It receives `structuredClone` snapshots of context and event taken at commit time (never live state), plus `meta.effectId`, unique per invocation — thread it to external calls as an idempotency key and use it for log correlation. Return the completion event to dispatch, or `null` for fire-and-forget.
+An effect is async I/O declared on a transition and run by the host after the transition commits. The engine itself never performs I/O. The effect receives `structuredClone` snapshots of context and event taken at commit time, never live state. It also receives `meta.effectId`, unique per invocation: pass it to external calls as an idempotency key and use it for log correlation. Return the completion event to dispatch, or `null` for fire-and-forget.
 
-Two rules to know:
+Two rules:
 
-- **Annotate the return type**: `effect: async (ctx, ev, meta): Promise<Events | null> => …`. TypeScript defers context-sensitive arrows during `defineMachine`'s inference, so an unannotated effect fails to typecheck; the annotation restores full checking of the completion event against your event union.
-- **Effects are infallible by construction**: catch inside and return your declared failure event. A throw is the runtime backstop — logged and dropped, never a crash.
+- **Annotate the return type**: `effect: async (ctx, ev, meta): Promise<Events | null> => …`. TypeScript defers context-sensitive arrows during `defineMachine`'s inference, so an unannotated effect fails to typecheck. The annotation restores full checking of the completion event against your event union.
+- **Write effects that never throw.** Catch inside and return your declared failure event. A throw is the runtime backstop: it is logged and dropped, and never crashes the process.
 
 ### meta.session
 
@@ -401,7 +412,7 @@ interface EffectSession {
 }
 ```
 
-For **session** machines the server host sets `meta.session` on every effect — the session id and its app-defined claims as of the moment the effect started (the same claims middleware reads with `stator(c).claims()`). It is what lets an entry effect reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
+For session machines the server host sets `meta.session` on every effect: the session id and its app-defined claims as of the moment the effect started. These are the same claims middleware reads with `stator(c).claims()`. With it, an entry effect can reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
 
 ### seed
 
@@ -410,7 +421,7 @@ seed?: (session: { id: string; claims<T>(): T | undefined }) =>
   { state?: S; context?: Partial<C> } | undefined
 ```
 
-**Session machines only.** Where the machine starts when it has no usable snapshot — a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy) — given the session's claims (the same claims middleware reads with `stator(c).claims()`). The host applies it synchronously before the first render: `context` is merged over the defaults, and `state`, if given, replaces `initial` and is entered for real (its entry effect fires, its `after` timers arm). Return `undefined` to start at `initial` with the defaults. Never consulted when a snapshot hydrates. Runs under a guard's rules — synchronous and quick. Declaring it on a shared machine is an error. The sign-in idiom is in the [persistence guide](/guides/persistence/#what-survives-a-deploy).
+**Session machines only.** Where the machine starts when it has no usable snapshot: a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy). It is given the session's claims, the same claims middleware reads with `stator(c).claims()`. The host applies it synchronously before the first render. `context` is merged over the defaults. `state`, if given, replaces `initial` and is entered for real: its entry effect fires and its `after` timers arm. Return `undefined` to start at `initial` with the defaults. It is never consulted when a snapshot hydrates. It runs under a guard's rules, so keep it synchronous and quick. Declaring it on a shared machine is an error. The sign-in idiom is in the [persistence guide](/guides/persistence/#what-survives-a-deploy).
 
 ## Entry effects
 
@@ -428,9 +439,9 @@ states: {
 }
 ```
 
-A state's `entry` is async I/O the host schedules when the state is **entered** — a fresh start at the initial state, or a value-changing transition (never on a bare snapshot restore). Same host-scheduled, off-lock pipeline as a transition effect, minus the event argument (a state entry has no triggering event).
+A state's `entry` is async I/O the host schedules when the state is entered: on a fresh start at the initial state, or on a value-changing transition. It never runs on a bare snapshot restore. It goes through the same host-scheduled, off-lock pipeline as a transition effect, without the event argument, since a state entry has no triggering event.
 
-The role split matters: entry effects are the **load** role and transition effects are the **command** role. The host may *re-invoke* an entry effect whose completion never settled (a process died mid-flight) and aborts `meta.signal` when the state is exited — so write entry effects as re-runnable reads, and keep non-idempotent external writes (charges, sends) in transition effects, which are at-most-once and never aborted. See the [effects guide](/guides/effects/).
+Entry effects are the **load** role and transition effects are the **command** role. The host may re-invoke an entry effect whose completion never settled (a process died mid-flight), and it aborts `meta.signal` when the state is exited. Write entry effects as re-runnable reads. Keep non-idempotent external writes (charges, sends) in transition effects, which run at most once and are never aborted. See the [effects guide](/guides/effects/).
 
 ## State timeouts: after
 
@@ -445,7 +456,7 @@ states: {
 }
 ```
 
-Each `after` entry dispatches `send` after `delay` ms in the state — armed on entry, cancelled on exit. Host-scheduled and in-memory: a restart drops armed timers (a host restoring a snapshot re-arms with elapsed credit via `enteredAt`). Durable schedules are deferred work.
+Each `after` entry dispatches `send` after `delay` ms in the state. The timer is armed on entry and cancelled on exit. Timers are host-scheduled and held in memory, so a restart drops armed timers. A host that restores a snapshot re-arms them with elapsed credit through `enteredAt`. Durable schedules are deferred and not built.
 
 ## describeMachine
 
@@ -453,39 +464,51 @@ Each `after` entry dispatches `send` after `delay` ms in the state — armed on 
 function describeMachine(def: AnyMachineDef): MachineDescription
 ```
 
-Serializes a machine def to plain JSON-able data — the def *is* the statechart, and this walks it: states, per-event transition candidates (`to`, guard/action/effect presence, emit names), entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one), machine-level fallback handlers, the handled-event list, `declared` (the event types in the machine's `events()` map, an empty list when it has none), `serverOnly`, emit and selector names, `peers` (as machine names), `collectionPeers` (as collection names), and the initial context. Closures stay opaque — a guard or effect reports presence, never its body. Pure and side-effect free; it never invokes app code.
+Serializes a machine def to plain JSON-able data. The def is the statechart, and this walks it:
 
-This is the introspection substrate: the dev inspector's [Machines tab](/reference/dev-and-build/#createdevapp) is built on it, and it's the walk to reach for when building your own tooling over a machine's shape. `MachineDescription`, `StateDescription`, and `TransitionDescription` are exported alongside it.
+- states,
+- per-event transition candidates (`to`, guard/action/effect presence, emit names),
+- entry effects and `after` timers (`delay` reported as its number, or `'dynamic'` for a context-dependent one),
+- machine-level fallback handlers,
+- the handled-event list,
+- `declared` (the event types in the machine's `events()` map, an empty list when it has none),
+- `serverOnly`, emit and selector names,
+- `peers` (as machine names) and `collectionPeers` (as collection names),
+- the initial context.
+
+Closures stay opaque: a guard or effect reports presence, never its body. It is pure and never invokes app code.
+
+The dev inspector's [Machines tab](/reference/dev-and-build/#createdevapp) is built on it, and it is the walk to use when you build your own tooling over a machine's shape. `MachineDescription`, `StateDescription` and `TransitionDescription` are exported alongside it.
 
 ## Lower-level exports
 
 Type-level plumbing, exported for tooling and advanced typing:
 
-- `EventObject` — the base event shape (`{ type: string }`).
-- `EventOf<Def>` — a machine's event union, as handlers receive it.
-- `EventInputOf<Def>` — the union as a sender writes it, before the schemas run; what `dispatch(Machine, event)` checks against. The same as `EventOf` unless a schema transforms.
-- `EventDef` — what a def records per declared event: `{ schema, payload, trust }`, under `def.events`.
-- `StandardSchemaV1` — the Standard Schema interface an `events()` entry implements.
-- `InstanceOf<Def>` — a machine's instance shape (each selector as a typed property).
-- `PeersMap<Peers>` — the typed `helpers.peers` map built from a `peers` tuple.
-- `Snapshot<C>` — `{ value: string[]; context: C; enteredAt?: number; pendingEntry?: { effectId: string } }`; serializes to the Store and seeds a client island on upgrade. `enteredAt` lets a restoring host re-arm `after` timers with elapsed credit; `pendingEntry` marks an entry effect whose completion never settled, so the host re-invokes it.
-- `Action`, `Guard`, `ActionHelpers`, `GuardHelpers` — the function shapes transitions are built from; `GuardHelpers` adds `refuse`.
-- `Refusal`, `RefusalIssue`, `SendResult` — what `actor.send` returns, and the reason a guard gave (see [Refusing with a reason](#refusing-with-a-reason)).
-- `RefusalOf<Def>` — a machine's refusal codes from its `refusals` carrier (plus `'invalid'` when it uses `events()`), or `string` when it declares none; what `refusal.code` on a dispatch result is typed as.
-- `EntryEffect`, `AfterEntry` — the state-entry effect and timeout-entry shapes.
-- `Transition`, `TransitionConfig`, `StateNode` — the transition-graph node types.
-- `EmitDeclaration`, `EmitsConfig` — normalized emit declarations. `EmitNameOf<Def>` and `FactOf<Def, Name>` are the names a machine announces under and what one announcement carries, which type a flow's `event` and its `send`.
-- `Peer`, `PeerWho`, `PeerHelpers`, `NamedPeers`, `CollectionPeer`, `CollectionSource`, `CollectionKeys` — what `peers` takes, what its function form is given, and a collection as a peer sees it.
-- `MachineAt`, `MachineAtKey`, `NamedMachine`, `InstanceKey`, `KeySchema`, `KeyOf` — one instance of a machine with a key, as `Machine.at(key)` returns it, and the key's types. `isMachineAt` is the guard.
-- `Sender`, `SentBy` — who sent an event, and the `sender()` a transition's effect is handed.
-- `SessionRef` — a name for a session that stays the same through every change of its cookie's id. A flow's `who.session` gives one, an event's payload may carry one, and [`endSession`](/reference/server/#ending-another-session) takes one. It is a label and proves nothing.
-- `Effect`, `EffectMeta`, `EffectSession`, `EffectInvocation`, `LoadContext`, `Loaded` — the effect shapes, and what `load` is handed and answers.
-- `BrowserEventOf<Def>`, `Reached`, `AskCanReachFirst`, `NoAccessRule` — what a browser may send a machine, and what a request holds for a machine before and after it has asked `canReach`.
-- `EventMap`, `EventEntry`, `EventsOf`, `PayloadSchema`, `ServerOnly`, `CHECKED`, `SameAsOutput` — the types behind an `events()` map.
-- `StateNameOf<Def>` — a machine's state-name union.
-- `SelectorMap`, `ResolvedHelpers`, `CreateActorOptions`, `Actor`, `DefineMachineConfig` — the remaining config and actor types.
-- `Capabilities` — `{ serverPinned, reasons }`; why a machine can't run client-side.
-- `Lifecycle` — `'shared' | 'session'`.
-- `MachineDef`, `AnyMachineDef`, `AnyActor` — the def/actor types and their heterogeneous-collection "top types".
-- `isStatorMachine` — brand guard for a machine def.
-- `instanceId`, `machineNameOf`, `keyOf`, `checkKey`, `collectionPeer`, `collectionPeersOf`, `settlePeers` — what the server host names instances and resolves peers with. They are exported for the framework's own use, and an app has no need of them.
+- `EventObject`: the base event shape (`{ type: string }`).
+- `EventOf<Def>`: a machine's event union, as handlers receive it.
+- `EventInputOf<Def>`: the union as a sender writes it, before the schemas run. It is what `dispatch(Machine, event)` checks against, and it is the same as `EventOf` unless a schema transforms.
+- `EventDef`: what a def records per declared event: `{ schema, payload, trust }`, under `def.events`.
+- `StandardSchemaV1`: the Standard Schema interface an `events()` entry implements.
+- `InstanceOf<Def>`: a machine's instance shape (each selector as a typed property).
+- `PeersMap<Peers>`: the typed `helpers.peers` map built from a `peers` tuple.
+- `Snapshot<C>`: `{ value: string[]; context: C; enteredAt?: number; pendingEntry?: { effectId: string } }`. It serializes to the Store and seeds a client island on upgrade. `enteredAt` lets a restoring host re-arm `after` timers with elapsed credit. `pendingEntry` marks an entry effect whose completion never settled, so the host re-invokes it.
+- `Action`, `Guard`, `ActionHelpers`, `GuardHelpers`: the function shapes transitions are built from. `GuardHelpers` adds `refuse`.
+- `Refusal`, `RefusalIssue`, `SendResult`: what `actor.send` returns, and the reason a guard gave (see [Refusing with a reason](#refusing-with-a-reason)).
+- `RefusalOf<Def>`: a machine's refusal codes from its `refusals` carrier (plus `'invalid'` when it uses `events()`), or `string` when it declares none. It is what `refusal.code` on a dispatch result is typed as.
+- `EntryEffect`, `AfterEntry`: the state-entry effect and timeout-entry shapes.
+- `Transition`, `TransitionConfig`, `StateNode`: the transition-graph node types.
+- `EmitDeclaration`, `EmitsConfig`: normalized emit declarations. `EmitNameOf<Def>` and `FactOf<Def, Name>` are the names a machine announces under and what one announcement carries, which type a flow's `event` and its `send`.
+- `Peer`, `PeerWho`, `PeerHelpers`, `NamedPeers`, `CollectionPeer`, `CollectionSource`, `CollectionKeys`: what `peers` takes, what its function form is given, and a collection as a peer sees it.
+- `MachineAt`, `MachineAtKey`, `NamedMachine`, `InstanceKey`, `KeySchema`, `KeyOf`: one instance of a machine with a key, as `Machine.at(key)` returns it, and the key's types. `isMachineAt` is the guard.
+- `Sender`, `SentBy`: who sent an event, and the `sender()` a transition's effect is handed.
+- `SessionRef`: a name for a session that stays the same through every change of its cookie's id. A flow's `who.session` gives one, an event's payload may carry one, and [`endSession`](/reference/server/#ending-another-session) takes one. It is a label and proves nothing.
+- `Effect`, `EffectMeta`, `EffectSession`, `EffectInvocation`, `LoadContext`, `Loaded`: the effect shapes, and what `load` is handed and answers.
+- `BrowserEventOf<Def>`, `Reached`, `AskCanReachFirst`, `NoAccessRule`: what a browser may send a machine, and what a request holds for a machine before and after it has asked `canReach`.
+- `EventMap`, `EventEntry`, `EventsOf`, `PayloadSchema`, `ServerOnly`, `CHECKED`, `SameAsOutput`: the types behind an `events()` map.
+- `StateNameOf<Def>`: a machine's state-name union.
+- `SelectorMap`, `ResolvedHelpers`, `CreateActorOptions`, `Actor`, `DefineMachineConfig`: the remaining config and actor types.
+- `Capabilities`: `{ serverPinned, reasons }`, the reasons a machine can't run client-side.
+- `Lifecycle`: `'shared' | 'session'`.
+- `MachineDef`, `AnyMachineDef`, `AnyActor`: the def/actor types and their heterogeneous-collection "top types".
+- `isStatorMachine`: brand guard for a machine def.
+- `instanceId`, `machineNameOf`, `keyOf`, `checkKey`, `collectionPeer`, `collectionPeersOf`, `settlePeers`: what the server host names instances and resolves peers with. They are exported for the framework's own use, and an app has no need of them.

@@ -1,13 +1,13 @@
 ---
 title: Signed cookies & sealed state
-description: "Hand short-lived state to the browser and trust it when it comes back — the OAuth state/PKCE handshake, a magic-link token, a WebAuthn challenge — with a signed cookie instead of server storage."
+description: "Hand short-lived state to the browser and trust it when it comes back (the OAuth state/PKCE handshake, a magic-link token, a WebAuthn challenge) with a signed cookie instead of server storage."
 sidebar:
   order: 9
 ---
 
-Some flows need to park a small piece of state in the browser and trust it on the way back — without a database row for every in-flight attempt. The OAuth `state` parameter (CSRF for the provider handshake), a PKCE verifier, a magic-link token, a WebAuthn challenge: you mint it, hand it to the client, and when the client returns it you need to know *you* minted it and no one tampered with it.
+Some sign-in steps need to park a small piece of state in the browser and trust it on the way back, without a database row for every attempt in flight. The OAuth `state` parameter (CSRF protection for the provider handshake), a PKCE verifier, a magic-link token, a WebAuthn challenge: you mint it, hand it to the client, and when the client returns it you need to know that you minted it and nobody changed it.
 
-A plain cookie can't do that — anyone can set or edit it. A **signed cookie** can: it carries a tamper-evident signature over the value, keyed by an app secret. The client can still read the value (signing is not encryption), but it can't forge one that verifies.
+A plain cookie cannot do that, because anyone can set or edit one. A **signed cookie** can: it carries a tamper-evident signature over the value, keyed by an app secret. The client can still read the value (signing is not encryption), but it cannot forge one that verifies.
 
 ## The secret
 
@@ -24,7 +24,7 @@ export default defineConfig({
 
 ## The pattern: seal before the redirect, verify on the callback
 
-The OAuth `state` handshake is the canonical shape. Two handlers, one signed cookie. The first is a command route the sign-in form posts to:
+The OAuth `state` handshake is the standard shape: two handlers and one signed cookie. The first is a command route the sign-in form posts to:
 
 ```ts title="routes/auth/oauth-start.ts"
 // mint state, seal it, redirect to the provider
@@ -70,14 +70,14 @@ export default defineMiddleware([
 
 A session that gains claims is moved to a new id by the framework, so a cookie planted before the handshake is worth nothing after it. The flow that hears `claimsChanged` is the one in [the authentication recipe](/recipes/authentication/#with-an-async-database-the-route-verifies).
 
-`getSigned` returns `undefined` for a missing cookie *and* for one whose signature doesn't verify — a tampered value, or one signed with a secret you've since rotated. You never see a "present but invalid" case to handle, and you never trust a value you shouldn't. That makes the guard above a plain truthiness check.
+`getSigned` returns `undefined` for a missing cookie and for one whose signature does not verify, whether the value was tampered with or signed with a secret you have since rotated. There is no "present but invalid" case to handle, so the check above is a plain truthiness test.
 
 ## Seal a nonce, not a secret
 
-Signing is tamper-*evidence*, not encryption — the value stays readable by the client. So put a random nonce in the cookie and keep the sensitive mapping server-side, rather than sealing sensitive data directly. The OAuth `state` above is exactly this: a random token whose only job is to match on return. A magic-link or WebAuthn flow is the same shape — seal a random challenge, look up what it maps to when it comes back.
+Signing is tamper evidence, not encryption, and the client can read the value. Put a random nonce in the cookie and keep the sensitive mapping on the server instead of sealing sensitive data. The OAuth `state` above is this: a random token whose only job is to match on return. A magic-link or WebAuthn handshake has the same shape: seal a random challenge, and look up what it maps to when it comes back.
 
 ## Or keep the state on the server
 
 Sealing is a convenience, not a requirement. The alternative is **server-stored state**: write the short-lived value to your own storage under an opaque random id, put only that id in a plain cookie, and look it up on return. That trades a cookie the browser carries for a storage write. Pick sealing when you'd rather not manage state server-side, and storage when the value has to be withdrawn before it expires.
 
-This pattern is the framework side of third-party auth: Stator gives you [claims and session lifecycle](/recipes/authentication/) plus sealed state, and your auth library owns the provider, token exchange, and user store.
+This pattern is the framework side of third-party auth. Stator gives you [claims and session lifecycle](/recipes/authentication/) plus sealed state, and your auth library owns the provider, the token exchange and the user store.

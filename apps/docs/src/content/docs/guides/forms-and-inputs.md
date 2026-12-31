@@ -23,7 +23,7 @@ Uncommitted typing is not machine state. Nothing else needs to read it, and the 
 <input name="seats" type="number" min="1" max="6" value="1" />
 ```
 
-A constraint prevents bad input outright. A prevented character never needs correcting, so there is nothing to jank.
+A constraint prevents bad input outright. A character that was never entered needs no correcting, so nothing flickers.
 
 ## A form that sends an event
 
@@ -170,7 +170,7 @@ states: {
 })}
 ```
 
-Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it, and [the tutorial's last chapter](/tutorial/09-async-effects/) builds it. A form whose event leaves the machine in the same state stays as the visitor typed it.
+Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it. [The tutorial's last step](/tutorial/09-async-effects/) builds it. A form whose event leaves the machine in the same state stays as the visitor typed it.
 
 When the next thing to show is another page, the transition says so with [`navigate`](/reference/machine/#sending-the-page-somewhere), and the page that submitted the form goes there:
 
@@ -239,7 +239,7 @@ Three things answer the form:
 - **A returned refusal.** A handler that returns `{ refusal }` is answered 422 and the form shows it. Pass on the one `dispatch` handed back when a guard refused, or write your own: `{ refusal: { code: 'bad-credentials', message: "That email and password didn't match." } }`.
 - **A directive.** `{ type: 'navigate', to }` sends the page there. `{ type: 'reload' }` loads the current page again, which is how a route form that stays comes back empty.
 
-The `error:for` and `error:form` elements, the pending attribute and the second-submit rule are the same as for a form that sends an event. What differs is what is sent. The request is real `FormData`, so every value is a string, a checked box arrives as `on` and an unchecked one is not sent at all. The route's schema does the coercion, as `seats` and `updates` do above. A file input works here, and [file uploads](/recipes/file-uploads/) covers it.
+The `error:for` and `error:form` elements, the pending attribute and the second-submit rule are the same as for a form that sends an event. What differs is what is sent. The request is `FormData`, so every value is a string, and the route's schema does the coercion, as `seats` and `updates` do above. A file input works here, and [file uploads](/recipes/file-uploads/) covers it.
 
 A route form's controls are not checked against anything, since its schema belongs to the route and not to an event.
 
@@ -270,7 +270,7 @@ The platform's constraints cover most of it: `required`, `type="email"`, `min`, 
 <p role="alert">{read(checks, (c) => c.emailError)}</p>
 ```
 
-Write each field's rule once, as a schema, and use it on both tiers. The machine declares its events with the schemas, so the server checks every payload before a guard runs. The island imports the same schemas and runs them for instant feedback. The server never trusts the client's copy.
+Write each field's rule once, as a schema, and use it on both tiers. The machine declares its events with the schemas, so the server checks every payload before a guard runs. The island imports the same schemas and runs them for feedback as the visitor types. The server never trusts the client's copy.
 
 ```ts
 // lib/schemas.ts
@@ -291,4 +291,4 @@ Showing a refusal in the form is the page runtime's work. A form bound with `mac
 
 ## What about live input masks?
 
-Formatting as you type (phone masks, currency) is caret-math territory that belongs to a dedicated mask library wired through `ref:`. Machine-side, store the normalized value and format it with a selector wherever it displays. The input itself formats on commit, not per keystroke.
+Formatting as you type (phone masks, currency) means moving the caret correctly, and that belongs to a dedicated mask library attached through `ref:`. In the machine, store the normalized value and format it with a selector wherever it is shown. The input formats on commit, not on each keystroke.
