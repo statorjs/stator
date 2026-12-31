@@ -54,6 +54,10 @@ export function createInstanceProxy<TDef extends MachineDef>(
     get(_t, prop: string) {
       if (Object.hasOwn(collections, prop)) return collections[prop]
       const sibling = resolveRead?.(prop)
+      // One instance named by a key may name nothing, and reads as absent.
+      if (sibling === undefined && def.keyedPeers.some((peer) => peer.name === prop)) {
+        return undefined
+      }
       if (sibling === undefined) {
         throw new Error(
           `stator: selector on "${def.name}" accessed peers.${prop}, but "${prop}" ` +

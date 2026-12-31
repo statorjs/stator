@@ -15,7 +15,7 @@ export type {
 export { createActor } from './actor.ts'
 export { collectionPeer, collectionPeersOf } from './collection-peer.ts'
 export type { DefineMachineConfig } from './define-machine.ts'
-export { defineMachine } from './define-machine.ts'
+export { defineMachine, settlePeers } from './define-machine.ts'
 export type {
   MachineDescription,
   StateDescription,
@@ -92,6 +92,7 @@ export type {
   Peer,
   PeerHelpers,
   PeersMap,
+  PeerWho,
   Reached,
   Refusal,
   RefusalIssue,
