@@ -37,6 +37,9 @@ export interface SessionState {
   /** The session gained claims in middleware and is to be given a new id
    *  when they are saved. */
   rotateDue?: boolean
+  /** The id was made for this request and the browser has not been given it:
+   *  nothing has used the session yet. */
+  cookieDue?: boolean
 }
 
 /**
@@ -213,12 +216,43 @@ export function getOrCreateSessionId(c: Context): {
 } {
   sessionUse(c).used = true
   const resumed = resumeSession(c)
-  if (resumed) return { sessionId: resumed.sid, isNew: resumed.isNew }
+  if (resumed) {
+    // An id a command route was holding until something used the session.
+    if (resumed.cookieDue) {
+      resumed.cookieDue = false
+      setSessionCookie(c, resumed.sid)
+    }
+    return { sessionId: resumed.sid, isNew: resumed.isNew }
+  }
 
   const sessionId = randomUUID()
   setSessionCookie(c, sessionId)
   c.set('statorSession', { sid: sessionId, isNew: true, claims: undefined, claimsDirty: false })
   return { sessionId, isNew: true }
+}
+
+/**
+ * The session id a command route runs under. A request that arrives with a
+ * session resumes it. One that arrives with none is given an id to work
+ * under and no cookie: the browser is handed the id by `getOrCreateSessionId`,
+ * when the handler first uses the session. A webhook, or a request that is
+ * refused before it does anything, leaves with no cookie.
+ */
+export function sessionIdForCommandRoute(c: Context): string {
+  const resumed = resumeSession(c)
+  if (resumed) {
+    if (!resumed.cookieDue) sessionUse(c).used = true
+    return resumed.sid
+  }
+  const sessionId = randomUUID()
+  c.set('statorSession', {
+    sid: sessionId,
+    isNew: true,
+    claims: undefined,
+    claimsDirty: false,
+    cookieDue: true,
+  })
+  return sessionId
 }
 
 /**
