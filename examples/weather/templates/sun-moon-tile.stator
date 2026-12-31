@@ -1,12 +1,11 @@
 ---
-import type { Entry } from '@statorjs/stator/collection'
-import type { PlaceData } from '../collections/forecasts.ts'
+import type Forecast from '../machines/forecast.ts'
 import { panelVM } from '../lib/panels.ts'
 import SettingsMachine from '../machines/settings.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
 const { forecast, settings } = Stator.props<{
-  forecast: Entry<PlaceData | undefined>
+  forecast: InstanceOf<typeof Forecast>
   settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
@@ -16,12 +15,12 @@ const { forecast, settings } = Stator.props<{
       <div class="t-label">Sun</div>
       <svg class="mini-arc" viewBox="0 0 128 52" aria-hidden="true">
         <path d="M 10 44 A 54 54 0 0 1 118 44" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2" stroke-dasharray="2 4" />
-        <path d={read([forecast, settings], (f, s) => panelVM(f, s).sunPath)} fill="none" stroke="#fff" stroke-width="2.2" />
-        <circle cx={read([forecast, settings], (f, s) => panelVM(f, s).sunX)} cy={read([forecast, settings], (f, s) => panelVM(f, s).sunY)} r="5" fill="#fff" />
+        <path d={read([forecast, settings], (f, s) => panelVM(f.data, s).sunPath)} fill="none" stroke="#fff" stroke-width="2.2" />
+        <circle cx={read([forecast, settings], (f, s) => panelVM(f.data, s).sunX)} cy={read([forecast, settings], (f, s) => panelVM(f.data, s).sunY)} r="5" fill="#fff" />
       </svg>
       <div class="t-foot">
-        <span class="t-sub">↑ <span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).sunrise)}</span></span>
-        <span class="t-sub">↓ <span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).sunset)}</span></span>
+        <span class="t-sub">↑ <span class="num">{read([forecast, settings], (f, s) => panelVM(f.data, s).sunrise)}</span></span>
+        <span class="t-sub">↓ <span class="num">{read([forecast, settings], (f, s) => panelVM(f.data, s).sunset)}</span></span>
       </div>
     </div>
     <div class="flip-face back">
@@ -29,13 +28,13 @@ const { forecast, settings } = Stator.props<{
         <span class="t-label">Moon</span>
         <svg class="mini-moon" viewBox="-30 -30 60 60" aria-hidden="true">
           <circle r="26" fill="rgba(255,255,255,0.12)" />
-          <path d={read([forecast, settings], (f, s) => panelVM(f, s).moonPath)} fill="#fff" />
+          <path d={read([forecast, settings], (f, s) => panelVM(f.data, s).moonPath)} fill="#fff" />
           <circle r="26" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1" />
         </svg>
       </div>
       <div>
-        <div class="t-sub t-moon-name">{read([forecast, settings], (f, s) => panelVM(f, s).moonName)}</div>
-        <div class="t-sub"><span class="num">{read([forecast, settings], (f, s) => panelVM(f, s).moonIllumPct)}</span>% lit</div>
+        <div class="t-sub t-moon-name">{read([forecast, settings], (f, s) => panelVM(f.data, s).moonName)}</div>
+        <div class="t-sub"><span class="num">{read([forecast, settings], (f, s) => panelVM(f.data, s).moonIllumPct)}</span>% lit</div>
       </div>
     </div>
   </div>

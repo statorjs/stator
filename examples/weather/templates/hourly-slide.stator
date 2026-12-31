@@ -1,13 +1,12 @@
 ---
-import type { Entry } from '@statorjs/stator/collection'
-import type { PlaceData } from '../collections/forecasts.ts'
+import type Forecast from '../machines/forecast.ts'
 import { hourlyVM } from '../lib/panels.ts'
 import SettingsMachine from '../machines/settings.ts'
 import { raw } from '@statorjs/stator/template'
 import type { InstanceOf } from '@statorjs/stator/template'
 
 const { forecast, settings, from, to, title } = Stator.props<{
-  forecast: Entry<PlaceData | undefined>
+  forecast: InstanceOf<typeof Forecast>
   settings: InstanceOf<typeof SettingsMachine>
   from: number
   to: number
@@ -21,7 +20,7 @@ const slots = (hours: ReturnType<typeof hourlyVM>) =>
 <div class="slide fc-slide">
   <div class="fc-title">{title}</div>
   <div class="hourly">
-    {each(read([forecast, settings], (f, s) => slots(hourlyVM(f, s))), (h) => (
+    {each(read([forecast, settings], (f, s) => slots(hourlyVM(f.data, s))), (h) => (
       <div class="hour"><div class="h-time" read:text={h.time}></div>{read(h, (x) => raw(x.icon))}<div class="h-temp num" read:text={h.temp}></div><div class="h-pop num" read:text={h.precip}></div><div class="h-rain num" read:text={h.rain}></div></div>
     ), { key: (h) => h.slot })}
   </div>

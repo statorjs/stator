@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { PlaceData } from '../collections/forecasts.ts'
+import type { PlaceData } from '../machines/forecast.ts'
 import { dailyVM, hourlyVM, panelVM } from '../lib/panels.ts'
 
 // The view-models are plain functions of a place's record and the visitor's

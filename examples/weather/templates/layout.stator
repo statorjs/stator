@@ -1,7 +1,16 @@
+---
+import { raw } from '@statorjs/stator/template'
+
+// The opt-in to view transitions between pages, inline and first in <head>.
+// The browser reads the arriving page's opt-in as soon as it may render,
+// which can be before an external stylesheet has been applied.
+const VT_OPT_IN = raw('<style>@view-transition{navigation:auto}</style>')
+---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    {VT_OPT_IN}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>weather · stator</title>
     <link rel="stylesheet" href="/static/app.css" />

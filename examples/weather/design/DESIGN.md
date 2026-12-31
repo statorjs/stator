@@ -40,20 +40,20 @@ A wide tile whose background is a small canvas "sky" scene keyed to the current 
 
 ## Locations & settings
 
-**Multiple saved locations.** The user tracks several places and switches between them. A Metro **Pivot** — tab headers up top, full panels below — is the switcher; built on **native CSS scroll-snap** (`scroll-snap-type` + `scroll-snap-align`), which gives swipe/snap control with no gesture library. Adding a location uses a Metro search field (sharp underline + magnifier) over Open-Meteo's keyless **geocoding** endpoint.
+**Multiple saved locations.** The user tracks several places and switches between them. A Metro **Pivot**, tab headers up top and a full panel below, is the switcher. Each place is its own page, a header is a link, and the slide between two places is the browser's **view transition** between two pages, with a swipe handled by a few lines of script. Adding a location uses a Metro search field (sharp underline + magnifier) over Open-Meteo's keyless **geocoding** endpoint.
 
 **Settings** (units °C/°F, wind km/h↔mph, precip mm↔in, and a 12/24-hour clock) are **server-canonical**: a `Settings` session machine holds them, persists them, and syncs them **live across tabs** over SSE. This is the standout Stator demonstration — toggle units in one tab, every open tab reformats instantly, no client state.
 
 ### Machine architecture
 
-Three machines, a keyed collection and plain view-model functions, plus a client clock:
+Four machines and plain view-model functions:
 
-- **`Settings`** (session) — `units` + `clock`. Emits `CHANGED` on any toggle.
-- **`Weather`** (session) — the DOMAIN machine: `places[]` + `activeId`, and the mirrored prefs (it **subscribes** to `Settings.CHANGED`). No data, no clock: `REVALIDATE` (from the app bar or the tick island) emits the session's places as `REFRESH_REQUESTED`.
-- **`forecasts`** (keyed collection) — the shared DATA: one record per place for the whole process. A page binds the record it shows, so London's new forecast patches London's tiles in every tab of every session and nothing else.
-- **`ForecastCache`** (shared) — the fetch POLICY: in-flight marks and a staleness **guard** that reads the collection through `peers`. Its transition **`effect`** fetches and writes the records. Ten sessions watching London cost one fetch, and a place nobody asks about is never fetched. It **subscribes** (cross-lifecycle) to `Weather.REFRESH_REQUESTED` — the only road from a client to the cache.
-- **`lib/panels.ts`** (plain functions) — every tile view-model, computed from a place's record and the visitor's settings. Templates join the two at the binding with `read([forecast, settings], …)`. No display machine is needed.
-- **`refresh-clock`** (client island) — the CLOCK. Visibility-aware ticks dispatch `REVALIDATE`; hidden tabs skip ticks, closed tabs can't tick, and the cache's guard makes every tick safe. The client owns the cadence, the server owns the policy — no server-side loop polls for sessions nobody is looking at.
+- **`Settings`** (session): `units` + `clock`.
+- **`Weather`** (session): the DOMAIN machine, the visitor's `places[]`. No data and no clock. Adding a place, or removing the one on screen, names where the page goes.
+- **`Search`** (session): the query and the geocoder's results. A pick names a row, and the place comes from the server's own results.
+- **`Forecast`** (shared, one instance for a place): the DATA and the CLOCK. `load` fetches before the first render, an `after` timer fetches again while the instance is held, and it is held only while a live page on that place is open. Ten sessions watching London read one instance and cost one fetch a cycle. `load` answers only for places the server knows, so a made-up id fetches nothing.
+- **`lib/panels.ts`** (plain functions): every tile view-model, computed from a place's forecast and the visitor's settings. Templates join the two at the binding with `read([forecast, settings], …)`. No display machine is needed.
+- **`flows/weather.ts`**: a picked search result is added to the visitor's places, and a visitor's refresh is sent to that place's forecast, which decides for itself whether it is stale.
 
 ## Colors & type
 

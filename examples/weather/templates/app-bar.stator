@@ -1,16 +1,16 @@
 ---
 import SettingsMachine from '../machines/settings.ts'
-import { forecasts } from '../collections/forecasts.ts'
-import ForecastCache from '../machines/forecast-cache.ts'
+import Forecast from '../machines/forecast.ts'
 import WeatherMachine from '../machines/weather.ts'
 import SettingsControls from './settings-controls.stator'
 import UpdatedAt from './updated-at.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { weather, settings, cache } = Stator.props<{
+const { weather, settings, forecast, placeId } = Stator.props<{
   weather: InstanceOf<typeof WeatherMachine>
   settings: InstanceOf<typeof SettingsMachine>
-  cache: InstanceOf<typeof ForecastCache>
+  forecast: InstanceOf<typeof Forecast>
+  placeId: string
 }>()
 ---
 {/* WP-style ApplicationBar. Three kinds of state meet here and stay in their
@@ -51,17 +51,17 @@ const { weather, settings, cache } = Stator.props<{
       <span class="ab-label">edit</span>
     </div>
     <div class="ab-item">
-      {/* Pressing this while a refresh is in flight costs nothing: the cache's
-          guard drops a request for places it is already fetching or that are
-          still fresh. No client debounce needed. */}
+      {/* Pressing this while a refresh is in flight costs nothing: the
+          forecast's guard drops a request while it is fetching or still
+          fresh. No client debounce needed. */}
       <button
         class:list={['ab-btn', 'ab-refresh', {
-          // True while the cache is fetching any of THIS session's places.
-          spinning: read([weather, cache], (w, c) => w.places.some((p) => c.fetchingIds.includes(p.id))),
+          // True while this place's forecast is being fetched, whoever asked.
+          spinning: read(forecast, (f) => f.state === 'fetching'),
         }]}
         type="button"
         aria-label="Refresh weather"
-        on:click={() => weather.send({ type: 'REVALIDATE' })}
+        on:click={() => weather.send({ type: 'REVALIDATE', id: placeId })}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
@@ -73,13 +73,8 @@ const { weather, settings, cache } = Stator.props<{
   <div class="ab-drawer-clip">
     <div class="ab-drawer" role="group" aria-label="Settings">
       <SettingsControls settings={settings} />
-      {/* The active place changes, and an entry's key is fixed when its read is
-          made, so this reads the collection as a whole and finds the record. */}
       <UpdatedAt
-        at={read(
-          [weather, forecasts],
-          (w, c) => c.members.find((m) => m.key === w.activeId)?.value.updatedAt ?? 0,
-        )}
+        at={read(forecast, (f) => f.updatedAt)}
         clock={read(settings, (s) => s.clock)}
       />
     </div>
@@ -250,8 +245,8 @@ const { weather, settings, cache } = Stator.props<{
   }
   /* The spinner has two layers. [data-stator-pending] is THIS tab's request in
      flight — runtime-owned, spinning the instant you tap. .spinning is SERVER
-     state (the cache's in-flight marks over SSE) — every open tab sees a refresh in
-     flight, whoever started it. Patches apply before the pending attribute
+     state (the forecast machine's own, over SSE) — every tab open on this place
+     sees a refresh in flight, whoever started it. Patches apply before the pending attribute
      clears, so the handoff never gaps. */
   .ab-refresh[data-stator-pending] svg,
   .ab-refresh.spinning svg {

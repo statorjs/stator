@@ -47,8 +47,12 @@ const session = async () => {
   }
   return cookie
 }
-const page = async () =>
-  (await app.fetch(new Request('http://test/', { headers: { Cookie: await session() } }))).text()
+const get = async (path: string) =>
+  app.fetch(new Request(`http://test${path}`, { headers: { Cookie: await session() }, redirect: 'manual' }))
+// London, the first place on a new visitor's list.
+const HOME = '/place/51.507_-0.128'
+const REYKJAVIK = '/place/64.130_-21.900'
+const page = async (path = HOME) => (await get(path)).text()
 // `X-Stator-Route` names the page the event comes from.
 const send = async (machine: string, event: object) =>
   app.fetch(
@@ -56,7 +60,7 @@ const send = async (machine: string, event: object) =>
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Stator-Route': 'GET /',
+        'X-Stator-Route': `GET ${HOME}`,
         Cookie: await session(),
       },
       body: JSON.stringify({ machine, event }),
@@ -77,9 +81,18 @@ describe('picking a search result', () => {
 
     const res = await send('SearchMachine', { type: 'PICK', index: 0 })
     assert.equal(res.status, 200)
-    html = await page()
-    assert.ok(html.includes('Reykjavik'), 'the place is on the page')
+    // The place was added, and the page is sent to it.
+    assert.match(await res.text(), /"type":"navigate","to":"\/place\/64\.130_-21\.900"/)
+    html = await page(REYKJAVIK)
+    assert.ok(html.includes('Reykjavik'), 'the place has its own page')
     assert.ok(!html.includes('search-result'), 'and the search is cleared')
+    assert.ok((await page()).includes('Reykjavik'), 'and a header on every other')
+  })
+
+  it('sends the front door to the first place on the list', async () => {
+    const res = await get('/')
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), HOME)
   })
 
   it('refuses a payload its schema does not admit, naming the field', async () => {
@@ -104,5 +117,25 @@ describe('picking a search result', () => {
     })
     assert.equal(res.status, 403)
     assert.ok(!(await page()).includes('Nowhere'))
+  })
+})
+
+describe('a place in a URL', () => {
+  it('is not found when the server was never given it, and nothing is fetched', async () => {
+    const before = (globalThis.fetch as unknown as { mock: { callCount(): number } }).mock.callCount()
+    assert.equal((await get('/place/10.000_10.000')).status, 404)
+    assert.equal((await get('/place/not-a-place')).status, 404)
+    const after = (globalThis.fetch as unknown as { mock: { callCount(): number } }).mock.callCount()
+    assert.equal(after, before)
+  })
+
+  it('is somebody else’s list when it is known but not on this visitor’s', async () => {
+    // Tokyo is a default. Take it off the list, and its page sends them home.
+    const tokyo = '/place/35.676_139.650'
+    assert.equal((await get(tokyo)).status, 200)
+    await send('WeatherMachine', { type: 'REMOVE_PLACE', id: '35.676_139.650', viewing: '51.507_-0.128' })
+    const res = await get(tokyo)
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('location'), '/')
   })
 })

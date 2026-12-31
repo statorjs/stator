@@ -1,33 +1,35 @@
 ---
-import { forecasts } from '../collections/forecasts.ts'
-import { panelVM } from '../lib/panels.ts'
-import SettingsMachine from '../machines/settings.ts'
-import WeatherMachine from '../machines/weather.ts'
+import WeatherMachine, { placePath } from '../machines/weather.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const { weather, settings } = Stator.props<{
+// The pivot: one header for each saved place, each a link to that place's
+// own page. Moving between places is a navigation, and the browser's view
+// transition carries the slide (`static/pivot.js` says which way).
+const { weather, placeId } = Stator.props<{
   weather: InstanceOf<typeof WeatherMachine>
-  settings: InstanceOf<typeof SettingsMachine>
+  placeId: string
 }>()
 ---
 <nav class="pivot" aria-label="Saved locations">
   {each(
     read(weather, (w) => w.places),
     (p) => (
-      <button class="pivot-item" data-id={p.key}>
-        <span class="pivot-name">{read(p, (place) => place.name)}</span>
-        <span class="pivot-temp num">{read([forecasts.entry(p.key), settings], (f, s) => panelVM(f, s).temp)}</span>
+      <span class:list={['pivot-item', { active: p.key === placeId }]}>
+        <a class="pivot-name" href={placePath(p.key)} aria-current={p.key === placeId ? 'page' : undefined}>
+          {read(p, (place) => place.name)}
+        </a>
         <span
           class="pivot-remove"
           role="button"
           aria-label="Remove location"
-          on:click={() => weather.send({ type: 'REMOVE_PLACE', id: p.key })}
+          on:click={() => weather.send({ type: 'REMOVE_PLACE', id: p.key, viewing: placeId })}
         ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" /></svg></span>
-      </button>
+      </span>
     ),
     { key: (p) => p.id },
   )}
 </nav>
+<script src="/static/pivot.js"></script>
 
 <style>
   .pivot {
@@ -49,11 +51,7 @@ const { weather, settings } = Stator.props<{
     display: flex;
     align-items: baseline;
     gap: 9px;
-    background: transparent;
-    border: 0;
     padding: 2px 0;
-    cursor: pointer;
-    font-family: inherit;
     color: var(--fg-2);
     opacity: 0.45;
     transition: opacity 0.2s;
@@ -65,6 +63,8 @@ const { weather, settings } = Stator.props<{
     opacity: 1;
   }
   .pivot-name {
+    color: inherit;
+    text-decoration: none;
     font-size: clamp(21px, 4vw, 30px);
     font-weight: 200;
     letter-spacing: -0.01em;
@@ -72,12 +72,7 @@ const { weather, settings } = Stator.props<{
   .pivot-item.active .pivot-name {
     color: var(--fg);
   }
-  .pivot-temp {
-    font-size: 14px;
-    color: var(--fg-2);
-    font-weight: 400;
-  }
-  .pivot-item:focus-visible {
+  .pivot-name:focus-visible {
     outline: 2px solid #1ba1e2;
     outline-offset: 3px;
   }

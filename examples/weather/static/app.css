@@ -57,8 +57,7 @@ body {
   font-family: var(--sans);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
-  /* Safety net: the panorama owns its own horizontal scroll, so nothing should
-     ever push the page itself sideways on a phone. */
+  /* Safety net: nothing should ever push the page itself sideways on a phone. */
   overflow-x: hidden;
 }
 main {
@@ -248,36 +247,80 @@ tile-motion {
   padding: 13px 14px;
 }
 
-/* ---- Panorama: one full page per location, whole panel slides -------- */
+/* ---- Panorama: one place to a page, and the page slides -------------- */
 .panorama {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
   margin: 6px 0 16px;
-  /* Let the horizontal swipe win over vertical scroll inside a panel. */
-  overscroll-behavior-x: contain;
-  /* Gutter between location pages: panels keep their full width — this space
-     exists only mid-swipe, as a seam of ground between the tile grids. */
-  gap: 28px;
 }
-.panorama::-webkit-scrollbar {
-  display: none;
+
+/* Moving between two places is a real page load, and the browser's view
+   transition is the slide. `static/pivot.js` marks the navigation `pivot`
+   and `fwd` or `back`, by the order of the headers. Under that mark the
+   page as a whole holds still, the panel leaves one way and arrives from
+   the other, and each header travels to where it sits on the new page. */
+@view-transition {
+  navigation: auto;
+}
+html:active-view-transition-type(pivot)::view-transition-old(root),
+html:active-view-transition-type(pivot)::view-transition-new(root) {
+  animation: none;
+}
+html:active-view-transition-type(pivot) .panorama {
+  view-transition-name: pane;
+}
+html:active-view-transition-type(pivot)::view-transition-group(*) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.1, 0.9, 0.2, 1);
+}
+html:active-view-transition-type(fwd)::view-transition-old(pane) {
+  animation: pane-out-left 0.16s ease-in both;
+}
+html:active-view-transition-type(fwd)::view-transition-new(pane) {
+  animation: pane-in-right 0.3s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+html:active-view-transition-type(back)::view-transition-old(pane) {
+  animation: pane-out-right 0.16s ease-in both;
+}
+html:active-view-transition-type(back)::view-transition-new(pane) {
+  animation: pane-in-left 0.3s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+@keyframes pane-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-28%);
+  }
+}
+@keyframes pane-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(28%);
+  }
+}
+@keyframes pane-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(64%);
+  }
+}
+@keyframes pane-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-64%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every rule above */
+    animation: none !important;
+  }
 }
 .panel {
-  scroll-snap-align: start;
-  /* A fast fling settles on the NEXT location, never past it (WP moved one
-     page per swipe). */
-  scroll-snap-stop: always;
-  flex: 0 0 100%;
-  min-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  /* Clip each panel so a tile's flip/peek 3D overhang can't bleed into the
-     adjacent (offscreen) panel during the carousel. */
+  /* Clip the panel so a tile's flip/peek 3D overhang stays inside it. */
   overflow: hidden;
 }
 /* Hero (the current-conditions tile) styles are scoped in templates/hero.stator

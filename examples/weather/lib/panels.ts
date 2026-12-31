@@ -1,4 +1,4 @@
-import type { PlaceData } from '../collections/forecasts.ts'
+import type { PlaceData } from '../machines/forecast.ts'
 import type { Clock, Units } from '../machines/settings.ts'
 import {
   aqiInfo,
@@ -17,7 +17,7 @@ import {
 /**
  * The tile view-models: plain functions from a place's forecast record and
  * the visitor's settings to what a tile shows. A template joins the two at
- * the binding, `read([forecast, settings], (f, s) => panelVM(f, s).temp)`, so
+ * the binding, `read([forecast, settings], (f, s) => panelVM(f.data, s).temp)`, so
  * a tile re-runs when its own record changes or the visitor's units do, and
  * for nothing else.
  */
