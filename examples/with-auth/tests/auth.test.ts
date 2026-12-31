@@ -102,6 +102,22 @@ describe('identity-stamped emits', () => {
     assert.partialDeepStrictEqual(emitted[0], { authorId: 'u-1', authorName: 'Sailor', title: 'Tide tables' })
   })
 
+  it('signedOutEverywhere names the member from CONTEXT, and only a signed-in session announces it', () => {
+    const anonymous = createActor(AuthMachine).start()
+    const fromAnonymous: unknown[] = []
+    anonymous.on('signedOutEverywhere', (e) => fromAnonymous.push(e))
+    anonymous.send({ type: 'SIGN_OUT_EVERYWHERE' })
+    assert.equal(fromAnonymous.length, 0)
+
+    const actor = authedActor()
+    const heard: Array<Record<string, unknown>> = []
+    actor.on('signedOutEverywhere', (e) => heard.push(e))
+    // A userId stuffed into the event names nobody: the event carries nothing.
+    actor.send({ type: 'SIGN_OUT_EVERYWHERE', userId: 'u-999' } as never)
+    assert.equal(heard.length, 1)
+    assert.partialDeepStrictEqual(heard[0], { userId: 'u-1' })
+  })
+
   it('MODERATE is role-guarded: members are dropped', () => {
     const actor = authedActor()
     const emitted: unknown[] = []
