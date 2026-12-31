@@ -170,12 +170,12 @@ export class RedisSharedStore implements SharedStore {
   private client: Redis
   private keyPrefix: string
 
-  constructor(connection: string | RedisOptions, keyPrefix = 'stator:app') {
+  constructor(connection: string | RedisOptions, keyPrefix = 'stator:shared') {
     this.client = connect(connection)
     this.keyPrefix = keyPrefix
   }
 
-  async loadAppMachine(name: string): Promise<unknown | null> {
+  async load(name: string): Promise<unknown | null> {
     const raw = await this.client.get(`${this.keyPrefix}:${name}`)
     if (raw === null) return null
     try {
@@ -186,11 +186,11 @@ export class RedisSharedStore implements SharedStore {
     }
   }
 
-  async saveAppMachine(name: string, snapshot: unknown): Promise<void> {
+  async save(name: string, snapshot: unknown): Promise<void> {
     await this.client.set(`${this.keyPrefix}:${name}`, JSON.stringify(snapshot))
   }
 
-  async deleteAppMachine(name: string): Promise<void> {
+  async delete(name: string): Promise<void> {
     await this.client.del(`${this.keyPrefix}:${name}`)
   }
 

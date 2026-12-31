@@ -349,13 +349,13 @@ interface StoreFromEnvOptions {
 
 ```ts
 interface SharedStore {
-  loadAppMachine(name: string): Promise<unknown | null>
-  saveAppMachine(name: string, snapshot: unknown): Promise<void>
-  deleteAppMachine(name: string): Promise<void>   // an instance that reached a final state
+  load(name: string): Promise<unknown | null>
+  save(name: string, snapshot: unknown): Promise<void>
+  delete(name: string): Promise<void>   // an instance that reached a final state
 }
 ```
 
-The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine, or per instance of a machine with a key, with no TTL and no session key. All three methods are required. `deleteAppMachine` forgets the snapshot of an instance that reached a [`final`](/reference/machine/#definemachine) state, and deleting one that is not saved is not an error. `InMemorySharedStore` is the default and is wiped on restart. `RedisSharedStore` makes shared state durable. Two replicas persisting the same shared machine will drift, so a single writer is assumed.
+The sibling boundary for **shared-lifecycle** machines that opt in with `persist: true`: one blob per machine, or per instance of a machine with a key, with no TTL and no session key. All three methods are required. `delete` forgets the snapshot of an instance that reached a [`final`](/reference/machine/#definemachine) state, and deleting one that is not saved is not an error. `InMemorySharedStore` is the default and is wiped on restart. `RedisSharedStore` makes shared state durable. Two replicas persisting the same shared machine will drift, so a single writer is assumed.
 
 ## Wire types
 

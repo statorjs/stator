@@ -78,7 +78,7 @@ describe('shared-machine persistence', () => {
     const store1 = new MachineStore([Tally], new InMemoryStore(), { sharedStore })
     await store1.bootSharedMachines()
     await dispatchShared(store1, Tally, { type: 'BUMP', by: 5 })
-    assert.equal(await sharedStore.loadAppMachine('TallyMachine'), null)
+    assert.equal(await sharedStore.load('TallyMachine'), null)
 
     const store2 = new MachineStore([makeTally({ persist: false })], new InMemoryStore(), {
       sharedStore,
@@ -90,7 +90,7 @@ describe('shared-machine persistence', () => {
 
   it('boots fresh (loudly) when the persisted snapshot is unusable', async () => {
     const sharedStore = new InMemorySharedStore()
-    await sharedStore.saveAppMachine('TallyMachine', { corrupted: 'yes' })
+    await sharedStore.save('TallyMachine', { corrupted: 'yes' })
 
     const store = new MachineStore([makeTally()], new InMemoryStore(), { sharedStore })
     await store.bootSharedMachines() // must not throw
@@ -164,7 +164,7 @@ describe('shared-machine persistence', () => {
       runtime.dispose()
     }
 
-    const saved = (await sharedStore.loadAppMachine('TallyMachine')) as {
+    const saved = (await sharedStore.load('TallyMachine')) as {
       context: { count: number }
     }
     assert.equal(saved.context.count, 1)
@@ -214,7 +214,7 @@ describe('app-plane effects (stage 2)', () => {
       assert.equal((snap.context as { settled: number }).settled, 30)
     })
     // The completion's state change was persisted too.
-    const saved = (await sharedStore.loadAppMachine('SettlerMachine')) as {
+    const saved = (await sharedStore.load('SettlerMachine')) as {
       context: { settled: number }
     }
     assert.equal(saved.context.settled, 30)

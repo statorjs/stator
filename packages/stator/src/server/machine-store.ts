@@ -150,6 +150,16 @@ export class MachineStore {
     this.sessionTtlSeconds = opts?.sessionTtlSeconds ?? 86400
     this.flows = opts?.flows ?? []
     this.sharedStore = opts?.sharedStore ?? new InMemorySharedStore()
+    for (const method of ['load', 'save', 'delete'] as const) {
+      if (typeof this.sharedStore[method] !== 'function') {
+        throw new Error(
+          `stator: the shared store has no ${method}() method, which a shared store must ` +
+            'have. See the SharedStore interface: load, save and delete each take the name ' +
+            'a snapshot is kept under. They were loadAppMachine, saveAppMachine and ' +
+            'deleteAppMachine.',
+        )
+      }
+    }
     for (const def of defs) {
       if (def.name.startsWith(RESERVED_KEY_PREFIX)) {
         throw new Error(
@@ -602,7 +612,7 @@ export class MachineStore {
       // While the save is under way a reach waits for it, so it cannot read
       // the snapshot from before.
       const saved = this.sharedStore
-        .saveAppMachine(id, stampSnapshot(def, snapshot))
+        .save(id, stampSnapshot(def, snapshot))
         .catch((err) => {
           storeLog.error({ instance: id, err: String(err) }, 'saving a released instance failed')
         })
@@ -687,7 +697,7 @@ export class MachineStore {
    *  logs loud and boots fresh — restart-fresh is the safe default. */
   private async loadAppSnapshot(name: string): Promise<Snapshot<object> | undefined> {
     try {
-      const raw = await this.sharedStore.loadAppMachine(name)
+      const raw = await this.sharedStore.load(name)
       if (raw === null) return undefined
       const snap = raw as Snapshot<object>
       if (!Array.isArray(snap.value) || typeof snap.context !== 'object' || snap.context === null) {
@@ -723,14 +733,11 @@ export class MachineStore {
     // it leaves memory once nobody is looking at it.
     if (this.isFinished(handle)) {
       this.finish(name)
-      if (def.persist) await this.sharedStore.deleteAppMachine(name)
+      if (def.persist) await this.sharedStore.delete(name)
       return
     }
     if (!def.persist) return
-    await this.sharedStore.saveAppMachine(
-      name,
-      stampSnapshot(def, handle.actor.getPersistedSnapshot()),
-    )
+    await this.sharedStore.save(name, stampSnapshot(def, handle.actor.getPersistedSnapshot()))
   }
 
   /**

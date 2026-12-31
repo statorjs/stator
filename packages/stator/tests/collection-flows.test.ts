@@ -191,10 +191,10 @@ describe('a flow that hears a collection', () => {
     const { sharedStore } = await start([Picky])
     robots.set('r1', { fault: false })
     await settled()
-    assert.equal(await sharedStore.loadAppMachine('Alerts'), null)
+    assert.equal(await sharedStore.load('Alerts'), null)
     robots.set('r1', { fault: true })
     await settled()
-    const saved = (await sharedStore.loadAppMachine('Alerts')) as { context: { n: number } }
+    const saved = (await sharedStore.load('Alerts')) as { context: { n: number } }
     assert.equal(saved.context.n, 1)
   })
 

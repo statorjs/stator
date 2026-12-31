@@ -66,8 +66,8 @@ function pending(store: MachineStore): Pending {
 
 const save = (store: MachineStore, state: Pending): Promise<void> =>
   state.list.length === 0
-    ? store.sharedStore.deleteAppMachine(SAVED_AS)
-    : store.sharedStore.saveAppMachine(SAVED_AS, state.list)
+    ? store.sharedStore.delete(SAVED_AS)
+    : store.sharedStore.save(SAVED_AS, state.list)
 
 /** A revocation with no search to finish it is kept for as long as a session
  *  that is never used can last, and then names nothing that is left. */
@@ -83,7 +83,7 @@ export function resumeRevocations(store: MachineStore): Promise<void> {
   state.loaded ??= (async () => {
     let saved: unknown
     try {
-      saved = await store.sharedStore.loadAppMachine(SAVED_AS)
+      saved = await store.sharedStore.load(SAVED_AS)
     } catch (err) {
       log.error({ err: String(err) }, 'the sessions still to be ended could not be read')
       return
