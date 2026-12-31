@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
+import { revokeSession } from '../src/server/sessions.ts'
 import { waitFor } from './helpers/mocks.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -50,7 +51,7 @@ describe('an `after` timer on a fresh machine’s initial state', () => {
   it('does not fire into a session that was revoked', async () => {
     const app = await boot()
     const sid = cookieOf(await get(app, '/session')).split('=')[1]!
-    await app.sessions.revoke(sid)
+    await revokeSession(app.store, sid)
 
     await pastTheDelay()
     // The timer finds no session and writes nothing back.

@@ -44,6 +44,7 @@ import {
   withContextHeaders,
   withdrawCachingForCookies,
 } from './response-context.ts'
+import { endIfRevoked } from './revocations.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
 import { isStatorQueryRoute, machinesFor, type RouteDefinition } from './routing.ts'
@@ -53,6 +54,7 @@ import {
   getOrCreateSessionId,
   getSessionState,
   peekSessionId,
+  replaceEndedSession,
   resumeSession,
   sessionUse,
   withRequestSessionLock,
@@ -450,6 +452,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     sessionUse(c)
     const resumed = resumeSession(c)
     if (resumed) {
+      // A session a flow ended is deleted here, before anything reads it.
+      // The visitor is anonymous, under a new id.
+      if (await endIfRevoked(config.store, resumed.sid)) replaceEndedSession(c, resumed)
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
       resumed.claimsSaved = JSON.stringify(resumed.claims)
     }

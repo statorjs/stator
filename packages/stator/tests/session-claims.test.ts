@@ -54,6 +54,30 @@ describe('session claims', () => {
 
   const sidOf = (res: Response) => res.headers.get('set-cookie')?.match(/stator_sid=([^;]+)/)?.[1]
 
+  it('a session that gains claims in middleware is given a new id, and keeps it after', async () => {
+    const app = await boot()
+    const anonymous = sidOf(await app.fetch(new Request('http://localhost/')))
+    assert.ok(anonymous)
+    const set = { 'x-set-claims': JSON.stringify({ userId: 'u1' }) }
+    const r1 = await app.fetch(
+      new Request('http://localhost/', { headers: { Cookie: sidCookie(anonymous), ...set } }),
+    )
+    const signedIn = sidOf(r1)
+    assert.ok(signedIn && signedIn !== anonymous, 'it kept the id it had before it was anyone')
+    const under = async (sid: string) =>
+      (
+        await app.fetch(new Request('http://localhost/', { headers: { Cookie: sidCookie(sid) } }))
+      ).headers.get('x-claims')
+    assert.deepStrictEqual(JSON.parse((await under(signedIn)) ?? 'null'), { userId: 'u1' })
+    assert.equal(await under(anonymous), null)
+
+    // The same claims written again on every request move nothing.
+    const r2 = await app.fetch(
+      new Request('http://localhost/', { headers: { Cookie: sidCookie(signedIn), ...set } }),
+    )
+    assert.equal(sidOf(r2), undefined)
+  })
+
   it('claims set in a handler survive a same-request rotateSession (persist to the new id)', async () => {
     const app = await boot()
     // Establish the session first, so the login POST emits ONE cookie (rotation)

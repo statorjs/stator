@@ -1,12 +1,12 @@
 import type { Context } from 'hono'
 import { type CookieJar, cookieJar } from './cookies.ts'
 import {
+  gainsClaims,
   getOrCreateSessionId,
   getSessionState,
   readClaims,
   rotateSessionLocked,
 } from './session.ts'
-import { revokeSession } from './sessions.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -41,8 +41,6 @@ export interface StatorContext {
   readonly sameSite: 'Lax' | 'Strict'
   readonly cors?: { readonly origins: readonly string[]; readonly credentials: boolean }
 
-  /** The established session id for this request. */
-  readonly sid: string
   /** Read this session's app-defined claims (identity/data). `undefined` if none. */
   claims<T = unknown>(): T | undefined
   /** Replace this session's claims — persisted at request end. */
@@ -56,10 +54,6 @@ export interface StatorContext {
   /** Destroy this session *now* — its state is deleted and the browser starts
    *  anonymous. Sugar for `rotateSession({ clear: true })`. */
   clearSession(): Promise<void>
-  /** End another session by its id: its stored state and claims are deleted
-   *  and its live pages are disconnected. Given this request's own id it is
-   *  `clearSession`. See `Sessions.revoke`. */
-  revokeSession(sessionId: string): Promise<void>
   /** Read/write app-owned cookies (e.g. a login `returnTo`). Distinct from the
    *  framework-managed session cookie. */
   readonly cookies: CookieJar
@@ -79,11 +73,6 @@ export function stator(c: Context): StatorContext {
     trustedOrigins: cfg.trustedOrigins,
     sameSite: cfg.sameSite,
     cors: cfg.cors,
-    // Live reads (not a captured snapshot): the session may be established
-    // mid-request, after this context object was built.
-    get sid() {
-      return getSessionState(c)?.sid ?? ''
-    },
     claims<T = unknown>(): T | undefined {
       return readClaims<T>(c)
     },
@@ -92,6 +81,7 @@ export function stator(c: Context): StatorContext {
       getOrCreateSessionId(c)
       const session = getSessionState(c)
       if (session) {
+        if (gainsClaims(session, claims)) session.rotateDue = true
         session.claims = claims
         session.claimsDirty = true
       }
@@ -112,13 +102,6 @@ export function stator(c: Context): StatorContext {
       const store = c.get('statorStore')
       if (!store) return
       await rotateSessionLocked(c, store, { clear: true })
-    },
-    async revokeSession(sessionId: string): Promise<void> {
-      const store = c.get('statorStore')
-      if (!store) return
-      if (sessionId === getSessionState(c)?.sid)
-        await rotateSessionLocked(c, store, { clear: true })
-      else await revokeSession(store, sessionId)
     },
     cookies: cookieJar(c),
   }

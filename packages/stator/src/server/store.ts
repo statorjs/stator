@@ -39,6 +39,14 @@ export interface Store {
    *  its session is due to end; without it the connection knows only about
    *  the extensions this process made. */
   expiresAt?(sessionId: string): Promise<number | null>
+  /** The id of every session the store holds data for, a few at a time: a
+   *  large store is walked and never held in memory whole. An id may be
+   *  given twice, and one that ends meanwhile may still be given. Optional
+   *  for custom adapters. It is how sessions are found by what is stored for
+   *  them, to end the sessions of one person. Without it a session a flow
+   *  ended is refused and deleted when it is next used, and is not looked
+   *  for. */
+  sessionIds?(): AsyncIterable<string>
 }
 
 /** How often a write looks for expired sessions nobody came back to. */
@@ -60,6 +68,13 @@ export class InMemoryStore implements Store {
   /** How many sessions hold data. */
   get size(): number {
     return this.data.size
+  }
+
+  async *sessionIds(): AsyncIterable<string> {
+    // The ids as they are now: sessions come and go while they are walked.
+    for (const sid of [...this.data.keys()]) {
+      if (this.data.has(sid) && !this.isExpired(sid)) yield sid
+    }
   }
 
   private sweep(now: number): void {

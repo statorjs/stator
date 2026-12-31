@@ -77,7 +77,7 @@ Claims are a **projection**, not a second source of truth. Your machine still ow
 
 A session machine's guard reads the same claims, with [`claims<T>()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
 
-**Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). `clearSession()` deletes the session outright (logout on a shared machine). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
+**Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. `clearSession()` deletes the session outright (logout on a shared machine). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
 
 ```ts title="middleware.ts"
 // kill a revoked session at the door
@@ -89,7 +89,7 @@ if (s.claims() && (await isRevoked(s.claims()))) {
 
 A request already in flight on the same session finishes and saves first. The move then takes what it saved along, and the delete removes it, so the old id is never written back.
 
-`revokeSession(sessionId)` ends a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled. Its stored state and claims are deleted and its live pages are disconnected at once, with no wait for its next request. It is on `stator(c)`, on a command route's helpers, and on `app.sessions.revoke` for `boot.ts` and code outside a request. See [`sessions`](/reference/server/#sessions).
+Ending a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled, is not something a middleware or a route does. A machine says whose sessions end, and a flow ends them with `end(…)`. Their stored state and claims are deleted and their live pages are disconnected at once, with no wait for the next request. See [Ending another session](/reference/server/#ending-another-session).
 
 A revocation check has to run on every request, so this one can't sit inside a path check: it reads claims everywhere, and no page keeps its derived caching. That is the price of the check. A site that needs both revocation and edge-cached public pages scopes the check to the paths a session matters on.
 

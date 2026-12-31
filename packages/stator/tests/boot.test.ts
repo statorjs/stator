@@ -31,7 +31,6 @@ describe('runBoot', () => {
       dispatch: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
-      sessions: { revoke: async () => {} },
     })
     assert.equal(teardown, undefined)
   })
@@ -46,7 +45,6 @@ describe('runBoot', () => {
       },
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
-      sessions: { revoke: async () => {} },
     })
     assert.deepStrictEqual(seen, ['BootCounter:BUMP', 'BootCounter:BUMP', 'BootCounter:BUMP'])
     assert.equal(typeof teardown, 'function')
@@ -59,7 +57,6 @@ describe('runBoot', () => {
       dispatch: async () => ({ committed: false }),
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
-      sessions: { revoke: async () => {} },
     })
     assert.equal(teardown, undefined)
   })
@@ -81,7 +78,6 @@ describe('boot end-to-end through a real app', () => {
       dispatch: app.dispatch,
       config: { trustedOrigins: [], sameSite: 'Lax' },
       presence,
-      sessions: { revoke: async () => {} },
     })
 
     const after = await (await app.fetch(new Request('http://localhost/count'))).text()

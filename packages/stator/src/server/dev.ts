@@ -8,7 +8,6 @@ import type {
   SendResult,
 } from '../engine/index.ts'
 import { createNativeDevApp as createNative, type NativeDevApp } from './dev-native.ts'
-import type { Sessions } from './sessions.ts'
 import { removedDispatchToApp } from './shared-dispatch.ts'
 import type { SharedStore } from './shared-store.ts'
 import type { Store } from './store.ts'
@@ -109,9 +108,6 @@ export interface DevApp {
     machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
-  /** End a session by its id, from the server: the dev counterpart of
-   *  `StatorApp.sessions`. */
-  readonly sessions: Sessions
   /** Break-glass: the current raw Hono app (a getter — the dev server rebuilds
    *  it on edits, so mount inside the pipeline, not post-hoc). */
   readonly hono: Hono
@@ -130,7 +126,6 @@ export async function createDevApp(config: DevAppConfig): Promise<DevApp> {
     },
     dispatch: (machine, event) => app.dispatch(machine, event),
     ...removedDispatchToApp,
-    sessions: { revoke: (sessionId) => app.sessions.revoke(sessionId) },
     listen: (port) => app.listen(port),
     close: () => app.close(),
   }

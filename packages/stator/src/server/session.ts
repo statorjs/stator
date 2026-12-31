@@ -12,6 +12,8 @@ export const SESSION_COOKIE = 'stator_sid'
 export const RESERVED_KEY_PREFIX = '__'
 /** Session-claims storage key (a reserved pseudo-machine name in the Store). */
 export const CLAIMS_KEY = '__claims'
+/** When the claims were last written, stored beside them. */
+export const CLAIMS_WRITTEN_KEY = '__claimsAt'
 
 /** Per-request session state — established once and shared across middleware and
  *  handlers so they see one `sid` (and one claims snapshot), instead of each
@@ -28,6 +30,19 @@ export interface SessionState {
   claimsSaved?: string
   /** True while this request holds its session's lock. */
   lockHeld?: boolean
+  /** The session gained claims in middleware and is to be given a new id
+   *  when they are saved. */
+  rotateDue?: boolean
+}
+
+/**
+ * Whether setting these claims is the session becoming someone: it arrived
+ * with a cookie and held no claims. Its id was known before the person was,
+ * to the browser and to anyone who planted it there, so the session is moved
+ * to a new id. A session made in this request has an id nobody has seen.
+ */
+export function gainsClaims(session: SessionState, claims: unknown): boolean {
+  return claims != null && !session.isNew && session.claimsSaved === undefined
 }
 
 /** Layer-3 provability tracking: did this request USE the session plane
@@ -203,6 +218,18 @@ export function getOrCreateSessionId(c: Context): {
 }
 
 /**
+ * The session the request's cookie named has just been ended from outside
+ * it. Give the browser a new id, so the one that was ended is not taken up
+ * again by whoever still holds it.
+ */
+export function replaceEndedSession(c: Context, state: SessionState): void {
+  sessionUse(c).used = true
+  state.sid = randomUUID()
+  state.isNew = true
+  setSessionCookie(c, state.sid)
+}
+
+/**
  * Save the request's claims if it changed them. The caller holds the
  * session's lock, so the write is ordered with every other write to the
  * session, and a move or a delete that follows takes the claims with it.
@@ -214,11 +241,18 @@ export function getOrCreateSessionId(c: Context): {
  */
 async function saveDirtyClaims(
   c: Context,
-  store: { persistence: Pick<Store, 'set'>; sessionTtlSeconds: number },
+  store: {
+    persistence: Pick<Store, 'set' | 'deleteSession' | 'renameSession'>
+    sessionTtlSeconds: number
+  },
 ): Promise<void> {
   const session = getSessionState(c)
   if (!session?.claimsDirty) return
+  if (session.rotateDue) await rotateSessionNow(c, store)
   await store.persistence.set(session.sid, CLAIMS_KEY, session.claims, {
+    ttlSeconds: store.sessionTtlSeconds,
+  })
+  await store.persistence.set(session.sid, CLAIMS_WRITTEN_KEY, Date.now(), {
     ttlSeconds: store.sessionTtlSeconds,
   })
   session.claimsDirty = false
@@ -235,7 +269,10 @@ async function saveDirtyClaims(
  */
 export function withRequestSessionLock<T>(
   c: Context,
-  store: { persistence: Pick<Store, 'set'>; sessionTtlSeconds: number },
+  store: {
+    persistence: Pick<Store, 'set' | 'deleteSession' | 'renameSession'>
+    sessionTtlSeconds: number
+  },
   sessionId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -280,7 +317,20 @@ export function rotateSessionLocked(
   opts?: { clear?: boolean },
 ): Promise<string> {
   const { sessionId } = getOrCreateSessionId(c)
-  return holdRequestLock(c, sessionId, () => rotateSessionNow(c, store, opts))
+  return holdRequestLock(c, sessionId, async () => {
+    // Another request moved the session while this one waited. Follow it to
+    // where it went: a second move would start from an id that holds nothing,
+    // and leave the browser with a cookie for an empty session.
+    const now = currentSessionId(sessionId)
+    const session = getSessionState(c)
+    if (now !== sessionId && session?.sid === sessionId) {
+      session.sid = now
+      session.rotateDue = false
+      setSessionCookie(c, now)
+      if (!opts?.clear) return now
+    }
+    return rotateSessionNow(c, store, opts)
+  })
 }
 
 /**
@@ -319,6 +369,7 @@ export async function rotateSessionNow(
   const session = getSessionState(c)
   if (session) {
     session.sid = newSessionId
+    session.rotateDue = false
     if (clear) {
       session.claims = undefined
       session.claimsDirty = false
