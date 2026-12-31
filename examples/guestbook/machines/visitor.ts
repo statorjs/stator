@@ -7,8 +7,8 @@ type VisitorContext = {
   signedCount: number
 }
 
-/** Per-visitor state. Client events land here first; the shared book picks
- *  up the SIGNED emit through its cross-machine subscription. */
+/** Per-visitor state. Client events land here first, and a flow carries
+ *  the SIGNED announcement to the shared book. */
 export default defineMachine({
   name: 'VisitorMachine',
   lifecycle: 'session',

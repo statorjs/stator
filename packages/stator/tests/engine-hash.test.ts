@@ -44,10 +44,14 @@ const BUNDLED = [
 // `build/machines.ts` is the event-map rewrite the machine hash loads on demand.
 // `collection-delivery.ts` is where the store and the SSE layer each register
 // their half of a collection's listener. The sends themselves are the store's.
+// `flow.ts` and `flows.ts` are what is between machines: a flow holds no
+// state, so a change to one leaves every snapshot as good as it was.
 const CUT = [
   'build/machines.ts',
   'engine/describe.ts',
+  'engine/flow.ts',
   'server/collection-delivery.ts',
+  'server/flows.ts',
   'server/logger.ts',
   'server/render-context.ts',
   'server/sse.ts',

@@ -11,31 +11,24 @@ import {
   type DispatchContext,
   type Origin,
   recordNavigate,
-  recordTouch,
   stampOrigin,
   withDispatchContext,
 } from './dispatch-context.ts'
 import { abortEntryEffects, isEffectInFlight } from './effects.ts'
+import { type FlowJob, hearFlows, settleFlows } from './flows.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
-import { scopedLogger } from './logger.ts'
-import { buildDispatchEvent, MAX_CASCADE_DEPTH, type MachineStore } from './machine-store.ts'
+import type { MachineStore } from './machine-store.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { CLAIMS_KEY } from './session.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
 import { sessionExtended } from './sse.ts'
 import { armAfterTimers, cancelAfterTimers } from './timers.ts'
 
-const runtimeLog = scopedLogger('runtime')
-
 /**
  * Per-request scope for session-lifecycle machine actors. Created at the
  * top of an HTTP handler, populated by `loadGraph` (which pulls only the
  * machines this request needs from the Store and hydrates transient
  * actors), and disposed at the bottom of the handler.
- *
- * Subscription wiring uses cross-actor listeners installed via
- * `actor.on(...)`. Because the actors are transient, the wiring is rebuilt
- * per request — never reused across requests.
  *
  * Same shape will host SSE connection lifetime in V1: the connection's
  * runtime simply lives longer (one runtime per open connection, not one
@@ -44,12 +37,6 @@ const runtimeLog = scopedLogger('runtime')
  */
 export class SessionRuntime {
   private actors = new Map<string, InstanceHandle>()
-  private wired = false
-  /** Synchronous emit→subscribe cascade depth + trail for THIS runtime. A
-   *  subscription cycle would otherwise recurse to a bare stack overflow;
-   *  the cap converts it into an error that names the loop. */
-  private cascadeDepth = 0
-  private cascadeTrail: string[] = []
   /** Effects surfaced during processEvent, queued until the entry point has
    *  persisted and released the session lock (see server/effects.ts). */
   private pendingEffects: EffectInvocation[] = []
@@ -82,9 +69,9 @@ export class SessionRuntime {
     this.claimsNow ? this.claimsNow() : this.storedClaims
 
   /**
-   * Ensure the given machines (and everything reachable via their `reads:`
-   * and `subscribes:` declarations + machines that subscribe back to them)
-   * are loaded into this runtime. Idempotent: calling twice with overlapping
+   * Ensure the given machines, and every session machine they name in
+   * `peers`, are loaded into this runtime. A machine a flow sends to is
+   * loaded when the flow sends. Idempotent: calling twice with overlapping
    * inputs costs only the de-duped delta.
    */
   async loadGraph(seeds: ReadonlyArray<AnyMachineDef>): Promise<void> {
@@ -95,11 +82,6 @@ export class SessionRuntime {
       if (this.actors.has(def.name)) continue
       await this.loadOne(def)
       queue.push(...def.peers)
-      for (const sub of def.subscribes) queue.push(sub.from)
-      for (const sub of this.store.subscribersOf(def.name)) {
-        const targetDef = this.store.getDef(sub.targetName)
-        if (targetDef) queue.push(targetDef)
-      }
     }
   }
 
@@ -172,10 +154,29 @@ export class SessionRuntime {
     })
     if (seed) actor.seed(seed.context ?? {}, seed.state)
     actor.start()
+    hearFlows(this.store, def, actor, def.name)
     this.actors.set(
       def.name,
       createInstanceProxy(def, actor, (name) => this.proxyFor(name)),
     )
+  }
+
+  /** Facts this runtime's dispatches raised that a flow hears. */
+  readonly flowJobs: FlowJob[] = []
+
+  /**
+   * Run the flows this runtime's dispatches set off, as this session, whose
+   * lock the caller holds. What they change is added to `touched`, to be
+   * saved and told to pages with the rest. Call it before persisting.
+   */
+  settleFlows(touched: Set<string>, origin?: Origin): Promise<void> {
+    return settleFlows(this.store, {
+      jobs: this.flowJobs,
+      touched,
+      runtime: this,
+      session: { id: this.sessionId, held: true },
+      origin: origin ?? { sessionId: this.sessionId, clientId: '' },
+    })
   }
 
   /**
@@ -183,9 +184,8 @@ export class SessionRuntime {
    * fan-out before recomputing a long-lived SSE connection's diffs: the
    * mutation happened in ANOTHER runtime (a POST or an effect completion)
    * and only exists in persistence — this runtime's in-memory actor is
-   * frozen at whatever the connection last saw. Subscription listeners are
-   * NOT rewired onto the new actor; connection runtimes are read-only diff
-   * targets and never dispatch.
+   * frozen at whatever the connection last saw. Connection runtimes are
+   * read-only diff targets and never dispatch.
    */
   async rehydrate(name: string): Promise<void> {
     const def = this.store.getDef(name)
@@ -234,73 +234,6 @@ export class SessionRuntime {
     return drained
   }
 
-  /**
-   * Install actor.on listeners for every subscription whose source is a
-   * session-machine loaded in this runtime. The target may be:
-   *   - another session-machine in this runtime (session→session)
-   *   - a shared-machine in the long-lived sharedInstances (session→app)
-   * App→session is blocked at validation; app→app is wired at app boot.
-   *
-   * Cross-lifecycle (session→app) subscriptions inject `sourceSessionId`
-   * into the dispatched event so the app receiver can correlate which
-   * session emitted it.
-   *
-   * Must be called before any event is sent. Idempotent.
-   */
-  wireSubscriptions(): void {
-    if (this.wired) return
-    this.wired = true
-
-    for (const [sourceName, sourceHandle] of this.actors) {
-      for (const sub of this.store.subscribersOf(sourceName)) {
-        const targetDef = this.store.getDef(sub.targetName)
-        if (!targetDef) continue
-        const targetHandle =
-          targetDef.lifecycle === 'shared'
-            ? this.store.sharedInstance(sub.targetName)
-            : this.actors.get(sub.targetName)
-        if (!targetHandle) continue
-
-        const crossLifecycle = sourceHandle.def.lifecycle !== targetDef.lifecycle
-        const sid = this.sessionId
-        const targetName = sub.targetName
-
-        sourceHandle.actor.on(sub.event as never, (emitted, sender) => {
-          this.cascadeDepth += 1
-          this.cascadeTrail.push(`${sourceName} —${sub.event}→ ${targetName}`)
-          try {
-            if (this.cascadeDepth > MAX_CASCADE_DEPTH) {
-              throw new Error(
-                `stator: emit cascade exceeded ${MAX_CASCADE_DEPTH} hops — ` +
-                  `subscription cycle? Last hops:\n  ${this.cascadeTrail.slice(-6).join('\n  ')}`,
-              )
-            }
-            const before = targetHandle.actor.getCommitCount()
-            const delivered = buildDispatchEvent(
-              emitted,
-              sub.dispatch,
-              crossLifecycle ? sid : undefined,
-            )
-            const result = targetHandle.actor.send(delivered as never, sender)
-            if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)
-            // A subscriber's reason is not the caller's: the origin committed,
-            // and the subscriber may hold other sessions' state. The code
-            // only; never the message or issues.
-            else if (result?.refusal) {
-              runtimeLog.debug(
-                { machine: targetName, event: delivered.type, code: result.refusal.code },
-                'subscriber refused a delivered event',
-              )
-            }
-          } finally {
-            this.cascadeDepth -= 1
-            this.cascadeTrail.pop()
-          }
-        })
-      }
-    }
-  }
-
   /** Resolve a proxy for a machine — session-scoped from this runtime,
    *  app-scoped from the long-lived app instance map. */
   proxyFor(name: string): unknown {
@@ -324,9 +257,9 @@ export class SessionRuntime {
   }
 
   /**
-   * Send an event to a loaded machine. Returns the set of machine names
-   * whose actors received any event during the dispatch (the origin plus
-   * any subscriber targets that fired via cross-machine listeners).
+   * Send an event to a loaded machine. Returns the names of the machines
+   * that changed during the dispatch. What a flow then sends is added by
+   * `settleFlows`.
    *
    * Throws if the origin machine isn't loaded — call `loadGraph` first. The
    * event is sent as the system.
@@ -337,10 +270,10 @@ export class SessionRuntime {
 
   /**
    * `processEvent`, plus the origin machine's refusal when its guard gave a
-   * reason. Only the origin's: a subscriber that refuses a delivered emit is
+   * reason. Only the origin's: a machine that refuses what a flow sent it is
    * logged at debug and not reported. `refusal` is present only when the
-   * origin committed nothing. `sender` is who the event is from, and every
-   * subscriber the event reaches is sent to as the same sender.
+   * origin committed nothing. `sender` is who the event is from, and what a
+   * flow sends because of it is sent as the same sender.
    */
   dispatchEvent(
     machineName: string,
@@ -348,9 +281,11 @@ export class SessionRuntime {
     sender: Sender,
     /** The page the event came from, when there is one to answer. */
     origin?: Origin,
+    /** The flows whose sends led to this event, when a flow sent it. */
+    flowChain?: readonly string[],
   ): { touched: Set<string>; refusal?: Refusal; navigate?: string } {
     // A session machine is this runtime's own. A shared machine is the
-    // store's one instance, and what it emits is wired there.
+    // store's one instance, and the flows that hear it were set there.
     const handle = this.actors.get(machineName) ?? this.store.sharedInstance(machineName)
     if (!handle) {
       throw new Error(
@@ -358,10 +293,11 @@ export class SessionRuntime {
           `call loadGraph(...) with the relevant defs first.`,
       )
     }
-    if (!this.wired) this.wireSubscriptions()
     const ctx: DispatchContext = {
       runtime: this,
       touched: new Set<string>([machineName]),
+      flowJobs: this.flowJobs,
+      ...(flowChain ? { flowChain } : {}),
     }
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
@@ -380,8 +316,8 @@ export class SessionRuntime {
   }
 
   /** Write the current persisted snapshot for each touched machine back to
-   *  its store: session machines to the session Store, shared machines (touched
-   *  via session→app subscriptions) to the SharedStore when they opted in.
+   *  its store: session machines to the session Store, shared machines (which a
+   *  flow sent to) to the SharedStore when they opted in.
    *  `refreshTtl: false` (machine-driven re-entries: timers, effect
    *  completions) persists without extending the session's expiry — only real
    *  user requests count as user activity. */
@@ -394,8 +330,8 @@ export class SessionRuntime {
     for (const name of touched) {
       const handle = this.actors.get(name)
       if (!handle) {
-        // Not a session machine in this runtime — a shared machine reached via
-        // subscription. Safe no-op unless it opted into persistence.
+        // Not a session machine in this runtime — a shared machine a flow
+        // sent to. Safe no-op unless it opted into persistence.
         await this.store.persistSharedMachine(name)
         continue
       }

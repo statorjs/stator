@@ -1,6 +1,6 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { defineMachine, events, type SessionRef, serverOnly } from '@statorjs/stator/machine'
 import { activeConnectionCount } from '@statorjs/stator/server'
-import CartMachine, { type CartItem } from './cart.ts'
+import type { CartItem } from './cart.ts'
 
 export type SessionRow = SessionCartSnapshot & { sid: string }
 
@@ -12,8 +12,7 @@ type SessionCartSnapshot = {
 }
 
 type AdminContext = {
-  // Denormalized per-session cart state. Keyed by sourceSessionId — the
-  // framework injects this on cross-lifecycle dispatches automatically.
+  // Each session's cart as it last was, by the session's reference.
   sessions: Record<string, SessionCartSnapshot>
   /** Process metrics, sampled when a cart last changed. */
   metrics: RuntimeMetrics
@@ -40,41 +39,15 @@ export default defineMachine({
   lifecycle: 'shared',
   // The demo's admin page is open to every visitor.
   access: () => true,
-  // Delivered by the subscriptions below, never sent by a browser.
+  // Sent by a flow for every cart that changes, never by a browser.
   events: events({
     SESSION_CART_CHANGED: serverOnly<{
       items: CartItem[]
       itemCount: number
       total: number
-      sourceSessionId: string
+      session: SessionRef
     }>(),
   }),
-
-  subscribes: [
-    // Every cart-mutating event delivers a fresh snapshot here, with
-    // sourceSessionId injected by the framework (cross-lifecycle). All four
-    // dispatch to the same updater, which replaces the session's snapshot.
-    {
-      from: CartMachine,
-      event: 'ITEM_ADDED',
-      dispatch: 'SESSION_CART_CHANGED',
-    },
-    {
-      from: CartMachine,
-      event: 'ITEM_REMOVED',
-      dispatch: 'SESSION_CART_CHANGED',
-    },
-    {
-      from: CartMachine,
-      event: 'ITEM_QUANTITY_CHANGED',
-      dispatch: 'SESSION_CART_CHANGED',
-    },
-    {
-      from: CartMachine,
-      event: 'CART_CLEARED',
-      dispatch: 'SESSION_CART_CHANGED',
-    },
-  ],
 
   context: { sessions: {}, metrics: sampleMetrics() } as AdminContext,
 
@@ -82,10 +55,8 @@ export default defineMachine({
   states: {
     ready: {
       on: {
-        // ev: { items, itemCount, total, sourceSessionId } — payload merged
-        // from CartMachine's emit + framework-injected sourceSessionId.
         SESSION_CART_CHANGED: (ctx, ev) => {
-          const sid = ev.sourceSessionId
+          const sid = ev.session
           if (ev.items.length === 0) {
             delete ctx.sessions[sid]
           } else {

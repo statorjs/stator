@@ -1,5 +1,4 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-import AuthMachine from './auth.ts'
 
 /**
  * Per-USER durable state — TEACHING MOMENT #8. Stator has session and shared
@@ -40,7 +39,6 @@ export default defineMachine({
       },
     },
   },
-  subscribes: [{ from: AuthMachine, event: 'watchToggled', dispatch: 'TOGGLE' }],
   selectors: {
     watchedBy: (ctx) => (userId: string) => ctx.watches[userId] ?? [],
   },

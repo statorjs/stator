@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { defineFlow, to } from '../src/engine/flow.ts'
 import { defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
@@ -126,7 +127,6 @@ describe('shared-machine persistence', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      subscribes: [{ from: Clicker, event: 'clicked', dispatch: { type: 'BUMP', by: 1 } }],
       events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
@@ -143,13 +143,21 @@ describe('shared-machine persistence', () => {
     })
     void Tally
 
-    const store = new MachineStore([Clicker, TallyWithSub], new InMemoryStore(), { sharedStore })
+    const bump = defineFlow({
+      from: Clicker,
+      event: 'clicked',
+      send: () => to(TallyWithSub, { type: 'BUMP', by: 1 }),
+    })
+    const store = new MachineStore([Clicker, TallyWithSub], new InMemoryStore(), {
+      sharedStore,
+      flows: [{ name: 'test.bump', flow: bump }],
+    })
     await store.bootSharedMachines()
     const runtime = new SessionRuntime('s1', store)
     try {
       await runtime.loadGraph([Clicker])
-      runtime.wireSubscriptions()
       const touched = runtime.processEvent('ClickerMachine', { type: 'CLICK' })
+      await runtime.settleFlows(touched)
       assert.equal(touched.has('TallyMachine'), true)
       await runtime.persistTouched(touched)
     } finally {

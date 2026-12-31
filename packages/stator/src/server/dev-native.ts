@@ -39,7 +39,7 @@ import { isPrunedDevPath } from './dev-watch.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
-import { openEventsReporter } from './event-schema-report.ts'
+import { discoverFlows } from './flows.ts'
 import { buildHonoApp, contentTypeFor } from './http.ts'
 import { resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -444,12 +444,6 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   const handle = (request: Request): Response | Promise<Response> =>
     serveDev(request) ?? app.fetch(request)
 
-  // Events a browser may send that a timer or a subscription also sends. Under `stator test` every
-  // test file boots a dev app of its own, so the same list would print once
-  // per file and bury the results: there it says nothing.
-  const reportAppEvents =
-    process.env.NODE_ENV === 'test' ? () => {} : openEventsReporter((text) => console.warn(text))
-
   // Which machines' code hashes changed across a store rebuild — the sessions
   // of exactly those start fresh on their next request (hydration policy).
   const rebuildStore = async (): Promise<string[]> => {
@@ -462,6 +456,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     store = new MachineStore(defs, sessionStore, {
       sessionTtlSeconds: resolved.sessionTtlSeconds,
       sharedStore: resolved.shared,
+      flows: await discoverFlows(resolve(machinesDir, '..', 'flows'), bust),
     })
     wireAppEffects(store)
     await store.bootSharedMachines()
@@ -477,7 +472,6 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
       )
     }
     // Said at boot, and again only when an edit changes the list.
-    reportAppEvents(defs)
     return changed.map((d) => d.name)
   }
 
@@ -486,7 +480,10 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
   // machines/ that no machine reaches is still a structural change to the set.)
   const touchesMachine = (files: string[]): boolean =>
     files.some(
-      (f) => f.startsWith(machinesDir + sep) || defs.some((d) => codeInputsOf(d).includes(f)),
+      (f) =>
+        f.startsWith(machinesDir + sep) ||
+        f.startsWith(resolve(machinesDir, '..', 'flows') + sep) ||
+        defs.some((d) => codeInputsOf(d).includes(f)),
     )
 
   const rebuildServer = async (): Promise<void> => {

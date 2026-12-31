@@ -1,6 +1,6 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { discoverEndpoint, sendMention } from '../lib/webmention.ts'
-import OwnerMachine, { type OwnerClaims } from './owner.ts'
+import type { OwnerClaims } from './owner.ts'
 
 export type TargetStatus = 'sending' | 'sent' | 'no-endpoint' | 'failed'
 
@@ -16,7 +16,7 @@ export interface OutboxEntry {
 
 type OutboxContext = { entries: Record<string, OutboxEntry> }
 
-// QUEUE and RETRY arrive through the subscriptions below; the rest are the
+// QUEUE and RETRY are sent by flows (`flows/owner.ts`), and the rest are the
 // send effect's completions. None is sent by a browser.
 const OutboxEvents = events({
   QUEUE: serverOnly<{ postSlug: string; sourceUrl: string; target: string }>(),
@@ -46,11 +46,6 @@ const OutboxMachine = defineMachine({
   access: (claims: OwnerClaims | undefined) => claims?.owner === true,
   persist: true,
   events: OutboxEvents,
-
-  subscribes: [
-    { from: OwnerMachine, event: 'TARGET_QUEUED', dispatch: 'QUEUE' },
-    { from: OwnerMachine, event: 'TARGET_RETRIED', dispatch: 'RETRY' },
-  ],
 
   context: { entries: {} } as OutboxContext,
   initial: 'open',

@@ -1,9 +1,8 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-import AuthMachine from './auth.ts'
 
 /**
  * The shared notice board — one instance for every visitor, persisted.
- * Input arrives ONLY via AuthMachine's emits (see `subscribes`), whose
+ * Input arrives ONLY via AuthMachine's emits (see `flows/board.ts`), whose
  * payloads carry server-stamped identity. This machine then enforces its
  * OWN rules against that trusted identity: ownership for withdrawals —
  * two layers of guards, each machine defending its own invariant.
@@ -87,11 +86,6 @@ export default defineMachine({
       },
     },
   },
-  subscribes: [
-    { from: AuthMachine, event: 'noticePosted', dispatch: 'ADD' },
-    { from: AuthMachine, event: 'withdrawRequested', dispatch: 'WITHDRAW' },
-    { from: AuthMachine, event: 'moderationRequested', dispatch: 'MODERATE' },
-  ],
   selectors: {
     all: (ctx) => [...ctx.notices].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
     /** The viewer-aware list: pages pass whether THIS viewer is a member.

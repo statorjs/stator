@@ -1,12 +1,10 @@
 import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
-import Ping from './ping.ts'
 
 export default defineMachine({
   name: 'BoardMachine',
   lifecycle: 'shared',
   access: () => true,
-  subscribes: [{ from: Ping, event: 'pinged', dispatch: 'BUMP' }],
   events: events({ BUMP: payload<{ by?: number }>() }),
   context: { total: 7, members: 42 },
   initial: 'ready',

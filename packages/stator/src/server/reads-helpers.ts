@@ -20,8 +20,7 @@ export function serverReadsResolver(def: AnyMachineDef): () => PeerHelpers {
           throw new Error(
             `stator: "${def.name}" accessed peers.${String(prop)} (helpers.peers) outside ` +
               `an active dispatch — actions/guards that use peers ` +
-              `must run through store.processEvent(...) (or actor.send() inside a subscription ` +
-              `handler), not a bare send.`,
+              `must run through store.processEvent(...), not a bare send.`,
           )
         },
       })

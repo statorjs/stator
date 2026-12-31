@@ -1,5 +1,4 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-import CartMachine from './cart.ts'
 
 export interface OrderRecord {
   receiptId: string
@@ -16,7 +15,7 @@ export default defineMachine({
   // The demo's order feed is open, and holds nothing personal.
   access: () => true,
   persist: true,
-  // Delivered by the subscription below and by this machine's own timer.
+  // Sent by a flow (`flows/orders.ts`) and by this machine's own timer.
   events: events({
     ORDER_PLACED: serverOnly<{ receiptId: string; amountCents: number; summary: string }>(),
     TIDE_RESET: serverOnly(),
@@ -45,7 +44,6 @@ export default defineMachine({
       },
     },
   },
-  subscribes: [{ from: CartMachine, event: 'orderPlaced', dispatch: 'ORDER_PLACED' }],
   selectors: {
     recent: (ctx) => ctx.orders,
     total: (ctx) => ctx.orders.length,

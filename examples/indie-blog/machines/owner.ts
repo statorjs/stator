@@ -14,7 +14,7 @@ const ById = v.object({ id: v.string() })
  * The owner's session — authentication in a guard, authorization on every
  * privileged event (the with-auth doctrine). Moderation and retry events
  * land here first: the guard proves the sender is the owner, the emit carries
- * the decision, and the shared machines subscribe. Their own events are all
+ * the decision, and a flow sends it to the shared machine it is for. Their own events are all
  * `serverOnly`, so nothing reaches them from a browser. The wire can never forge an approval —
  * an unauthenticated session fails the guard and the event doesn't commit.
  * A schema checks what a payload is made of, and nothing about who sent it.

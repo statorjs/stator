@@ -2,7 +2,7 @@ import type { AnyMachineDef, EffectInvocation, EventObject } from '../engine/ind
 import { type Origin, originOf, outsideDispatch } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
-import { CLAIMS_KEY } from './session.ts'
+import { CLAIMS_KEY, currentSessionId } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
 import { sendToShared } from './shared-dispatch.ts'
@@ -292,11 +292,13 @@ async function settleSessionEntry(
  */
 export async function reenterSessionEvent(
   store: MachineStore,
-  sessionId: string,
+  startedAs: string,
   machineName: string,
   event: EventObject,
   opts?: { settles?: string; origin?: Origin },
 ): Promise<void> {
+  // The session may have been given a new id since this work began.
+  const sessionId = currentSessionId(startedAs)
   await withSessionLock(sessionId, async () => {
     const def = store.getDef(machineName)
     if (!def) return // machine graph changed under us (dev reload) — drop
@@ -312,16 +314,14 @@ export async function reenterSessionEvent(
     }
     const runtime = new SessionRuntime(sessionId, store)
     try {
-      // loadGraph pulls reads + subscribers transitively, so emits reach
-      // cross-machine listeners like any other event.
       await runtime.loadGraph([def])
-      runtime.wireSubscriptions()
       const { touched, refusal, navigate } = runtime.dispatchEvent(
         machineName,
         event,
         { system: true },
         opts?.origin,
       )
+      await runtime.settleFlows(touched, opts?.origin)
       // A timer or a completion has no caller to tell: the log only.
       if (refusal) logRefusal(effectLog, machineName, event.type, refusal.code)
       // Settle the entry-effect marker this completion belongs to (no-op if

@@ -3,7 +3,7 @@ import { scopedLogger } from './logger.ts'
 
 /**
  * One listener per collection, however many parties care about it. A change
- * is delivered to the machines that subscribe first, and then every live page
+ * is told to the flows that hear it first, and then every live page
  * is told once: of the collection's change and of the machines that moved
  * because of it, in one message. Two listeners, one for machines and one for
  * pages, would send a page two messages for one change.
@@ -51,7 +51,7 @@ export function watchCollection(collection: Collection<unknown>): void {
 }
 
 /**
- * Register the machines that subscribe to a collection. A collection has one
+ * Register what tells the app's machines of a collection's change. A collection has one
  * handler: a store built later, as dev builds one on an edit, takes the place
  * of the one before it, whose machines are gone.
  */

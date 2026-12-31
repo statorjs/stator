@@ -5,7 +5,6 @@ import type {
   AnyMachineDef,
   Capabilities,
   CollectionSource,
-  CollectionSubscribeEntry,
   EffectSession,
   EmitDeclaration,
   EmitsConfig,
@@ -22,7 +21,6 @@ import type {
   Seed,
   SelectorMap,
   StateNode,
-  SubscribeEntry,
 } from './types.ts'
 
 /** The event union where it is used and must not be inferred: the handlers,
@@ -43,6 +41,8 @@ export interface DefineMachineConfig<
   // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
   Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
+  EmN extends string = never,
+  EmP = Record<never, never>,
 > {
   name: Name
   lifecycle: L
@@ -63,9 +63,6 @@ export interface DefineMachineConfig<
    *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
    *  or a collection's read-only view). */
   peers?: TReads & NamedPeers<TReads>
-  /** Emits of other machines, and changes to keyed collections, delivered to
-   *  this machine as events. */
-  subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
   /** The machine's events: `events({ ... })`, a map of payload schemas keyed
    *  by event type. It is the only way a machine is given events. Guards,
    *  actions and effects are typed from the map, a handler for an event the
@@ -116,7 +113,12 @@ export interface DefineMachineConfig<
    *  Past it the request that waited is failed, as if `load` had thrown, and
    *  the next request asks again. When the app starts, it stops the start. */
   loadTimeout?: number
-  emits?: EmitsConfig<C, E>
+  /** What the machine announces: names alone, or each name with what it
+   *  carries. The definition keeps both, for whatever hears it. */
+  emits?:
+    | readonly EmN[]
+    // biome-ignore lint/suspicious/noExplicitAny: an emit may fire from several transitions, each with its own event
+    | { [N in keyof EmP]: { payload?: (ctx: NoInfer<C>, ev: any) => EmP[N] } | null }
   context: C
   initial: NoInfer<S>
   /** Transitions see `helpers.peers` typed as `PeersMap<TReads>`.
@@ -239,9 +241,9 @@ function computeCapabilities(
 
 /**
  * A machine that declares its events with a map declares every event it
- * names: each `on` key, each `after` send, each `subscribes` delivery and
- * each `serverOnly` name. The types already say so for all but a cast and a
- * `subscribes` string; this is the same rule at definition, so the mistake
+ * names: each `on` key, each `after` send and each `serverOnly` name. The
+ * types already say so for all but a cast; this is the same rule at
+ * definition, so the mistake
  * stops the server starting and is not found by the first request that
  * sends the event.
  */
@@ -250,7 +252,6 @@ function requireDeclared(
     name: string
     states: Record<string, { on?: object; after?: Array<{ send: { type: string } }> }>
     on?: object
-    subscribes?: Array<SubscribeEntry | CollectionSubscribeEntry>
   },
   declared: Record<string, unknown>,
   hasMap: boolean,
@@ -259,11 +260,6 @@ function requireDeclared(
   for (const state of Object.values(config.states)) {
     for (const type of Object.keys(state.on ?? {})) named.add(type)
     for (const timer of state.after ?? []) named.add(timer.send.type)
-  }
-  for (const s of config.subscribes ?? []) {
-    // A function names its event when it runs, which is too late to check here.
-    if (typeof s.dispatch === 'function') continue
-    named.add(typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type)
   }
   const missing = [...named].filter((type) => !Object.hasOwn(declared, type)).sort()
   if (missing.length > 0) {
@@ -280,43 +276,10 @@ function requireDeclared(
   }
 }
 
-/** Whether a peer or a subscription's source is a keyed collection, told by
- *  shape. */
+/** Whether a peer is a keyed collection, told by shape. */
 function isCollectionSource(value: unknown): value is CollectionSource {
   const v = value as { __isStatorMachine?: unknown; subscribe?: unknown } | null | undefined
   return v != null && v.__isStatorMachine !== true && typeof v.subscribe === 'function'
-}
-
-/** Whether a subscription's source is a keyed collection. A source that is
- *  missing altogether is left with the machine entries, where the store
- *  explains it as the circular import it usually is. */
-function fromCollection(
-  entry: SubscribeEntry | CollectionSubscribeEntry,
-): entry is CollectionSubscribeEntry {
-  return isCollectionSource(entry.from)
-}
-
-function collectionSubscribes(
-  machine: string,
-  entries: Array<SubscribeEntry | CollectionSubscribeEntry>,
-): CollectionSubscribeEntry[] {
-  const out = entries.filter(fromCollection)
-  for (const entry of out) {
-    if ('event' in entry && entry.event !== undefined) {
-      throw new Error(
-        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" with an ` +
-          '`event`. A collection has no emits to name: drop `event`, and the machine is ' +
-          'delivered the keys that changed.',
-      )
-    }
-    if (typeof entry.dispatch !== 'string' && typeof entry.dispatch !== 'function') {
-      throw new Error(
-        `stator: machine "${machine}" subscribes to collection "${entry.from.name}" — ` +
-          '`dispatch` is an event type, or a function from the change to an event or null.',
-      )
-    }
-  }
-  return out
 }
 
 export function defineMachine<
@@ -331,9 +294,20 @@ export function defineMachine<
   // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
   Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
+  const EmN extends string = never,
+  EmP = Record<never, never>,
 >(
-  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K> & DeclaredOnly<E>,
-): Defined<MachineDef<C, E, S, Sel, Name, Rc> & { lifecycle: L; access: Acc; key: K }, K> {
+  config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K, EmN, EmP> &
+    DeclaredOnly<E>,
+): Defined<
+  MachineDef<C, E, S, Sel, Name, Rc> & {
+    lifecycle: L
+    access: Acc
+    key: K
+    readonly __emits?: { names: EmN; facts: EmP }
+  },
+  K
+> {
   const declared = declaredPeers(config.name, config)
   const collectionPeers = declared.filter(isCollectionSource)
   const reads = declared as AnyMachineDef[]
@@ -481,6 +455,13 @@ export function defineMachine<
     )
   }
   const events = read ?? noEvents()
+  if ('subscribes' in config) {
+    throw new Error(
+      `stator: machine "${config.name}" declares \`subscribes\`, which a machine no longer ` +
+        'has. What happens between machines is written in a flow: export one from a file in ' +
+        'flows/, with defineFlow({ from, event, send }) from @statorjs/stator/server.',
+    )
+  }
   if (!isUnlisted(events)) requireDeclared(config, events, read !== undefined)
   const serverOnly = Object.entries(events).flatMap(([type, e]) =>
     e.trust === 'server' ? [type] : [],
@@ -508,12 +489,10 @@ export function defineMachine<
     ...(config.loadTimeout !== undefined ? { loadTimeout: config.loadTimeout } : {}),
     peers: reads,
     collectionPeers,
-    subscribes: (config.subscribes ?? []).filter((s) => !fromCollection(s)) as SubscribeEntry[],
-    collectionSubscribes: collectionSubscribes(config.name, config.subscribes ?? []),
     serverOnly,
     events,
     ...(config.seed ? { seed: config.seed as MachineDef<C, E, S, Sel, Name, Rc>['seed'] } : {}),
-    emits: normalizeEmits<C, E>(config.emits),
+    emits: normalizeEmits<C, E>(config.emits as EmitsConfig<C, E> | undefined),
     selectors: (config.selectors ?? {}) as Sel,
     capabilities: computeCapabilities(reads, collectionPeers),
     initial: config.initial,
@@ -538,6 +517,9 @@ export type Defined<D, K extends KeySchema | undefined> = [K] extends [KeySchema
       /** One instance of this machine: `Orders.at(orgId)`. With no key to
        *  give, as for a visitor whose claims name none, it names nothing: a
        *  page that names it may reach nothing, and `canReach` says no. */
-      at(key: StandardSchemaV1.InferInput<K> | null | undefined): MachineAt<D>
+      at(): MachineAt<D, undefined>
+      at<const Given extends StandardSchemaV1.InferInput<K> | null | undefined>(
+        key: Given,
+      ): MachineAt<D, Given>
     }
   : D

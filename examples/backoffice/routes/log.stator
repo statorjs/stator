@@ -1,0 +1,34 @@
+---
+// @stator live
+import OrgAudit from '../machines/org-audit.ts'
+import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
+import Layout from '../templates/layout.stator'
+
+// The log is the organisation's, and the organisation is the one the session
+// signed in to.
+const [staff, audit] = Stator.machines((request) => [
+  StaffMachine,
+  OrgAudit.at(request.claims<StaffClaims>()?.org),
+])
+
+if (!Stator.request.canReach(audit)) return Stator.response.redirect('/login', 303)
+---
+<Layout title="Log" staff={staff}>
+  <header>
+    <h1>Log</h1>
+  </header>
+
+  {/* Nothing on this page writes the log. A rule between machines does, for
+      every customer that is written and every sign-in, and the page shows
+      each as it lands. */}
+  <ul>
+    {each(
+      read(audit, (a) => a.entries),
+      (entry) => <li><strong>{read(entry, (e) => e.who)}</strong> {read(entry, (e) => e.what)}</li>,
+      { key: (entry) => entry.at },
+    )}
+  </ul>
+  {when(read(audit, (a) => a.entries.length === 0), () => (
+    <p class="empty">Nothing has happened here yet.</p>
+  ))}
+</Layout>

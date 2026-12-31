@@ -10,7 +10,6 @@ const sign = (name: string, message: string) => ({
   type: 'RECORD_SIGNATURE' as const,
   name,
   message,
-  sourceSessionId: 's-test',
 })
 
 describe('the book', () => {

@@ -113,7 +113,6 @@ describe('session machines: hydrate only under the code that wrote the snapshot'
     const runtime = new SessionRuntime('s1', store)
     try {
       await runtime.loadGraph([def])
-      runtime.wireSubscriptions()
       if (increment) {
         const touched = runtime.processEvent('CounterMachine', { type: 'INCREMENT' })
         await runtime.persistTouched(touched)

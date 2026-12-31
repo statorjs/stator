@@ -47,8 +47,8 @@ export interface Actor<C, E extends EventObject> {
    *  distinguishes "committed" from "silently dropped". */
   getCommitCount(): number
   subscribe(listener: (snapshot: Snapshot<C>) => void): { unsubscribe(): void }
-  /** Listen for a declared emit. Returns a remover. Used by cross-machine
-   *  subscription wiring. The listener is also given the sender of the event
+  /** Listen for a declared emit. Returns a remover. It is how the flows
+   *  that hear a machine are told. The listener is also given the sender of the event
    *  that caused the emit, to pass on with what it delivers. */
   on(
     emitName: string,

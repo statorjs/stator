@@ -6,6 +6,18 @@
  * compiled output, dev server and build run on lives on `/server/runtime`,
  * where the import path itself carries the tier.
  */
+
+export {
+  type CollectionFlowConfig,
+  type Delivery,
+  defineFlow,
+  type FlowDef,
+  type FlowPeer,
+  type SessionRef,
+  Sessions,
+  to,
+  type Who,
+} from '../engine/flow.ts'
 export type {
   ElementTarget,
   Patch,
@@ -29,13 +41,10 @@ export { crossSiteGuard } from './csrf.ts'
 export type {
   ActionHelpers,
   CollectionKeys,
-  CollectionSubscribeEntry,
   DefineMachineConfig,
   Lifecycle,
   MachineDef,
   SelectorMap,
-  SubscribeEntry,
-  SubscribeEvent,
 } from './define-machine.ts'
 export type { FormField } from './form-body.ts'
 export { formBody, formBoolean, formList, formNumber } from './form-body.ts'
@@ -70,7 +79,6 @@ export type {
 export { defineApiRoute, defineDataRoute, defineRoute } from './routing.ts'
 export type { SecurityHeadersOptions } from './security-headers.ts'
 export { securityHeaders } from './security-headers.ts'
-export type { Sessions } from './sessions.ts'
 export { dispatchShared, type SendAs, system } from './shared-dispatch.ts'
 export type { SharedStore } from './shared-store.ts'
 export { InMemorySharedStore } from './shared-store.ts'

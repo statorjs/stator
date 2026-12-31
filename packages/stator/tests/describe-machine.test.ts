@@ -33,10 +33,6 @@ const Machine = defineMachine({
   }),
   emits: { started: { payload: (ctx) => ({ at: ctx.startedAt }) }, stopped: null },
   peers: [Source],
-  subscribes: [
-    { from: Source, event: 'pinged', dispatch: 'POKED' },
-    { from: Source, event: 'pinged', dispatch: { type: 'POKED', nudge: true } },
-  ],
   context: { startedAt: 0, runs: 0 },
   initial: 'idle',
   states: {
@@ -92,13 +88,6 @@ describe('describeMachine', () => {
     assert.deepStrictEqual(d.selectors, ['runs'])
     assert.deepStrictEqual(d.peers, ['SourceMachine'])
     assert.deepStrictEqual(d.context, { startedAt: 0, runs: 0 })
-  })
-
-  it('normalizes subscribes to names (string and object dispatch forms)', () => {
-    assert.deepStrictEqual(d.subscribes, [
-      { from: 'SourceMachine', event: 'pinged', dispatch: 'POKED' },
-      { from: 'SourceMachine', event: 'pinged', dispatch: 'POKED' },
-    ])
   })
 
   it('describes ordered guarded candidates', () => {

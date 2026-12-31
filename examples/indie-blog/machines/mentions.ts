@@ -1,7 +1,5 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { verifySource } from '../lib/webmention.ts'
-import OwnerMachine from './owner.ts'
-import ReceiverMachine from './receiver.ts'
 
 export type MentionStatus = 'pending' | 'approved' | 'rejected'
 
@@ -27,8 +25,8 @@ type MentionsContext = {
   verifying: Record<string, { source: string; target: string; postSlug: string }>
 }
 
-// Nothing here is sent by a browser: three events arrive through the
-// subscriptions below, already checked by the session machine that emitted
+// Nothing here is sent by a browser: three events are sent by flows
+// (`flows/`), already checked by the session machine that announced
 // them, and two are the verification effect's completions. Each is
 // `serverOnly`: typed, with no validator to run.
 const MentionsEvents = events({
@@ -61,12 +59,6 @@ const MentionsMachine = defineMachine({
   access: () => true,
   persist: true,
   events: MentionsEvents,
-
-  subscribes: [
-    { from: ReceiverMachine, event: 'MENTION_RECEIVED', dispatch: 'RECEIVE' },
-    { from: OwnerMachine, event: 'MENTION_APPROVED', dispatch: 'APPROVE' },
-    { from: OwnerMachine, event: 'MENTION_REJECTED', dispatch: 'REJECT' },
-  ],
 
   context: { mentions: [], verifying: {} } as MentionsContext,
   initial: 'open',

@@ -3,12 +3,7 @@
  */
 import { dispatch as clientDispatch } from '../src/client/dispatch.ts'
 import type { NameAnInstance, StatorMacros } from '../src/editor.ts'
-import {
-  defineMachine,
-  events,
-  type InstanceKey,
-  type StandardSchemaV1,
-} from '../src/engine/index.ts'
+import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
 import type { StatorApp } from '../src/server/index.ts'
 import { defineApiRoute } from '../src/server/routing.ts'
 import type { InstanceOf } from '../src/template/index.ts'
@@ -48,7 +43,10 @@ Docs.at(42)
 Orders.at(42)
 // @ts-expect-error — no key, so no instances to name
 Single.at('x')
-is<ReturnType<typeof Orders.at>['key'], InstanceKey | null | undefined>()
+// The instance keeps whether it was given a key for certain.
+is<ReturnType<typeof Orders.at>['key'], string | null | undefined>()
+const maybe = undefined as string | undefined
+is<ReturnType<typeof Orders.at<typeof maybe>>['key'], string | undefined>()
 // With no key to give, it still names the machine, and nothing is reachable.
 Orders.at(undefined)
 Orders.at(null)

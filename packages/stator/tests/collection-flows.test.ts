@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
+import { defineFlow, type FlowDef, to } from '../src/engine/flow.ts'
 import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -17,8 +18,8 @@ import type { Patch } from '../src/wire/index.ts'
 import { payload } from './helpers/payload.ts'
 
 /**
- * A collection as a subscription's source. A shared machine is delivered the
- * keys that changed, once per flush, and reads the records from the
+ * A collection as a flow's source. The flow is told the keys that changed,
+ * once per flush, and the machine it sends to reads the records from the
  * collection.
  */
 
@@ -27,7 +28,7 @@ type Keys = { changed: string[]; removed: string[] }
 
 const settled = () => new Promise<void>((done) => setTimeout(done, 5))
 
-describe('a machine subscribes to a collection', () => {
+describe('a flow that hears a collection', () => {
   let robots: Collection<Robot>
 
   // Counts faults among the robots it has been told about.
@@ -40,7 +41,6 @@ describe('a machine subscribes to a collection', () => {
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { batches: [] as Keys[], faulty: [] as string[] },
       initial: 'watching',
-      subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
       states: {
         watching: {
           on: {
@@ -57,9 +57,30 @@ describe('a machine subscribes to a collection', () => {
       selectors: { batches: (c) => c.batches, faulty: (c) => c.faulty.join(',') },
     })
 
-  async function start(...defs: AnyMachineDef[]) {
+  /** Tell a machine of every change, as the keys written and removed. */
+  const tells = (machine: AnyMachineDef) =>
+    defineFlow({
+      from: robots,
+      event: 'changed',
+      send: (change) =>
+        to(machine as ReturnType<typeof makeAlerts>, {
+          type: 'ROBOTS_CHANGED',
+          changed: [...change.changed],
+          removed: [...change.removed],
+        }),
+    })
+
+  /** Start the machines, with a flow that tells the first of every change
+   *  unless the test brings flows of its own. */
+  async function start(defs: AnyMachineDef[], flows?: FlowDef[]) {
     const sharedStore = new InMemorySharedStore()
-    const store = new MachineStore(defs, new InMemoryStore(), { sharedStore })
+    const store = new MachineStore(defs, new InMemoryStore(), {
+      sharedStore,
+      flows: (flows ?? [tells(defs[0] as AnyMachineDef)]).map((flow, i) => ({
+        name: `test.flow${i}`,
+        flow,
+      })),
+    })
     await store.bootSharedMachines()
     const alerts = () =>
       store.sharedInstance('Alerts')!.proxy as unknown as InstanceOf<ReturnType<typeof makeAlerts>>
@@ -71,8 +92,8 @@ describe('a machine subscribes to a collection', () => {
     robots = collection<Robot>({ name: 'robots' })
   })
 
-  it('is delivered the changed and removed keys, once per flush', async () => {
-    const { alerts } = await start(makeAlerts())
+  it('is told the changed and removed keys, once per flush', async () => {
+    const { alerts } = await start([makeAlerts()])
     robots.set('r1', { fault: false })
     robots.set('r2', { fault: true })
     await settled()
@@ -85,17 +106,17 @@ describe('a machine subscribes to a collection', () => {
     assert.equal(alerts().faulty, '')
   })
 
-  it('is told what the collection already holds when it is wired', async () => {
+  it('is told what the collection already holds when the app starts', async () => {
     robots.set('r1', { fault: true })
     robots.set('r2', { fault: false })
     await settled()
-    const { alerts } = await start(makeAlerts())
+    const { alerts } = await start([makeAlerts()])
     assert.deepEqual(alerts().batches, [{ changed: ['r1', 'r2'], removed: [] }])
     assert.equal(alerts().faulty, 'r1')
   })
 
-  it('is told nothing at wiring by a collection that has not loaded', async () => {
-    const { alerts } = await start(makeAlerts())
+  it('is told nothing at the start by a collection that has not loaded', async () => {
+    const { alerts } = await start([makeAlerts()])
     assert.deepEqual(alerts().batches, [])
     robots.markReady()
     await settled()
@@ -103,10 +124,10 @@ describe('a machine subscribes to a collection', () => {
   })
 
   it('a store built later takes the place of the one before it', async () => {
-    const first = await start(makeAlerts())
+    const first = await start([makeAlerts()])
     robots.set('r1', { fault: false })
     await settled()
-    const second = await start(makeAlerts())
+    const second = await start([makeAlerts()])
     assert.equal(second.alerts().batches.length, 1)
     robots.set('r2', { fault: false })
     await settled()
@@ -114,7 +135,7 @@ describe('a machine subscribes to a collection', () => {
     assert.equal(second.alerts().batches.length, 2)
   })
 
-  it('a dispatch function maps the change to an event, or to nothing', async () => {
+  it('maps the change to an event, or sends nothing', async () => {
     const Watcher = defineMachine({
       name: 'Alerts',
       lifecycle: 'shared',
@@ -122,19 +143,19 @@ describe('a machine subscribes to a collection', () => {
       events: events({ FAULT: payload<{ ids: string[] }>() }),
       context: { seen: [] as string[][] },
       initial: 'on',
-      subscribes: [
-        {
-          from: robots,
-          dispatch: (change) => {
-            const ids = change.changed.filter((k) => robots.get(k)?.fault)
-            return ids.length > 0 ? { type: 'FAULT', ids } : null
-          },
-        },
-      ],
       states: { on: { on: { FAULT: { do: (c, e) => void c.seen.push(e.ids) } } } },
       selectors: { seen: (c) => c.seen },
     })
-    const { store } = await start(Watcher)
+    const faults = defineFlow({
+      from: robots,
+      event: 'changed',
+      when: (change) => {
+        const ids = change.changed.filter((k) => robots.get(k)?.fault)
+        return ids.length > 0 && ids
+      },
+      send: (_change, _helpers, ids) => to(Watcher, { type: 'FAULT', ids }),
+    })
+    const { store } = await start([Watcher], [faults])
     const seen = () =>
       (store.sharedInstance('Alerts')!.proxy as unknown as InstanceOf<typeof Watcher>).seen
     robots.set('r1', { fault: false })
@@ -146,7 +167,7 @@ describe('a machine subscribes to a collection', () => {
     assert.deepEqual(seen(), [['r1', 'r2']])
   })
 
-  it('persists a machine that committed, and not one that refused', async () => {
+  it('saves a machine that committed, and not one that refused', async () => {
     const Picky = defineMachine({
       name: 'Alerts',
       lifecycle: 'shared',
@@ -155,7 +176,6 @@ describe('a machine subscribes to a collection', () => {
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: { n: 0 },
       initial: 'on',
-      subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
       states: {
         on: {
           on: {
@@ -168,7 +188,7 @@ describe('a machine subscribes to a collection', () => {
       },
       selectors: { n: (c) => c.n },
     })
-    const { sharedStore } = await start(Picky)
+    const { sharedStore } = await start([Picky])
     robots.set('r1', { fault: false })
     await settled()
     assert.equal(await sharedStore.loadAppMachine('Alerts'), null)
@@ -178,7 +198,7 @@ describe('a machine subscribes to a collection', () => {
     assert.equal(saved.context.n, 1)
   })
 
-  it('a machine downstream of the subscriber is reached in the same delivery', async () => {
+  it('a machine a second flow sends to is reached in the same delivery', async () => {
     const Alerts = defineMachine({
       name: 'Alerts',
       lifecycle: 'shared',
@@ -186,7 +206,6 @@ describe('a machine subscribes to a collection', () => {
       events: events({ ROBOTS_CHANGED: payload<Keys>() }),
       context: {},
       initial: 'on',
-      subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
       emits: { RAISED: {} },
       states: { on: { on: { ROBOTS_CHANGED: { emit: 'RAISED' } } } },
     })
@@ -197,11 +216,15 @@ describe('a machine subscribes to a collection', () => {
       events: events({ PAGE: null }),
       context: { pages: 0 },
       initial: 'on',
-      subscribes: [{ from: Alerts, event: 'RAISED', dispatch: 'PAGE' }],
       states: { on: { on: { PAGE: { do: (c) => void c.pages++ } } } },
       selectors: { pages: (c) => c.pages },
     })
-    const { store } = await start(Alerts, Pager)
+    const page = defineFlow({
+      from: Alerts,
+      event: 'RAISED',
+      send: () => to(Pager, { type: 'PAGE' }),
+    })
+    const { store } = await start([Alerts, Pager], [tells(Alerts), page])
     robots.set('r1', { fault: true })
     await settled()
     assert.equal(
@@ -211,7 +234,7 @@ describe('a machine subscribes to a collection', () => {
   })
 
   it('a page is sent the record and the machine that reacted in one message', async () => {
-    const { store, alerts } = await start(makeAlerts())
+    const { store, alerts } = await start([makeAlerts()])
     const runtime = new SessionRuntime('s1', store)
     const state = createRenderState('s1', 'GET /')
     runInRender(
@@ -246,37 +269,39 @@ describe('a machine subscribes to a collection', () => {
     }
   })
 
-  it('a session machine may not subscribe to a collection', () => {
+  it('does not send to a session machine: nobody is behind a collection', async () => {
     const Mine = defineMachine({
       name: 'Mine',
       lifecycle: 'session',
-      events: events({ ROBOTS_CHANGED: null }),
-      context: {},
+      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
+      context: { told: 0 },
       initial: 'on',
-      subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
-      states: { on: {} },
+      states: { on: { on: { ROBOTS_CHANGED: { do: (c) => void c.told++ } } } },
     })
-    assert.throws(
-      () => new MachineStore([Mine], new InMemoryStore()),
-      /session machine "Mine" subscribes to collection "robots"/,
-    )
+    const sessions = new InMemoryStore()
+    const store = new MachineStore([Mine], sessions, {
+      flows: [{ name: 'test.mine', flow: tells(Mine) }],
+    })
+    await store.bootSharedMachines()
+    await sessions.set('s1', 'Mine', { value: ['on'], context: { told: 0 } }, { ttlSeconds: 60 })
+    robots.set('r1', { fault: true })
+    await settled()
+    const kept = (await sessions.get('s1', 'Mine')) as { context: { told: number } }
+    assert.equal(kept.context.told, 0)
   })
 
-  it('an event field on a collection subscription is refused', () => {
+  it('a collection announces one thing, and a flow that names another is refused', () => {
+    const Alerts = makeAlerts()
+    // @ts-expect-error a collection announces `changed` and nothing else
+    const flow = defineFlow({
+      from: robots,
+      event: 'removed',
+      send: () => null,
+    })
     assert.throws(
       () =>
-        defineMachine({
-          name: 'Alerts',
-          lifecycle: 'shared',
-          access: () => true,
-          events: events({ ROBOTS_CHANGED: null }),
-          context: {},
-          initial: 'on',
-          // @ts-expect-error a collection has no emits to name
-          subscribes: [{ from: robots, event: 'CHANGED', dispatch: 'ROBOTS_CHANGED' }],
-          states: { on: {} },
-        }),
-      /has no emits to name/,
+        new MachineStore([Alerts], new InMemoryStore(), { flows: [{ name: 'test.bad', flow }] }),
+      /flow "test.bad" hears "removed" from the collection "robots", which announces only "changed"/,
     )
   })
 })

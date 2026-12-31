@@ -3,19 +3,23 @@
  * event is being processed:
  *   - `runtime` so it can resolve `reads:` proxies on demand (both session
  *     and app-scoped) via the active SessionRuntime
- *   - `touched` for cross-machine subscription listeners to record which
- *     machines need recomputed patches after the event settles
+ *   - `touched` to record which machines need recomputed patches after
+ *     the event settles
  *
- * Populated by `SessionRuntime.processEvent`. A single dispatch may fan
- * out through subscription listeners that synchronously call
- * `actor.send` on other machines; all of those nested calls share this
- * same context, so actions running in any of them see the same runtime.
+ * Populated by `SessionRuntime.processEvent`. What a flow sends because of
+ * the event shares this context, so actions running in any machine it
+ * reaches see the same runtime.
  */
 export interface DispatchContext {
   /** Resolves a peer by name. A `SessionRuntime` is one. A delivery with no
    *  session behind it resolves among shared machines alone. */
   runtime: { proxyFor(name: string): unknown }
   touched: Set<string>
+  /** Facts announced during the dispatch that a flow hears, for whoever
+   *  started the dispatch to run once it has ended. */
+  flowJobs?: import('./flows.ts').FlowJob[]
+  /** The flows whose sends led to this dispatch, outermost first. */
+  flowChain?: readonly string[]
 }
 
 let current: DispatchContext | null = null
@@ -82,7 +86,7 @@ let asking: Asking | null = null
 /**
  * Run one event's synchronous dispatch as asked from `origin`, and report
  * where a transition it committed sends that page. Every machine the event
- * reaches, through emits and subscriptions, is inside the one asking, so a
+ * reaches, through what it announces and the flows that hear it, is inside the one asking, so a
  * dispatch started within another keeps the outer one's.
  */
 export function askedFrom<T>(
@@ -102,7 +106,7 @@ export function askedFrom<T>(
 
 /** A transition that committed names somewhere to go. One event sends its
  *  page to one place: the first transition to name one, which is the
- *  machine the event was sent to before any subscriber. */
+ *  machine the event was sent to before any a flow sent to. */
 export function recordNavigate(to: string): void {
   if (asking && asking.navigate === undefined) asking.navigate = to
 }

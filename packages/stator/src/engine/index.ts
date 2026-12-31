@@ -37,6 +37,10 @@ export type {
   ServerOnly,
 } from './events.ts'
 export { events, serverOnly } from './events.ts'
+// What is between machines is written on the server: `defineFlow`, `to`,
+// `end` and `Session` are the server entry's. A machine names a session in
+// an event's payload, so the type is here.
+export type { SessionRef } from './flow.ts'
 export {
   type CheckedKey,
   checkKey,
@@ -46,6 +50,7 @@ export {
   type KeySchema,
   keyOf,
   type MachineAt,
+  type MachineAtKey,
   machineNameOf,
   type NamedMachine,
 } from './instance.ts'
@@ -61,18 +66,19 @@ export type {
   CollectionKeys,
   CollectionPeer,
   CollectionSource,
-  CollectionSubscribeEntry,
   Effect,
   EffectInvocation,
   EffectMeta,
   EffectSession,
   EmitDeclaration,
+  EmitNameOf,
   EmitsConfig,
   EntryEffect,
   EventDef,
   EventInputOf,
   EventObject,
   EventOf,
+  FactOf,
   Guard,
   GuardHelpers,
   InstanceOf,
@@ -96,7 +102,6 @@ export type {
   Snapshot,
   StateNameOf,
   StateNode,
-  SubscribeEntry,
   Transition,
   TransitionConfig,
 } from './types.ts'

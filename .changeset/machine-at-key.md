@@ -18,5 +18,3 @@ A shared machine can have an instance per key.
 - A machine's name cannot hold a `[`.
 
 An island sends to an instance with `dispatch(Machine.at(key), event)`, which reaches an instance its page named.
-
-Not built yet for a machine with a key: `peers` and `subscribes`.
