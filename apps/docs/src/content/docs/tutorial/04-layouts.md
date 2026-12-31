@@ -173,7 +173,7 @@ const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 </CustomerLayout>
 ```
 
-Do the same for `routes/cart.stator`: wrap its contents in `<CustomerLayout cart={cart}>`. Both pages render a full, styled document with the shared header.
+Do the same for `routes/cart.stator`: import `CustomerLayout` and wrap the page's contents in `<CustomerLayout cart={cart}>`. The layout already renders the page's `<main>`, so take out any `<main>` the cart page wrote for itself. Both pages render a full, styled document with the shared header.
 
 ## What you built · next
 

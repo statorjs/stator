@@ -121,7 +121,7 @@ A selector is pure over the machine's declared dependency graph, which can be wi
 
 ## Capabilities
 
-Some machines can only run on the server. A machine that reads another machine is **server-pinned**, because cross-machine reads resolve on the server. A machine with no such dependency is **portable** and can run in a client island. The classification is computed from the definition (`computeCapabilities` in `engine/define-machine.ts`) and carries its reasons, so when an island passes a server-pinned machine to `use()`, the [build error](/concepts/server-client-boundary/#the-enforcing-build-errors) can name exactly why.
+Some machines can only run on the server. A machine that reads another machine or a collection is **server-pinned**, because cross-machine reads resolve on the server. A machine with no such dependency is **portable** and can run in a client island. The classification is computed from the definition (`computeCapabilities` in `engine/define-machine.ts`) and carries its reasons, so when an island passes a server-pinned machine to `use()`, the [build error](/concepts/server-client-boundary/#the-enforcing-build-errors) can name exactly why.
 
 :::note[Deferred]
 Capability classification keys off cross-machine reads. Secret access and cross-session emit are intended inputs, and they are deferred.

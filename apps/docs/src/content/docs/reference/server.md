@@ -312,7 +312,8 @@ A [keyed collection](/reference/collection/) announces `changed` once per batch 
 ## app.dispatch
 
 ```ts
-function dispatchShared(store: MachineStore, machine: Machine | MachineAt, event: EventInputOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
+app.dispatch(machine: Machine | MachineAt, event: EventInputOf<typeof machine>, opts?: { as?: unknown }): Promise<SendResult<RefusalOf<typeof machine>>>
+// The same call with the store named: dispatchShared(store, machine, event, opts?)
 // SendResult<Code>: { committed: boolean; refusal?: Refusal<Code>; navigate?: string }
 
 const system: unique symbol   // { as: system }: the app's own authority, in a route's dispatch
@@ -320,7 +321,7 @@ const system: unique symbol   // { as: system }: the app's own authority, in a r
 
 Server-originated dispatch to a **shared-lifecycle** machine. It is the entry point for webhooks, cron jobs and out-of-band work. There is no HTTP request and no session. It sends the event, persists any touched `persist: true` shared machines, and fans the change out to every live SSE connection whose route reads a touched machine. It is typed like client dispatch (imported def, checked event union).
 
-- It returns `{ committed, refusal? }`. A guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate. `refusal` is present when the guard gave a reason with `refuse()`, and its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none).
+- It returns `{ committed, refusal?, navigate? }`. A guard-dropped event commits nothing, which is how a webhook receiver tells a processed event from a dropped duplicate. `refusal` is present when the guard gave a reason with `refuse()`, and its `code` is typed by the machine's [`refusals`](/reference/machine/#refusing-with-a-reason) vocabulary (`string` when it declares none).
 - One instance of a machine with a key is `app.dispatch(Machine.at(key), event)`, which starts the instance if nothing holds it. A key that does not fit the schema, or that `load` says names nothing, is refused with `code: 'invalid'`.
 - The payload is checked against the event's schema, since a webhook body is outside data.
 - It throws if the machine is session-lifecycle or unknown.

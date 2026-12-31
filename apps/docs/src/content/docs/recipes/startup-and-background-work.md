@@ -54,7 +54,7 @@ export const robotsChanged = defineFlow({
 
 ## Boot is a *source*, not a controller
 
-The `BootContext` is narrow on purpose: `app.dispatch` and a read-only `config`. There is no `listen`/`fetch`, no raw Hono app and no store. Boot supplies events, and the machine supplies meaning. Every policy decision (when to act, whether to act, how to react) belongs in the chart, not in this closure.
+The `BootContext` is narrow on purpose: `dispatch`, `presence` and a read-only `config`. There is no `listen`/`fetch`, no raw Hono app and no store. Boot supplies events, and the machine supplies meaning. Every policy decision (when to act, whether to act, how to react) belongs in the chart, not in this closure.
 
 For example, do not debounce the poll in `boot.ts`. Send a plain `TICK` on the timer and let the machine's **guard** decide:
 

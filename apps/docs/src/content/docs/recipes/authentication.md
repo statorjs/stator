@@ -114,7 +114,7 @@ export default defineMachine({
 The password passes through one event into one guard. Events are not persisted (only context snapshots are), and context stores identity, never the credential.
 
 :::danger[The one anti-pattern]
-Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything a machine handles can be sent from browser devtools through `/__events`, so that event is instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework rejects its own reserved `@`-prefixed events at `/__events`, but it cannot stop you from writing a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The next section uses one.
+Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything a machine handles can be sent from browser devtools through `/__events`, so that event is instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework rejects its own reserved `@`-prefixed events at `/__events`, but it cannot stop you from writing a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The [async database](#with-an-async-database-the-route-verifies) section below uses one.
 :::
 
 ## The sign-in route writes claims

@@ -55,7 +55,7 @@ Try it: set DevTools Network to "Slow 3G" and click "Add to cart."
 
 ## The wire patch
 
-Open your browser's network panel and click "Add to cart." The response is not a new page. It is a small list of patches for the slots that changed: the header's cart count and the button's label. Everything else on the page is untouched. One event produces a handful of small updates.
+Open your browser's network panel and click "Add to cart." The response is not a new page. It is a small list of patches for what changed, which here is the header's cart count. Everything else on the page is untouched. One event produces a handful of small updates.
 
 ## transitions → selectors → slots
 

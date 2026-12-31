@@ -22,7 +22,7 @@ Every update needs to know which template version you started from. `create-stat
 }
 ```
 
-An app whose `package.json` has no such entry can use the release tag closest to when it was scaffolded. Tags look like `@statorjs/stator@2.0.0` in the Stator repository.
+An app whose `package.json` has no such entry can use the release tag closest to when it was scaffolded. Tags look like `@statorjs/stator@4.0.0` in the Stator repository.
 
 ## Recipe 1: cherry-pick with a subtree shift
 
@@ -60,5 +60,5 @@ The `-p3` strips the `examples/weather/` prefix. Add `--reject` to turn conflict
 - **Cherry-picks want template-scoped commits.** The subtree shift aligns whole trees, so pick commits that only touch the template's directory. For mixed commits, use the patch recipe with the `-- examples/weather` path filter instead.
 - **Generated files regenerate.** `.stator/` and `stator-env.d.ts` come from `sync`, so they never need updating from upstream.
 - **Files you deleted conflict as modify/delete.** Removing template extras (the design notes, FINDINGS) is normal, and an update that touches them shows up as a `deleted by us` conflict. `git rm` the path to keep your deletion and continue.
-- **Your lockfile can pin you below what the new template needs.** The framework range in `package.json` (e.g. `^2.0.0`) may already cover the required version while your lockfile stays on the old one, and a plain install changes nothing. Run `pnpm update @statorjs/stator` (or your package manager's equivalent) so the update lands.
+- **Your lockfile can pin you below what the new template needs.** The framework range in `package.json` (e.g. `^4.0.0`) may already cover the required version while your lockfile stays on the old one, and a plain install changes nothing. Run `pnpm update @statorjs/stator` (or your package manager's equivalent) so the update lands.
 - **Afterwards**, run `typecheck` and a visual pass. A template update is a code change like any other.

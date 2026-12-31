@@ -70,10 +70,10 @@ A completion event is an ordinary event, and the engine drops an event that no s
 ready    SAVE(A)              saves[A] committing, effect A in flight
 ready    SAVE(B)              saves[B] committing, effect B in flight
 ready    COMMIT_CONFLICT(B)   B's base was stale → RELOAD → 'loading'
-loading  COMMIT_FAILED(A)     dropped?! A's effect fired on schedule
+loading  COMMIT_OK(A)         dropped?! A's effect fired on schedule
 ```
 
-If `COMMIT_FAILED` is declared only under `ready`, record A is stranded in "committing" forever: transition effects run at most once and nothing replays the event. Declaring completions in the machine-level `on:` map makes them deliverable in any state that does not override them, so the freshness axis can move freely and no record's workflow is lost.
+If `COMMIT_OK` is declared only under `ready`, record A is stranded in "committing" forever: transition effects run at most once and nothing replays the event. Declaring completions in the machine-level `on:` map makes them deliverable in any state that does not override them, so the freshness axis can move freely and no record's workflow is lost.
 
 ## Guards read the map
 

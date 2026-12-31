@@ -57,7 +57,7 @@ Context here holds the cart, which is small and re-renders. The product catalog 
 
 Data that is async, such as a third-party API or a slow query, cannot go in frontmatter. There are two ways to load it, depending on whether the result needs to be reactive:
 
-- **Static per request**: [`defer()`](/recipes/defer-vs-machine/). The framework resolves the async region outside the synchronous render and streams it in as finished HTML. Use it to load something once and render it.
+- **Static per request**: [`defer()`](/recipes/defer-vs-machine/). The framework resolves the async region outside the synchronous render and sends the page as complete HTML once every region is filled. Use it to load something once and render it.
 - **Reactive**: a machine with a `loading → ready | error` **entry effect**. The entry effect is the load role: it fetches on state entry, and the result lands in context as live state the page reads with `read()`.
 
 ```ts

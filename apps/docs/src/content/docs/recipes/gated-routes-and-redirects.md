@@ -118,6 +118,8 @@ export const POST = defineApiRoute({
 })
 ```
 
+This route is cut down to the redirect. A real sign-in route also writes the session's claims with `setClaims`, which the middleware gate below reads. The [authentication recipe](/recipes/authentication/#the-sign-in-route-writes-claims) has the whole route.
+
 The directive adapts to the caller. An enhanced submit gets a client-side navigation, and a raw browser form POST gets an HTTP **303 + Location**: post/redirect/get, with no double submit on refresh. A `reload` directive becomes a 303 back to the referer, and unsafe `to:` URLs are coerced to `/`. A failure is a `refusal`, which a form with `data-stator-enhance` shows in place with what was typed still in it, so no error travels in a query string. [Forms and inputs](/guides/forms-and-inputs/#a-form-that-goes-somewhere-else) covers the form's side.
 
 A machine can send the page on too. `navigate: '/thanks'` on a transition moves the page whose event led to it, and no other page reading the machine.
