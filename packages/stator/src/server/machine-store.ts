@@ -27,7 +27,7 @@ import { InMemorySharedStore, type SharedStore } from './shared-store.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
 import { closeSessionConnections, isInstanceWatched } from './sse.ts'
 import type { Store } from './store.ts'
-import { APP_SCOPE, armAfterTimers, cancelAfterTimers } from './timers.ts'
+import { APP_SCOPE, armAfterTimers, cancelAfterTimers, cancelTimersOf } from './timers.ts'
 
 const storeLog = scopedLogger('machine-store')
 
@@ -635,11 +635,13 @@ export class MachineStore {
     return true
   }
 
-  /** Stop asking after instances and expiring sessions: for a store that is
-   *  being replaced or shut down. Nothing is let go, and nothing more will be. */
+  /** Stop asking after instances, expiring sessions and running `after`
+   *  timers: for a store that is being replaced or shut down. Nothing is let
+   *  go, and nothing more will be. */
   stopReleasing(): void {
     for (const timer of this.idleTimers.values()) clearTimeout(timer)
     this.idleTimers.clear()
+    cancelTimersOf(this)
     this.persistence.stop()
   }
 

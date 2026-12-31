@@ -18,7 +18,13 @@ export const APP_SCOPE = '@app'
  * it's counting down for, and fires across (or between) requests. A process
  * restart drops armed timers (non-durable, like effects).
  */
-const timers = new Map<string, LongTimer[]>()
+const timers = new Map<string, ArmSet>()
+
+/** The timers of one state, and the store that armed them. */
+interface ArmSet {
+  readonly owner: MachineStore
+  readonly handles: LongTimer[]
+}
 
 /** Longest delay `setTimeout` honours (2^31-1 ms, about 24.8 days). Node
  *  clamps anything larger to 1 ms, so a longer `after` is waited out in steps
@@ -75,10 +81,24 @@ const key = (scope: string, machineName: string, stateKey: string): string =>
  *  the session id for session machines, `APP_SCOPE` for shared machines. */
 export function cancelAfterTimers(scope: string, machineName: string, stateKey: string): void {
   const k = key(scope, machineName, stateKey)
-  const handles = timers.get(k)
-  if (!handles) return
-  for (const t of handles) clearLongTimeout(t)
+  const armed = timers.get(k)
+  if (!armed) return
+  for (const t of armed.handles) clearLongTimeout(t)
   timers.delete(k)
+}
+
+/**
+ * Cancel every `after` timer a store armed: for a store that is shut down or
+ * replaced. A timer is not durable. A machine that is restored later arms it
+ * again with the time already served, and until then nothing fires into a
+ * store that has stopped.
+ */
+export function cancelTimersOf(store: MachineStore): void {
+  for (const [k, armed] of timers) {
+    if (armed.owner !== store) continue
+    for (const t of armed.handles) clearLongTimeout(t)
+    timers.delete(k)
+  }
 }
 
 /** Floor for a re-armed timer whose deadline already passed while no process
@@ -147,5 +167,5 @@ export function armAfterTimers(
       })
     }, delay)
   })
-  timers.set(k, handles)
+  timers.set(k, { owner: store, handles })
 }
