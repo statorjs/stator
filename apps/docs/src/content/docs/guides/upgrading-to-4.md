@@ -5,7 +5,22 @@ sidebar:
   order: 16.5
 ---
 
-The changes below are ordered roughly as you'll hit them: before you deploy, at start, in `stator check`, then in the running app. Most removed names throw or fail to typecheck with the replacement in the message, so `stator check` is the fastest way through. The [changelog](/changelog/) has the full list.
+The changes below start with what to do before you deploy, then go by area. Most removed names throw or fail to typecheck with the replacement in the message, so `stator check` is the fastest way through. The [changelog](/changelog/) has the full list.
+
+## Before you deploy: every machine starts fresh
+
+**Upgrading resets every persisted shared machine and every session machine.** A saved snapshot is tied to the code that made it, and that includes the framework's own engine, which changed in 4.0. So this is every machine in the app, not only the ones you edit.
+
+- **Shared machines with `persist: true`** come back at their initial state. Anything kept only there, such as posts, orders or stock counts, is gone.
+- **Session machines** come back at their initial state. Carts and form progress are lost.
+- **A session's claims survive**, as long as its cookie was signed. A signed-in visitor stays signed in when the machine that shows it uses [`seed`](/guides/persistence/#what-survives-a-deploy).
+
+Before you cut over:
+
+1. Find what would be lost. Anything a `persist: true` machine holds that is not also in your database has to be copied out first. There is no import step, so write it somewhere a `load` or an effect can read it back.
+2. Run `stator build --previous <the deployed stator-manifest.json>` to see the reset reported for each machine.
+3. Stop every 3.x process before you start 4.0. The two versions cannot share a store: each resets the other's snapshots, and a shared store assumes one writer. For a blue and green deploy, give 4.0 its own Redis key prefix.
+4. Treat a rollback as a second reset. Going back to 3.x discards what 4.0 saved.
 
 ## Before you deploy: set a secret
 
@@ -129,7 +144,7 @@ A session machine's guard is unchanged.
 
 ## Sessions
 
-**A session's id is no longer handed to app code.** `sid` and `revokeSession` are gone from route handlers and from `stator(c)`, `sessions.revoke` is gone from the app and from `boot.ts`, `rotateSession()` returns nothing, and a presence entry has no `sessionId`.
+**A session's id is no longer handed to app code.** `sid` and `revokeSession` are gone from route handlers and from `stator(c)`, `sessions.revoke` is gone from the app and from `boot.ts`, `rotateSession()` returns nothing, a presence entry has no `sessionId`, and `meta.session.id` in an effect and `session.id` in `seed` are gone too.
 
 To end another session, have a machine announce a fact and end the sessions in a flow that hears it:
 
@@ -170,8 +185,11 @@ Where you recorded a session id against an account, record a claim such as the a
 - A plain array is rendered with `map`: `{tags.map((tag) => <li>{tag}</li>)}`.
 - The callback's second argument is gone.
 - A row needs an element of its own. A row whose root is a `when()`, `match()` or `each()` throws.
+- A component that takes a row takes an `Entry<T>`, and one that is handed a read takes a `ReadResult<T>`. Both are read with `read`.
+- A read renders inside a `<span data-slot>`, so a test that matches exact HTML, or CSS that counts children, may need a change.
+- `read(value, selector)` for a plain value is gone. A read takes a machine, an entry, a collection or another read.
 
-**A machine's value outside a `read` is an error.** `{cart.total}` rendered once and never updated. `stator check` now refuses it and names the machine. Write `{read(cart, (c) => c.total)}` or `read:text={cart.total}`. Where rendering once is what you mean, such as a field's starting value, say so with `once:value={todo.title}` or `once(todo, (t) => t.title)`.
+**A machine's value outside a `read` is an error.** `{cart.total}` rendered once and never updated. `stator check` now refuses it and names the machine. Write `{read(cart, (c) => c.total)}` or `read:text={cart.total}`. A name the frontmatter set from a machine is refused the same way: `const product = catalog.bySlug(slug)` followed by `{product.name}` becomes `const product = read(catalog, (c) => c.bySlug(slug))` and `read:text={product.name}`. This is usually the largest part of moving a page over. Where rendering once is what you mean, such as a field's starting value, say so with `once:value={todo.title}` or `once(todo, (t) => t.title)`.
 
 **An island's template** refuses a member of the island's class outside a `read` or a handler.
 
@@ -184,6 +202,8 @@ Where you recorded a session id against an account, record a claim such as the a
 - **A file named for a status is that status's page.** `routes/403.stator` or `routes/500.stator` is shown for that status and is no longer a page at its own path.
 - **`Stator.request` is typed.** `query` is a plain object, so `Stator.request.query.get('q')` is an error.
 - **A machine's `send` outside a render throws.** Server code sends with `dispatch` in a command route, `app.dispatch` for a shared machine, or a flow.
+- **A route's `dispatch` to a shared machine is asked `access`** for the visitor whose request it is, and answers `403` when the rule refuses. Pass `{ as: system }` for an event the app sends on its own authority, such as a webhook's.
+- **A page that throws is shown `routes/500.stator`** when the app has one.
 - **An attribute spread refuses** `srcdoc` and the runtime's own attributes.
 
 Two helpers replace hand-written responses:
@@ -202,8 +222,9 @@ if (!member) return Stator.response.redirect('/login', 303)
 - **A request body is limited to 1 MiB.** A route that takes more sets `maxBodyBytes`, and `requests.maxBodyBytes` in the config sets the project's own.
 - **`zod` is no longer a dependency of the framework.** An app that imports it declares it.
 - **A `Refusal` written by hand**, in a test fixture or a mocked response, needs a `source`.
+- **A helpers object built by hand for a test** needs `peers`, and `app.close()` now cancels `after` timers.
+- **Removed exports:** `ReadsMap` is `PeersMap`, and `itemBind` and `renderListBody` are gone from `@statorjs/stator/template`.
 - **A library compiled before 4.0 is refused** until it is compiled again.
-- **A machine's persisted state is reset once** when its source changes, and the renames above change it.
 - **An instance of a machine with a key** is let go a minute after nobody needs it, when it has a `persist` or a `load` to come back from.
 
 ## What is new
