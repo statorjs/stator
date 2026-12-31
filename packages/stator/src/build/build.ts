@@ -136,7 +136,7 @@ export interface StatorManifest {
   /** Route file (relative to `routes/`) → the event types its page offers
    *  the browser, and any send the build could not read (which leaves the
    *  route open). `stator start` gates `/__events` on it. */
-  events: Record<string, { types: string[]; open: string[] }>
+  events: Record<string, { types: string[]; open: string[]; machines?: string[] }>
   /** The config file copied into the artifact, or `null` when the app has none.
    *  `stator start` reads config from the artifact and nowhere else, so it needs
    *  to tell "this app has no config" from "the config didn't make the trip" —
@@ -311,6 +311,7 @@ export async function buildApp(config: BuildConfig): Promise<BuildResult> {
     events[relative(builtRoutes, routeFile).replace(/\\/g, '/')] = {
       types: [...offered.types].sort(),
       open: [...offered.open],
+      ...(offered.machines ? { machines: [...offered.machines].sort() } : {}),
     }
   }
   const manifest: StatorManifest =

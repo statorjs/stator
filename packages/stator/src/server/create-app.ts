@@ -150,10 +150,19 @@ export interface CreateAppConfig {
   /** What each route's page offers, from the build manifest
    *  (`loadProductionHead(dist).events`), keyed by route file relative to
    *  `routesDir`. Omitted ⇒ read from source on first use. */
-  offeredEvents?: Readonly<Record<string, { types: readonly string[]; open: readonly string[] }>>
+  offeredEvents?: Readonly<
+    Record<
+      string,
+      { types: readonly string[]; open: readonly string[]; machines?: readonly string[] }
+    >
+  >
 }
 
-type Offered = { types: ReadonlySet<string>; open: readonly string[] }
+type Offered = {
+  types: ReadonlySet<string>
+  open: readonly string[]
+  machines?: ReadonlySet<string>
+}
 
 /**
  * What a route's page offers: from the build manifest when there is one,
@@ -169,7 +178,13 @@ function offeredEventsLookup(
   return (routeFile) => {
     if (built) {
       const hit = built[relative(routesDir, routeFile).replace(/\\/g, '/')]
-      return Promise.resolve(hit && { types: new Set(hit.types), open: hit.open })
+      return Promise.resolve(
+        hit && {
+          types: new Set(hit.types),
+          open: hit.open,
+          ...(hit.machines ? { machines: new Set(hit.machines) } : {}),
+        },
+      )
     }
     let pending = live.get(routeFile)
     if (!pending) {

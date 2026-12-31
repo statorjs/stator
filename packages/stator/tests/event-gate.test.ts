@@ -22,12 +22,18 @@ const outDir = resolve(here, 'fixtures/.tmp-offered-events-dist')
 
 type App = { fetch: (r: Request) => Response | Promise<Response> }
 
-async function send(app: App, route: string, type: string, extra: object = {}): Promise<Response> {
+async function send(
+  app: App,
+  route: string,
+  type: string,
+  extra: object = {},
+  machine = 'CartMachine',
+): Promise<Response> {
   return app.fetch(
     new Request('http://localhost/__events', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Stator-Route': `GET ${route}` },
-      body: JSON.stringify({ machine: 'CartMachine', event: { type, ...extra } }),
+      body: JSON.stringify({ machine, event: { type, ...extra } }),
     }),
   )
 }
@@ -83,6 +89,19 @@ describe('the event gate (dev server, read from source)', () => {
     assert.equal((await send(app!, '/computed', 'CHARGE_OK')).status, 200)
   })
 
+  it('refuses an event for a machine the page never imports, though it sends that type', async () => {
+    // Every page here sends CLEAR, to the cart. None imports the ledger.
+    const res = await send(app!, '/', 'CLEAR', {}, 'LedgerMachine')
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), {
+      error: 'route "GET /" sends nothing to machine "LedgerMachine"',
+    })
+  })
+
+  it('an open route opens its own machines and no others', async () => {
+    assert.equal((await send(app!, '/computed', 'CLEAR', {}, 'LedgerMachine')).status, 403)
+  })
+
   it('events.gate "warn" and "off" let everything through', async () => {
     for (const gate of ['warn', 'off']) {
       const loose = await dev({ events: { gate } })
@@ -108,9 +127,18 @@ describe('the event gate (built app, read from the manifest)', () => {
     assert.deepEqual(manifest.events['index.stator.ts'], {
       types: ['ADD', 'CHECKOUT', 'CLEAR', 'PING', 'REMOVE'],
       open: [],
+      machines: ['CartMachine'],
     })
-    assert.deepEqual(manifest.events['bare.stator.ts'], { types: [], open: [] })
-    assert.deepEqual(manifest.events['manual.ts'], { types: ['CLEAR'], open: [] })
+    assert.deepEqual(manifest.events['bare.stator.ts'], {
+      types: [],
+      open: [],
+      machines: ['CartMachine'],
+    })
+    assert.deepEqual(manifest.events['manual.ts'], {
+      types: ['CLEAR'],
+      open: [],
+      machines: ['CartMachine'],
+    })
     assert.equal(manifest.events['computed.stator.ts']?.open.length, 1)
 
     const { headExtras, buildId, machines, events } = await loadProductionHead(outDir)
@@ -126,6 +154,9 @@ describe('the event gate (built app, read from the manifest)', () => {
     assert.equal((await send(app, '/', 'CHARGE_OK')).status, 403)
     assert.equal((await send(app, '/bare', 'CLEAR')).status, 403)
     assert.equal((await send(app, '/computed', 'CHARGE_OK')).status, 200)
+    // The ledger is a machine of the app that no page imports.
+    assert.equal((await send(app, '/', 'CLEAR', {}, 'LedgerMachine')).status, 403)
+    assert.equal((await send(app, '/computed', 'CLEAR', {}, 'LedgerMachine')).status, 403)
   })
 
   it('a dist with no recorded offers is read from its own modules', async () => {
