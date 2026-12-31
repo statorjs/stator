@@ -91,7 +91,6 @@ export class SessionRuntime {
   private session(): Promise<EffectSession> {
     this.sessionMeta ??= this.store.persistence.get(this.sessionId, CLAIMS_KEY).then(
       (claims): EffectSession => ({
-        id: this.sessionId,
         claims: <T>() => (claims ?? undefined) as T | undefined,
       }),
     )
