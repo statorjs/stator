@@ -12,7 +12,8 @@ The answer is to stop asking the cart:
 - **The order is a shared machine with a key.** `Order.at(orderId)` belongs to no session, so a webhook can reach it.
 - **Checkout creates the order and sends the buyer to the order's page.** The cart's part ends there.
 - **The order's id is what lets a guest see it.** It is unguessable, and `load` answers only for an order that exists.
-- **The webhook route checks the signature**, then sends the order a `serverOnly` event as the system.
+- **The webhook route checks the signature**, keeps the webhook in an inbox table, then sends the order a `serverOnly` event as the system.
+- **The order is `paid` when its row is written.** Until then it is in a `recording` state, and the buyer's page says so.
 - **The order's page is live**, so it shows "paid" when the webhook lands.
 - **A [flow](/guides/flows/) carries the order's `paid` fact to the inventory.**
 - **The order and the stock are rows in a database.** The machines are working copies of them.
@@ -49,10 +50,13 @@ The order's states are the payment's real states. The imports, the context and t
 
 ```ts title="machines/order.ts"
 // Every event is the server's. PAID and FAILED are the processor's webhook,
-// and EXPIRE is this machine's own timer. A browser sends an order nothing.
+// RECORDED and RECORD_FAILED are the database's answer, and EXPIRE is this
+// machine's own timer. A browser sends an order nothing.
 const OrderEvents = events({
-  PAID: serverOnly(v.object({ paymentId: v.string() })),
-  FAILED: serverOnly(v.object({ paymentId: v.string(), reason: v.string() })),
+  PAID: serverOnly(v.object({ paymentId: v.string(), eventId: v.string() })),
+  FAILED: serverOnly(v.object({ paymentId: v.string(), eventId: v.string(), reason: v.string() })),
+  RECORDED: serverOnly(),
+  RECORD_FAILED: serverOnly(),
   EXPIRE: serverOnly(),
 })
 type OrderEvent = typeof OrderEvents
@@ -89,7 +93,7 @@ export default defineMachine({
     }
   },
   events: OrderEvents,
-  refusals: {} as 'duplicate' | 'wrong-payment',
+  refusals: {} as 'duplicate' | 'in-progress' | 'wrong-payment',
   emits: {
     paid: { payload: (ctx) => ({ lines: ctx.lines }) },
   },
@@ -99,15 +103,30 @@ export default defineMachine({
   on: {
     PAID: {
       when: (ctx, ev, { refuse }) => ev.paymentId === ctx.paymentId || refuse('wrong-payment'),
-      to: 'paid',
-      emit: 'paid',
-      effect: async (_ctx, _ev, meta): Promise<OrderEvent | null> => {
-        await setOrderStatus(meta.key, 'paid')
-        return null
+      // Not paid yet: the payment is the processor's word, and the order is
+      // paid when the database has it.
+      to: 'recording',
+      effect: async (_ctx, ev, meta): Promise<OrderEvent> => {
+        try {
+          await applyWebhook(ev.eventId, meta.key, 'paid')
+          return { type: 'RECORDED' }
+        } catch {
+          return { type: 'RECORD_FAILED' }
+        }
       },
     },
   },
   states: {
+    recording: {
+      on: {
+        // The same webhook again, while the first is being written.
+        PAID: { when: (_ctx, _ev, { refuse }) => refuse('in-progress') },
+        // The row is written. Now the order is paid, and says so.
+        RECORDED: { to: 'paid', emit: 'paid' },
+        // The webhook stays in the inbox, and is sent again when the app starts.
+        RECORD_FAILED: { to: 'awaitingPayment' },
+      },
+    },
     awaitingPayment: {
       // Fires only while the instance is held. `load` reads the same deadline
       // for an order nobody was watching.
@@ -120,7 +139,7 @@ export default defineMachine({
             ctx.reason = ev.reason
           },
           effect: async (_ctx, ev, meta): Promise<OrderEvent | null> => {
-            await setOrderStatus(meta.key, 'failed', ev.reason)
+            await applyWebhook(ev.eventId, meta.key, 'failed', ev.reason)
             return null
           },
         },
@@ -144,8 +163,9 @@ export default defineMachine({
 What to notice:
 
 - **`load` turns the row into a state.** It answers `{ state, context }`, so an order paid yesterday comes back in `paid`.
-- **Every transition writes the row from its effect.** `meta.key` is the order's id. `findOrder` and `setOrderStatus` are your own queries.
-- **`PAID` is handled at the machine's level**, so it applies in `awaitingPayment`, `failed` and `expired` alike. Only `paid` declares its own, which refuses by name.
+- **Every transition writes the row from its effect.** `meta.key` is the order's id. `findOrder`, `setOrderStatus` and `applyWebhook` are your own queries.
+- **Waiting for the database is a state.** `PAID` moves the order to `recording`, and the effect answers `RECORDED` or `RECORD_FAILED`. The order announces `paid` on `RECORDED`, so nothing downstream acts on a payment the database does not have.
+- **`PAID` is handled at the machine's level**, so it applies in `awaitingPayment`, `failed` and `expired` alike. `recording` and `paid` declare their own, which refuse by name.
 - **The guard checks the payment's id against the one the order was created with.** A signed webhook for some other payment changes nothing.
 
 **The deadline is a fact in the row, not a timer.** An instance is [let go a minute after it was last reached](/guides/shared-machines/#how-long-an-instance-is-kept), and its `after` timers are cancelled with it. So the `after` here serves one case: a buyer watching the page as the time runs out. For every other order, `load` compares `expiresAt` with the clock when the order is next reached. Nothing has to fire while nobody is looking.
@@ -245,6 +265,7 @@ const [cart, order] = Stator.machines((request) => [CartMachine, Order.at(reques
           {/* The processor's own form mounts here, and is given the secret. */}
           <div id="payment-form" data-client-secret={read(order, (o) => o.clientSecret)}></div>
         </div>,
+      recording: () => <p class="status">Payment received. Confirming your order.</p>,
       paid: () => <p class="status">Paid. Thank you.</p>,
       failed: () => <p class="status">{read(order, (o) => `The payment failed: ${o.reason}`)}</p>,
       expired: () => <p class="status">This order was not paid for in time.</p>,
@@ -253,12 +274,14 @@ const [cart, order] = Stator.machines((request) => [CartMachine, Order.at(reques
 </CustomerLayout>
 ```
 
-The list of lines and the total are left out. This page is the answer to the wall. It reads the order, and the order is what the webhook changes, so an open page is patched to "Paid" with no reload. The processor's form is an [island](/guides/client-components/) of your own that mounts on the marked element.
+The list of lines and the total are left out. This page is the answer to the wall. It reads the order, and the order is what the webhook changes, so an open page is patched to "Confirming" and then "Paid" with no reload. The processor's form is an [island](/guides/client-components/) of your own that mounts on the marked element.
 
 ## The webhook
 
 ```ts title="routes/webhooks/payments.ts"
 import { defineApiRoute, system } from '@statorjs/stator/server'
+import { recordWebhook } from '../../lib/db.ts'
+import { deliver } from '../../lib/deliver.ts'
 import { type ProcessorEvent, verifyWebhook } from '../../lib/processor.ts'
 import Order from '../../machines/order.ts'
 
@@ -271,38 +294,90 @@ export const POST = defineApiRoute({
     if (!verifyWebhook(body, signature, process.env.PAYMENTS_WEBHOOK_SECRET ?? '')) {
       return new Response('bad signature', { status: 400 })
     }
-
     const event = JSON.parse(body) as ProcessorEvent
-    const { paymentId, metadata, reason } = event.data
-    // The order id the app gave the processor when it started the payment.
-    const order = Order.at(metadata.orderId)
 
-    // The signature is checked, so these are the app's own events.
-    if (event.type === 'payment.succeeded') {
-      const { committed, refusal } = await dispatch(order, { type: 'PAID', paymentId }, { as: system })
-      return new Response(committed ? 'paid' : (refusal?.code ?? 'ignored'), { status: 200 })
+    // Kept before it is answered. From here a 200 is safe to give, because
+    // a process that stops now finds the webhook again when it starts.
+    if ((await recordWebhook(event)) === 'done') {
+      return new Response('duplicate', { status: 200 })
     }
-    if (event.type === 'payment.failed') {
-      const { committed } = await dispatch(
-        order,
-        { type: 'FAILED', paymentId, reason: reason ?? 'declined' },
-        { as: system },
-      )
-      return new Response(committed ? 'failed' : 'ignored', { status: 200 })
-    }
-    // An event this app does not act on. Answer 200 so it is not sent again.
-    return new Response('ignored', { status: 200 })
+
+    // The signature is checked, so these are the app's own events. The order
+    // id is the one the app gave the processor when it started the payment.
+    const outcome = await deliver(event, {
+      paid: (orderId, payment) =>
+        dispatch(Order.at(orderId), { type: 'PAID', ...payment }, { as: system }),
+      failed: (orderId, payment) =>
+        dispatch(Order.at(orderId), { type: 'FAILED', ...payment }, { as: system }),
+    })
+    return new Response(outcome, { status: 200 })
   },
 })
 ```
 
 `dispatch` reaches an order nobody has opened: the instance is loaded from its row, then handed the event. An order id that names no row is refused with `code: 'invalid'`, and no instance is started.
 
+**The webhook is stored before it is answered.** `dispatch` answers when the transition commits, and the order's effect writes the row after that. A process that stopped between the two would have told the processor 200 and kept nothing. `recordWebhook` is one insert into an inbox table, keyed by the processor's event id, and the handler waits for it. `applyWebhook` in the order's effect then writes the order's status and marks the inbox row applied, in one transaction.
+
+`deliver` holds what the route does with a stored webhook, because the app does the same when it starts. The imports are left out:
+
+```ts title="lib/deliver.ts"
+type Sent = { committed: boolean; refusal?: { code: string } }
+
+/** How to reach an order: the route's `dispatch`, or the one `boot.ts` has. */
+export type ToOrder = {
+  paid: (orderId: string, payment: { paymentId: string; eventId: string }) => Promise<Sent>
+  failed: (
+    orderId: string,
+    payment: { paymentId: string; eventId: string; reason: string },
+  ) => Promise<Sent>
+}
+
+/**
+ * Hand a webhook that is already in the inbox to its order. The webhook route
+ * calls this, and so does `boot.ts` for the ones a stopped process left.
+ */
+export async function deliver(event: ProcessorEvent, order: ToOrder): Promise<string> {
+  const { paymentId, metadata, reason } = event.data
+  const eventId = event.id
+  let sent: Sent | undefined
+  if (event.type === 'payment.succeeded') {
+    sent = await order.paid(metadata.orderId, { paymentId, eventId })
+  } else if (event.type === 'payment.failed') {
+    sent = await order.failed(metadata.orderId, { paymentId, eventId, reason: reason ?? 'declined' })
+  }
+  // The order took it: its effect marks the webhook applied with the write.
+  if (sent?.committed) return 'accepted'
+  // The order is writing an earlier delivery of it. Leave the row alone.
+  if (sent?.refusal?.code === 'in-progress') return 'in-progress'
+  // Refused for good, or an event this app does not act on.
+  await finishWebhook(eventId)
+  return sent?.refusal?.code ?? 'ignored'
+}
+```
+
+Each send names its event's type as a literal, so `stator check` can read what the route sends.
+
+```ts title="boot.ts"
+// A webhook that was answered and never applied: the process stopped between
+// the two. Each is handed to its order again, as the route would have.
+export default defineBoot(async ({ dispatch }) => {
+  for (const event of await pendingWebhooks()) {
+    await deliver(event, {
+      paid: (orderId, payment) => dispatch(Order.at(orderId), { type: 'PAID', ...payment }),
+      failed: (orderId, payment) => dispatch(Order.at(orderId), { type: 'FAILED', ...payment }),
+    })
+  }
+})
+```
+
+[`boot.ts`](/recipes/startup-and-background-work/) runs when the app starts. A webhook still in the inbox is one whose write never landed. Its order loads as `awaitingPayment`, takes `PAID` again and finishes the job.
+
 :::danger[The signature check is the only thing between the internet and a paid order]
 `{ as: system }` hands the request the app's own authority. Anyone can post to this URL, so a route that dispatches before `verifyWebhook` passes lets anyone mark any order paid. **`PAID` must be `serverOnly`** as well. The order's page is open to everyone who holds the id, and without the mark the buyer could post `PAID` to `/__events` and skip the processor.
 :::
 
-**A webhook delivered twice is refused by the order's state.** The second `PAID` finds the order in `paid`, the guard refuses with `duplicate`, no fact is announced and the route still answers 200. This holds after the instance is let go, because `load` brings it back in `paid`.
+**A webhook delivered twice changes nothing.** One that was already applied is found done in the inbox and answered 200 without reaching the order. A processor that sends a second event for the same payment finds the order in `paid`, where the guard refuses with `duplicate` and no fact is announced. This holds after the instance is let go, because `load` brings it back in `paid`.
 
 ## What follows a payment
 
@@ -323,7 +398,7 @@ const InventoryEvents = events({
 })
 ```
 
-`Inventory` is a shared machine anyone may read, so **`TAKE` must be `serverOnly`**, and `stator check` refuses the flow until it is. Its transition lowers the counts in context and its effect writes them to the stock table. The stock is taken once because the fact is announced once.
+`Inventory` is a shared machine anyone may read, so **`TAKE` must be `serverOnly`**, and `stator check` refuses the flow until it is. Its transition lowers the counts in context and its effect writes them to the stock table. The stock is taken once because the fact is announced once, and only after the order's row is written.
 
 ## What lives where
 
@@ -331,6 +406,7 @@ const InventoryEvents = events({
 | --- | --- | --- |
 | the order, its status and its deadline | the `orders` table | losing one is an incident |
 | the stock counts | the `stock` table | the same |
+| a webhook that was answered, and whether it was applied | the `webhook_inbox` table | a 200 is a promise to the processor |
 | the cart | the session machine | it is working state |
 | what an open page shows | the `Order` instance | it is a copy that `load` rebuilds |
 
@@ -338,8 +414,9 @@ const InventoryEvents = events({
 
 ## What to watch for
 
-- **The 200 goes out before the row is written.** `dispatch` answers when the transition commits, and the effect's write follows. If the process stops between the two, the processor does not send again and the row still says `awaiting`. Close the gap from the processor's side: ask it for the status of payments whose orders are still awaiting, from a timer in [`boot.ts`](/recipes/startup-and-background-work/), and send the same `PAID` event.
-- **The order's status and the stock are two writes, not one transaction.** Where the counts must be exact, make the stock write safe to repeat for the same order.
+- **A write that fails leaves the order awaiting until the app next starts.** The webhook stays in the inbox, and the processor does not send it again because it was answered 200. Where that is too long to wait, send the inbox's pending rows again on a timer in `boot.ts`. The order refuses the ones it is already writing.
+- **The inbox covers what your app was told. It does not cover what it was never told.** A webhook the processor could not deliver at all is found by asking the processor for the status of payments whose orders are still awaiting.
+- **The order's status and the stock are two writes, not one transaction.** A process that stops after the order's row is written and before the stock's is leaves the stock untaken. Where the counts must be exact, write both in the order's transaction, or make the stock write safe to repeat and send it again.
 - **An expired order can still be paid.** The app's deadline does not stop the processor's form. Either accept the late payment, as this machine does, or cancel the payment with the processor when the order expires.
 - **Work that must happen at the deadline needs a clock outside the instance**, such as releasing stock reserved at checkout. Sweep the table from `boot.ts`.
 
