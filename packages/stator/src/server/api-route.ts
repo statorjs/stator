@@ -8,6 +8,7 @@ import {
   instanceId,
   isMachineAt,
 } from '../engine/index.ts'
+import type { Claims } from '../engine/register.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import { safeNavigationUrl } from '../wire/safe-url.ts'
 import { isNotReachable, mayReach, NOT_REACHABLE, NotReachable } from './access.ts'
@@ -158,7 +159,7 @@ export async function runApiRoute(
         clearSession: () => {
           rotation = { clear: true, to: rotation?.to ?? randomUUID() }
         },
-        claims: <T = unknown>() => readClaims<T>(c),
+        claims: <T = Claims>() => readClaims<T>(c),
         setClaims: (claims) => {
           const s = getSessionState(c)
           if (s) {

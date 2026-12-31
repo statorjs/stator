@@ -136,7 +136,7 @@ A shared machine belongs to no session, so `claims()` there is a type error. Rea
 ```ts
 MODERATE: {
   when: (_ctx, _ev, { sender }) => {
-    const who = sender<Staff>()
+    const who = sender()
     return !who.system && who.claims?.role === 'moderator'
   },
 }
@@ -158,7 +158,7 @@ import { defineFlow, endSessions } from '@statorjs/stator/server'
 export const cutOff = defineFlow({
   from: Accounts,
   event: 'SUSPENDED',
-  send: (suspended) => endSessions<Staff>({ staffId: suspended.staffId }),
+  send: (suspended) => endSessions({ staffId: suspended.staffId }),
 })
 ```
 
@@ -240,5 +240,6 @@ Nothing here needs a change, and each is worth a look once the app is running.
 - `navigate` on a transition sends the page that asked somewhere when it commits.
 - `final` states finish an instance of a machine with a key.
 - `sender()` in actions and effects says who sent the event.
+- [Say your claims type once](/guides/middleware/#saying-your-claims-type-once), and `sender()`, `who.claims()`, `request.claims()`, `setClaims` and `endSessions` are typed by it with no type written at the call.
 - `read:` and `once:` write a read or a single render in place on an attribute.
 - Status pages, `Stator.response.notFound()`, `redirect()` and `pass()`.

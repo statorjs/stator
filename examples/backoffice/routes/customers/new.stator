@@ -7,11 +7,11 @@ import Layout from '../../templates/layout.stator'
 
 const [staff, customers] = Stator.machines((request) => [
   StaffMachine,
-  OrgCustomers.at(request.claims<StaffClaims>()?.org),
+  OrgCustomers.at(request.claims()?.org),
 ])
 if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
-const staffId = Stator.request.claims<StaffClaims>()?.staffId ?? 0
+const staffId = Stator.request.claims()?.staffId ?? 0
 if (!staff.canEdit) Stator.response.status = 403
 ---
 <Layout title="New customer" staff={staff}>

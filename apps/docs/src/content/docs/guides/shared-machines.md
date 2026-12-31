@@ -110,7 +110,7 @@ A [flow](/guides/flows/) names one where it sends, with `to(OrgCustomers.at(key)
 
 - **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organization. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
-- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
+- **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
 - **An instance starts when something first reaches it**: a page a visitor may read, or an event from server code.
 - **`load` fills it first.** It is given the key, may await, and answers where the instance starts: `{ context, state? }`. The framework awaits it before the page that named the instance renders, every instance a page names at once, so the first reader is shown a full page and the page's render stays synchronous. A second reader finds the instance held and waits for nothing.
 - **`load` says which keys exist.** Answering `undefined` means the key names nothing: no instance is held, the page is not found, and an event sent to it is refused. A machine with a key that anyone may reach must have a `load`, and it is an error to define one without.
@@ -196,7 +196,7 @@ An event that needs more than "may reach the machine" asks in its guard who sent
 ```ts
 CLOSE: {
   when: (_ctx, _ev, { sender, refuse }) => {
-    const who = sender<Member>()
+    const who = sender()
     return who.system || who.claims?.role === 'staff' || refuse('forbidden')
   },
   to: 'closed',
@@ -210,11 +210,11 @@ CLOSE: {
 ```ts
 POST: {
   when: (_ctx, _ev, { sender, refuse }) => {
-    const who = sender<Member>()
+    const who = sender()
     return (!who.system && who.claims !== undefined) || refuse('forbidden')
   },
   do: (ctx, ev, { sender }) => {
-    const who = sender<Member>()
+    const who = sender()
     if (who.system || !who.claims) return
     ctx.posts.push({ text: ev.text, by: who.claims.userId })
   },
@@ -278,12 +278,12 @@ A list names machines that have no key, and [collections](/guides/collections/#c
 peers: (who) => [Plan.at(who.key)],
 
 // a session machine reads the instance its claims name
-peers: (who) => [Plan.at(who.claims<Member>()?.orgId)],
+peers: (who) => [Plan.at(who.claims()?.orgId)],
 ```
 
-- **`who` is the machine's own key or session**: `who.key` on a machine with a key, and `who.claims<T>()` on a session machine. The parameter needs no type written on it.
+- **`who` is the machine's own key or session**: `who.key` on a machine with a key, and `who.claims()` on a session machine. The parameter needs no type written on it.
 - **A peer named by key may be absent**, so it is typed `T | undefined`. Its key may name nothing, or the claims it is read from may not be there: `peers.Plan?.seats ?? 0`.
-- **The function names the same machines whoever asks.** Only the key changes. It is asked once with no key and no claims when the machine is defined, so let a key be absent, as `who.claims<Member>()?.orgId` does.
+- **The function names the same machines whoever asks.** Only the key changes. It is asked once with no key and no claims when the machine is defined, so let a key be absent, as `who.claims()?.orgId` does.
 - **The instance read is held in memory while its reader is.**
 - **Machines that read one another in a circle are refused** where they are defined, by name. Two machines that each wait on the other's `load` are reported when the app starts.
 

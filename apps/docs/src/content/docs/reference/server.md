@@ -90,7 +90,7 @@ Defines a GET page. `machines` declares the machines the page renders from.
 
 `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query` and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries:
 
-- `claims<T>()`, the session's claims.
+- `claims()`, the session's claims.
 - `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine) and narrows its type so it can be read.
 - `error`, in [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status): what the page it stands in for threw.
 
@@ -160,7 +160,7 @@ Command helpers also carry the session's identity:
 ```ts
 interface ApiRouteHelpers {
   dispatch(machine, event, opts?: { as?: unknown }): Promise<SendResult>
-  claims<T = unknown>(): T | undefined   // this session's claims
+  claims<T = Claims>(): T | undefined   // this session's claims
   setClaims(claims: unknown): void       // replace them; saved when the request ends
   clearClaims(): void                    // drop them and keep the session
   rotateSession(opts?: { clear?: boolean }): void
@@ -234,7 +234,7 @@ function to(target: MachineDef | MachineAt, event: EventInputOf<typeof target>):
 type Sent = Delivery | SessionEnd | Array<Delivery | SessionEnd> | null | undefined
 
 interface Who {
-  claims<T = unknown>(): T | undefined    // the claims of the session behind the fact
+  claims<T = Claims>(): T | undefined    // the claims of the session behind the fact
   readonly key: Key                       // the key of the instance that announced it
   readonly session: SessionRef | undefined  // the session behind the fact, when there is one
 }
@@ -418,7 +418,7 @@ function stator(c: Context): StatorContext  // resolved config on the request co
 - **`crossSiteGuard`** is the default cross-site (CSRF) write guard, exported so a `dangerously…` app can re-add it. It is on by default and reads `trustedOrigins` from the context.
 - **`cors`** is the cross-origin read policy. `origins` defaults to `trustedOrigins`.
 - **`securityHeaders`** adds opt-in baseline headers: nosniff always, frame and referrer by default, HSTS and CSP opt-in.
-- **`stator(c)`** reads resolved config (`origin`, `trustedOrigins`, `cors`, `sameSite`) inside a middleware, and the session: `claims<T>()`, `setClaims(claims)`, `clearClaims()`, `rotateSession(opts?)`, `clearSession()` and `cookies`. It hands out no session id. Type: `StatorContext`.
+- **`stator(c)`** reads resolved config (`origin`, `trustedOrigins`, `cors`, `sameSite`) inside a middleware, and the session: `claims()`, `setClaims(claims)`, `clearClaims()`, `rotateSession(opts?)`, `clearSession()` and `cookies`. It hands out no session id. Type: `StatorContext`.
 
 ```ts
 function safeLocalPath(target: string | null | undefined, fallback?: LocalPath): LocalPath
@@ -487,16 +487,16 @@ interface Claims {
 export const signOutEverywhere = defineFlow({
   from: AuthMachine,
   event: 'signedOutEverywhere',
-  send: (signedOut) => endSessions<Claims>({ userId: signedOut.userId }),
+  send: (signedOut) => endSessions({ userId: signedOut.userId }),
 })
 ```
 
 ```ts
 function endSession(session: SessionRef): SessionEnd
-function endSessions<Claims>(match: { [field in keyof Claims]?: string | number | boolean }): SessionEnd
+function endSessions<T = Claims>(match: { [field in keyof T]?: string | number | boolean }): SessionEnd
 ```
 
-A session other than the one making the request is ended by a flow. `endSessions<Claims>({ … })` ends every session whose claims have the fields it names with the values it gives. `endSession(session)` ends one, named by its `SessionRef`.
+A session other than the one making the request is ended by a flow. `endSessions({ … })` ends every session whose claims have the fields it names with the values it gives. `endSession(session)` ends one, named by its `SessionRef`.
 
 A session named either way cannot be used from that moment. Those with a live page are ended at once, and a page is hung up before it is sent another update. The rest are ended as they are next used, or as the framework finds them in the store, which it does in the background a batch at a time. It waits longer between batches while the server is busy, up to a limit, so requests come first and the search still finishes.
 
@@ -506,7 +506,7 @@ Everything stored for the session is deleted, its machines' state and its claims
 - `endSession` and `endSessions` take effect only as something a flow's `send` returns. Called anywhere else it does nothing. A session is ended because a machine announced a fact, so who may cause that is the machine's guard to say. **Write that guard.** Nothing else decides who may sign someone else out.
 - A machine that ends one session should name a reference it already holds. A reference taken from an event is whatever a browser sent.
 - No route, middleware or `boot.ts` is handed a session's id. It is the session's credential and stays inside the framework.
-- A field is matched as it stands. `'7'` is not `7`, and a session whose claims lack the field is not matched. A value is a string, a number or a boolean, and the claims type you name is what it is checked against. A match with no fields, or with a value that is absent, throws where it is written and ends nothing.
+- A field is matched as it stands. `'7'` is not `7`, and a session whose claims lack the field is not matched. A value is a string, a number or a boolean, checked against the app's [registered claims type](/guides/middleware/#saying-your-claims-type-once). An app that has registered none names the type at the call: `endSessions<Staff>({ … })`. A match with no fields, or with a value that is absent, throws where it is written and ends nothing.
 - `endSessions(…)` covers the sessions whose claims were written before it was returned. A person who signs in again afterwards keeps the new session.
 - `ended` is announced for each session as it is found, so the announcements for a large group arrive over a short while and not together.
 - What is still to be ended is saved with the shared machines, and the search is taken up again when the server starts.

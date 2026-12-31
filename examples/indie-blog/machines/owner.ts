@@ -8,6 +8,14 @@ type OwnerContext = { authed: boolean }
  *  the outbox's access rule and this machine's `seed` read. */
 export type OwnerClaims = { owner: true }
 
+// The app's claims, said once. Every read of a session's claims is typed by
+// it: `sender()`, a flow's `who.claims()`, `request.claims()`, `setClaims`.
+declare module '@statorjs/stator/machine' {
+  interface Register {
+    claims: OwnerClaims
+  }
+}
+
 const ById = v.object({ id: v.string() })
 
 /**
@@ -54,7 +62,7 @@ const OwnerMachine = defineMachine({
   // A fresh start for a session that is signed in begins signed in, so this
   // machine and the session's claims never disagree about who is the owner.
   seed: (session) =>
-    session.claims<OwnerClaims>()?.owner ? { context: { authed: true } } : undefined,
+    session.claims()?.owner ? { context: { authed: true } } : undefined,
   states: {
     idle: {
       on: {

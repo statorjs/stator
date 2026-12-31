@@ -12,7 +12,7 @@ export const POST = defineApiRoute({
   handler: async (request, { dispatch, rotateSession, setClaims }) => {
     const { committed } = await dispatch(OwnerMachine, { type: 'LOGIN', password: request.body.password })
     if (!committed) return { refusal: { code: 'bad-password', message: 'Wrong password.' } }
-    setClaims({ owner: true } satisfies OwnerClaims)
+    setClaims({ owner: true })
     rotateSession()
     return { directives: [{ type: 'navigate', to: '/admin' }] }
   },

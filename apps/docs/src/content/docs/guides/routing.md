@@ -42,7 +42,7 @@ const { params, query } = Stator.request
 ---
 ```
 
-`query` collapses repeated keys to the first value. The request also carries `claims<T>()`, the session's [claims](/guides/middleware/), and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](#asking-before-reading-a-shared-machine).
+`query` collapses repeated keys to the first value. The request also carries `claims()`, the session's [claims](/guides/middleware/), and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](#asking-before-reading-a-shared-machine).
 
 ## Declare machine reads
 
@@ -72,7 +72,7 @@ if (!Stator.request.canReach(customers)) return Stator.response.notFound()
 
 - The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. It is given the request and uses nothing else the frontmatter declares.
 - It is an arrow that returns its array directly, with no body of statements, so the page's machines are still known when it is compiled.
-- A key is read, not computed: the request and what is on it (`request.params`, `request.query`, `request.claims<T>()`, `request.headers.get(…)`), a constant, and `??` for a fallback. Calling anything else is a compile error, because the function runs for every request the page takes.
+- A key is read, not computed: the request and what is on it (`request.params`, `request.query`, `request.claims()`, `request.headers.get(…)`), a constant, and `??` for a fallback. Calling anything else is a compile error, because the function runs for every request the page takes.
 - A key that needs to change shape, from the `'42'` in a URL to the number `42`, is changed by the key's schema.
 - A key that does not fit the machine's schema, or that the machine's `load` says names nothing, is a page that is not found.
 - A machine with a key named without one is a type error.

@@ -160,7 +160,7 @@ export default defineMachine({
   // trusted from a cookie), and the session starts signed in. No claims, or a
   // user that no longer exists: start at `initial` with the defaults.
   seed: (session) => {
-    const me = session.claims<Me>()
+    const me = session.claims()
     const user = me && findUserById(me.userId)
     return user
       ? { state: 'authenticated', context: { userId: user.id, name: user.name, role: user.role } }
@@ -192,7 +192,7 @@ export default defineMachine({
       // Runs on every fresh start — new session, expired session, snapshot
       // reset — and rebuilds the working copy from the durable cart.
       entry: async (_ctx, meta): Promise<CartEvents> => {
-        const me = meta.session?.claims<Me>()
+        const me = meta.session?.claims()
         const cart = me ? await loadCart(me.userId) : null
         return cart ? { type: 'LOADED', cart } : { type: 'EMPTY' }
       },
@@ -206,7 +206,7 @@ export default defineMachine({
         ADD: {
           do: (ctx, ev) => { ctx.items.push(ev.item) },
           effect: async (ctx, _ev, meta) => {
-            await saveCart(meta.session!.claims<Me>()!.userId, ctx.items)
+            await saveCart(meta.session!.claims()!.userId, ctx.items)
             return null
           },
         },

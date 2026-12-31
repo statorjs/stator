@@ -20,6 +20,7 @@
 
 import type { CHECKED, SameAsOutput } from './events.ts'
 import type { InstanceKey, KeySchema, MachineAt } from './instance.ts'
+import type { Claims } from './register.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 
 /** Every event is a discriminated union member keyed on `type`. */
@@ -53,7 +54,7 @@ export interface ActionHelpers<R = Record<string, any>> extends PeerHelpers<R> {
    *  effect's completion, `boot`, `app.dispatch` and a route that passes
    *  `{ as: system }` are the system's. What a machine emits reaches the
    *  flows that hear it with the sender of the event that caused it. */
-  sender<T = unknown>(): Sender<T>
+  sender<T = Claims>(): Sender<T>
 }
 
 /** An action mutates a draft of the context in place. The engine owns the
@@ -110,7 +111,7 @@ export interface GuardHelpers<
    *  `undefined` for a session with none. A machine in an island belongs to
    *  no session and always gets `undefined`. A shared machine belongs to none
    *  either, and for one this is not a function: it reads `sender()`. */
-  claims: [Lc] extends ['shared'] ? SharedMachineHasNoClaims : <T = unknown>() => T | undefined
+  claims: [Lc] extends ['shared'] ? SharedMachineHasNoClaims : <T = Claims>() => T | undefined
 }
 
 /**
@@ -195,7 +196,7 @@ export type KeyOf<K> = K extends StandardSchemaV1 ? StandardSchemaV1.InferOutput
  *  The session's id is not here: it is the session's credential and stays
  *  inside the framework. */
 export interface EffectSession {
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
 }
 
 /** Where a session machine starts when it has no usable snapshot — a new
@@ -241,7 +242,7 @@ export type Effect<
  *  sent the event the effect follows, as the guard and the action were told.
  *  A state's entry effect follows no event and has none. */
 export interface SentBy {
-  sender<T = unknown>(): Sender<T>
+  sender<T = Claims>(): Sender<T>
 }
 
 /**
@@ -496,7 +497,7 @@ export type Peer = AnyMachineDef | CollectionSource | MachineAt<AnyMachineDef>
  * the session's claims. A machine with a key is one instance, and has its key.
  */
 export type PeerWho<L extends Lifecycle = Lifecycle, K = undefined> = [L] extends ['session']
-  ? { claims<T = unknown>(): T | undefined }
+  ? { claims<T = Claims>(): T | undefined }
   : { readonly key: KeyOf<K> }
 
 export interface MachineDef<
@@ -530,7 +531,7 @@ export interface MachineDef<
   keyedPeers: AnyMachineDef[]
   /** `peers:` as a function, when it was written as one. */
   peersOf?: (who: {
-    claims?: <T = unknown>() => T | undefined
+    claims?: <T = Claims>() => T | undefined
     key?: InstanceKey
   }) => readonly Peer[]
   /** Why `peers:` could not be asked when the machine was defined, until it

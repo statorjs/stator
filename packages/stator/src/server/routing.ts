@@ -9,6 +9,7 @@ import {
   type SendResult,
   type StandardSchemaV1,
 } from '../engine/index.ts'
+import type { Claims } from '../engine/register.ts'
 import type { HtmlFragment } from '../template/types.ts'
 import type { WireEnvelope } from '../wire/index.ts'
 import type { LocalPath } from '../wire/safe-url.ts'
@@ -47,7 +48,7 @@ export interface RouteRequest {
   readonly headers: Headers
   /** This session's app-defined claims, or `undefined` if none. A peek: never
    *  establishes a session. A defined result withdraws derived Cache-Control. */
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
   /**
    * Whether this visitor may reach a machine the route names. A shared
    * machine's `access` rule may refuse them, and reading it then stops the
@@ -353,9 +354,9 @@ export interface ApiRouteHelpers {
    *  credential and is not handed to the handler. */
   rotateSession: (opts?: { clear?: boolean }) => void
   /** Read this session's app-defined claims (identity/data). `undefined` if none. */
-  claims: <T = unknown>() => T | undefined
+  claims: <T = Claims>() => T | undefined
   /** Replace this session's claims — persisted at request end. */
-  setClaims: (claims: unknown) => void
+  setClaims: (claims: Claims) => void
   /** Drop this session's claims (keeps the session) — persisted at request end. */
   clearClaims: () => void
   /** Destroy this session — its state is deleted and the browser starts

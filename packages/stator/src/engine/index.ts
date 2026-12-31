@@ -54,6 +54,7 @@ export {
   machineNameOf,
   type NamedMachine,
 } from './instance.ts'
+export type { AccessClaims, Claims, Register, RegisteredClaims } from './register.ts'
 export type { StandardSchemaV1 } from './standard-schema.ts'
 export type {
   Action,

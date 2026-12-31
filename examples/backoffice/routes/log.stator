@@ -8,7 +8,7 @@ import Layout from '../templates/layout.stator'
 // signed in to.
 const [staff, audit] = Stator.machines((request) => [
   StaffMachine,
-  OrgAudit.at(request.claims<StaffClaims>()?.org),
+  OrgAudit.at(request.claims()?.org),
 ])
 
 if (!Stator.request.canReach(audit)) return Stator.response.redirect('/login', 303)

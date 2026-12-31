@@ -93,7 +93,7 @@ export default defineMachine({
   // `authenticated` instead of flashing the sign-in form. A snapshot that
   // hydrates is never seeded — the snapshot is the state.
   seed: (session) => {
-    const me = session.claims<{ userId: string }>()
+    const me = session.claims()
     const user = me && findUserById(me.userId)
     return user
       ? { state: 'authenticated', context: { userId: user.id, name: user.name, role: user.role } }

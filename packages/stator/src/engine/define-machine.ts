@@ -1,5 +1,6 @@
 import { type DeclaredOnly, isUnlisted, noEvents, readEvents, type SaysWhoSends } from './events.ts'
 import { isMachineAt, type KeySchema, type MachineAt } from './instance.ts'
+import type { AccessClaims } from './register.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
   AnyMachineDef,
@@ -42,8 +43,7 @@ export interface DefineMachineConfig<
   Sel extends SelectorMap<C, PeersMap<AllPeers<TReads, TFn>>>,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
-  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
+  Acc extends ((claims: AccessClaims, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
   EmN extends string = never,
   EmP = Record<never, never>,
@@ -378,8 +378,7 @@ export function defineMachine<
   >,
   L extends Lifecycle = Lifecycle,
   Rc extends string = string,
-  // biome-ignore lint/suspicious/noExplicitAny: the claims are the app's own type
-  Acc extends ((claims: any, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
+  Acc extends ((claims: AccessClaims, key: KeyOf<NoInfer<K>>) => boolean) | undefined = undefined,
   K extends KeySchema | undefined = undefined,
   const EmN extends string = never,
   EmP = Record<never, never>,
