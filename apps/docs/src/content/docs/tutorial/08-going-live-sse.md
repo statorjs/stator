@@ -37,7 +37,70 @@ The pragma tells Stator to put a small live marker in the page, and the client o
 
 When any session changes a machine this route reads, the server recomputes the affected bindings and pushes the patches to every open connection watching that route, not only to the session that caused the change.
 
-Picture a shared `inventory` machine with a `remaining` count, shown with `read(inventory, i => i.remaining)`. When one shopper checks out and stock goes down, every other shopper with the catalog open sees the number drop. The patches have the same shape you have seen all along, delivered over SSE and not in a POST response. The render model does not change, only the transport.
+The catalog has nothing shared that changes yet, so give it something: a heart count on each product that any visitor can add to.
+
+The products machine is shared, so its state is the same for everyone. Give it an event, a place to keep the counts and a selector to read one. Update `machines/products.ts`. The `Product` type and `SEED_PRODUCTS` stay as they are:
+
+```ts title="machines/products.ts"
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+
+export default defineMachine({
+  name: 'ProductsMachine',
+  lifecycle: 'shared',
+  access: () => true,
+  events: events({
+    HEART: v.object({ productId: v.string() }),
+  }),
+
+  context: { products: SEED_PRODUCTS, hearts: {} as Record<string, number> },
+  initial: 'ready',
+  states: {
+    ready: {
+      on: {
+        HEART: {
+          when: (ctx, ev) => ctx.products.some((p) => p.id === ev.productId),
+          do: (ctx, ev) => {
+            ctx.hearts[ev.productId] = (ctx.hearts[ev.productId] ?? 0) + 1
+          },
+        },
+      },
+    },
+  },
+
+  selectors: {
+    all: (ctx) => ctx.products,
+    hearts: (ctx) => (id: string) => ctx.hearts[id] ?? 0,
+    byId: (ctx) => (id: string) => ctx.products.find((p) => p.id === id),
+    byCategory: (ctx) => (cat: Category) =>
+      ctx.products.filter((p) => p.category === cat),
+  },
+})
+```
+
+**`access: () => true` lets every visitor send this event, not only read the machine.** That is fine for a heart. The schema checks the payload and the guard refuses a product that does not exist, so the worst a visitor can do is add hearts. An event that only your server should send is marked `serverOnly`, which the next step uses.
+
+Now show the count and a button to add to it. Put this in each product card in `templates/product-list.stator`, beside the "Add to cart" button:
+
+```astro title="templates/product-list.stator"
+<button class="heart" on:click={() => products.send({ type: 'HEART', productId: product.key })}>
+  ♥ {read(products, (p) => p.hearts(product.key))}
+</button>
+```
+
+It is the same `on:click` and `read` you used for the cart. The only difference is which machine they name.
+
+The counts are held in memory, so they start again when the server restarts.
+
+### Watch it reach another visitor
+
+Open the catalog in two windows that do not share cookies, such as a normal window and a private one. They are two sessions with two carts. Click a heart in one and watch the other: its count goes up without a reload.
+
+The window you clicked in got its patch in the response to its own event, as in step 5. The other window sent nothing. The server pushed it the same patch over its live connection, because its page reads the machine that changed.
+
+Take `// @stator live` back out and try again. The other window now shows the new count only when you reload it. Put the pragma back before you go on.
+
+The cart shows the other half of the rule. Add something to the cart in one window, and the other window's header count does not move. A cart is a session machine, so only its own session's pages read it.
 
 ## Showing the connection state
 
