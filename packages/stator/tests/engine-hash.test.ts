@@ -46,6 +46,7 @@ const BUNDLED = [
 // their half of a collection's listener. The sends themselves are the store's.
 // `flow.ts` and `flows.ts` are what is between machines: a flow holds no
 // state, so a change to one leaves every snapshot as good as it was.
+// `revocations.ts` ends sessions a flow named, and no machine runs through it.
 const CUT = [
   'build/machines.ts',
   'engine/describe.ts',
@@ -54,6 +55,7 @@ const CUT = [
   'server/flows.ts',
   'server/logger.ts',
   'server/render-context.ts',
+  'server/revocations.ts',
   'server/sse.ts',
   'server/validate-event.ts',
 ]

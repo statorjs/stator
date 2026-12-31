@@ -8,6 +8,7 @@ import {
   type FlowPeer,
   isFlow,
   SESSION_SOURCE,
+  type SessionEnd,
   type SessionRef,
   type Who,
 } from '../engine/flow.ts'
@@ -232,8 +233,12 @@ async function runFlow(
     return
   }
   const sent = flow.send(job.fact, helpers, passed)
-  const deliveries: readonly Delivery[] = sent == null ? [] : isDelivery(sent) ? [sent] : sent
-  if (deliveries.length === 0) flowLog.debug({ flow: name }, 'a flow sent nothing')
+  const all = sent == null ? [] : Array.isArray(sent) ? sent : [sent as Delivery | SessionEnd]
+  const deliveries: Delivery[] = all.filter(isDelivery)
+  if (all.length === 0) flowLog.debug({ flow: name }, 'a flow sent nothing')
+  for (const ending of all) {
+    if (isSessionEnd(ending)) await (await import('./revocations.ts')).revoke(store, name, ending)
+  }
 
   for (const delivery of deliveries) {
     const def = defOf(delivery.target)
@@ -342,6 +347,8 @@ async function deliverToSession(
 ): Promise<void> {
   const { fanOut, navigateOrigin } = await import('./sse.ts')
   const { scheduleSessionEffects } = await import('./effects.ts')
+  const { endIfRevoked } = await import('./revocations.ts')
+  if (await endIfRevoked(store, sessionId)) return
   await withSessionLock(sessionId, async () => {
     if ((await store.persistence.get(sessionId, SESSION_REF_KEY)) === null) {
       flowLog.debug({ sid: logSid(sessionId) }, 'a flow sent to a session that has ended: dropped')
@@ -391,6 +398,11 @@ async function sessionRef(
 }
 
 const defOf = (target: FlowPeer): AnyMachineDef => (isMachineAt(target) ? target.def : target)
+
+const isSessionEnd = (value: unknown): value is SessionEnd =>
+  typeof value === 'object' &&
+  value !== null &&
+  (value as { __statorSessionEnd?: unknown }).__statorSessionEnd === true
 
 const isDelivery = (value: unknown): value is Delivery =>
   typeof value === 'object' &&
@@ -476,7 +488,7 @@ export async function announceCollectionChange(
 export async function announceSessionEnded(
   store: MachineStore,
   was: { ref: SessionRef | undefined; claims: unknown },
-  reason: 'cleared' | 'expired',
+  reason: 'cleared' | 'ended' | 'expired',
 ): Promise<void> {
   const jobs: FlowJob[] = []
   for (const named of store.flowsFrom(SESSION_SOURCE)) {

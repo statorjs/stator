@@ -1,7 +1,7 @@
 // A flow's types: what it hears, what it is handed, and what it may name.
 // Checked by `tsc`, never run.
 
-import { defineFlow, to } from '../src/engine/flow.ts'
+import { defineFlow, endSessions, to } from '../src/engine/flow.ts'
 import {
   defineMachine,
   events,
@@ -88,3 +88,23 @@ defineFlow({ from: Cart, event: 'NOPE', send: () => undefined })
 
 // Several facts handled alike, and nothing to send.
 defineFlow({ from: Cart, event: ['CHANGED', 'EMPTIED'], send: () => null })
+
+// A rule for which sessions to end is checked against the claims it names.
+interface StaffClaims {
+  staffId: number
+  org?: string
+  roles: string[]
+}
+declare const label: string
+endSessions<StaffClaims>({ staffId: 7 })
+endSessions<StaffClaims>({ staffId: 7, org: 'acme' })
+// @ts-expect-error — a string where the claim is a number
+endSessions<StaffClaims>({ staffId: label })
+// @ts-expect-error — a field the claims have not
+endSessions<StaffClaims>({ staffID: 7 })
+// @ts-expect-error — a list is not matched on
+endSessions<StaffClaims>({ roles: ['admin'] })
+// @ts-expect-error — a function is not a match
+endSessions<StaffClaims>((claims) => claims.staffId === 7)
+// @ts-expect-error — the claims type has to be named
+endSessions({ staffId: 7 })

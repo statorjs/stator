@@ -4,6 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
 import { InMemoryStore } from '../src/server/store.ts'
+import GateMachine from './fixtures/session-end/machines/gate.ts'
 
 /**
  * A live connection renders with the claims and session state it was opened
@@ -159,12 +160,14 @@ describe('a live connection whose session ends', () => {
   })
 })
 
-describe('revoking a session from outside it', () => {
+describe('ending a session from outside it', () => {
   const sidOf = (cookie: string) => cookie.split('=')[1]!.split('.')[0]!
   const memberMarkup = async (cookie: string) =>
     (await (await req('/member', { headers: { Cookie: cookie } })).text()).includes('id="member"')
+  /** Tell the gate whose sessions to end. A flow that hears it ends them. */
+  const cut = (userId: string) => app!.dispatch(GateMachine, { type: 'CUT', userId })
 
-  it('app.sessions.revoke ends the session and closes its live pages', async () => {
+  it('a flow ends the sessions a machine named and closes their live pages', async () => {
     await start(3600)
     const cookie = await signIn()
     const other = await signIn('u2')
@@ -172,28 +175,51 @@ describe('revoking a session from outside it', () => {
     const bystander = await connect('/member', other)
     assert.equal(await memberMarkup(cookie), true)
 
-    await app!.sessions.revoke(sidOf(cookie))
+    await cut('u1')
 
     assert.ok(await until(() => conn.closed, 500))
     assert.equal(await memberMarkup(cookie), false)
     assert.equal(await app!.store.persistence.expiresAt?.(sidOf(cookie)), null)
-    // Another session is untouched.
+    // Another person's session is untouched.
     assert.equal(bystander.closed, false)
     assert.equal(await memberMarkup(other), true)
   })
 
-  it('answers quietly for an id nothing is stored for', async () => {
+  it('a request refuses a session the store could not be searched for, and signing in again works', async () => {
     await start(3600)
-    await app!.sessions.revoke(crypto.randomUUID())
+    ;(app!.store.persistence as { sessionIds?: unknown }).sessionIds = undefined
+    const cookie = await signIn()
+    const other = await signIn('u2')
+
+    await cut('u1')
+    assert.notEqual(await app!.store.persistence.expiresAt?.(sidOf(cookie)), null)
+
+    const refused = await req('/member', { headers: { Cookie: cookie } })
+    assert.equal((await refused.text()).includes('id="member"'), false)
+    assert.equal(await app!.store.persistence.expiresAt?.(sidOf(cookie)), null)
+    const issued = cookieOf(refused)
+    assert.ok(issued && sidOf(issued) !== sidOf(cookie), 'the browser kept the id that was ended')
+    assert.equal(await memberMarkup(other), true)
+
+    // The same person signs in again while the rule still stands.
+    await sleep(5)
+    const again = await signIn()
+    assert.equal(await memberMarkup(again), true)
+    assert.equal(await memberMarkup(again), true)
   })
 
-  it('a route revokes another session', async () => {
+  it('answers quietly for a person with no session', async () => {
+    await start(3600)
+    assert.equal((await cut('nobody')).committed, true)
+  })
+
+  it('a route has it done by telling the machine', async () => {
     await start(3600)
     const admin = await signIn('admin')
     const target = await signIn('u2')
     const conn = await connect('/member', target)
 
-    const res = await req(`/revoke?sid=${sidOf(target)}`, {
+    const res = await req('/revoke?user=u2', {
       method: 'POST',
       headers: { ...form, Cookie: admin },
       body: '',
@@ -204,7 +230,7 @@ describe('revoking a session from outside it', () => {
     assert.equal(await memberMarkup(admin), true)
   })
 
-  it('a handler reads its session id, and rotateSession() answers the new one', async () => {
+  it('finds a session that signing in gave a new id', async () => {
     await start(3600)
     const before = await signIn('anon')
     const res = await req('/login', {
@@ -212,32 +238,46 @@ describe('revoking a session from outside it', () => {
       headers: { ...form, Cookie: before },
       body: '',
     })
-    const ids = (await res.json()) as { sid: string; next: string; again: string }
     const after = cookieOf(res)!
-
-    assert.equal(ids.sid, sidOf(before))
-    assert.equal(ids.next, sidOf(after))
-    assert.equal(ids.again, ids.next, 'asking twice handed out a second id')
+    assert.notEqual(sidOf(after), sidOf(before))
     assert.equal(await memberMarkup(after), true)
 
-    // The id a login recorded is the one that revokes the session later.
-    await app!.sessions.revoke(ids.next)
+    await cut('u1')
+
     assert.equal(await memberMarkup(after), false)
   })
 
-  it('a route given its own session id clears it and replaces the cookie', async () => {
+  it('a session that gains claims is given a new id, whether or not the route asks', async () => {
+    await start(3600)
+    const anonymous = cookieOf(await ping())!
+    const res = await writeClaims(anonymous, 'u1')
+    const signedIn = cookieOf(res)!
+    assert.ok(signedIn && sidOf(signedIn) !== sidOf(anonymous), 'it kept the id it had')
+    assert.equal(await memberMarkup(signedIn), true)
+    assert.equal(await memberMarkup(anonymous), false)
+
+    // Claims that change later, and a session made by the request that
+    // signs it in, keep their id.
+    assert.equal(cookieOf(await writeClaims(signedIn, 'u2')), undefined)
+    const fresh = await signIn('u3')
+    assert.equal(cookieOf(await writeClaims(fresh, 'u3')), undefined)
+  })
+
+  it('ends the session whose own request asked, once that request is answered', async () => {
     await start(3600)
     const cookie = await signIn()
-    const res = await req(`/revoke?sid=${sidOf(cookie)}`, {
+    const res = await req('/revoke?user=u1', {
       method: 'POST',
       headers: { ...form, Cookie: cookie },
       body: '',
     })
     assert.equal(res.status, 200)
-    const next = cookieOf(res)
-    assert.ok(next && next !== cookie, 'no new cookie was set')
-    assert.equal(await memberMarkup(cookie), false)
-    assert.equal(await memberMarkup(next), false)
+    let gone = false
+    for (let waited = 0; waited < 500 && !gone; waited += 20) {
+      gone = !(await memberMarkup(cookie))
+      if (!gone) await sleep(20)
+    }
+    assert.ok(gone)
   })
 })
 

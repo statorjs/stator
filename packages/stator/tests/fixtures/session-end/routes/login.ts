@@ -1,12 +1,11 @@
 import { defineApiRoute } from '../../../../src/server/routing.ts'
 
-// Signs in with a rotation and answers the ids the handler was given: the one
-// the request arrived with and the one the session moves to.
+// Signs in with a rotation: the session keeps what it had, under a new id.
 export const POST = defineApiRoute({
   machines: [],
-  handler: async (_request, { sid, setClaims, rotateSession }) => {
+  handler: async (_request, { setClaims, rotateSession }) => {
     setClaims({ userId: 'u1' })
-    const next = rotateSession()
-    return Response.json({ sid, next, again: rotateSession() })
+    rotateSession()
+    return { directives: [] }
   },
 })

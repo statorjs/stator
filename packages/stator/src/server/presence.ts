@@ -1,10 +1,9 @@
 import { liveConnections } from './sse.ts'
 
-/** One session's presence on one page. */
+/** One session's presence on one page. Two sessions on the same page are two
+ *  entries. Which session an entry is for is not said: a session's id is its
+ *  credential, and stays inside the framework. */
 export interface PresenceEntry {
-  /** The session. Server-side only: this is the credential. Never render it,
-   *  never use it as a list key. */
-  readonly sessionId: string
   /** The route's pattern, as discovery names it: `/r/:id`. */
   readonly route: string
   /** Path params of the page this session has open. */
@@ -65,7 +64,6 @@ export const presence: Presence = {
       if (entry) entry.connections++
       else {
         entries.set(key, {
-          sessionId: conn.sessionId,
           route: conn.route,
           params: { ...conn.params },
           connections: 1,

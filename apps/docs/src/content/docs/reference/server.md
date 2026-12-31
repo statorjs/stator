@@ -121,7 +121,7 @@ function formList<T extends string = string>(): FormField<T[]>
 
 A value that is not a string is passed through by `formNumber()` and `formBoolean()`, so a JSON body with real numbers and booleans checks against the same route. A field that a reader leaves with no value is handed to the schema as `undefined`. A body that is not an object goes to the schema as it is. See [reading what a form posts](/guides/forms-and-inputs/#reading-what-a-form-posts).
 
-Command helpers also carry **`rotateSession(opts?: { clear?: boolean })`** — the session-fixation defense for privilege changes. Call it on login (state moves to a fresh session id; a captured old id becomes worthless) and on logout with `{ clear: true }` (the old session's state is deleted and the browser starts anonymous). It applies after the handler returns: state persists under the new id and the response carries the new cookie. Requires a store with `renameSession` — all built-in stores have it. See the [authentication recipe](/recipes/authentication/).
+Command helpers also carry **`rotateSession(opts?: { clear?: boolean })`** — the session-fixation defense for privilege changes. Call it on login (state moves to a fresh session id; a captured old id becomes worthless) and on logout with `{ clear: true }` (the old session's state is deleted and the browser starts anonymous). It applies after the handler returns: state persists under the new id and the response carries the new cookie. Requires a store with `renameSession` — all built-in stores have it. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. See the [authentication recipe](/recipes/authentication/).
 
 ```ts
 type Directive =
@@ -186,6 +186,7 @@ interface Store {
   deleteSession(sessionId: string): Promise<void>
   renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
   expiresAt?(sessionId: string): Promise<number | null>
+  sessionIds?(): AsyncIterable<string>
 }
 ```
 
@@ -280,7 +281,6 @@ interface Presence {
 }
 
 interface PresenceEntry {
-  sessionId: string
   route: string // the route's pattern: '/r/:id'
   params: Record<string, string>
   connections: number
@@ -290,26 +290,39 @@ interface PresenceEntry {
 Which sessions have a live page open right now. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.presence`. There is one entry per session, route and params: two tabs on the same page are one entry with `connections: 2`, and the query string is not part of the key. The list is read from the live connections on every call, so a closed connection is simply absent from the next read.
 
 - Only `live: true` pages hold a connection, so only they are present. A hidden tab releases its connection after 30 seconds, so "connected" means the page is in front of someone, or was within about 30 seconds.
-- `sessionId` is the session's credential. Use it in server code; never render it or use it as a list key.
+- An entry does not say which session it is for. Two sessions on the same page are two entries.
 - It reads this process's connections only, like fan-out.
 
 See [Startup & background work](/recipes/startup-and-background-work/#work-only-for-what-someone-is-watching) for the poll that uses it.
 
-## sessions
+## Ending another session
 
 ```ts
-interface Sessions {
-  revoke(sessionId: string): Promise<void>
-}
+import { defineFlow, endSessions } from '@statorjs/stator/server'
+
+// flows/accounts.ts
+export const cutOff = defineFlow({
+  from: Accounts,
+  event: 'SUSPENDED',
+  send: (suspended) => endSessions<Staff>({ staffId: suspended.staffId }),
+})
 ```
 
-Ends a session by its id, from the server. `boot.ts` receives it on its context and a `StatorApp` carries it as `app.sessions`. A command route and a middleware reach the same thing as `revokeSession(sessionId)`, on the handler's helpers and on `stator(c)`.
+A session other than the one making the request is ended by a flow. `endSessions<Claims>({ … })` ends every session whose claims have the fields it names with the values it gives. `endSession(session)` ends one, named by its `SessionRef`.
 
-Everything stored for the session is deleted, its machines' state and its claims, and its live pages are disconnected. The browser keeps its cookie, which now names a session with nothing behind it, so its next request is an anonymous visitor's.
+A session named either way cannot be used from that moment. Those with a live page are ended at once, and a page is hung up before it is sent another update. The rest are ended as they are next used, or as the framework finds them in the store, which it does in the background a batch at a time. It waits longer between batches while the server is busy, up to a limit, so requests come first and the search still finishes.
 
-- It is for ending a session from outside it: a "sign out everywhere" button, an account that was disabled, a credential that leaked. A session ends itself with `clearSession()`, which also gives the browser a new cookie. `revokeSession` given the request's own session id does exactly that.
-- Stator keeps no list of whose session is whose. Record the session id against the account when it signs in, and revoke from that record. A command route has the id as `sid`, and `rotateSession()` returns the id the session moves to, which is the one to record at a login. A middleware has it as `stator(c).sid`.
-- A session id is the session's credential. Keep it in server code and your own storage, and never render it, log it or send it to the browser.
+Everything stored for the session is deleted, its machines' state and its claims, and its live pages are disconnected. The browser's next request is an anonymous visitor's. When that request is what finds the session ended, the browser is given a new id with the response. When the search found it first, the browser keeps its cookie, which names a session with nothing behind it. The session source announces `ended` for each one.
+
+- It is for ending a session from outside it: a "sign out everywhere" button, an account that was disabled, a credential that leaked. A session ends itself with `clearSession()`, which also gives the browser a new cookie.
+- `endSession` and `endSessions` take effect only as something a flow's `send` returns. Called anywhere else it does nothing. A session is ended because a machine announced a fact, so who may cause that is the machine's guard to say. **Write that guard.** Nothing else decides who may sign someone else out.
+- A machine that ends one session should name a reference it already holds. A reference taken from an event is whatever a browser sent.
+- No route, middleware or `boot.ts` is handed a session's id. It is the session's credential and stays inside the framework.
+- A field is matched as it stands. `'7'` is not `7`, and a session whose claims lack the field is not matched. A value is a string, a number or a boolean, and the claims type you name is what it is checked against. A match with no fields, or with a value that is absent, throws where it is written and ends nothing.
+- `endSessions(…)` covers the sessions whose claims were written before it was returned. A person who signs in again afterwards keeps the new session.
+- `ended` is announced for each session as it is found, so the announcements for a large group arrive over a short while and not together.
+- What is still to be ended is saved with the shared machines, and the search is taken up again when the server starts.
+- A custom store lists its sessions with `sessionIds()`, an async iterable of ids that the framework walks a few at a time. A store without it cannot be searched. Each session named is still refused and deleted when it is next used, and one that is never used again expires as usual.
 - A request already being handled for the session finishes with the claims it started with. A timer or an effect of its machines that settles afterwards is dropped.
 - It closes this process's connections only, like fan-out.
 

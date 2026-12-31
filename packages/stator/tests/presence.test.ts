@@ -58,7 +58,7 @@ async function connect(
   }
 }
 
-const sorted = (entries: PresenceEntry[]): Array<Omit<PresenceEntry, 'sessionId'>> =>
+const sorted = (entries: PresenceEntry[]): PresenceEntry[] =>
   entries
     .map(({ route, params, connections }) => ({ route, params, connections }))
     .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
@@ -101,7 +101,9 @@ describe('presence.sessions()', () => {
       { route: '/room/:id', params: { id: 'abc' }, connections: 1 },
       { route: '/room/:id', params: { id: 'abc' }, connections: 2 },
     ])
-    assert.equal(new Set(entries.map((e) => e.sessionId)).size, 2)
+    // One entry for each session, and nothing in one that names its session.
+    assert.equal(entries.length, 2)
+    assert.equal('sessionId' in (entries[0] as object), false)
   })
 
   it('filters by route pattern and by param values', async () => {

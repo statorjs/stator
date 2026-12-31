@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineFlow, type FlowDef, Sessions, to } from '../src/engine/flow.ts'
+import {
+  defineFlow,
+  endSession,
+  endSessions,
+  type FlowDef,
+  Sessions,
+  to,
+} from '../src/engine/flow.ts'
 import {
   type AnyMachineDef,
   defineMachine,
@@ -17,10 +24,18 @@ import {
   SESSION_REF_KEY,
 } from '../src/server/flows.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
-import { sessionMoved } from '../src/server/session.ts'
+import {
+  anyRevocations,
+  endIfRevoked,
+  isRevoked,
+  nextPause,
+  revocationsSettled,
+} from '../src/server/revocations.ts'
+import { CLAIMS_KEY, CLAIMS_WRITTEN_KEY, sessionMoved } from '../src/server/session.ts'
 import { withSessionLock } from '../src/server/session-lock.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { dispatchShared } from '../src/server/shared-dispatch.ts'
+import { InMemorySharedStore } from '../src/server/shared-store.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 
 /**
@@ -630,5 +645,300 @@ describe('a flow between machines', () => {
     await announceSessionEnded(app.store, was, 'cleared')
 
     assert.deepEqual(app.shared('Admin', 'carts'), { [ref]: -1 })
+  })
+})
+
+describe('a flow that ends a session', () => {
+  /** An account machine that says who to cut off, and a cart per session to
+   *  show which sessions are still there. */
+  function world(
+    flows: (m: ReturnType<typeof accounts>) => Record<string, FlowDef>,
+    store = new InMemoryStore(),
+  ) {
+    const m = accounts()
+    const machineStore = new MachineStore([m.Cart, m.Accounts, m.Admin] as AnyMachineDef[], store, {
+      flows: Object.entries(flows(m)).map(([name, flow]) => ({ name: `test.${name}`, flow })),
+    })
+    wireAppEffects(machineStore)
+    const signedIn = async (sid: string, claims?: Claims) => {
+      if (claims) await store.set(sid, CLAIMS_KEY, claims, { ttlSeconds: 60 })
+      await withSessionLock(sid, async () => {
+        const runtime = new SessionRuntime(sid, machineStore, () => claims)
+        try {
+          await runtime.loadGraph([m.Cart])
+          const sent = runtime.dispatchEvent('Cart', { type: 'ADD' }, { system: false, claims })
+          await runtime.settleFlows(sent.touched)
+          await runtime.persistTouched(sent.touched)
+        } finally {
+          runtime.dispose()
+        }
+      })
+    }
+    const alive = async (sid: string) => (await store.get(sid, 'Cart')) !== null
+    const carts = (): Record<string, number> => {
+      const admin = machineStore.sharedInstance('Admin')?.proxy as unknown as
+        | { carts: Record<string, number> }
+        | undefined
+      return admin?.carts ?? {}
+    }
+    return { m, store, machineStore, signedIn, alive, carts }
+  }
+
+  function accounts() {
+    const Cart = defineMachine({
+      name: 'Cart',
+      lifecycle: 'session',
+      events: events({ ADD: null }),
+      emits: ['ADDED'],
+      context: { count: 0 },
+      initial: 'open',
+      states: {
+        open: {
+          on: {
+            ADD: {
+              do: (ctx) => {
+                ctx.count += 1
+              },
+              emit: 'ADDED',
+            },
+          },
+        },
+      },
+      selectors: {},
+    })
+    const Accounts = defineMachine({
+      name: 'Accounts',
+      lifecycle: 'shared',
+      events: events({
+        SUSPEND: serverOnly<{ org: string }>(),
+        KICK: serverOnly<{ session: SessionRef }>(),
+      }),
+      emits: {
+        SUSPENDED: { payload: (_ctx, ev: { org: string }) => ({ org: ev.org }) },
+        KICKED: { payload: (_ctx, ev: { session: SessionRef }) => ({ session: ev.session }) },
+      },
+      context: {},
+      initial: 'open',
+      states: { open: { on: { SUSPEND: { emit: 'SUSPENDED' }, KICK: { emit: 'KICKED' } } } },
+      selectors: {},
+    })
+    const Admin = defineMachine({
+      name: 'Admin',
+      lifecycle: 'shared',
+      events: events({
+        SEEN: serverOnly<{ session: SessionRef }>(),
+        GONE: serverOnly<{ session: SessionRef }>(),
+      }),
+      context: { carts: {} as Record<string, number> },
+      initial: 'open',
+      states: {
+        open: {
+          on: {
+            SEEN: (ctx, ev) => {
+              ctx.carts[ev.session] = 1
+            },
+            GONE: (ctx, ev) => {
+              delete ctx.carts[ev.session]
+            },
+          },
+        },
+      },
+      selectors: { carts: (ctx) => ctx.carts },
+    })
+    return { Cart, Accounts, Admin }
+  }
+
+  const watching = (m: ReturnType<typeof accounts>) => ({
+    seen: defineFlow({
+      from: m.Cart,
+      event: 'ADDED',
+      when: (_added, { who }) => who.session,
+      send: (_added, _helpers, session) => to(m.Admin, { type: 'SEEN', session }),
+    }),
+    gone: defineFlow({
+      from: Sessions,
+      event: 'ended',
+      when: (ended, { who }) => ended.reason === 'ended' && who.session,
+      send: (_ended, _helpers, session) => to(m.Admin, { type: 'GONE', session }),
+    }),
+  })
+
+  it('ends every session whose claims a rule names, and tells of each', async () => {
+    const app = world((m) => ({
+      ...watching(m),
+      cutOff: defineFlow({
+        from: m.Accounts,
+        event: 'SUSPENDED',
+        send: (suspended) => endSessions<Claims>({ org: suspended.org }),
+      }),
+    }))
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+    await app.signedIn('ann', { name: 'Ann', org: 'acme' })
+    await app.signedIn('bo', { name: 'Bo', org: 'globex' })
+    await app.signedIn('anon')
+    assert.equal(Object.keys(app.carts()).length, 4)
+
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'SUSPEND', org: 'acme' })
+    await revocationsSettled(app.machineStore)
+
+    assert.deepEqual(
+      [
+        await app.alive('ada'),
+        await app.alive('ann'),
+        await app.alive('bo'),
+        await app.alive('anon'),
+      ],
+      [false, false, true, true],
+    )
+    assert.equal(Object.keys(app.carts()).length, 2, 'the machine that kept a row was told')
+  })
+
+  it('ends one session by the reference a machine holds', async () => {
+    const app = world((m) => ({
+      ...watching(m),
+      kick: defineFlow({
+        from: m.Accounts,
+        event: 'KICKED',
+        send: (kicked) => endSession(kicked.session),
+      }),
+    }))
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+    await app.signedIn('ann', { name: 'Ann', org: 'acme' })
+    const ref = (await app.store.get('ann', SESSION_REF_KEY)) as SessionRef
+
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'KICK', session: ref })
+    await revocationsSettled(app.machineStore)
+
+    assert.deepEqual([await app.alive('ada'), await app.alive('ann')], [true, false])
+    assert.deepEqual(Object.keys(app.carts()), [await app.store.get('ada', SESSION_REF_KEY)])
+
+    // A reference nothing answers to ends nothing.
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'KICK', session: ref })
+    await revocationsSettled(app.machineStore)
+    assert.equal(await app.alive('ada'), true)
+  })
+
+  const cutOffOrg = (m: ReturnType<typeof accounts>) => ({
+    cutOff: defineFlow({
+      from: m.Accounts,
+      event: 'SUSPENDED',
+      send: (suspended) => endSessions<Claims>({ org: suspended.org }),
+    }),
+  })
+
+  it('leaves a session whose claims were written after the rule was given', async () => {
+    const app = world(cutOffOrg)
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+    await app.signedIn('ann', { name: 'Ann', org: 'acme' })
+    await app.store.set('ann', CLAIMS_WRITTEN_KEY, Date.now() + 60_000, { ttlSeconds: 60 })
+
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'SUSPEND', org: 'acme' })
+    await revocationsSettled(app.machineStore)
+
+    assert.deepEqual([await app.alive('ada'), await app.alive('ann')], [false, true])
+  })
+
+  it('matches a field as it stands, and not a session whose claims lack it', async () => {
+    const app = world(cutOffOrg)
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+    await app.signedIn('seven', { name: 'Seven', org: 7 as unknown as string })
+    await app.signedIn('none', { name: 'None' } as Claims)
+    await app.signedIn('anon')
+
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'SUSPEND', org: '7' })
+    await revocationsSettled(app.machineStore)
+
+    assert.deepEqual(
+      [
+        await app.alive('ada'),
+        await app.alive('seven'),
+        await app.alive('none'),
+        await app.alive('anon'),
+      ],
+      [true, true, true, true],
+    )
+  })
+
+  it('refuses a session the store could not be searched for, when it is next used', async () => {
+    const store = new InMemoryStore()
+    ;(store as { sessionIds?: unknown }).sessionIds = undefined
+    const app = world((m) => ({ ...watching(m), ...cutOffOrg(m) }), store)
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+    await app.signedIn('bo', { name: 'Bo', org: 'globex' })
+
+    await dispatchShared(app.machineStore, app.m.Accounts, { type: 'SUSPEND', org: 'acme' })
+    await revocationsSettled(app.machineStore)
+    assert.equal(await app.alive('ada'), true, 'nothing could go and look for it')
+
+    assert.equal(anyRevocations(app.machineStore), true)
+    assert.deepEqual(
+      [await isRevoked(app.machineStore, 'ada'), await isRevoked(app.machineStore, 'bo')],
+      [true, false],
+    )
+    assert.equal(await app.alive('ada'), true, 'asking ends nothing')
+    assert.equal(await endIfRevoked(app.machineStore, 'bo'), false)
+    assert.equal(await endIfRevoked(app.machineStore, 'ada'), true)
+    assert.deepEqual([await app.alive('ada'), await app.alive('bo')], [false, true])
+    assert.equal(Object.keys(app.carts()).length, 1, 'the machine that kept a row was told')
+  })
+
+  it('still refuses the sessions after the server starts again', async () => {
+    const store = new InMemoryStore()
+    ;(store as { sessionIds?: unknown }).sessionIds = undefined
+    const sharedStore = new InMemorySharedStore()
+    const m = accounts()
+    const started = () =>
+      new MachineStore([m.Cart, m.Accounts, m.Admin] as AnyMachineDef[], store, {
+        sharedStore,
+        flows: Object.entries(cutOffOrg(m)).map(([name, flow]) => ({ name: `test.${name}`, flow })),
+      })
+    const first = started()
+    await first.bootSharedMachines()
+    await store.set('ada', CLAIMS_KEY, { name: 'Ada', org: 'acme' }, { ttlSeconds: 60 })
+    await dispatchShared(first, m.Accounts, { type: 'SUSPEND', org: 'acme' })
+    await revocationsSettled(first)
+
+    const second = started()
+    await second.bootSharedMachines()
+    assert.equal(await endIfRevoked(second, 'ada'), true)
+    assert.equal(await store.get('ada', CLAIMS_KEY), null)
+  })
+
+  it('refuses a rule that could name more sessions than was meant', () => {
+    const where = endSessions as (match: unknown) => unknown
+    assert.throws(() => where({}), /no fields, which would end every session/)
+    assert.throws(() => where({ org: undefined }), /undefined for "org"/)
+    assert.throws(() => where({ org: null }), /null for "org"/)
+    assert.throws(() => where({ org: Number.NaN }), /NaN for "org"/)
+    assert.throws(() => where({ org: { id: 1 } }), /object for "org"/)
+    assert.throws(() => where({ org: () => true }), /function for "org"/)
+    assert.throws(() => where(() => true), /as an object of fields and values/)
+    assert.doesNotThrow(() => where({ org: '', seats: 0, admin: false }))
+  })
+
+  it('waits longer between batches while the server is busy, up to a limit', () => {
+    assert.equal(nextPause(5, 0), 5)
+    assert.equal(nextPause(5, 40), 10)
+    assert.equal(nextPause(160, 40), 250)
+    assert.equal(nextPause(250, 40), 250)
+    assert.equal(nextPause(250, 1), 5)
+  })
+
+  it('does nothing when it is called anywhere but a flow', async () => {
+    const app = world(() => ({}))
+    await app.machineStore.bootSharedMachines()
+    await app.signedIn('ada', { name: 'Ada', org: 'acme' })
+
+    endSessions<Claims>({ org: 'acme' })
+    endSession((await app.store.get('ada', SESSION_REF_KEY)) as SessionRef)
+    await revocationsSettled(app.machineStore)
+
+    assert.equal(await app.alive('ada'), true)
+    assert.equal(await endIfRevoked(app.machineStore, 'ada'), false)
   })
 })

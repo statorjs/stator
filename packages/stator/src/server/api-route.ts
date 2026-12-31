@@ -30,6 +30,7 @@ import type {
 } from './routing.ts'
 import {
   claimsNow,
+  gainsClaims,
   getOrCreateSessionId,
   getSessionState,
   readClaims,
@@ -37,7 +38,6 @@ import {
   withRequestSessionLock,
 } from './session.ts'
 import { SessionRuntime } from './session-runtime.ts'
-import { revokeSession } from './sessions.ts'
 import { senderOf } from './shared-dispatch.ts'
 import { fanOut } from './sse.ts'
 import { issuesWithAbsentFields, schemaRefusal, validateEvent } from './validate-event.ts'
@@ -89,7 +89,6 @@ export async function runApiRoute(
       const touched = new Set<string>()
 
       const helpers: ApiRouteHelpers = {
-        sid: sessionId,
         dispatch: async (target, event, opts) => {
           const machine = (isMachineAt(target) ? target.def : target) as AnyMachineDef
           const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
@@ -152,24 +151,18 @@ export async function runApiRoute(
           ) as never
         },
         rotateSession: (opts) => {
-          // The id is chosen here so the handler can record it. Asking twice
-          // keeps the one already handed out.
           rotation = { clear: opts?.clear === true, to: rotation?.to ?? randomUUID() }
-          return rotation.to
         },
         clearSession: () => {
           rotation = { clear: true, to: rotation?.to ?? randomUUID() }
-        },
-        revokeSession: async (target) => {
-          // This handler holds its own session's lock, and its own session
-          // ends by the deferred clear, which also replaces the cookie.
-          if (target === sessionId) rotation = { clear: true, to: rotation?.to ?? randomUUID() }
-          else await revokeSession(store, target)
         },
         claims: <T = unknown>() => readClaims<T>(c),
         setClaims: (claims) => {
           const s = getSessionState(c)
           if (s) {
+            // A session that becomes someone is moved to a new id, whether
+            // or not the handler asks for it.
+            if (gainsClaims(s, claims)) rotation ??= { clear: false, to: randomUUID() }
             s.claims = claims
             s.claimsDirty = true
           }

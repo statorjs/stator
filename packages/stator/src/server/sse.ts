@@ -173,6 +173,11 @@ export function broadcastEnvelope(payload: unknown): void {
   }
 }
 
+/** The sessions that have a live page open. */
+export function liveSessionIds(): string[] {
+  return [...new Set([...connections.values()].map((conn) => conn.sessionId))]
+}
+
 /**
  * Hang up every live connection opened under `sessionId`. A session that was
  * rotated, cleared or deleted, or whose claims changed, would otherwise keep
@@ -488,8 +493,25 @@ export async function fanOut(
     : { all: seeds, derived: new Set<string>() }
   for (const reader of collection.readers) if (!touched.has(reader)) derived.add(reader)
 
-  for (const conn of connections.values()) {
+  // A page of a session a flow has ended is hung up here and sent nothing,
+  // without waiting for the search to reach its session.
+  const { anyRevocations, isRevoked } = await import('./revocations.ts')
+  const revoked = new Map<string, boolean>()
+
+  for (const conn of [...connections.values()]) {
     if (conn.closed) continue
+    if (anyRevocations(conn.runtime.store)) {
+      let gone = revoked.get(conn.sessionId)
+      if (gone === undefined) {
+        gone = await isRevoked(conn.runtime.store, conn.sessionId)
+        revoked.set(conn.sessionId, gone)
+      }
+      if (gone) {
+        unregisterConnection(conn.id)
+        conn.close?.()
+        continue
+      }
+    }
 
     // Applicability per machine, judged against the connection's actual
     // bindings (byMachine covers transitive reads, not just declared seeds):

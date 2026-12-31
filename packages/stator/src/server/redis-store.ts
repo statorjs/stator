@@ -83,6 +83,16 @@ export class RedisStore implements Store {
     await this.client.del(this.key(sid))
   }
 
+  async *sessionIds(): AsyncIterable<string> {
+    const prefix = this.key('')
+    let cursor = '0'
+    do {
+      const [next, keys] = await this.client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 500)
+      for (const key of keys) yield key.slice(prefix.length)
+      cursor = next
+    } while (cursor !== '0')
+  }
+
   async expiresAt(sid: string): Promise<number | null> {
     // PTTL answers -2 for a missing key and -1 for one with no expiry.
     const ms = await this.client.pttl(this.key(sid))

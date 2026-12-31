@@ -8,11 +8,16 @@
  */
 
 export {
+  type ClaimsMatch,
+  type ClaimValue,
   type CollectionFlowConfig,
   type Delivery,
   defineFlow,
+  endSession,
+  endSessions,
   type FlowDef,
   type FlowPeer,
+  type SessionEnd,
   type SessionRef,
   Sessions,
   to,

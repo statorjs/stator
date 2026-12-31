@@ -423,18 +423,20 @@ describe('sign-in in another tab, with rotateSession()', () => {
     assert.equal(r.shows.member, null)
   })
 
-  it('when(read(auth, …)): no reload, converges by patch to the signed-in page', async () => {
-    const r = await reconnectAfter('/machine-when', { change: '/login' })
-    assert.equal(r.held.layout, r.fresh.layout)
-    assert.deepEqual(
-      r.reconnect.envelopes.flatMap((e) => e.directives ?? []),
-      [],
-    )
-    assert.equal(r.shows.total, 'Total: 8')
-    assert.equal(r.shows.member, 'Signed in as Ada. Members online: 142')
-    assert.equal(r.shows.anon, null)
-    assert.equal(r.dom, r.freshBody)
-  })
+  for (const change of ['/login', '/login-norotate']) {
+    it(`when(read(auth, …)) after ${change}: no reload, converges by patch to the signed-in page`, async () => {
+      const r = await reconnectAfter('/machine-when', { change })
+      assert.equal(r.held.layout, r.fresh.layout)
+      assert.deepEqual(
+        r.reconnect.envelopes.flatMap((e) => e.directives ?? []),
+        [],
+      )
+      assert.equal(r.shows.total, 'Total: 8')
+      assert.equal(r.shows.member, 'Signed in as Ada. Members online: 142')
+      assert.equal(r.shows.anon, null)
+      assert.equal(r.dom, r.freshBody)
+    })
+  }
 
   it('claims feed only text and attribute values: no reload', async () => {
     const r = await reconnectAfter('/text-only', { change: '/login' })
@@ -447,13 +449,15 @@ describe('sign-in in another tab, with rotateSession()', () => {
   })
 })
 
-describe('sign-in in another tab, claims only (no rotation)', () => {
+// A session that gains claims is given a new id whether or not the route
+// asks, so a sign-in that only sets claims moves the session too.
+describe('sign-in in another tab, by a route that only sets claims', () => {
   it("plain conditional on claims (live): the connection is closed, the tab's own event reloads it", async () => {
     const r = await ownEventAfter('/shift', { change: '/login-norotate', live: true })
     // The connection was opened as an anonymous visitor. It is hung up when
     // the claims change, so nothing is fanned out to it under the old ones.
     assert.equal(r.connectionStayedUp, false)
-    assert.equal(r.cookieChanged, false)
+    assert.equal(r.cookieChanged, true)
     assert.equal(r.fanOut, null)
     // The event commits, and its response is the reload alone.
     assert.deepEqual(r.own, {
@@ -479,14 +483,6 @@ describe('sign-in in another tab, claims only (no rotation)', () => {
     assert.equal(r.shows.total, 'Total: 7')
     assert.deepEqual(r.replayed, r.own)
     assert.match(r.freshBody, /Total: <span data-slot="s3">8<\/span>/)
-  })
-
-  it('when(read(auth, …)) (live): fan-out flips the arm, the event is patched with no reload', async () => {
-    const r = await ownEventAfter('/machine-when', { change: '/login-norotate', live: true })
-    assert.deepEqual(r.own.directives, [])
-    assert.equal(r.shows.total, 'Total: 9')
-    assert.equal(r.shows.member, 'Signed in as Ada. Members online: 242')
-    assert.deepEqual(r.warnings, [])
   })
 
   it('when(claims, …) (live): no reload', async () => {

@@ -680,7 +680,7 @@ export async function assertRunsInBrowser(
 const SERVER_ENTRY = '@statorjs/stator/server'
 
 /** What a flow is written with. None of it runs in a browser. */
-const FLOW_VALUES = new Set(['defineFlow', 'to', 'Sessions'])
+const FLOW_VALUES = new Set(['defineFlow', 'to', 'endSession', 'endSessions', 'Sessions'])
 
 let serverValues: Promise<Set<string>> | undefined
 

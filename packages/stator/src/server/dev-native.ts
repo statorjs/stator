@@ -48,12 +48,12 @@ import { MachineStore } from './machine-store.ts'
 import { discoverMiddleware } from './middleware.ts'
 import { presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
+import { resumeRevocations } from './revocations.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { isStatorQueryRoute } from './routing.ts'
 import { devSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
-import { revokeSession, type Sessions } from './sessions.ts'
 import { dispatchShared, removedDispatchToApp } from './shared-dispatch.ts'
 import { drainAndClose } from './shutdown.ts'
 import { broadcastEnvelope } from './sse.ts'
@@ -87,7 +87,6 @@ export interface NativeDevApp {
     machine: NamedMachine<D>,
     event: EventInputOf<D>,
   ): Promise<SendResult<RefusalOf<D>>>
-  readonly sessions: Sessions
   listen: (port: number) => Promise<{ port: number }>
   close: () => Promise<void>
 }
@@ -460,6 +459,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     })
     wireAppEffects(store)
     await store.bootSharedMachines()
+    await resumeRevocations(store)
     // Dev-only lint: a session machine whose `after` timer drives a loop with
     // a data-loading entry effect is server-side polling that runs for
     // sessions nobody is watching. Warn with the steer, don't block.
@@ -652,7 +652,6 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     dispatch: (machine, event) => dispatchShared(store, machine, event),
     ...removedDispatchToApp,
     // Reads `store` at call time: a machine edit rebuilds it.
-    sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
     listen(port: number): Promise<{ port: number }> {
       const listener = getRequestListener(handle)
       const server = createHttpServer(listener)
@@ -676,7 +675,6 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
                 dispatch: (machine, event) => dispatchShared(store, machine, event),
                 ...removedDispatchToApp,
                 presence,
-                sessions: { revoke: (sessionId) => revokeSession(store, sessionId) },
                 config: {
                   origin: resolved.origin,
                   trustedOrigins: resolved.trustedOrigins ?? [],

@@ -24,10 +24,10 @@ import { MachineStore } from './machine-store.ts'
 import { discoverMiddleware } from './middleware.ts'
 import { type Presence, presence } from './presence.ts'
 import { resolveAppConfig } from './resolve-config.ts'
+import { resumeRevocations } from './revocations.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { appSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
-import { revokeSession, type Sessions } from './sessions.ts'
 import { dispatchShared, removedDispatchToApp, type SendAs } from './shared-dispatch.ts'
 import type { SharedStore } from './shared-store.ts'
 import { drainAndClose } from './shutdown.ts'
@@ -208,9 +208,6 @@ export interface StatorApp {
   /** Which sessions have a live page open right now, and on which route: the
    *  same read `boot.ts` gets. */
   presence: Presence
-  /** End a session by its id, from the server: the same handle `boot.ts`
-   *  gets. */
-  sessions: Sessions
   /** Break-glass: the raw Hono app. The unsupported paved-road exit — for
    *  sub-app mounts / protocol upgrades the framework surface doesn't cover.
    *  Mutate before `listen`. */
@@ -252,11 +249,11 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     sharedStore: resolved.shared,
     flows,
   })
-  const sessions: Sessions = { revoke: (sessionId) => revokeSession(store, sessionId) }
   // Wire the effect scheduler BEFORE booting: a fresh shared machine fires its
   // initial-state entry effect during boot, and that must have somewhere to go.
   wireAppEffects(store)
   await store.bootSharedMachines()
+  await resumeRevocations(store)
 
   const routes = await discoverRoutes(routesDir)
   const middleware = config.middlewareFile
@@ -337,7 +334,6 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
               dispatch: (machine, event) => dispatchShared(store, machine, event),
               ...removedDispatchToApp,
               presence,
-              sessions,
               config: {
                 origin: resolved.origin,
                 trustedOrigins: resolved.trustedOrigins ?? [],
@@ -379,7 +375,6 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     dispatch: (machine, event, opts) => dispatchShared(store, machine, event, opts),
     ...removedDispatchToApp,
     presence,
-    sessions,
     hono: app,
   }
 }

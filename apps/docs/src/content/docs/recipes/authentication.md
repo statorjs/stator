@@ -249,7 +249,7 @@ A hostile client can put `authorId: 'someone-else'` in the event; the selector d
 
 ## Sessions rotate on privilege change
 
-`rotateSession()` (an API-route helper) is the session-fixation defense: on login it moves the whole session to a fresh id, so a cookie captured while anonymous becomes worthless. On logout, `rotateSession({ clear: true })` deletes the old session's state and issues a fresh anonymous id.
+`rotateSession()` (an API-route helper) is the session-fixation defense: on login it moves the whole session to a fresh id, so a cookie captured while anonymous becomes worthless. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. On logout, `rotateSession({ clear: true })` deletes the old session's state and issues a fresh anonymous id.
 
 ```ts
 // login handler
