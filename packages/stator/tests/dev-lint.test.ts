@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../src/server/define-machine.ts'
 import { findPollLoops } from '../src/server/dev-lint.ts'
 
 /**
@@ -85,7 +85,7 @@ describe('findPollLoops', () => {
       name: 'Sweep',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ SWEEP: null, DONE: null }),
+      events: events({ SWEEP: browser(), DONE: browser() }),
       context: {},
       initial: 'idle',
       states: {

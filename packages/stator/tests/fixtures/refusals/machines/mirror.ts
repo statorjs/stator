@@ -1,11 +1,11 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 /** Refuses, with a reason, every delivery the inbox emits. */
 export default defineMachine({
   name: 'MirrorMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ COPY: null }),
+  events: events({ COPY: browser() }),
   context: {},
   initial: 'ready',
   states: {

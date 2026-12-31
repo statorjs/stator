@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import { browser, defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MAX_INSTANCES_PER_MACHINE, MachineStore } from '../src/server/machine-store.ts'
@@ -47,7 +47,7 @@ function fixture() {
       loads.push(key)
       return table[key] === undefined ? undefined : { context: { count: table[key] } }
     },
-    events: events({ ADD: null, SLOW: null, DONE: null, NOTE: null }),
+    events: events({ ADD: browser(), SLOW: browser(), DONE: browser(), NOTE: browser() }),
     context: { count: 0, note: '' },
     initial: 'open',
     states: {
@@ -87,7 +87,7 @@ function fixture() {
     access: (claims: unknown) => claims !== undefined,
     persist: true,
     idle: IDLE,
-    events: events({ ADD: null, WAIT: null, RANG: null }),
+    events: events({ ADD: browser(), WAIT: browser(), RANG: browser() }),
     context: { count: 0, rang: 0 },
     initial: 'open',
     states: {
@@ -121,7 +121,7 @@ function fixture() {
     access: () => true,
     idle: IDLE,
     load: async () => ({ context: { polled: 0 } }),
-    events: events({ NOTE: null, POLL: null, POLLED: null }),
+    events: events({ NOTE: browser(), POLL: browser(), POLLED: browser() }),
     context: { polled: 0 },
     initial: 'waiting',
     states: {
@@ -156,7 +156,7 @@ function fixture() {
     lifecycle: 'shared',
     key: Name,
     access: (claims: unknown) => claims !== undefined,
-    events: events({ ADD: null }),
+    events: events({ ADD: browser() }),
     context: { count: 0 },
     initial: 'open',
     states: {
@@ -394,7 +394,7 @@ describe('an instance that reaches a final state', () => {
       key: Name,
       access: (claims: unknown) => claims !== undefined,
       persist: true,
-      events: events({ BID: null, CLOSE: null }),
+      events: events({ BID: browser(), CLOSE: browser() }),
       context: { bids: 0 },
       initial: 'open',
       states: {
@@ -417,7 +417,7 @@ describe('an instance that reaches a final state', () => {
       lifecycle: 'shared',
       key: Name,
       access: (claims: unknown) => claims !== undefined,
-      events: events({ END: null }),
+      events: events({ END: browser() }),
       context: {},
       initial: 'on',
       states: { on: { on: { END: { to: 'over' } } }, over: { final: true } },
@@ -462,7 +462,7 @@ describe('an instance that reaches a final state', () => {
       name: 'Bad',
       lifecycle: 'shared' as const,
       access: (claims: unknown) => claims !== undefined,
-      events: events({ GO: null }),
+      events: events({ GO: browser() }),
       context: {},
       initial: 'on' as const,
     }

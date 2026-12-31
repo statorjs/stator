@@ -1,4 +1,4 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 type Events =
@@ -16,7 +16,12 @@ export default defineMachine({
   name: 'CacheMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ LOADED: payload<{ data: string }>(), WATCH: null, TICK: null, PIN: null }),
+  events: events({
+    LOADED: browser(payload<{ data: string }>()),
+    WATCH: browser(),
+    TICK: browser(),
+    PIN: browser(),
+  }),
   context: { data: '', loads: 0 },
   initial: 'loading',
   states: {

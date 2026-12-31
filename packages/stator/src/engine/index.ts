@@ -36,7 +36,7 @@ export type {
   SameAsOutput,
   ServerOnly,
 } from './events.ts'
-export { events, serverOnly } from './events.ts'
+export { browser, events, serverOnly } from './events.ts'
 // What is between machines is written on the server: `defineFlow`, `to`,
 // `end` and `Session` are the server entry's. A machine names a session in
 // an event's payload, so the type is here.

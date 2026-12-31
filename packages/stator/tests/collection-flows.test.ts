@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { defineFlow, type FlowDef, to } from '../src/engine/flow.ts'
-import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
+import { type AnyMachineDef, browser, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -38,7 +38,7 @@ describe('a flow that hears a collection', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: opts.persist ?? false,
-      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
+      events: events({ ROBOTS_CHANGED: browser(payload<Keys>()) }),
       context: { batches: [] as Keys[], faulty: [] as string[] },
       initial: 'watching',
       states: {
@@ -140,7 +140,7 @@ describe('a flow that hears a collection', () => {
       name: 'Alerts',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ FAULT: payload<{ ids: string[] }>() }),
+      events: events({ FAULT: browser(payload<{ ids: string[] }>()) }),
       context: { seen: [] as string[][] },
       initial: 'on',
       states: { on: { on: { FAULT: { do: (c, e) => void c.seen.push(e.ids) } } } },
@@ -173,7 +173,7 @@ describe('a flow that hears a collection', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
+      events: events({ ROBOTS_CHANGED: browser(payload<Keys>()) }),
       context: { n: 0 },
       initial: 'on',
       states: {
@@ -203,7 +203,7 @@ describe('a flow that hears a collection', () => {
       name: 'Alerts',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
+      events: events({ ROBOTS_CHANGED: browser(payload<Keys>()) }),
       context: {},
       initial: 'on',
       emits: { RAISED: {} },
@@ -213,7 +213,7 @@ describe('a flow that hears a collection', () => {
       name: 'Pager',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ PAGE: null }),
+      events: events({ PAGE: browser() }),
       context: { pages: 0 },
       initial: 'on',
       states: { on: { on: { PAGE: { do: (c) => void c.pages++ } } } },

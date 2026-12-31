@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, type EffectInvocation, events } from '../src/engine/index.ts'
+import {
+  browser,
+  createActor,
+  defineMachine,
+  type EffectInvocation,
+  events,
+} from '../src/engine/index.ts'
 
 function chart(payload?: () => Record<string, unknown>) {
   return defineMachine({
     name: 'Chart',
     lifecycle: 'shared',
     access: () => true,
-    events: events({ GO: null, ON: null, BREAK: null }),
+    events: events({ GO: browser(), ON: browser(), BREAK: browser() }),
     emits: { WENT: payload ? { payload } : null },
     context: { n: 0 },
     initial: 'a',

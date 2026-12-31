@@ -55,7 +55,7 @@ The completion still reaches the machine. When the charge effect returns `{ type
 
 ## On a shared machine, mark every event the server sends
 
-A session machine is reached only by its own browser. A [shared machine](/guides/shared-machines/) is reached by every session its `access` rule lets in, and **each of those sessions can send it any event that is not marked `serverOnly`**. An unmarked event that a flow or a timer sends is one a browser can send too, and be taken for the server.
+A session machine is reached only by its own browser. A [shared machine](/guides/shared-machines/) with an `access` rule is reached by every session the rule lets in, so each of its events has to say who sends it: `browser(…)` for one a page sends, `serverOnly(…)` for one only the server sends. **An event a flow, a timer or an effect sends is the server speaking, so it is `serverOnly`.** Marked `browser`, a visitor could send it too and be taken for the server.
 
 So on a shared machine an event is either one a visitor may send, with a guard that reads `sender()` where not every visitor may, or it is `serverOnly`.
 

@@ -1,11 +1,11 @@
-import { defineMachine, events } from '../../../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../../../src/server/define-machine.ts'
 import { payload } from '../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'BoardMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: payload<{ by?: number }>() }),
+  events: events({ BUMP: browser(payload<{ by?: number }>()) }),
   context: { total: 0 },
   initial: 'ready',
   states: {

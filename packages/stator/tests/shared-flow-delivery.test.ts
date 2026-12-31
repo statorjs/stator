@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { sendToShared } from '../src/server/shared-dispatch.ts'
 import type { SharedStore } from '../src/server/shared-store.ts'
@@ -35,7 +35,7 @@ describe('a flow between shared machines', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ GO: null }),
+      events: events({ GO: browser() }),
       emits: { went: { payload: () => ({}) } },
       context: { sent: 0 },
       initial: 'idle',
@@ -58,7 +58,7 @@ describe('a flow between shared machines', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ NOTED: null }),
+      events: events({ NOTED: browser() }),
       context: { seen: 0 },
       initial: 'idle',
       states: {

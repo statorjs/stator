@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import { browser, defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { LoadTimedOut, MachineStore } from '../src/server/machine-store.ts'
@@ -47,7 +47,7 @@ function fixture() {
       const title = TITLES[key]
       return title === undefined ? undefined : { state: 'ready', context: { title } }
     },
-    events: events({ RENAME: null }),
+    events: events({ RENAME: browser() }),
     context: { title: '' },
     initial: 'empty',
     states: {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { createActor, defineMachine, events, serverOnly } from '../src/engine/index.ts'
+import { browser, createActor, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
@@ -23,14 +23,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function fixture(lifecycle: 'session' | 'shared') {
   const DeskEvents = events({
-    LEAVE: null,
-    STAY: null,
-    SAVE: null,
+    LEAVE: browser(),
+    STAY: browser(),
+    SAVE: browser(),
     SAVED: serverOnly<{ id: number }>(),
-    CHAIN: null,
+    CHAIN: browser(),
     CHAINED: serverOnly<Record<never, never>>(),
-    HAND: null,
-    HAND_AND_GO: null,
+    HAND: browser(),
+    HAND_AND_GO: browser(),
   })
   /** Told by a flow, and says where the page goes. */
   const Shelf = defineMachine({

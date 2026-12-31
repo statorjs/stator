@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { before, describe, it } from 'node:test'
-import { defineMachine, events, type StandardSchemaV1, serverOnly } from '../src/engine/index.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
@@ -37,7 +43,7 @@ const Orders = defineMachine({
   lifecycle: 'shared',
   key: OrgId,
   access: (claims: Claims, key: string) => claims?.org === key,
-  events: events({ ADD: null, RESET: serverOnly<Record<never, never>>() }),
+  events: events({ ADD: browser(), RESET: serverOnly<Record<never, never>>() }),
   context: { count: 0 },
   initial: 'open',
   states: {

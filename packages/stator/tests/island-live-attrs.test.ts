@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineElement, StatorElement } from '../src/client/element.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -46,7 +46,7 @@ describe('island live attrs', () => {
       name: 'InvMachine',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ SET: payload<{ qty: number }>() }),
+      events: events({ SET: browser(payload<{ qty: number }>()) }),
       context: { qty: 3 },
       initial: 'ready',
       states: {
@@ -94,7 +94,7 @@ describe('island live attrs', () => {
       name: 'ArmInv',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ SET: payload<{ qty: number }>(), EDIT: null }),
+      events: events({ SET: browser(payload<{ qty: number }>()), EDIT: browser() }),
       context: { qty: 3, editing: false },
       initial: 'ready',
       states: {

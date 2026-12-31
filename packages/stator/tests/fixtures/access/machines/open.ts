@@ -1,11 +1,16 @@
-import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 
 /** Anyone may reach it. `RESET` is the app's own. */
 export default defineMachine({
   name: 'OpenMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: null, RESET: serverOnly<Record<never, never>>() }),
+  events: events({ BUMP: browser(), RESET: serverOnly<Record<never, never>>() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

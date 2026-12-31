@@ -42,14 +42,14 @@ It sends the event, persists the machine if it opted in, and fans the change out
 Being able to send an event is not permission to send it. Three things decide, and each is yours to write:
 
 - **A [shared machine](/guides/shared-machines/#who-may-reach-it-access) is closed until its `access` rule opens it.** A browser the rule refuses gets a `403` and the machine never sees the event.
-- **An event only server code sends is marked `serverOnly`** in the machine's `events()` map. A browser that posts one is refused. See [server-only events](/recipes/server-only-events/).
-- **Everything else is the guard's.** A browser that may reach a machine may send it every event that is not `serverOnly`, whatever buttons the page draws. An event that only some people may send needs a guard that reads `claims()` on a session machine, or [`sender()`](/reference/machine/#reading-who-sent-the-event) on a shared one, and refuses the rest.
+- **An event says who sends it.** In the machine's `events()` map, `serverOnly` marks an event only server code sends, and a browser that posts one is refused. `browser` marks one a page may send. A shared machine with an `access` rule must mark every event one way or the other, so opening it to a page opens nothing by accident. See [server-only events](/recipes/server-only-events/).
+- **Everything else is the guard's.** A browser that may reach a machine may send it every event that is not `serverOnly`, whatever buttons the page draws. An event that only some people may send needs a guard that reads `claims()` on a session machine, or [`sender()`](/reference/machine/#reading-who-sent-the-event) on a shared one.
 
 The mark goes on the event in the machine's [`events()` map](/reference/machine/#declaring-events):
 
 ```ts
 events: events({
-  POST: v.object({ text: v.string() }),      // a visitor's
+  POST: browser(v.object({ text: v.string() })), // a visitor's
   SWEEP: serverOnly(),                        // a timer's
   IMPORTED: serverOnly<{ rows: Row[] }>(),    // an effect's
 }),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  browser,
   defineMachine,
   events,
   instanceId,
@@ -44,7 +45,7 @@ const Orders = defineMachine({
   key: OrgId,
   access: (claims: { org: string } | undefined, key: string) => claims?.org === key,
   events: events({
-    ADD: null,
+    ADD: browser(),
     LOADED: serverOnly<{ from: string }>(),
     CLOSE: serverOnly<Record<never, never>>(),
   }),

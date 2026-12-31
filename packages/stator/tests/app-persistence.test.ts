@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browser, defineMachine, events } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -19,7 +19,10 @@ function makeTally(opts?: { persist?: boolean }) {
     lifecycle: 'shared',
     access: () => true,
     persist: opts?.persist ?? true,
-    events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
+    events: events({
+      BUMP: browser(payload<{ by: number }>()),
+      SETTLED: browser(payload<{ total: number }>()),
+    }),
     context: { count: 0, settled: 0 },
     initial: 'ready',
     states: {
@@ -127,7 +130,10 @@ describe('shared-machine persistence', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
+      events: events({
+        BUMP: browser(payload<{ by: number }>()),
+        SETTLED: browser(payload<{ total: number }>()),
+      }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
       states: {
@@ -179,7 +185,10 @@ describe('app-plane effects (stage 2)', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ BUMP: payload<{ by: number }>(), SETTLED: payload<{ total: number }>() }),
+      events: events({
+        BUMP: browser(payload<{ by: number }>()),
+        SETTLED: browser(payload<{ total: number }>()),
+      }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
       states: {
@@ -249,7 +258,7 @@ describe('dispatch reports committed', () => {
       name: 'GateAppMachine',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ OPEN: payload<{ key: string }>() }),
+      events: events({ OPEN: browser(payload<{ key: string }>()) }),
       context: { open: false },
       initial: 'ready',
       states: {
