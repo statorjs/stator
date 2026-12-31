@@ -36,5 +36,5 @@ A session machine's change reaches that session's pages. A [shared machine](/gui
 - **One connection per visible live tab.** Put a TLS-terminating proxy in front (Fly, Traefik, nginx, Cloudflare) and the browser's hop is HTTP/2, where streams multiplex over one connection and the HTTP/1.1 limit stops mattering. The release policy above is what keeps the HTTP/1.1 case workable, including in `stator dev`.
 
 :::caution[Single replica]
-Fan-out is in-process, so run one replica. Multi-replica fan-out (a Redis pub/sub backplane) and the durable inbox (reaching idle/non-connected sessions, server-originated transitions) are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On one replica, live cross-session display updates work today.
+Fan-out is in-process, so run one replica. [Scaling](/guides/scaling/) says what that means for a deployment. Multi-replica fan-out (a Redis pub/sub backplane) and the durable inbox (reaching idle/non-connected sessions, server-originated transitions) are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On one replica, live cross-session display updates work today.
 :::
