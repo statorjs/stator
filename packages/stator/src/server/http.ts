@@ -1063,15 +1063,22 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // The page that sent this: where a transition's `navigate` is
         // answered, now or when an effect it starts completes.
         const clientId = c.req.header('X-Stator-Client')
-        const { touched, refusal, navigate } = runtime.dispatchEvent(
+        const {
+          touched,
+          refusal,
+          navigate: asked,
+        } = runtime.dispatchEvent(
           body.machine,
           event,
           { system: false, claims: claimsNow(c)() },
           { sessionId, clientId: clientId ?? '' },
         )
         // The flows the event set off run before the page is answered, so the
-        // answer carries what they changed.
-        await runtime.settleFlows(touched, { sessionId, clientId: clientId ?? '' })
+        // answer carries what they changed. The event's own transition says
+        // where the page goes. When it names nowhere, a transition a flow led
+        // to may.
+        const led = await runtime.settleFlows(touched, { sessionId, clientId: clientId ?? '' })
+        const navigate = asked ?? led
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —

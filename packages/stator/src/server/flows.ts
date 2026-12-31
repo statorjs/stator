@@ -129,8 +129,14 @@ export interface FlowScope {
  * and each instance it sends to is loaded before it is sent to, so this
  * waits where the dispatch could not.
  */
-export async function settleFlows(store: MachineStore, scope: FlowScope): Promise<void> {
-  if (scope.jobs.length === 0) return
+export async function settleFlows(
+  store: MachineStore,
+  scope: FlowScope,
+): Promise<string | undefined> {
+  if (scope.jobs.length === 0) return undefined
+  // Where the first transition a flow led to said to go. The caller answers
+  // its page with it when the event's own transition named nowhere.
+  const went: { navigate?: string } = {}
   // A session that is not this caller's own may have a new id by now.
   if (scope.session && !scope.session.held) {
     scope = { ...scope, session: { id: currentSessionId(scope.session.id), held: false } }
@@ -164,7 +170,7 @@ export async function settleFlows(store: MachineStore, scope: FlowScope): Promis
         continue
       }
       try {
-        await runFlow(store, scope, job, sessionReader, later)
+        await runFlow(store, scope, job, sessionReader, later, went)
       } catch (err) {
         flowLog.error({ flow: job.named.name, err: String(err) }, 'a flow failed and sent nothing')
       }
@@ -175,6 +181,7 @@ export async function settleFlows(store: MachineStore, scope: FlowScope): Promis
   if (later.length > 0 && scope.session) {
     await deliverToSession(store, scope.session.id, later, scope.origin)
   }
+  return went.navigate
 }
 
 interface SessionDelivery {
@@ -191,6 +198,7 @@ async function runFlow(
   job: FlowJob,
   sessionReader: () => Promise<SessionRuntime | undefined>,
   later: SessionDelivery[],
+  went: { navigate?: string },
 ): Promise<void> {
   const { flow, name } = job.named
   const sessionId = scope.session?.id
@@ -255,7 +263,7 @@ async function runFlow(
       } else if (scope.session.held) {
         await scope.runtime.loadGraph([def])
         const handle = scope.runtime.handleFor(def.name)
-        if (handle) sendWithin(scope, handle, def.name, delivery.event, job)
+        if (handle) went.navigate ??= sendWithin(scope, handle, def.name, delivery.event, job)
       } else {
         later.push({
           flow: name,
@@ -298,19 +306,20 @@ async function runFlow(
     if (!handle) continue
     const id = idForProxy(handle.proxy) ?? def.name
     store.keep(id)
-    sendWithin(scope, handle, id, delivery.event, job)
+    went.navigate ??= sendWithin(scope, handle, id, delivery.event, job)
   }
 }
 
 /** Send one event inside the scope's dispatch, so what it announces is heard
- *  by the same settle and what it changes is saved with the rest. */
+ *  by the same settle and what it changes is saved with the rest. Answers
+ *  where the transition it committed said to go, if it said. */
 function sendWithin(
   scope: FlowScope,
   handle: InstanceHandle,
   id: string,
   event: EventObject,
   job: FlowJob,
-): void {
+): string | undefined {
   const sender = job.sender
   const ctx: DispatchContext = {
     runtime: scope.runtime,
@@ -319,7 +328,7 @@ function sendWithin(
     flowChain: [...job.chain, job.named.name],
   }
   const before = handle.actor.getCommitCount()
-  askedFrom(scope.origin, () =>
+  const { navigate } = askedFrom(scope.origin, () =>
     withDispatchContext(ctx, () => {
       const refusal = handle.actor.send(event as never, sender)?.refusal
       if (refusal) {
@@ -331,6 +340,7 @@ function sendWithin(
     }),
   )
   if (handle.actor.getCommitCount() !== before) scope.touched.add(id)
+  return navigate
 }
 
 /**
@@ -365,7 +375,7 @@ async function deliverToSession(
         for (const name of result.touched) touched.add(name)
         navigate ??= result.navigate
       }
-      await runtime.settleFlows(touched, origin)
+      navigate ??= await runtime.settleFlows(touched, origin)
       const toPersist = new Set([...touched, ...runtime.entryFiredMachines()])
       // A flow's send is the machines' own work, and does not keep a session alive.
       await runtime.persistTouched(toPersist, { refreshTtl: false })

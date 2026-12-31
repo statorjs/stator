@@ -136,7 +136,8 @@ export async function runApiRoute(
           const from = { sessionId, clientId: '' }
           const dispatched = runtime.dispatchEvent(id, checked.event, sender, from)
           // The flows the event set off run before the handler is answered.
-          await runtime.settleFlows(dispatched.touched, from)
+          const led = await runtime.settleFlows(dispatched.touched, from)
+          const navigate = dispatched.navigate ?? led
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
@@ -146,8 +147,8 @@ export async function runApiRoute(
           return (
             !committed && dispatched.refusal
               ? { committed, refusal: dispatched.refusal }
-              : dispatched.navigate !== undefined
-                ? { committed, navigate: dispatched.navigate }
+              : navigate !== undefined
+                ? { committed, navigate }
                 : { committed }
           ) as never
         },
