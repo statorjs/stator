@@ -33,6 +33,7 @@ import {
   gainsClaims,
   getOrCreateSessionId,
   getSessionState,
+  NO_CLAIMS,
   readClaims,
   rotateSessionNow,
   withRequestSessionLock,
@@ -207,6 +208,7 @@ export async function runApiRoute(
       // now, as the new claims, before anything is saved or the id is moved.
       const state = getSessionState(c)
       if (state?.claimsDirty && JSON.stringify(state.claims) !== state.claimsSaved) {
+        state.claimsAnnounced = JSON.stringify(state.claims) ?? NO_CLAIMS
         await announceClaimsChanged(store, runtime, touched, state.claims, {
           sessionId,
           clientId: '',

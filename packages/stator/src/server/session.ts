@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import type { MachineStore } from './machine-store.ts'
 import { withSessionLock } from './session-lock.ts'
 import { closeSessionConnections, sessionExtended } from './sse.ts'
 import type { Store } from './store.ts'
@@ -28,6 +29,9 @@ export interface SessionState {
   /** The claims as the store holds them, serialized: what was loaded, or what
    *  this request last saved. */
   claimsSaved?: string
+  /** The claims the flows that hear the session were last told of in this
+   *  request, as JSON, so one change is announced once. */
+  claimsAnnounced?: string
   /** True while this request holds its session's lock. */
   lockHeld?: boolean
   /** The session gained claims in middleware and is to be given a new id
@@ -239,15 +243,27 @@ export function replaceEndedSession(c: Context, state: SessionState): void {
  * claims, as a middleware that refreshes them on every request makes, leaves
  * the connections alone.
  */
+/** What `claimsAnnounced` holds once the flows were told the claims are gone. */
+export const NO_CLAIMS = 'none'
+
 async function saveDirtyClaims(
   c: Context,
   store: {
     persistence: Pick<Store, 'set' | 'deleteSession' | 'renameSession'>
     sessionTtlSeconds: number
-  },
+  } & Partial<Pick<MachineStore, 'flowsFrom'>>,
 ): Promise<void> {
   const session = getSessionState(c)
   if (!session?.claimsDirty) return
+  // Claims a middleware changed, which no route announced. The flows that
+  // hear the session are told before the claims are saved or the id moved.
+  const next = JSON.stringify(session.claims)
+  const told = next ?? NO_CLAIMS
+  if (store.flowsFrom && next !== session.claimsSaved && told !== session.claimsAnnounced) {
+    session.claimsAnnounced = told
+    const { announceClaimsChangedAlone } = await import('./flows.ts')
+    await announceClaimsChangedAlone(store as MachineStore, session.sid, session.claims)
+  }
   if (session.rotateDue) await rotateSessionNow(c, store)
   await store.persistence.set(session.sid, CLAIMS_KEY, session.claims, {
     ttlSeconds: store.sessionTtlSeconds,
@@ -272,7 +288,7 @@ export function withRequestSessionLock<T>(
   store: {
     persistence: Pick<Store, 'set' | 'deleteSession' | 'renameSession'>
     sessionTtlSeconds: number
-  },
+  } & Partial<Pick<MachineStore, 'flowsFrom'>>,
   sessionId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
