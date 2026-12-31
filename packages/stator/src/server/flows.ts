@@ -13,7 +13,7 @@ import {
 } from '../engine/flow.ts'
 import type { AnyMachineDef, EventObject, Sender } from '../engine/index.ts'
 import { instanceId, isMachineAt, keyOf } from '../engine/index.ts'
-import type { ModuleLoader } from './discovery.ts'
+import { type ModuleLoader, nativeLoader } from './discovery.ts'
 import {
   askedFrom,
   type DispatchContext,
@@ -61,7 +61,7 @@ export interface FlowJob {
  *  its file and its export. */
 export async function discoverFlows(
   dir: string,
-  load: ModuleLoader = (file) => import(file),
+  load: ModuleLoader = nativeLoader,
 ): Promise<NamedFlow[]> {
   const entries = await readdir(resolve(dir), { withFileTypes: true }).catch(
     (e: NodeJS.ErrnoException) => {

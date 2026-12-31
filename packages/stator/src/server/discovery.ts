@@ -13,7 +13,10 @@ export interface DiscoveryResult {
  *  TypeScript on the way in. */
 export type ModuleLoader = (file: string) => Promise<Record<string, unknown>>
 
-const nativeLoader: ModuleLoader = (file) => import(pathToFileURL(file).href)
+/** Import a file by its path. A path is not a module specifier: on Windows
+ *  `D:\\app\\flows\\a.ts` reads as a URL with the scheme `d:` and is refused.
+ *  Every import of a path the framework worked out goes through a file URL. */
+export const nativeLoader: ModuleLoader = (file) => import(pathToFileURL(file).href)
 
 export interface DiscoverMachinesOptions {
   /**
