@@ -1,4 +1,4 @@
-import { events, serverOnly } from '../../../../src/engine/index.ts'
+import { browserAllowed, events, serverOnly } from '../../../../src/engine/index.ts'
 import { defineMachine } from '../../../../src/server/define-machine.ts'
 import { isoDate, object, string } from '../lib/schema.ts'
 
@@ -9,11 +9,11 @@ const LedgerEvents = events({
   ),
   // Raised from data the server already trusts: typed, never checked.
   NOTED: serverOnly<{ note: unknown }>(),
-  LOAD: null,
+  LOAD: browserAllowed(),
   // An effect's completion. Its schema takes a string and gives a Date, so
   // running it again on the Date the effect returns would refuse it.
-  LOADED: object<{ at: Date }, { at: string }>({ at: isoDate }),
-  TICKED: object<{ at: Date }, { at: string }>({ at: isoDate }),
+  LOADED: serverOnly(object<{ at: Date }, { at: string }>({ at: isoDate })),
+  TICKED: serverOnly(object<{ at: Date }, { at: string }>({ at: isoDate })),
 })
 type LedgerEvent = typeof LedgerEvents
 

@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { withDispatchContext } from '../src/server/dispatch-context.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { initialSyncPatches } from '../src/server/recompute.ts'
@@ -288,7 +288,7 @@ describe('SSE: fan-out unit behavior', () => {
       name: 'IssueList',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ SET: payload<{ rows: Row[] }>() }),
+      events: events({ SET: browserAllowed(payload<{ rows: Row[] }>()) }),
       context: { rows: [] as Row[] },
       initial: 'idle',
       states: {
@@ -404,7 +404,7 @@ describe('SSE: fan-out unit behavior', () => {
       name: 'QueueMachine',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ INC: null }),
+      events: events({ INC: browserAllowed() }),
       context: { n: 0 },
       initial: 'idle',
       states: {

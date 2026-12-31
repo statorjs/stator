@@ -1,5 +1,5 @@
 import type { Sender } from '../../../../src/engine/index.ts'
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
@@ -11,7 +11,7 @@ export default defineMachine({
   name: 'ArchiveMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ NOTE: payload<{ name: string }>() }),
+  events: events({ NOTE: browserAllowed(payload<{ name: string }>()) }),
   context: { by: '' } as Ctx,
   initial: 'open',
   states: {

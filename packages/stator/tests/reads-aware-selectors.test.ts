@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -22,7 +22,7 @@ const Stock = defineMachine({
   name: 'StockMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ SET: payload<{ sku: string; qty: number }>() }),
+  events: events({ SET: browserAllowed(payload<{ sku: string; qty: number }>()) }),
   context: { stock: { widget: 2 } as Record<string, number> },
   initial: 'ready',
   states: {

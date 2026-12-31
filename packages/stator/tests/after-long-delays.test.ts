@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { dispatchShared } from '../src/server/shared-dispatch.ts'
@@ -25,7 +25,7 @@ const trialMachine = (opts: { persist?: boolean } = {}) =>
     lifecycle: 'shared',
     access: () => true,
     persist: opts.persist ?? false,
-    events: events({ START: null, EXPIRE: null, CANCEL: null }),
+    events: events({ START: browserAllowed(), EXPIRE: serverOnly(), CANCEL: browserAllowed() }),
     context: { expired: 0 },
     initial: 'idle',
     states: {

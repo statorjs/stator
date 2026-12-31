@@ -1,4 +1,4 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export interface Claims {
   role: string
@@ -9,7 +9,7 @@ export default defineMachine({
   name: 'StaffMachine',
   lifecycle: 'shared',
   access: (claims: Claims | undefined) => claims?.role === 'staff',
-  events: events({ ADD: null }),
+  events: events({ ADD: browserAllowed() }),
   context: { notes: 0 },
   initial: 'idle',
   states: {

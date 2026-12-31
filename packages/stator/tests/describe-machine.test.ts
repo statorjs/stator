@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { describeMachine } from '../src/engine/describe.ts'
-import { defineMachine, events, serverOnly } from '../src/engine/index.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 
 const Source = defineMachine({
   name: 'SourceMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ PING: null }),
+  events: events({ PING: browserAllowed() }),
   emits: ['pinged'],
   context: {},
   initial: 'idle',

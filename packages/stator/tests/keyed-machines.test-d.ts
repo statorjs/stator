@@ -3,7 +3,13 @@
  */
 import { dispatch as clientDispatch } from '../src/client/dispatch.ts'
 import type { NameAnInstance, StatorMacros } from '../src/editor.ts'
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 import type { StatorApp } from '../src/server/index.ts'
 import { defineApiRoute } from '../src/server/routing.ts'
 import type { InstanceOf } from '../src/template/index.ts'
@@ -18,7 +24,7 @@ type Equal<A, B> =
 declare function is<A, B>(...ok: Equal<A, B> extends true ? [] : [never]): void
 
 const chart = {
-  events: events({ ADD: null }),
+  events: events({ ADD: browserAllowed() }),
   context: { n: 0 },
   initial: 'idle' as const,
   states: { idle: { on: { ADD: () => {} } } },
@@ -60,7 +66,7 @@ defineMachine({
   key: Branded,
   // The rule's `key` is written out, and must be what the schema gives.
   access: (claims: { org: OrgIdOut } | undefined, key: OrgIdOut) => claims?.org === key,
-  events: events({ LOADED: null, SAVE: null }),
+  events: events({ LOADED: serverOnly(), SAVE: browserAllowed() }),
   context: { n: 0 },
   initial: 'loading',
   states: {

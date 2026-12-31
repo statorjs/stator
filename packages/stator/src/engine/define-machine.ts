@@ -1,4 +1,4 @@
-import { type DeclaredOnly, isUnlisted, noEvents, readEvents } from './events.ts'
+import { type DeclaredOnly, isUnlisted, noEvents, readEvents, type SaysWhoSends } from './events.ts'
 import { isMachineAt, type KeySchema, type MachineAt } from './instance.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import type {
@@ -385,7 +385,8 @@ export function defineMachine<
   EmP = Record<never, never>,
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K, EmN, EmP, TFn> &
-    DeclaredOnly<E>,
+    DeclaredOnly<E> &
+    SaysWhoSends<E, L, Acc>,
 ): Defined<
   MachineDef<C, E, S, Sel, Name, Rc> & {
     lifecycle: L
@@ -414,8 +415,8 @@ export function defineMachine<
         "lifecycle: 'shared'. A shared machine says who may reach it from a browser with " +
         'access: (claims) => …, and with none no browser reaches it: no page shows it and ' +
         'it takes no event from one. A machine a page shows to everyone writes ' +
-        'access: () => true. A browser a rule lets in may send any event not marked ' +
-        'serverOnly() in the events() map, so mark each event only server code sends.',
+        'access: () => true. A machine with a rule marks each event in its events() map: ' +
+        'browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends.',
     )
   }
   if (config.access !== undefined && config.lifecycle === 'session') {
@@ -541,6 +542,28 @@ export function defineMachine<
     )
   }
   const events = read ?? noEvents()
+  // A shared machine with an access rule lets browsers in. Each of its events
+  // says which it is, so that opening the machine to a page opens no event
+  // nobody decided about.
+  if (config.lifecycle === 'shared' && config.access !== undefined) {
+    const unsaid = Object.entries(events)
+      .filter(([, def]) => def.trust === 'client' && def.said !== true)
+      .map(([type]) => type)
+    if (unsaid.length > 0) {
+      const one = unsaid[0]
+      throw new Error(
+        `stator: machine "${config.name}" has an access rule, so browsers the rule lets in ` +
+          `can send it events, and ${unsaid.length === 1 ? 'one of its events does' : `${unsaid.length} of its events do`} ` +
+          `not say who sends ${unsaid.length === 1 ? 'it' : 'them'}: ${unsaid.join(', ')}.\n` +
+          `  For an event a page, a form or an island sends, write ${one}: browserAllowed(schema), ` +
+          'or browserAllowed() for one with no payload.\n' +
+          `  For an event only the server sends (an effect's completion, a timer, a flow), ` +
+          `write ${one}: serverOnly<Payload>().\n` +
+          '  browserAllowed() opens the event to everyone the rule lets in. Who among them may ' +
+          'commit it is still the guard on its transition.',
+      )
+    }
+  }
   if ('subscribes' in config) {
     throw new Error(
       `stator: machine "${config.name}" declares \`subscribes\`, which a machine no longer ` +

@@ -652,6 +652,9 @@ export interface EventDef {
   /** Who may send it. `'server'`: the browser may not, and only server code
    *  raises it (marked `serverOnly` in the map, or named in the list). */
   trust: 'client' | 'server'
+  /** True when the map said outright that a browser may send it, with
+   *  `browserAllowed(…)`. A shared machine with an `access` rule requires it. */
+  said?: boolean
 }
 
 /** The events a machine accepts as a sender outside it writes them. For a
@@ -665,11 +668,13 @@ export type EventInputOf<D extends AnyMachineDef> = InputEvent<EventOf<D>>
 type InputEvent<E> = 0 extends 1 & E
   ? E
   : E extends unknown
-    ? E extends { readonly [CHECKED]?: infer In }
+    ? E extends { readonly [CHECKED]?: infer Mark }
       ? typeof CHECKED extends keyof E
-        ? [In] extends [SameAsOutput]
-          ? { [K in keyof E as K extends typeof CHECKED ? never : K]: E[K] }
-          : In
+        ? Mark extends readonly [infer In, unknown]
+          ? [In] extends [SameAsOutput]
+            ? { [K in keyof E as K extends typeof CHECKED ? never : K]: E[K] }
+            : In
+          : E
         : E
       : E
     : never

@@ -1,11 +1,11 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'ProbeTally',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: payload<{ by?: number }>() }),
+  events: events({ BUMP: browserAllowed(payload<{ by?: number }>()) }),
   context: { total: 0 },
   initial: 'ready',
   states: {

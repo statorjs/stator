@@ -377,9 +377,9 @@ describe('stator check: global HTML attributes on plain elements', () => {
 
 describe('stator check: events sent to shared machines', () => {
   const MACHINE = (lifecycle: string) =>
-    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
+    "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n" +
     `export default defineMachine({\n  name: 'Tally',\n  ${lifecycle},\n` +
-    "  events: events({ BUMP: null }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
+    "  events: events({ BUMP: browserAllowed() }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.n += 1 } } } },\n' +
     '  selectors: { n: (ctx) => ctx.n },\n})\n'
   const ROUTE =

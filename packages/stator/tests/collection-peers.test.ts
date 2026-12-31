@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { createActor } from '../src/engine/index.ts'
-import { type AnyMachineDef, defineMachine, events } from '../src/server/define-machine.ts'
+import {
+  type AnyMachineDef,
+  browserAllowed,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -36,7 +42,10 @@ describe('a machine reads a collection through peers', () => {
       lifecycle: 'shared',
       access: () => true,
       peers: [robots],
-      events: events({ CHECK: payload<{ id: string }>(), TAMPER: null }),
+      events: events({
+        CHECK: browserAllowed(payload<{ id: string }>()),
+        TAMPER: browserAllowed(),
+      }),
       context: { checked: [] as string[] },
       initial: 'on',
       states: {
@@ -104,7 +113,7 @@ describe('a machine reads a collection through peers', () => {
       lifecycle: 'shared',
       access: () => true,
       peers: [robots],
-      events: events({ LOOK: null }),
+      events: events({ LOOK: browserAllowed() }),
       context: {},
       initial: 'on',
       states: {
@@ -136,7 +145,7 @@ describe('a machine reads a collection through peers', () => {
       name: 'Loader',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ LOAD: null, LOADED: null }),
+      events: events({ LOAD: browserAllowed(), LOADED: serverOnly() }),
       context: {},
       initial: 'idle',
       states: {

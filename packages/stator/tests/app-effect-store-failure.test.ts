@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import pino from 'pino'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { logger, setLogLevel } from '../src/server/logger.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
@@ -67,7 +67,7 @@ describe('app entry effect: a failed settle write', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ START: null, LOADED: null, PING: null }),
+      events: events({ START: browserAllowed(), LOADED: serverOnly(), PING: browserAllowed() }),
       context: {},
       initial: 'idle',
       states: {

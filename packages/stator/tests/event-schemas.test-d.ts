@@ -6,6 +6,7 @@ import { dispatch, machine } from '../src/client/index.ts'
 import {
   type AnyMachineDef,
   type BrowserEventOf,
+  browserAllowed,
   createActor,
   defineMachine,
   type EventInputOf,
@@ -219,7 +220,7 @@ const Open = defineMachine({
   name: 'Open',
   lifecycle: 'shared',
   access: (claims: { role: string } | undefined) => claims?.role === 'admin',
-  events: events({ TICK: null }),
+  events: events({ TICK: browserAllowed() }),
   context: {},
   initial: 'a',
   states: { a: { on: { TICK: () => {} } } },

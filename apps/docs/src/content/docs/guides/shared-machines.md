@@ -13,7 +13,7 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   persist: true,
-  events: events({ POST: v.object({ text: v.string() }), SWEEP: serverOnly() }),
+  events: events({ POST: browserAllowed(v.object({ text: v.string() })), SWEEP: serverOnly() }),
   // …
 })
 ```
@@ -72,7 +72,7 @@ export default defineMachine({
   key: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
   access: (claims: Member | undefined, key: string) => claims?.orgId === key,
   events: events({
-    SEATS: v.object({ id: v.string(), by: v.picklist([1, -1]) }),
+    SEATS: browserAllowed(v.object({ id: v.string(), by: v.picklist([1, -1]) })),
     LOADED: serverOnly<{ rows: Customer[] }>(),
   }),
   load: async (orgId) => ({ context: { rows: await loadRows(orgId) } }),
@@ -189,7 +189,7 @@ A timer that must fire while nobody is looking needs something outside the proce
 
 ## What a browser may send
 
-A browser the rule lets in may send the machine any event that is not marked `serverOnly`. Mark every event that only server code sends, such as a timer's or an effect's completion. [Dispatching events](/guides/dispatching-events/#who-may-send) has the mark and what `stator check` reports.
+Once a machine has an `access` rule, each of its events says who sends it. `browserAllowed(schema)` is an event a page, a form or an island sends, and `browserAllowed()` is one with no payload. `serverOnly<T>()` is an event only server code sends, such as a timer's or an effect's completion. An event that says neither is a type error and stops the app where the machine is defined, so opening a machine to a page never opens an event nobody decided about. [Dispatching events](/guides/dispatching-events/#who-may-send) has more.
 
 An event that needs more than "may reach the machine" asks in its guard who sent it, with [`sender()`](/reference/machine/#reading-who-sent-the-event):
 
@@ -224,7 +224,7 @@ POST: {
 A state's entry effect follows no event, so it has no `sender`.
 
 :::danger[A guard is the only thing that decides who may send an event]
-`access` lets a session reach the machine. After that, every event not marked `serverOnly` can be sent by every session it lets in, whatever the page draws. Hiding a button does not withhold the event: anyone can post it by hand. Nothing in the framework can tell that a guard is missing, because an event with no guard is a legitimate thing to write.
+`access` lets a session reach the machine. After that, every event marked `browserAllowed` can be sent by every session it lets in, whatever the page draws. The mark says a browser may send the event. It does not say which visitor may. Hiding a button does not withhold the event: anyone can post it by hand. Nothing in the framework can tell that a guard is missing, because an event with no guard is a legitimate thing to write.
 
 Check each event of a shared machine against three questions. Should a browser send it at all? If not, mark it `serverOnly`. May everyone the machine lets in send it? If not, guard it on `sender()`. Does it name a record? Then the guard checks that the record is one this sender may change.
 :::

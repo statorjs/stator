@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation, EffectSession } from '../src/engine/types.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { scheduleSessionEffects, wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { CLAIMS_KEY } from '../src/server/session.ts'
@@ -106,7 +106,7 @@ describe('meta.session on effects', () => {
       name: 'TallyMachine',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
+      events: events({ LOADED: serverOnly<{ who: string }>(), PING: browserAllowed() }),
       context: { n: 0 },
       initial: 'ready',
       states: {
