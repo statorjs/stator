@@ -70,6 +70,8 @@ export interface CreateAppConfig {
   realtime?: {
     /** SSE heartbeat interval in ms (default 25s). Tests shorten it. */
     pingMs?: number
+    /** See `StatorConfig.realtime.offlineAfterMs`. Default 30s. */
+    offlineAfterMs?: number
   }
   /** Dev-only tooling. */
   dev?: {
@@ -279,6 +281,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
       : config.headExtras,
     inspector,
     ssePingMs: resolved.ssePingMs,
+    offlineAfterMs: resolved.offlineAfterMs,
     trustedOrigins: resolved.trustedOrigins,
     sameSite: resolved.sameSite,
     origin: resolved.origin,

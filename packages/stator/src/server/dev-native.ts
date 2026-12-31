@@ -502,6 +502,7 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
       inspector: inspectorOn,
       inspect: true,
       trustedOrigins: resolved.trustedOrigins,
+      offlineAfterMs: resolved.offlineAfterMs,
       sameSite: resolved.sameSite,
       origin: resolved.origin,
       secret: devSecret(resolved.secret, root),

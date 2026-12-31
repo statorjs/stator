@@ -18,7 +18,7 @@ const REMOVED_KEYS: Record<string, string> = {
 export interface NestedReads {
   persistence?: { session?: Store; shared?: SharedStore }
   sessions?: { ttlSeconds?: number; cookie?: { sameSite?: 'Lax' | 'Strict' } }
-  realtime?: { pingMs?: number }
+  realtime?: { pingMs?: number; offlineAfterMs?: number }
   dev?: { inspector?: boolean }
   logging?: { level?: LogLevel }
   trustedOrigins?: readonly string[]
@@ -35,6 +35,7 @@ export interface ResolvedAppConfig {
   shared?: SharedStore
   sessionTtlSeconds?: number
   ssePingMs?: number
+  offlineAfterMs?: number
   inspector?: boolean
   logLevel?: LogLevel
   trustedOrigins?: readonly string[]
@@ -83,6 +84,7 @@ export function resolveAppConfig(config: NestedReads): ResolvedAppConfig {
     shared: config.persistence?.shared,
     sessionTtlSeconds: config.sessions?.ttlSeconds,
     ssePingMs: config.realtime?.pingMs,
+    offlineAfterMs: config.realtime?.offlineAfterMs,
     inspector: config.dev?.inspector,
     logLevel: config.logging?.level,
     trustedOrigins: config.trustedOrigins,

@@ -41,6 +41,8 @@ export interface Connection {
   /** True once the browser has said it is letting the connection go because
    *  its tab is hidden. */
   away?: boolean
+  /** The app's `realtime.offlineAfterMs`, when it set one. */
+  offlineAfterMs?: number
   routeKey: string
   /** The route's pattern, as discovery names it (`/r/:id`): what presence
    *  reports. Absent in tests that register a bare connection, where the
@@ -139,13 +141,12 @@ interface Present {
 const present = new Map<string, Present>()
 
 /** How long after a session's last connection to a page closes it is said to
- *  have left. A reload, a reconnect after a dropped network and a move to a
- *  new session id all open a new connection well inside it, and are not a
- *  departure. `STATOR_PRESENCE_GRACE_MS` overrides it. */
-function leaveGraceMs(): number {
-  const ms = Number(process.env.STATOR_PRESENCE_GRACE_MS)
-  return Number.isFinite(ms) && ms >= 0 && process.env.STATOR_PRESENCE_GRACE_MS !== '' ? ms : 3000
-}
+ *  have gone offline, when the app sets nothing. A browser waits a few seconds
+ *  before it reconnects and a poor network takes longer, so this is long
+ *  enough that a reload, a dropped connection and a move to a new session id
+ *  are not a departure. It matches how long a hidden tab keeps its
+ *  connection, so "here" means the same either way. */
+const OFFLINE_AFTER_MS = 30_000
 
 function pageOf(conn: Connection): { route: string; params: Record<string, string> } {
   return {
@@ -230,7 +231,7 @@ function depart(conn: Connection): void {
     if (present.get(key) !== entry) return
     present.delete(key)
     announce(entry, 'disconnected', 'offline')
-  }, leaveGraceMs())
+  }, conn.offlineAfterMs ?? OFFLINE_AFTER_MS)
   ;(entry.leaving as unknown as { unref?: () => void }).unref?.()
 }
 

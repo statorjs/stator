@@ -69,6 +69,13 @@ export interface StatorConfig {
   realtime?: {
     /** SSE heartbeat interval in ms (`start` only). Default: 25000. */
     pingMs?: number
+    /** How long after a session's last connection to a live page closes it
+     *  is announced as `disconnected` with the reason `offline`, in ms. A
+     *  page that reconnects sooner never left. A browser waits a few seconds
+     *  before it reconnects, and a poor network takes longer, so a short
+     *  value announces people as gone who are only reconnecting. Shorten it
+     *  where knowing sooner matters more than that. Default: 30000. */
+    offlineAfterMs?: number
     // transport? — reserved INTERNAL seam (not user-facing).
   }
   /** The `/__events` gate: an event is accepted only when the page it names

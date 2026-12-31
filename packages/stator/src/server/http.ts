@@ -121,6 +121,8 @@ export interface HttpConfig {
   inspect?: boolean
   /** SSE heartbeat interval in ms (default 25s). Tests shorten it. */
   ssePingMs?: number
+  /** See `StatorConfig.realtime.offlineAfterMs`. Default 30s. */
+  offlineAfterMs?: number
   /** Origins allowed to make cross-site writes despite the guard (exact or
    *  wildcard-subdomain). Feeds the default `crossSiteGuard`. */
   trustedOrigins?: readonly string[]
@@ -796,6 +798,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         clientId: c.req.query('client'),
         routeKey,
         pattern: matched.route.urlPath,
+        ...(config.offlineAfterMs !== undefined ? { offlineAfterMs: config.offlineAfterMs } : {}),
         route,
         request,
         runtime,
