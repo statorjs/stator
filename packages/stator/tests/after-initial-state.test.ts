@@ -92,6 +92,31 @@ describe('an `after` timer on a fresh machine’s initial state', () => {
     assert.equal(statusOf(await (await get(app, '/both', cookie)).text()), 'elapsed')
   })
 
+  it('does not fire once the app is closed', async () => {
+    const app = await boot()
+    await get(app, '/session')
+    const sids: string[] = []
+    for await (const sid of app.store.persistence.sessionIds()) sids.push(sid)
+    assert.equal(sids.length, 1)
+    const stateOf = (snapshot: unknown) => (snapshot as { value: string[] } | null)?.value
+    const shared = () => app.store.sharedInstance('AppCountdownMachine')!.actor.getSnapshot().value
+    const before = {
+      session: stateOf(await app.store.persistence.get(sids[0]!, 'SessionCountdownMachine')),
+      shared: shared(),
+    }
+
+    await app.close()
+    await pastTheDelay()
+
+    // Read from the store, since a request would restore the machine and arm
+    // its timer again.
+    assert.deepEqual(
+      stateOf(await app.store.persistence.get(sids[0]!, 'SessionCountdownMachine')),
+      before.session,
+    )
+    assert.deepEqual(shared(), before.shared)
+  })
+
   it('fires for a shared machine at boot', async () => {
     const app = await boot()
     await elapses(app, '/app')
