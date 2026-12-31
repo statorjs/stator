@@ -168,7 +168,44 @@ if (data.photo) {
 ) : null}
 ```
 
-A post names its photo in frontmatter (`photo: harbor.jpg`). [`<Image>`](/reference/components/#image--picture) comes from `@statorjs/stator/components` and writes the `srcset`. An image written in the Markdown body is whatever tag your renderer emits, and gets none of this.
+A post names its photo in frontmatter (`photo: harbor.jpg`). [`<Image>`](/reference/components/#image--picture) comes from `@statorjs/stator/components` and writes the `srcset`.
+
+### Photos in the Markdown body
+
+A component cannot be used inside rendered Markdown, so an image written as `![alt](/photos/harbor.jpg)` is whatever tag your renderer emits. Most renderers let you replace that rule. The same two pieces do the work: `probeImage` measures the file as the post is read, and `getImage` is the function behind `<Image>` that builds the `src` and the `srcset`.
+
+```ts
+// lib/posts.ts
+/** The size of each photo a post's body names, measured as the post is read. */
+const sizes = new Map<string, { width: number; height: number }>()
+
+const attr = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+marked.use({
+  async: true,
+  // Runs for every token before anything is rendered, and may wait.
+  walkTokens: async (token) => {
+    if (token.type !== 'image' || !token.href.startsWith('/photos/')) return
+    if (sizes.has(token.href) || token.href.includes('..')) return
+    const file = join(PHOTOS_DIR, token.href.slice('/photos/'.length))
+    const { width, height } = await probeImage(readFileSync(file))
+    if (width && height) sizes.set(token.href, { width, height })
+  },
+  renderer: {
+    // What `<Image>` would emit, for a photo written as `![alt](/photos/x.jpg)`.
+    image({ href, text }) {
+      const size = sizes.get(href)
+      // Not one of the site's photos: the renderer's own `<img>`.
+      if (!size) return false
+      const img = getImage({ src: href, ...size })
+      const srcset = img.srcset ? ` srcset="${img.srcset}" sizes="100vw"` : ''
+      return `<img src="${img.src}"${srcset} alt="${attr(text)}" width="${img.width}" height="${img.height}" loading="lazy" decoding="async">`
+    },
+  },
+})
+```
+
+The size is measured in `walkTokens` because that step may wait and the renderer may not. A photo that is missing stops the app as it starts, which is when you want to hear about it. Two things differ from `<Image>`. Outside a render `getImage` uses the default widths, so a site that sets [`images.widths`](/reference/config/) passes the same list as `widths`. And the `loading`, `decoding` and `sizes` attributes are yours to write.
 
 ## 5. The newsletter form: the first machine
 
