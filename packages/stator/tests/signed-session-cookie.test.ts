@@ -23,18 +23,11 @@ const boot = (opts: { secret?: string; session?: InMemoryStore } = {}): Promise<
     ...(opts.session ? { persistence: { session: opts.session } } : {}),
   })
 
-/** A request that establishes a session, and the session cookie it answers with. */
+/** A page that reads a session machine, and the session cookie it answers with. */
 async function touch(app: StatorApp, cookie?: string): Promise<string | undefined> {
   const res = await app.fetch(
-    new Request('http://localhost/cookie-echo', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'text/html',
-        Origin: 'http://localhost',
-        ...(cookie ? { Cookie: `stator_sid=${cookie}` } : {}),
-      },
-      body: new URLSearchParams(),
+    new Request('http://localhost/plain', {
+      headers: cookie ? { Cookie: `stator_sid=${cookie}` } : {},
     }),
   )
   const set = res.headers.getSetCookie().find((c) => c.startsWith('stator_sid='))

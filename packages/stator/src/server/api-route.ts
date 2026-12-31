@@ -37,6 +37,7 @@ import {
   NO_CLAIMS,
   readClaims,
   rotateSessionNow,
+  sessionIdForCommandRoute,
   withRequestSessionLock,
 } from './session.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -68,7 +69,13 @@ export async function runApiRoute(
    *  bypasses Hono's per-route param extraction). */
   params?: Record<string, string>,
 ): Promise<Response> {
-  const { sessionId } = getOrCreateSessionId(c)
+  const sessionId = sessionIdForCommandRoute(c)
+  // The handler is about to use the session, so the browser is given its id.
+  const useSession = (): void => {
+    getOrCreateSessionId(c)
+  }
+  // A route that names machines reads or starts this session's.
+  if (typeof route.machines === 'function' || (route.machines?.length ?? 0) > 0) useSession()
   let rotation: { clear: boolean; to: string } | null = null
   let request: RouteRequest = params
     ? { ...buildRouteRequest(c, discovered.paramNames), params }
@@ -94,6 +101,8 @@ export async function runApiRoute(
         dispatch: async (target, event, opts) => {
           const machine = (isMachineAt(target) ? target.def : target) as AnyMachineDef
           const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
+          // Sent for the person behind the request, and so for their session.
+          if (!sender.system) useSession()
           // `Machine.at(key)`: the key is checked first, then whether the
           // person may reach that instance, and only then is it started.
           let id = machine.name
@@ -154,13 +163,16 @@ export async function runApiRoute(
           ) as never
         },
         rotateSession: (opts) => {
+          useSession()
           rotation = { clear: opts?.clear === true, to: rotation?.to ?? randomUUID() }
         },
         clearSession: () => {
+          useSession()
           rotation = { clear: true, to: rotation?.to ?? randomUUID() }
         },
         claims: <T = Claims>() => readClaims<T>(c),
         setClaims: (claims) => {
+          useSession()
           const s = getSessionState(c)
           if (s) {
             // A session that becomes someone is moved to a new id, whether
@@ -171,6 +183,7 @@ export async function runApiRoute(
           }
         },
         clearClaims: () => {
+          useSession()
           const s = getSessionState(c)
           if (s) {
             s.claims = undefined
