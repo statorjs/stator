@@ -117,10 +117,15 @@ export async function sendToShared<D extends AnyMachineDef>(
   id: string = machine.name,
   /** The page the event came from, when there is one to answer. */
   origin?: Origin,
+  /** False for the instance's own work: a timer of its own firing, or one
+   *  of its effects finishing. That is not somebody needing the instance,
+   *  so it does not keep an instance with a key in memory. A machine that
+   *  polls on a timer would otherwise never be let go. */
+  reached = true,
 ): Promise<SendResult<RefusalOf<D>>> {
   const name = id
   const handle = appHandle(store, machine, id)
-  store.keep(id)
+  if (reached) store.keep(id)
 
   const touched = new Set<string>([name])
   // A throwaway runtime backs `reads` resolution for the dispatch context:
