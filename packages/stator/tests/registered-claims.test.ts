@@ -34,7 +34,7 @@ declare module '${machineEntry}' {
 `
 
 const APP = `
-import { browser, defineMachine, events } from '${machineEntry}'
+import { browserAllowed, defineMachine, events } from '${machineEntry}'
 import { defineFlow, endSessions, Sessions, to } from '${serverEntry}'
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -45,7 +45,7 @@ export const Board = defineMachine({
   name: 'Board',
   lifecycle: 'shared',
   access: (claims: Staff | undefined) => claims?.role === 'admin',
-  events: events({ CLOSE: browser() }),
+  events: events({ CLOSE: browserAllowed() }),
   context: { open: true },
   initial: 'idle',
   states: {

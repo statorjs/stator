@@ -1,5 +1,5 @@
 import {
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   serverOnly,
@@ -10,7 +10,7 @@ export default defineMachine({
   name: 'OpenMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: browser(), RESET: serverOnly<Record<never, never>>() }),
+  events: events({ BUMP: browserAllowed(), RESET: serverOnly<Record<never, never>>() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

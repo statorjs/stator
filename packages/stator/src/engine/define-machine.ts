@@ -415,7 +415,7 @@ export function defineMachine<
         'access: (claims) => …, and with none no browser reaches it: no page shows it and ' +
         'it takes no event from one. A machine a page shows to everyone writes ' +
         'access: () => true. A machine with a rule marks each event in its events() map: ' +
-        'browser(schema) for one a page sends, serverOnly<T>() for one only the server sends.',
+        'browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends.',
     )
   }
   if (config.access !== undefined && config.lifecycle === 'session') {
@@ -554,11 +554,11 @@ export function defineMachine<
         `stator: machine "${config.name}" has an access rule, so browsers the rule lets in ` +
           `can send it events, and ${unsaid.length === 1 ? 'one of its events does' : `${unsaid.length} of its events do`} ` +
           `not say who sends ${unsaid.length === 1 ? 'it' : 'them'}: ${unsaid.join(', ')}.\n` +
-          `  For an event a page, a form or an island sends, write ${one}: browser(schema), ` +
-          'or browser() for one with no payload.\n' +
+          `  For an event a page, a form or an island sends, write ${one}: browserAllowed(schema), ` +
+          'or browserAllowed() for one with no payload.\n' +
           `  For an event only the server sends (an effect's completion, a timer, a flow), ` +
           `write ${one}: serverOnly<Payload>().\n` +
-          '  browser() opens the event to everyone the rule lets in. Who among them may ' +
+          '  browserAllowed() opens the event to everyone the rule lets in. Who among them may ' +
           'commit it is still the guard on its transition.',
       )
     }

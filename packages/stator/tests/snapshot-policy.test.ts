@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
-import { browser, defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { setCodeHash } from '../src/server/machine-hash.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -41,7 +41,10 @@ const makeTally = () =>
     lifecycle: 'shared',
     access: () => true,
     persist: true,
-    events: events({ INCREMENT: browser(), BUMP: browser(payload<{ by: number }>()) }),
+    events: events({
+      INCREMENT: browserAllowed(),
+      BUMP: browserAllowed(payload<{ by: number }>()),
+    }),
     context: { count: 0 },
     initial: 'ready',
     states: {

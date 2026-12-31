@@ -3,7 +3,7 @@
  * may refuse its visitor until it has asked `canReach`.
  */
 import type { StatorMacros } from '../src/editor.ts'
-import { browser, defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { defineDataRoute } from '../src/server/routing.ts'
 import type { InstanceOf } from '../src/template/index.ts'
 import { once } from '../src/template/once.ts'
@@ -15,7 +15,7 @@ type Equal<A, B> =
 declare function is<A, B>(...ok: Equal<A, B> extends true ? [] : [never]): void
 
 const chart = {
-  events: events({ ADD: browser() }),
+  events: events({ ADD: browserAllowed() }),
   context: { n: 0 },
   initial: 'idle' as const,
   states: { idle: { on: { ADD: () => {} } } },
@@ -117,7 +117,7 @@ defineDataRoute({
 // `claims()` in a guard is a session machine's. A shared machine has no
 // session, so there it is not a function, and `sender()` is what it reads.
 {
-  const Events = events({ GO: browser() })
+  const Events = events({ GO: browserAllowed() })
   defineMachine({
     name: 'OfASession',
     lifecycle: 'session',

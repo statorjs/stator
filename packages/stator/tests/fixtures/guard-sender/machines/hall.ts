@@ -1,5 +1,5 @@
 import {
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   serverOnly,
@@ -15,8 +15,8 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   events: events({
-    RENAME: browser(payload<{ name: string }>()),
-    BY_CLAIMS: browser(payload<{ name: string }>()),
+    RENAME: browserAllowed(payload<{ name: string }>()),
+    BY_CLAIMS: browserAllowed(payload<{ name: string }>()),
     SWEEP: serverOnly(),
   }),
   emits: { renamed: { payload: (ctx: Ctx) => ({ name: ctx.name }) } },

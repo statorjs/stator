@@ -1,10 +1,10 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'TallyMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: browser() }),
+  events: events({ BUMP: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: {
