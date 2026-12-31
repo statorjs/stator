@@ -533,13 +533,24 @@ export async function announcePresence(
 export async function beforeSessionEnds(
   store: MachineStore,
   sessionId: string,
-): Promise<{ ref: SessionRef | undefined; claims: unknown }> {
+): Promise<SessionThatEnds> {
   if (store.flowsFrom(SESSION_SOURCE).length === 0) return { ref: undefined, claims: undefined }
   const ref = await store.persistence.get(sessionId, SESSION_REF_KEY)
+  const { takePagesOf } = await import('./sse.ts')
   return {
     ref: typeof ref === 'string' ? (ref as SessionRef) : undefined,
     claims: (await store.persistence.get(sessionId, CLAIMS_KEY)) ?? undefined,
+    // The live pages it has open. They close with the session, and a flow
+    // that keeps a list of who is on a page has to hear that they did.
+    pages: takePagesOf(store, sessionId),
   }
+}
+
+/** What is known of a session before it ends, to announce it by afterwards. */
+export interface SessionThatEnds {
+  ref: SessionRef | undefined
+  claims: unknown
+  pages?: Array<{ route: string; params: Record<string, string> }>
 }
 
 /**
@@ -576,10 +587,23 @@ export async function announceCollectionChange(
  */
 export async function announceSessionEnded(
   store: MachineStore,
-  was: { ref: SessionRef | undefined; claims: unknown },
+  was: SessionThatEnds,
   reason: 'cleared' | 'ended' | 'expired',
 ): Promise<void> {
   const jobs: FlowJob[] = []
+  // First that it left each page it had open, then that it ended.
+  for (const page of was.pages ?? []) {
+    for (const named of store.flowsFrom(SESSION_SOURCE)) {
+      if (!named.flow.events.includes('disconnected')) continue
+      jobs.push({
+        named,
+        fact: { ...page, reason: 'offline' },
+        sender: { system: false, claims: was.claims },
+        source: SESSION_SOURCE,
+        chain: [],
+      })
+    }
+  }
   for (const named of store.flowsFrom(SESSION_SOURCE)) {
     if (!named.flow.events.includes('ended')) continue
     jobs.push({

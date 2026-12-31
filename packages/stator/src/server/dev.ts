@@ -37,6 +37,11 @@ export interface DevAppConfig {
      *  (a body over 1048576 logs a warning); 1048576 from 4.0. */
     maxBodyBytes?: number
   }
+  /** Realtime / push policy. See `StatorConfig.realtime`. */
+  realtime?: {
+    pingMs?: number
+    offlineAfterMs?: number
+  }
   /** The app directory (must reach node_modules for resolution). */
   root: string
   /** Bind address for `listen()`. Default `127.0.0.1`: the dev server serves
