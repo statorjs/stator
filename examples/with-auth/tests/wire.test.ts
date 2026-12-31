@@ -197,6 +197,52 @@ describe('the auth arc', () => {
   })
 })
 
+describe('sign out everywhere', () => {
+  const signedIn = async (sid: string) =>
+    !(
+      await (
+        await app.fetch(new Request('http://test/', { headers: { Cookie: `stator_sid=${sid}` } }))
+      ).text()
+    ).includes('Sign in to post')
+  const fresh = async () => sidOf(await app.fetch(new Request('http://test/')))!
+
+  it("ends every session of the member who asked, and nobody else's", async () => {
+    const here = sidOf(
+      await postForm('/auth/register', await fresh(), {
+        email: 'two-boats@quay.test',
+        name: 'Two Boats',
+        password: 'password-123',
+      }),
+    )!
+    const elsewhere = sidOf(
+      await postForm('/auth/login', await fresh(), {
+        email: 'two-boats@quay.test',
+        password: 'password-123',
+      }),
+    )!
+    const other = sidOf(
+      await postForm('/auth/register', await fresh(), {
+        email: 'bystander@quay.test',
+        name: 'Bystander',
+        password: 'password-123',
+      }),
+    )!
+    for (const sid of [here, elsewhere, other]) assert.equal(await signedIn(sid), true)
+
+    await postForm('/profile/sign-out-everywhere', here, {})
+
+    assert.equal(await signedIn(here), false)
+    assert.equal(await signedIn(elsewhere), false)
+    assert.equal(await signedIn(other), true)
+  })
+
+  it('does nothing for a visitor who is not signed in', async () => {
+    const res = await postForm('/profile/sign-out-everywhere', await fresh(), {})
+    // The edge sends an anonymous visitor away from /profile before any machine is told.
+    assert.equal(res.status, 302)
+  })
+})
+
 describe('coarse admission at the edge (claims projection)', () => {
   // Send an explicit Cookie header (postForm only sends the session id).
   function withCookies(path: string, cookie: string, fields: Record<string, string>) {

@@ -52,6 +52,16 @@ if (!Stator.request.canReach(prefs)) return Stator.response.redirect('/login', 3
           <p class="note">Nothing watched yet — hit “watch” on any notice.</p>
         ))}
       </section>
+
+      <section class="card">
+        <h2>Signed in somewhere else?</h2>
+        <p class="note">
+          Ends every session signed in as you, on this browser and any other.
+        </p>
+        <form method="post" action="/profile/sign-out-everywhere" data-stator-enhance>
+          <button class="btn" type="submit">Sign out everywhere</button>
+        </form>
+      </section>
     </div>
   ))}
 </Layout>

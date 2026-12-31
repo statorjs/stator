@@ -28,6 +28,7 @@ const NoticeId = v.object({ noticeId: v.string() })
 const AuthEvents = events({
   LOGIN: v.object({ email: v.string(), password: v.string() }),
   LOGOUT: null,
+  SIGN_OUT_EVERYWHERE: null,
   SET_NAME: v.object({ name: v.string() }),
   POST_NOTICE: v.object({ title: v.string(), body: v.string(), membersOnly: v.boolean() }),
   WITHDRAW_NOTICE: NoticeId,
@@ -67,6 +68,11 @@ export default defineMachine({
         noticeId: ev.noticeId,
         action: ev.action,
       }),
+    },
+    // The member whose sessions are to end is THIS session's member. The
+    // event carries nothing, so there is no id for a browser to swap.
+    signedOutEverywhere: {
+      payload: (ctx) => ({ userId: ctx.userId }),
     },
     watchToggled: {
       payload: (ctx, ev: { noticeId: string; type: string }) => ({
@@ -161,6 +167,11 @@ export default defineMachine({
         },
         WATCH: { emit: 'watchToggled' },
         UNWATCH: { emit: 'watchToggled' },
+        // TEACHING MOMENT #10: this transition is the whole of who may end a
+        // member's sessions. It exists only here, in `authenticated`, so an
+        // anonymous session cannot announce it. `flows/sessions.ts` ends
+        // every session signed in as the member it names.
+        SIGN_OUT_EVERYWHERE: { emit: 'signedOutEverywhere' },
       },
     },
   },
