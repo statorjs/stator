@@ -51,9 +51,30 @@ The shape is always **pending state now, completion event later**. `SUBMIT` comm
 
 The completion re-enters through the normal event path: state persists, and [live routes](/guides/realtime-sse/) see the change over SSE immediately. Non-live pages show it on their next request — which is why the pending state exists: it's what the user sees until then.
 
-A completion event is a *declared* event like any other — which also means it is dispatchable from the browser via `/__events`, exactly like a template event. Don't treat "this only arrives from my effect" as a trust boundary: a completion must not carry authority the machine wouldn't accept from a client. The [authentication recipe](/recipes/authentication/)'s rule applies unchanged — an event proves itself or grants nothing.
+A completion event is a declared event like any other, so say who may send it. **Mark a completion `serverOnly`** in the machine's `events()` map, as in `CHARGE_OK: serverOnly<{ chargeId: string }>()`, and a browser that posts it is refused. Without the mark it is an event a browser can send: on a session machine from any page that offers it, and on a shared machine from every browser its `access` rule lets in. A completion that says a card was charged must not be something a visitor can type. See [server-only events](/recipes/server-only-events/).
 
 `meta.effectId` is a unique id per LOGICAL invocation — a re-invoked entry effect keeps its id — so thread it to external calls as an idempotency key and use it to correlate logs.
+
+## Who the effect is for
+
+An effect often writes on somebody's behalf. `meta` says whose, from the server's own state, so the event never has to carry an id:
+
+- **`meta.sender()`** in a transition's effect is who sent the event the effect follows: the system, or a person with their claims. It is the same answer the guard and the action were given. A state's entry effect follows no event and has none.
+- **`meta.session`** on a session machine carries the session's claims, as `meta.session.claims<T>()`. A shared machine has no session.
+- **`meta.key`** on a [machine with a key](/guides/shared-machines/#an-instance-per-key) is the key of the instance the effect runs for.
+
+```ts
+SAVE: {
+  effect: async (ctx, _ev, meta): Promise<Events | null> => {
+    const who = meta.sender<Member>()
+    if (who.system || !who.claims) return null
+    await saveNote(meta.key, who.claims.userId, ctx.draft)
+    return { type: 'SAVED' }
+  },
+},
+```
+
+The completion an effect returns is sent by the system, whoever sent the event that started it.
 
 ## Load and command roles
 
@@ -64,7 +85,9 @@ The two effect positions carry different lifetime contracts, by category:
 
 ## Who owns the clock
 
-`after` timers re-arm on restore with elapsed credit (the deadline is when the state was entered plus the delay), so a restart no longer silently kills a countdown. They remain non-durable — a machine nobody touches again after a restart never re-arms — which makes them right for process housekeeping and wrong as the engine of periodic refresh. For "keep this data fresh while someone is looking at it", put the clock on the client: a visibility-aware interval dispatching a refresh event is demand-aware by construction (hidden tab, no ticks), and the machine keeps the policy — a staleness guard decides whether any tick actually causes work. Server-side machine activity does not refresh the session's TTL; only real user requests do.
+`after` timers re-arm on restore with elapsed credit (the deadline is when the state was entered plus the delay), so a restart does not kill a countdown. They remain non-durable — a machine nobody touches again after a restart never re-arms — which makes them right for process housekeeping and wrong as the engine of periodic refresh. For "keep this data fresh while someone is looking at it", put the clock on the client: a visibility-aware interval dispatching a refresh event is demand-aware by construction (hidden tab, no ticks), and the machine keeps the policy — a staleness guard decides whether any tick actually causes work. Server-side machine activity does not refresh the session's TTL; only real user requests do.
+
+Data that every visitor shares has another home for its clock: a [shared machine with a key](/guides/shared-machines/#how-long-an-instance-is-kept). An instance is kept while a live page that named it is open, and its `after` timers are cancelled when it is let go. Its own timers and its own effect completions do not keep it in memory, so a machine that fetches again on a timer stops when nobody is looking, with no clock in the browser.
 
 The dev server enforces the steer: at boot it runs a lint over the machine graph (`findPollLoops`) and warns about self-rescheduling poll loops on session machines — a state whose `after` timer sends an event that cycles back and re-arms it, i.e. server-side polling that would run for sessions nobody is watching. One-shot `after` rescues and shared-machine housekeeping clocks are deliberately not flagged.
 

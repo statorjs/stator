@@ -1,11 +1,11 @@
 ---
 title: Directives
-description: "Colon-namespaced directives: on:, error:, class:list, style:list, ref:, and is:inline."
+description: "Colon-namespaced directives: on:, read:, once:, error:, class:list, style:list, ref:, and is:inline."
 sidebar:
   order: 2
 ---
 
-Directives are colon-namespaced attributes (`name:arg`) the compiler lowers to runtime calls. Each one owns its whole attribute. Display is not a directive — `read()` is an expression, in text or attribute position, on server and client machines alike. Input capture is not a directive either: the control owns its draft, and a form sends it once, when it is submitted. See [Forms and inputs](/guides/forms-and-inputs/).
+Directives are colon-namespaced attributes (`name:arg`) the compiler lowers to runtime calls. Each one owns its whole attribute. Input capture is not a directive: the control owns its draft, and a form sends it once, when it is submitted. See [Forms and inputs](/guides/forms-and-inputs/).
 
 ## on: — events
 
@@ -22,6 +22,28 @@ On a form, `on:submit` also takes `machine.submit('EVENT')`, with no arrow funct
 ```
 
 A server template binds `on:click`, `on:dblclick`, `on:submit`, `on:change` and `on:input`. An event sent with `send` was fixed when the page rendered and carries nothing from the browser, so an event whose meaning is in its details (which key, where the pointer is) is not among them: binding any other is a render error. Handle those in a [client island](/guides/client-components/), where `on:` binds a method and takes any DOM event.
+
+## read: — a live value in place
+
+`read:<name>={expr}` is a read of one source, written on the element it fills. It is short for `<name>={read(source, (source) => expr)}`:
+
+```astro
+<td read:text={line.name}></td>
+<a read:href={`/p/${line.slug}`} read:text={line.name}></a>
+<Plate read:silhouette={line.silhouette} />
+```
+
+`read:text` and `read:html` set the element's own content, any other name is an attribute, and on a component it is a prop. A read of several sources stays the call, `read([a, b], (a, b) => …)`. See [the read: shorthand](/guides/templates/#the-read-shorthand) for how the source is found.
+
+## once: — a value taken once
+
+`once:<name>={expr}` takes the value as it is when that part of the page renders and binds nothing. It is for a value that should not follow the machine, such as the starting value of a field someone will type in:
+
+```astro
+<input name="title" once:value={todo.title} />
+```
+
+It takes the names `read:` takes. See [a value rendered once](/guides/templates/#a-value-rendered-once).
 
 ## error: — where a refusal is shown
 

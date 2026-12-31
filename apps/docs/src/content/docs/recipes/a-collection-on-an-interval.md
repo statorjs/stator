@@ -7,7 +7,7 @@ sidebar:
 
 A [keyed collection](/guides/collections/) announces every batch of writes as soon as the current tick ends. That is right for most sources. For one that writes constantly, such as telemetry from a fleet, it means pages are patched and machines are sent events far more often than anyone can use.
 
-Stator has no interval setting for this. A collection can be listened to from app code, and that is enough to build one: a **second collection** that copies from the first on a timer. Pages and machines read the second.
+Stator has no interval setting for this. A collection can be listened to from app code, and that is enough to build one: a **second collection** that copies from the first on a timer. Pages and machines read the second, and a [flow](/guides/flows/) that hears it is told at the slower pace too.
 
 ## The wrapper
 

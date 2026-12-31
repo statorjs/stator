@@ -30,6 +30,7 @@ Automatically managed by Chisel.
 - [editor-setup](guides/editor-setup)
 - [effects](guides/effects)
 - [event-failures](guides/event-failures)
+- [flows](guides/flows)
 - [forms-and-inputs](guides/forms-and-inputs)
 - [keyed-lists](guides/keyed-lists)
 - [middleware](guides/middleware)
@@ -42,6 +43,7 @@ Automatically managed by Chisel.
 - [templates](guides/templates)
 - [testing](guides/testing)
 - [upgrading-to-3](guides/upgrading-to-3)
+- [upgrading-to-4](guides/upgrading-to-4)
 
 ### INTRODUCTION
 - [installation](introduction/installation)

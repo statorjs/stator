@@ -19,7 +19,7 @@ interface DevAppConfig {
   staticDir?: string
   persistence?: {
     session?: Store
-    app?: SharedStore         // persistence for `persist: true` shared machines
+    shared?: SharedStore      // persistence for `persist: true` shared machines
   }
   sessions?: { ttlSeconds?: number }
   dev?: { inspector?: boolean }  // dev inspector toolbar; default true
@@ -28,13 +28,13 @@ interface DevAppConfig {
 
 interface DevApp {
   fetch(request: Request): Response | Promise<Response>
-  dispatch(machine: MachineDef, event: EventOf<typeof machine>): Promise<{ committed: boolean }>
+  dispatch(machine: Machine | MachineAt, event: EventInputOf<typeof machine>): Promise<SendResult<RefusalOf<typeof machine>>>
   listen(port: number): Promise<{ port: number }> // the first free port at or above `port`; listen(0) takes any
   close(): Promise<void>                          // stops the watcher and the server it listened on
 }
 ```
 
-The dev server. Your app runs natively from its **source tree**, exactly as `stator start` runs a build: `.stator` files compile on import (in Node's module loader), machines, routes, and middleware are discovered from their real paths, and islands are bundled behind the same seam the production build uses — served from memory on the production URLs with the production `<head>` shape. There is no bundler in the server path, so dev and prod share one module graph and one compile path, and `import.meta.url`-relative paths in app code (a SQLite file, a data dir) mean the same thing in both.
+The dev server. Your app runs natively from its **source tree**, exactly as `stator start` runs a build: `.stator` files compile on import (in Node's module loader), machines, routes, flows and middleware are discovered from their real paths, and islands are bundled behind the same seam the production build uses — served from memory on the production URLs with the production `<head>` shape. There is no bundler in the server path, so dev and prod share one module graph and one compile path, and `import.meta.url`-relative paths in app code (a SQLite file, a data dir) mean the same thing in both.
 
 On a source change the server recompiles what changed and re-evaluates exactly the changed modules and their transitive importers — everything else keeps its module instance, so a `lib/db.ts` that opens a connection at top level runs once per session, not once per edit — then reloads connected browsers. A failed rebuild keeps the last good graph serving and shows the compile error, with its code frame, in a full-screen overlay. Those signals ride a page's existing live channel when it has one, and a small dedicated SSE channel when it doesn't — so a `live: true` page in dev holds one event-stream, not two, which matters because the browser's per-origin connection budget is shared across every open tab.
 
@@ -62,7 +62,9 @@ function buildApp(config: BuildConfig): Promise<BuildResult>
 interface BuildConfig {
   root: string     // app directory containing machines/ routes/ templates/ static/
   outDir: string   // wiped and recreated
-  dirs?: string[]  // defaults to the four conventional dirs
+  dirs?: string[]  // override the copied directories; normally derived from the module graph
+  include?: string[]  // extra app-relative paths to copy, for what no import graph can see
+  untracedImports?: 'error' | 'warn'  // an import() the build cannot follow. Default: error
   previousManifest?: string  // a stator-manifest.json to diff machine hashes against
                              // (the last deployed build's) instead of the one in outDir
 }
@@ -81,17 +83,22 @@ interface BuildResult {
 }
 ```
 
-The production build: compiles the app to a `dist/` of plain `.ts` that `stator start` serves, and bundles client islands with esbuild. It copies the app dirs, compiles each `*.stator` to a sibling `*.stator.ts`, rewrites relative `.stator` import specifiers, and writes each route's scoped CSS to its own stylesheet under `dist/static/css/`, from the components that route reaches. When the app has client components, or a route reaches one a library ships, every island entry is bundled in one esbuild pass (hashed assets, server-machine imports stubbed to `{ name }`) and `dist/stator-manifest.json` maps each route file to the island script URLs it reaches. The same walk refuses a reached library component compiled for another contract, two islands defining one tag, and a library island dispatching to a machine the app doesn't register (see [Component libraries](/guides/component-libraries/#shipping-islands)):
+The production build: compiles the app to a `dist/` of plain `.ts` that `stator start` serves, and bundles client islands with esbuild. It copies what the app's module graph reaches from `routes/`, `machines/` and `flows/`, compiles each `*.stator` to a sibling `*.stator.ts`, rewrites relative `.stator` import specifiers, and writes each route's scoped CSS to its own stylesheet under `dist/static/css/`, from the components that route reaches. When the app has client components, or a route reaches one a library ships, every island entry is bundled in one esbuild pass (hashed assets, server-machine imports stubbed to `{ name }`) and `dist/stator-manifest.json` maps each route file to the island script URLs it reaches. The same walk refuses a reached library component compiled for another contract, two islands defining one tag, and a library island dispatching to a machine the app doesn't register (see [Component libraries](/guides/component-libraries/#shipping-islands)):
 
 ```ts
 interface StatorManifest {
+  buildId: string                   // per-build id for the reload handshake
   islands: Record<string, string>   // island .stator path (a library's: @pkg/path/x.stator) → script URL
   routes: Record<string, string[]>  // route file → script URLs it reaches
+  routeCss: Record<string, string>  // route file → its stylesheet href
   machines: Record<string, string>  // machine file (relative to machines/) → code hash
+  events: Record<string, { types: string[]; open: string[] }>  // route file → the events its page offers
+  config: string | null             // the config file copied into the artifact, or null when the app has none
+  statorVersion: string             // the @statorjs/stator version that built it
 }
 ```
 
-Every machine is hashed in one esbuild pass — the machine file and every module it reaches, bundled in memory and never written — and the build **fails** if a machine's closure can't be bundled, so an import problem surfaces here rather than at a production boot. `stator build` prints the hashing time and which machines' sessions this build resets, compared against the previous `dist/stator-manifest.json` when one is there. A fresh CI checkout has none, and the build says so (`no previous manifest — cannot say which sessions this deploy resets`) rather than staying silent; to compare against what is actually running, have the pipeline fetch the last deployed manifest and pass it with `stator build --previous <path>` (a path given and not found fails the build). After a deploy, the runtime's own `hydrate` warning is the ground truth: one rate-limited line per machine that starts fresh, naming both hashes.
+Every machine is hashed in one esbuild pass — the machine file and every module it reaches, bundled in memory and never written — and the build **fails** if a machine's closure can't be bundled, so an import problem surfaces here rather than at a production boot. A change to a flow resets no machine's stored state. `stator build` prints the hashing time and which machines' sessions this build resets, compared against the previous `dist/stator-manifest.json` when one is there. A fresh CI checkout has none, and the build says so (`no previous manifest — cannot say which sessions this deploy resets`) rather than staying silent; to compare against what is actually running, have the pipeline fetch the last deployed manifest and pass it with `stator build --previous <path>` (a path given and not found fails the build). After a deploy, the runtime's own `hydrate` warning is the ground truth: one rate-limited line per machine that starts fresh, naming both hashes.
 
 esbuild is a dependency of the framework, so there is nothing to install for the build; a server-only app with no islands skips the island bundle entirely.
 
@@ -104,17 +111,18 @@ function loadProductionHead(
   headExtras: (filePath: string) => string
   buildId?: string
   machines?: Record<string, string>
+  events?: Record<string, { types: string[]; open: string[] }>
 }>
 ```
 
 Reads a built `dist/`'s manifest and returns two things for `createApp`: `headExtras` (links the route's stylesheet when it has one and injects each route's island `<script type="module">` tags) and `buildId` (the per-build id for the deploy-aware [reload handshake](/guides/realtime-sse/)):
 
 ```ts
-const { headExtras, buildId, machines } = await loadProductionHead('dist')
-const app = await createApp({ ...dirs, headExtras, buildId, machineHashes: machines })
+const { headExtras, buildId, machines, events } = await loadProductionHead('dist')
+const app = await createApp({ ...dirs, headExtras, buildId, machineHashes: machines, offeredEvents: events })
 ```
 
-`machines` is the manifest's code hashes; passed as `machineHashes`, `createApp` hydrates against what was built, and a machine with no entry is a boot error rather than a silent reset. Omit it (a dist built before hashes existed, a hand-rolled entry) and machines are hashed live at boot.
+`machines` is the manifest's code hashes; passed as `machineHashes`, `createApp` hydrates against what was built, and a machine with no entry is a boot error rather than a silent reset. Omit it and machines are hashed live at boot. `events` is what each route's page offers the browser, which `/__events` is gated on. Passed as `offeredEvents`, the gate reads the build's answer, and omitted, it is read from source on first use.
 
 Both artifacts are optional — a server-only app without styles gets an empty hook.
 

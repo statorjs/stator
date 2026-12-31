@@ -72,6 +72,15 @@ states: {
 },
 ```
 
+A shared machine has a second place to load. `load` is awaited before the first page that reads the machine renders, so that page is never shown the `loading` state:
+
+```ts
+// a shared machine with a key: one instance per organisation, filled before anything reads it
+load: async (key) => ({ context: { rows: await rowsOf(key) } }),
+```
+
+For a machine with a key, `load` also decides which keys exist. It answers `undefined` for a key that names nothing, and that is what stops a visitor starting an instance for any key they type into a URL.
+
 Even here, be deliberate: `ctx.rows` is now working state the UI renders, so it *should* live in context — but scope it to what the view needs (a page of results), not the whole table.
 
 ## Records the app is told about: a collection
@@ -132,4 +141,4 @@ When something big must be referenced from a machine, keep the **id** in context
 
 - **A real persistence adapter.** The in-memory store is for development. Point the framework at Redis (or your adapter) so snapshots survive restarts — another reason to keep them small.
 - **Indexes on your reference tables.** A guard or selector that reads storage runs on the request path. An unindexed `LIKE` scan on every keystroke is its own cliff.
-- **A plan for resets.** A deploy that changes a machine's code resets that machine's sessions, and there is no snapshot migration. Keep anything that must outlive a deploy in storage and reload it on entry. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).
+- **A plan for resets.** A deploy that changes a machine's code resets that machine's sessions, and there is no snapshot migration. Keep anything that must outlive a deploy in storage and reload it on entry or in `load`. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).

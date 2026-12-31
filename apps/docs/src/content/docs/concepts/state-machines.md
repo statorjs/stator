@@ -45,7 +45,7 @@ The whole shape is declarative and statically analyzable — there's no imperati
 
 ### states + initial
 
-`states` is the state graph and `initial` names the entry state. The state path is **flat** (depth-1): a machine is in exactly one named state, and transitions move between them.
+`states` is the state graph and `initial` names the entry state. The state path is **flat** (depth-1): a machine is in exactly one named state, and transitions move between them. On a machine with a key, a state can be `final: true`, which finishes the instance that enters it: its saved snapshot is deleted and the next reach of that key starts a new instance.
 
 :::note[Extension point]
 Nested and parallel statecharts (and history/invoke) are not shipped. The state model is deliberately built so they can layer in later without changing the surface — flat today, extensible tomorrow.
@@ -75,13 +75,14 @@ You declare a machine's events as a map, keyed by event type, with [`events()`](
 const CartEvents = events({
   ADD_ITEM: v.object({ productId: v.string() }),   // a payload, with its schema
   CLEAR: null,                                     // no payload
+  PRICED: serverOnly<{ total: number }>(),         // raised by server code, never by a browser
 })
 
 // in the config:
 events: CartEvents,
 ```
 
-The map is both the type and the check. The machine's event union is inferred from it, and where an event arrives from outside (a page, an island, an API route) its payload is checked against the schema before the machine sees it. The schemas are any [Standard Schema](https://standardschema.dev) validator's; these are Valibot's. From there, every transition narrows per event:
+`events` and `serverOnly` are imported from `@statorjs/stator/machine`, beside `defineMachine`. The map is both the type and the check. A machine handles only the events it declares, and an event marked `serverOnly` is refused when a browser sends it. The machine's event union is inferred from it, and where an event arrives from outside (a page, an island, an API route) its payload is checked against the schema before the machine sees it. The schemas are any [Standard Schema](https://standardschema.dev) validator's; these are Valibot's. From there, every transition narrows per event:
 
 ```ts
 on: {
@@ -97,8 +98,9 @@ on: {
 ```
 
 - **Actions (`do`)** mutate a draft of `context`. The engine owns the clone and the commit.
-- **Guards (`when`)** make a transition a list of ordered candidates — the **first** whose `when` passes wins (a candidate with no `when` always matches, so it's the default tail).
-- **Emits** fire *after* the action commits, so a payload selector sees the post-transition context. Emits are how one machine announces a fact for others to react to — see [Composition](/concepts/composition/).
+- **Guards (`when`)** make a transition a list of ordered candidates — the **first** whose `when` passes wins (a candidate with no `when` always matches, so it's the default tail). Guards are also where an app's rules about who may do what live. A guard reads who sent the event from `sender()`, and nothing outside the machine repeats the check. See [Who may send, and who sent](/concepts/events-and-dispatch/#who-may-send-and-who-sent).
+- **Emits** fire *after* the action commits, so a payload selector sees the post-transition context. Emits are how a machine announces a fact. A flow hears it and says what to send to which machine — see [Composition](/concepts/composition/).
+- **`navigate`** sends the page whose event led to the transition somewhere else: `navigate: '/thanks'`, or a function of the context and the event. No other page moves.
 
 ## Selectors
 
@@ -127,4 +129,4 @@ Secret access and cross-session emit are intended future inputs to capability cl
 
 ## Lifecycle is not placement
 
-`lifecycle: 'shared' | 'session'` answers *whose an instance is and how long it lives* — one per process, reached by whoever its `access` rule lets in, or one per visitor. It does **not** decide where the machine runs; that's import location. A session machine is still a server machine. Keeping these two axes separate is deliberate: lifetime is a runtime property, placement is a use-site decision. See [The server/client boundary](/concepts/server-client-boundary/).
+`lifecycle: 'shared' | 'session'` answers *whose an instance is and how long it lives* — one per process, reached by whoever its `access` rule lets in, or one per visitor. A shared machine that declares a `key` has an instance per key, named `Machine.at(key)`. Lifecycle does **not** decide where the machine runs; that's import location. A session machine is still a server machine. Keeping these two axes separate is deliberate: lifetime is a runtime property, placement is a use-site decision. See [The server/client boundary](/concepts/server-client-boundary/).

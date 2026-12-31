@@ -80,7 +80,7 @@ Three **no**s → `defer`. Any **yes** → a machine.
 })}
 ```
 
-The article doesn't change while you read it; if it did, you'd refresh. Modelling it as a machine would mean one persisted, named entity *per slug* — which the lifecycle model can't even express — to hold immutable copy.
+The article doesn't change while you read it; if it did, you'd refresh. Modelling it as a machine would mean an instance *per slug*, held in memory and watched for changes, to hold immutable copy.
 
 **Search or a query result set for this request.**
 
@@ -114,8 +114,9 @@ Cart, live catalog or inventory, presence, notifications, chat — anything coll
 
 ```jsx
 ---
+// @stator live
+// The line above opens the SSE connection that live updates need.
 const [catalog] = Stator.machines([Catalog])
-export const live = true            // SSE — required for live updates
 ---
 {match(read(catalog, s => s.status), {
   loading: () => <GridSkeleton />,  // the delay, as a state
@@ -124,7 +125,7 @@ export const live = true            // SSE — required for live updates
 })}
 ```
 
-The initial fetch runs in the machine's entry effect; when it resolves, SSE swaps the skeleton for the grid, and every subsequent change patches the same slot. For a value that must live-update, this is strictly better than `defer` — it paints instantly and streams, where `defer` would block first paint and still not update.
+The initial fetch runs in the machine's entry effect; when it resolves, SSE swaps the skeleton for the grid, and every subsequent change patches the same slot. A shared machine can skip the skeleton: its [`load`](/guides/shared-machines/) is awaited before the first page that reads it renders, so that page is sent already full. For a value that must live-update, this is strictly better than `defer` — it paints instantly and streams, where `defer` would block first paint and still not update.
 
 ## They compose as siblings, not by nesting
 
@@ -147,14 +148,16 @@ A page often needs both: a **static** product description (`defer`) next to a **
 A machine read — `read()`, or a machine-bound `each` / `when` / `match` — placed **inside** a `defer` arm is a compile error:
 
 ```
-a machine read cannot appear inside a defer() arm — defer is one-shot and
-static, so the value would never update. For a live value, use a machine and
-place the read in a sibling slot outside the defer.
+stator: read() cannot appear inside a defer() arm — a defer slot is one-shot and
+static, so the value would never update. For a live value, use a machine and place
+the read in a sibling slot outside the defer.
 ```
 
 This is deliberate, and it's caught at build time (and as you type, in the editor). A `defer` slot is never re-diffed — that's what keeps its I/O off the session lock — so a live binding inside one could never update. The error points you at the fix: move the read to a sibling slot, or, if it's genuinely reactive, model it as a machine.
 
-Note this is only about *machine* reads. Iterating the resolved value itself — `orders.map(...)`, or `each`/`when` over a plain array `defer` returned — is fine; that data is static too.
+Note this is only about *machine* reads. Iterating the resolved value itself with `orders.map(...)` is fine, since that data is static too. `each` is for live lists, so a plain array is rendered with `map`.
+
+The boundary holds the other way as well. A `defer` cannot sit inside an arm of a `when()` or `match()` that a read drives, or inside a row of `each()`: a defer is filled once, as the page is first sent, so it would come back empty when the arm or row was rendered again. Move the defer outside, or load the data in a machine and show it with `read()`.
 
 ## A tricky case: a cart backed by an external system
 

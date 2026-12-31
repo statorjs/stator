@@ -55,7 +55,7 @@ The contract check walks `src/routes` when the library has one, for the pages it
 
 `build:lib` runs `stator check` over the same directory first, the way `stator build` does for an app, and compiles nothing when it fails, so a component with a type error can't be published.
 
-Every compiled module starts with a stamp naming the compiled-shape contract it speaks and the Stator version that produced it, `/* @stator contract=1 compiler=3.0.0 */`. The contract is the interface between compiled components and the runtime they run on, and it changes only when that interface does, not with every release.
+Every compiled module starts with a stamp naming the compiled-shape contract it speaks and the Stator version that produced it, `/* @stator contract=2 compiler=4.0.0 */`. The contract is the interface between compiled components and the runtime they run on, and it changes only when that interface does, not with every release.
 
 For a component with a `<script>` (an island), `build:lib` also makes the published client entry stand on its own. A default import of a server machine becomes the machine's `{ name }`, which is all an island dispatches by, so the machine's code never reaches the browser. Then each client entry is bundled for the browser as a check, and the publish fails, naming the file and the import, if anything it reaches imports a Node built-in or a server-side Stator module. `build:lib` lists the machines the islands dispatch to: a consuming app registers those.
 

@@ -13,11 +13,11 @@ The root, `@statorjs/stator`, exports the config-authoring surface only: `define
 | --- | --- | --- |
 | `.` (the root) | `defineConfig` and its types, the same as [`/config`](/reference/config/) | Stable |
 | [`/config`](/reference/config/) | `defineConfig` and the `StatorConfig` type for `stator.config.ts` | Stable |
-| [`/server`](/reference/server/) | App assembly, routing, dispatch, stores | Stable + Toolchain |
+| [`/server`](/reference/server/) | App assembly, routing, flows, dispatch, sessions, stores | Stable |
 | [`/server/runtime`](/reference/server/#runtime-subpath) | What compiled `.stator` output, the dev server and the build run on | Toolchain |
-| [`/machine`](/reference/machine/) | The isomorphic state-machine engine (browser-safe): `defineMachine`, `events`, `createActor` | Stable |
+| [`/machine`](/reference/machine/) | The isomorphic state-machine engine (browser-safe): `defineMachine`, `events`, `serverOnly`, `createActor` | Stable |
 | [`/collection`](/reference/collection/) | Keyed collections: `collection()` and its types | Stable |
-| [`/template`](/reference/template/) | `html`, `read`, control flow, directives | Stable + Toolchain |
+| [`/template`](/reference/template/) | `html`, `read`, `once`, control flow, directives | Stable + Toolchain |
 | [`/client`](/reference/client/) | Island authoring: `StatorElement`, `use`, `machine`, `dispatch` | Stable |
 | [`/components`](/reference/components/) | Built-in server components: `Image`, `Picture`, `getImage`, `getPicture`, `JsonLd` | Stable |
 | `/components.css` | The aggregated stylesheet of the built-in components' scoped styles | Not classified |

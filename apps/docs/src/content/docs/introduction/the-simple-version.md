@@ -28,6 +28,9 @@ You write two things. The rules for your data, and what the page looks like.
 The rules live in one file. Stator calls this a **machine** — it's your data plus the list of events that are allowed to change it:
 
 ```ts
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+
 export default defineMachine({
   name: 'NotesMachine',
   lifecycle: 'session',

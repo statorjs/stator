@@ -49,6 +49,9 @@ const [cart] = Stator.machines([Cart])
 A **machine** is a typed, flat state graph:
 
 ```ts
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+
 const CartEvents = events({
   ADD: v.object({ productId: v.string() }),   // a schema per event, checked when it arrives
   CHECKOUT: null,                             // no payload
@@ -59,7 +62,7 @@ type CartEvents = typeof CartEvents
 
 export default defineMachine({
   name: 'CartMachine',
-  lifecycle: 'session',           // or 'app' — one shared instance per server
+  lifecycle: 'session',           // or 'shared' — one for everybody, or one per key
   events: CartEvents,             // the event union is inferred; send() is checked
   context: { items: [] as Item[] },
   initial: 'idle',
@@ -117,14 +120,16 @@ A machine an island only dispatches to collapses to an identity stub (`{ name }`
 - **`.stator` compiler + native dev server** — SFCs compile to server render modules (and client modules for islands) on import; scoped CSS; a live-reload dev loop that runs your app from its source tree exactly as production runs a build, with compile-error overlays (code frames included) and an auto-injected inspector toolbar.
 - **Production build** — `buildApp` compiles to a `dist/` of plain TS served with no Vite, bundles islands to hashed assets with a route→island manifest, and `loadProductionHead` injects the right script tags per route.
 - **Event payload schemas** — `events({ ADD: v.object({ … }), RESET: null })` declares a machine's events as a map of Standard Schema validators (Valibot, Zod, ArkType). The event union is inferred from the map, and every event that arrives from outside is checked against its schema before any guard runs.
-- **Keyed collections** — `collection<V>({ name })` on the `collection` subpath is a named, in-memory set of records that server code writes and pages and machines read: the home for state the app is told about. `read(collection.entry(key), …)` patches when that key changes, `each(collection, …)` renders a row per member, and a machine reads one through `peers` or reacts through `subscribes`.
-- **Keyed `each`** — `each(items, fn, { key })` emits per-item insert/remove/move patches from a server-side diff; rows keep identity (focus, transitions) across reorders. `read(item, …)` makes a row field live — text or attribute — patching in place without re-rendering the row.
+- **Keyed collections** — `collection<V>({ name })` on the `collection` subpath is a named, in-memory set of records that server code writes and pages and machines read: the home for state the app is told about. `read(collection.entry(key), …)` patches when that key changes, `each(collection, …)` renders a row per member, and a machine reads one through `peers`, while a flow hears its `changed`.
+- **Keyed `each`** — `each(read(cart, (c) => c.lines), (line) => …, { key: (l) => l.id })` emits per-item insert/remove/move patches from a server-side diff; rows keep identity (focus, transitions) across reorders. The row is an entry, and `read(line, …)` or `read:text={line.name}` makes a row field live — text or attribute — patching in place without re-rendering the row. A plain array is rendered once with `map`.
+- **Shared machines** — `lifecycle: 'shared'` is one instance for every session, closed to browsers until its `access` rule says who may reach it. With a `key` it has an instance per key, named `Machine.at(key)`, filled by `load` and let go when nobody needs it.
+- **Flows** — what happens between machines is a `defineFlow({ from, event, send })` in `flows/`: it hears a fact a machine emits and says what to send, with `to(Machine, event)` or `to(Machine.at(key), event)`. Machines read each other through read-only `peers` and never send to one another. `Sessions` and a keyed collection are sources too, and a flow ends sessions with `endSession` / `endSessions`.
 - **Wire protocol** — documented in [`WIRE.md`](./WIRE.md); a single shared module both sides typecheck against.
 - **SSE live routes** — `live: true` opens a per-connection stream; every state change fans out patches to connections whose route reads a touched machine, across sessions. `app.dispatch` pushes server-originated updates (webhooks, cron) through the same path.
 - **Data GET routes** — `defineDataRoute` serves JSON/XML/ text computed from the machines a route reads: dispatch-free by construction, content type from the URL's extension (`rss.xml.ts` → `/rss.xml`, `[id].json.ts` → `/:id.json`), strong ETags with bodyless 304s for polling consumers.
 - **Images** — `images: { dir }` in `stator.config.ts` mounts an image endpoint over a directory: the URL's extension picks the delivery format, widths and crop aspect ratios come from allowlists, and variants cache on disk with content-hash ETags behind a swappable `ImageTransformer` (sharp by default). `<Image>`/`<Picture>`/`getImage()` on the `components` subpath render CLS-safe markup with `srcset` and art direction.
 - **Component libraries** — a published package can ship compiled `.stator` components with their own scoped CSS; a consuming app picks the styles up per route, only for the components it actually renders, in dev and in the production build alike.
-- **Persistence** — session machines through a `Store` adapter (`InMemoryStore` default, `RedisStore` + write-through `CachedStore` in-box); shared machines opt in with `persist: true` through an `SharedStore` (`RedisSharedStore` in-box).
+- **Persistence** — session machines through a `Store` adapter (`InMemoryStore` default, `RedisStore` + write-through `CachedStore` in-box); shared machines opt in with `persist: true` through a `SharedStore` (`RedisSharedStore` in-box).
 - **Typed dispatch** — machines are addressed by imported def, events check against the machine's declared union, on both server and client.
 - **Editor tooling** — a Volar-based language server + VSCode extension (syntax highlighting, TS/CSS intelligence across regions) in [`editors/vscode`](./editors/vscode).
 
@@ -141,7 +146,7 @@ packages/stator/         # the framework (@statorjs/stator)
     build/               # production build + head injection
     client/              # page runtime + island runtime (StatorElement)
     components/          # <Image>, <Picture>, JsonLd
-    cli/                 # the stator CLI (dev, build, start, check, test)
+    cli/                 # the stator CLI (dev, build, start, check, test, secret)
     wire/                # the patch/directive protocol, shared by both sides
 packages/create-stator   # `pnpm create stator` scaffolder
 packages/language-server # Volar-based .stator language server
@@ -149,7 +154,7 @@ editors/vscode           # VSCode extension (grammar + LSP client)
 examples/minimal         # one machine, one page
 examples/todomvc         # server-owned todos
 examples/desksmith       # the tutorial's companion app (cart/checkout, all .stator)
-examples/live-poll       # shared shared-machine state + cross-session SSE
+examples/live-poll       # shared-machine state + cross-session SSE
 examples/with-auth       # accounts, guarded login, roles, session rotation
 examples/weather         # live forecasts over SSE, a canvas island
 examples/registration    # the forms pattern
@@ -177,8 +182,8 @@ The full list, with the reasoning, is in [Why Stator](./apps/docs/src/content/do
 - **Frontmatter, guards and selectors are synchronous.** A page cannot `await` a query in frontmatter. Read through a synchronous storage API, `defer()` an async region, or load through a machine's entry effect.
 - **Templates must parse as TSX.** This is a permanent design constraint, and it is what keeps the compiler and language server small. There is no modifier syntax (`on:click.prevent`).
 - **Frontmatter is plain TypeScript, not TSX.** No JSX in the fence. Conditional markup lives in the template (`when()`/`match()`), and a not-found page cascades to `routes/404.stator`.
-- **A shared machine is closed until it says who may reach it.** Its `access` rule decides which sessions read it and send to it, and with none no browser does. An event only server code should send is marked `serverOnly`.
-- **A machine-to-machine `subscribes:` entry maps one emitted event to one dispatched event.** It has no predicate or transform.
+- **A shared machine is closed until it says who may reach it.** Its `access` rule decides which sessions read it and send to it, and with none no browser does. An event only server code should send is marked `serverOnly`. Guards are what make an app secure: who may send an event is the machine's guard to say, from `sender()` and never from the event's payload.
+- **A flow reaches a session machine only in the session the fact came from.** Delivering an event to another session's machines is deferred work.
 - **Machine state is working state.** Sessions never outlive the code that made them: a change to a machine's code resets its sessions at the next hydration, in dev and prod alike. Durable facts belong in your own store, written by effects and reloaded on entry.
 
 ## Scripts
@@ -199,6 +204,7 @@ The reference app in [`apps/store`](./apps/store) deploys on Fly.io with Upstash
 ```bash
 fly launch --no-deploy --copy-config        # adopts fly.toml; pick app name
 fly secrets set REDIS_URL='rediss://default:<pw>@<host>:6379'
+fly secrets set STATOR_SECRET='<what `stator secret` prints>'
 fly deploy
 ```
 
@@ -206,6 +212,7 @@ fly deploy
 
 | | |
 |---|---|
+| `STATOR_SECRET` | Required in production. Signs the session cookie, and the app does not start without it. `stator secret` prints a new one. |
 | `REDIS_URL` | Upstash / Fly Redis connection string. `rediss://` for TLS. |
 | `PORT` | Listen port. Defaults to `3000`. Fly sets this automatically. |
 | `NODE_ENV` | `production` enables the Secure cookie flag. |

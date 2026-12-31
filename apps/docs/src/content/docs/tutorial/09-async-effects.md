@@ -110,7 +110,7 @@ Three things are new here besides `to:`:
 
 - **Events that carry a form.** `SUBMIT_SHIPPING` and `SUBMIT_PAYMENT` are declared with schemas, and each schema lists what its step's form sends. The schema is the door: a blank name or a card that is not four digits is refused before the machine sees it, so the transitions need no guard and the `do` handlers read fields that are already trimmed and the right shape. The messages in the schema are what the visitor will read. See [Dispatching events](/guides/dispatching-events/#payloads-are-checked-against-the-machines-schemas).
 - **Each step takes only its own event.** `SUBMIT_PAYMENT` has no transition in `shipping`, so sending it there does nothing. Which fields can be written when is the chart, not a check you write.
-- **`emits: ['ORDER_PLACED']` + `emit: 'ORDER_PLACED'`** — the machine *announces a fact* when the order lands. Nothing listens yet; we'll wire the cart to it at the end of this chapter. Declared emits are how machines compose without importing each other's internals — see [Composition](/concepts/composition/).
+- **`emits: ['ORDER_PLACED']` + `emit: 'ORDER_PLACED'`** — the machine *announces a fact* when the order lands. Nothing hears it yet. A flow at the end of this chapter will. Declared emits are how machines compose without importing each other's internals — see [Composition](/concepts/composition/).
 - **`error` in context** — empty for now. The async upgrade below is what puts something in it.
 
 ## A page for the flow
@@ -316,23 +316,31 @@ That's the `after` line at the top of `placing`: eight seconds without a complet
 
 ## Close the loop: the cart empties itself
 
-The order is placed but the cart still shows its items. The checkout machine shouldn't reach over and clear it — it announced `ORDER_PLACED`; reacting is the cart's business. Add a subscription to `machines/cart.ts`:
+The order is placed but the cart still shows its items. The checkout machine shouldn't reach over and clear it, and the cart shouldn't have to know a checkout exists. What happens between two machines is a **flow**: one rule that hears a fact a machine emits and says what to send. Flows live in `flows/`, beside `machines/`, and are discovered the same way. Create `flows/shop.ts`:
 
-```ts title="machines/cart.ts"
-import CheckoutMachine from './checkout.ts'
+```ts title="flows/shop.ts"
+import { defineFlow, to } from '@statorjs/stator/server'
+import CartMachine from '../machines/cart.ts'
+import CheckoutMachine from '../machines/checkout.ts'
 
-// inside defineMachine({ ... })
-subscribes: [{ from: CheckoutMachine, event: 'ORDER_PLACED', dispatch: 'CLEAR' }],
+/** An order that is placed empties the cart of the session that placed it. */
+export const clearCart = defineFlow({
+  from: CheckoutMachine,
+  event: 'ORDER_PLACED',
+  send: () => to(CartMachine, { type: 'CLEAR' }),
+})
 ```
 
-When the emit fires, the cart dispatches its own `CLEAR` — the one you built in [chapter 2](/tutorial/02-your-first-machine/). Neither machine imports the other's internals; the emit name is the whole contract.
+When `ORDER_PLACED` is emitted, the flow sends the cart its own `CLEAR` — the one you built in [chapter 2](/tutorial/02-your-first-machine/). The cart is a session machine, so the flow reaches it in the session the fact came from: this shopper's cart and nobody else's. Neither machine imports the other, and the emit name is the whole contract.
+
+A flow acts on a fact and decides nothing about who may cause it. That was settled in the chart: `ORDER_PLACED` is emitted only on `CHARGE_OK`, which is `serverOnly`, so no browser can announce an order that was never charged. The [flows guide](/guides/flows/) has the rest.
 
 **Checkpoint**: add items, place an order with `4242`, and watch the header cart counter drop to zero the moment the receipt appears.
 
 ## What you built · where to go
 
-That completes Desksmith — and the tour: typed machines for catalog, cart, and checkout; forms bound to machine events, with refusals shown beside their fields; server rendering with slot patches; layouts via `<children>`; a client-only theme toggle; Redis persistence; live cross-session updates; and async I/O — bounded by a rescue timer — that never leaks into your state logic.
+That completes Desksmith — and the tour: typed machines for catalog, cart, and checkout, and a flow between them; forms bound to machine events, with refusals shown beside their fields; server rendering with slot patches; layouts via `<children>`; a client-only theme toggle; Redis persistence; live cross-session updates; and async I/O — bounded by a rescue timer — that never leaks into your state logic.
 
 - [Core Concepts](/concepts/state-machines/) — the "why it works this way" behind each piece.
-- [Guides](/guides/templates/) — task-focused pages, including [effects](/guides/effects/) in more depth, [live lists](/guides/keyed-lists/), [shared machines](/guides/shared-machines/), and [shipping to production](/guides/production/).
+- [Guides](/guides/templates/) — task-focused pages, including [effects](/guides/effects/) in more depth, [flows](/guides/flows/), [live lists](/guides/keyed-lists/), [shared machines](/guides/shared-machines/), and [shipping to production](/guides/production/).
 - [API Reference](/reference/overview/) — every stable export.

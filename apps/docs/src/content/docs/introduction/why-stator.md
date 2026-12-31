@@ -69,13 +69,13 @@ This is the full list of limits. Other pages give a short version and link here.
 
 Stator ships today:
 
-- The custom isomorphic engine (with [async effects](/guides/effects/)), typed machine-mediated dispatch, the `.stator` compiler, server rendering with slot patches, [live lists](/guides/keyed-lists/), client islands with a [production build](/guides/production/), [event payload schemas](/guides/dispatching-events/), [keyed collections](/guides/collections/), file-based routing, API routes, per-session persistence (in-memory or Redis), [opt-in shared-machine persistence](/guides/shared-machines/), server-originated dispatch for webhooks and cron, and **opt-in SSE with cross-session fan-out on a single replica**.
+- The custom isomorphic engine (with [async effects](/guides/effects/)), typed machine-mediated dispatch, the `.stator` compiler, server rendering with slot patches, [live lists](/guides/keyed-lists/), client islands with a [production build](/guides/production/), [event payload schemas](/guides/dispatching-events/), [keyed collections](/guides/collections/), file-based routing, API routes, [flows](/guides/flows/) between machines, per-session persistence (in-memory or Redis), [shared machines](/guides/shared-machines/) with an instance per key and opt-in persistence, server-originated dispatch for webhooks and cron, and **opt-in SSE with cross-session fan-out on a single replica**.
 - Its own toolchain: the [`stator` CLI](/reference/cli/) with a first-class [`stator.config.ts`](/reference/config/), a [native dev server](/reference/dev-and-build/) that runs your app the way production does, and a dev inspector showing the wire and every machine's live state.
-- The security substrate: a [`middleware.ts` seam](/guides/middleware/) with framework defaults, session identity primitives (claims, rotation, [sealed cookies](/recipes/sealed-state/)), [`serverOnly` events](/recipes/server-only-events/), and a [`boot.ts` hook](/recipes/startup-and-background-work/) for long-lived server sources.
+- The security substrate: a [`middleware.ts` seam](/guides/middleware/) with framework defaults, a signed session cookie, session identity primitives (claims, rotation, [sealed cookies](/recipes/sealed-state/)), sessions the framework expires and a flow can end, `access` rules on shared machines, [`serverOnly` events](/recipes/server-only-events/), and a [`boot.ts` hook](/recipes/startup-and-background-work/) for long-lived server sources.
 
 Deferred, each with a designed path:
 
-- **The durable inbox** — app→session delivery and reaching sessions with no open connection.
+- **The durable inbox** — delivering an event to another session's machines, and reaching sessions with no open connection.
 - **Horizontal scaling** — a Redis pub/sub backplane over the existing fan-out choke point.
 - **Statechart richness** — nested/parallel/history/invoke; machines are flat today, with extension points where depth would land.
 

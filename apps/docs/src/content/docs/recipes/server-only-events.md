@@ -7,7 +7,7 @@ sidebar:
 
 Every event a client sends arrives at the same place — a `POST /__events` with a machine name and an event `type`. That is exactly what a `<button on:click={() => cart.send({ type: 'BEGIN_CHECKOUT' })}>` produces, and it is also exactly what anyone can type into a devtools console against your running app. The wire does not know which events your UI *meant* to expose.
 
-Most events are fine to expose — a guard-dropped `ADD` or a role-checked `MODERATE` fails harmlessly. The dangerous ones are the events your machine *handles* but no client should ever *send*: effect completions (`CHARGE_APPROVED`, `SAVE_OK`), `after:` timer events, and cross-machine internals. These are server truth. A machine handles `CHARGE_APPROVED` because its own charge effect returns it — so a client that POSTs `CHARGE_APPROVED` directly is claiming a settlement that never happened.
+Most events are fine to expose — a guard-dropped `ADD` or a role-checked `MODERATE` fails harmlessly. The dangerous ones are the events your machine *handles* but no client should ever *send*: effect completions (`CHARGE_APPROVED`, `SAVE_OK`), `after:` timer events, and the events a [flow](/guides/flows/) sends from another machine. These are server truth. A machine handles `CHARGE_APPROVED` because its own charge effect returns it — so a client that POSTs `CHARGE_APPROVED` directly is claiming a settlement that never happened.
 
 ## The page's own events are the first gate
 
@@ -47,9 +47,33 @@ export default defineMachine({
 
 `serverOnly<T>()` types the payload and runs no validator: the only sender is your own server code, which TypeScript already checks. When a server-only event is built from outside data, such as a webhook's body, give it a schema with `serverOnly(schema)`; an API route's `dispatch` and `app.dispatch` then check the payload before the machine sees it.
 
+`serverOnly()` with nothing marks an event that carries no payload, such as a timer's `POLL`.
+
 Now a client POST of `CHARGE_APPROVED` to `/__events` is rejected with **403** at the wire boundary, before any dispatch. Your UI is unaffected — it drives checkout with `BEGIN_CHECKOUT`, `SET_CONTACT`, `SET_SHIPPING`, `SUBMIT`, none of which are server-only. Only the sealed completions are unreachable from the wire.
 
 The completion still reaches the machine the way it always did. When the charge effect returns `{ type: 'CHARGE_APPROVED', ... }`, that event re-enters through the **internal** dispatch path, which never touches `/__events`. The gate blocks the forgeable wire path and leaves the legitimate server path open.
+
+## On a shared machine, mark every event the server sends
+
+A session machine is reached only by its own browser. A [shared machine](/guides/shared-machines/) is reached by every session its `access` rule lets in, and **each of those sessions can send it any event that is not marked `serverOnly`**. An unmarked event that a flow or a timer sends is one a browser can send too, and be taken for the server.
+
+So on a shared machine the rule is short: an event is either one a visitor may send, with a guard that reads `sender()` where not every visitor may, or it is `serverOnly`.
+
+```ts
+// machines/forecast.ts
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+
+// Every event is the server's. POLL is this machine's own timer, REFRESH is
+// sent by a flow when a visitor asks, and LOADED is the fetch finishing.
+// A browser sends this machine nothing.
+const ForecastEvents = events({
+  POLL: serverOnly(),
+  REFRESH: serverOnly(),
+  LOADED: serverOnly<{ data: PlaceData }>(),
+})
+```
+
+`stator check` reads the source for this mistake. An event that a flow or an `after` timer sends to a shared machine, and that a browser the machine's `access` lets in could send too, is an error that says to mark it `serverOnly`. A flow or a timer written in a way the check cannot follow is not covered, so the habit still matters.
 
 ## It's a coarse gate, not authorization
 
@@ -65,14 +89,17 @@ The wire has one more rule beside it. An event type the machine's chart never ha
 
 ## When a completion needs to carry proof
 
-`serverOnly` closes the wire path. If you also want a completion to be unforgeable on the *internal* path — say an effect in one machine dispatches into another, and you want to prove it was your effect that did it — fall back to the pattern the whole engine is built on: make the event **carry its own proof**. The effect stashes a server-set nonce in context and the completion's guard requires it.
+`serverOnly` closes the wire path. If you also want a completion to be unforgeable on the *internal* path — say a route or a flow sends the same event, and you want to prove it was the charge effect in flight that did — fall back to the pattern the whole engine is built on: make the event **carry its own proof**. The transition stores a server-set nonce in context, its effect hands it back, and the completion's guard requires it.
 
 ```ts
-// the effect mints a nonce the completion must present
-effect: async (ctx) => {
-  ctx.pending = crypto.randomUUID()        // server-set, never sent to the client
-  const receipt = await chargeCard(ctx.totalCents)
-  return { type: 'CHARGE_APPROVED', receiptId: receipt.id, nonce: ctx.pending }
+// the transition mints a nonce the completion must present
+SUBMIT: {
+  to: 'charging',
+  do: (ctx) => { ctx.pending = crypto.randomUUID() },   // server-set, never sent to the client
+  effect: async (ctx) => {
+    const receipt = await chargeCard(ctx.totalCents)
+    return { type: 'CHARGE_APPROVED', receiptId: receipt.id, nonce: ctx.pending }
+  },
 },
 // ...
 CHARGE_APPROVED: {

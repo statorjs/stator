@@ -17,7 +17,7 @@ A catalog of desk goods grouped into categories, with an "Add to cart" button on
 
 ### The shape of a Stator app
 
-Desksmith follows the standard layout — state in `machines/`, pages in `routes/`, reusable components in `templates/`:
+Desksmith follows the standard layout — state in `machines/`, what happens between machines in `flows/`, pages in `routes/`, reusable components in `templates/`:
 
 ```
 desksmith/
@@ -25,6 +25,8 @@ desksmith/
 │   ├── products.ts        # the catalog (shared-lifecycle)
 │   ├── cart.ts            # the cart (session-lifecycle)
 │   └── checkout.ts        # the checkout flow (session-lifecycle)
+├── flows/
+│   └── shop.ts            # what happens between the machines
 ├── routes/
 │   ├── index.stator       # the catalog page
 │   ├── cart.stator        # the cart page
@@ -47,7 +49,7 @@ To keep each step focused on one Stator idea, this tutorial builds a flat versio
 :::
 
 :::caution[Don't create empty machine files]
-Files in `machines/` and `routes/` are discovered automatically — there's no registry to keep in sync. The flip side: Stator validates that **every** file in `machines/` is a real machine, so a blank `machines/cart.ts` errors on boot ("default export is not a stator machine"). Add a machine file only when you're ready to fill it in — which for `machines/` is the next step.
+Files in `machines/` and `routes/` are discovered automatically — there's no registry to keep in sync. The flip side: Stator validates that **every** file in `machines/` is a real machine, so a blank `machines/cart.ts` errors on boot ("default export is not a stator machine"). Add a machine file only when you're ready to fill it in — which for `machines/` is the next step. The same holds for `routes/`: a file there that exports no route stops the app at start and names the file.
 :::
 
 ## Prerequisites & scaffold

@@ -9,5 +9,3 @@ To move a list over, change `row.id` to `row.key` and `{row.name}` to `{read(row
 `read` takes another read as its source: `read(colorway, (c) => plateStyle(c))`. A component that is handed a read as a prop computes from it this way, and the result is live on whatever that read is live on.
 
 A read in text position can give markup: `{read(post, (p) => raw(renderContent(p.content)))}` renders it with no element around it and replaces it when it changes. Until now such a read printed `[object Object]`.
-
-A list read from a machine with no `key` still renders, and `stator check` warns on it. It is removed before 4.0.

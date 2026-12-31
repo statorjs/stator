@@ -48,7 +48,7 @@ The rule is asked again whenever the session's claims change. Writing claims clo
 
 Read the claims and nothing else. The rule is asked on every request, and a fact that decides access, such as a role, belongs in the session's [claims](/concepts/sessions-and-state/). Set it where the visitor signs in.
 
-**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a subscription and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
+**Server code is not asked.** [`boot`](/recipes/startup-and-background-work/), an effect, an `after` timer, a [flow](/guides/flows/) and `app.dispatch` act as the app itself. A route's `dispatch(Machine, event)` sends for the person whose request it is, so it is asked, and a refused one answers the request with a `403`. A route that acts on its own authority says so with [`{ as: system }`](/reference/machine/#reading-who-sent-the-event).
 
 ### Asking before reading
 
@@ -72,7 +72,7 @@ const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
 const watches = Stator.request.canReach(prefs)
 ---
 {watches && (
-  <footer>watching: {read(prefs, (p) => p.watchedBy(auth.userId).length)}</footer>
+  <footer>watching: {read([prefs, auth], (p, a) => p.watchedBy(a.userId).length)}</footer>
 )}
 ```
 
@@ -141,6 +141,8 @@ Server code names an instance the same way where it sends:
 await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 ```
 
+A [flow](/guides/flows/) names one where it sends, with `to(OrgCustomers.at(key), event)`, and the instance is loaded before it is handed the event.
+
 - **`access` is given the key**, and `meta.key` in an effect is the same value, typed as the schema gives it. In `access` you write the key's type yourself, and a type that is not the schema's is an error. It is what makes a key from the URL safe: the page at `/orgs/acme/customers` names `acme`'s instance, and the rule checks the visitor against that organisation. The key is checked against the schema first, and the rule is asked before anything is started, so a visitor who may not reach an instance never brings one into being.
 - **A key that does not fit is a page that is not found.** In `dispatch` it is a refusal with `code: 'invalid'`, as for a payload.
 - **No key names nothing.** `at(undefined)` and `at(null)` are taken, for a key that comes from claims a visitor may not have: `OrgCustomers.at(request.claims<Member>()?.orgId)`. Nothing is reachable through it, so `canReach` says no and the page answers as it does for anyone else who may not reach the instance.
@@ -154,6 +156,12 @@ await dispatch(OrgCustomers.at(orgId), { type: 'SEATS', id, by: 1 })
 - **A number stays a number.** A schema that turns the `'42'` in a URL into `42` names instance `42`, and `at('42')` and `at(42)` are the same instance.
 
 A machine named without a key where it has one is a type error, in a page and in `dispatch`.
+
+:::danger[`load` is the guard on which keys exist]
+`access` answers who may reach an instance. It does not answer whether the instance should exist. When the rule lets in anyone, or anyone who is signed in, a key is whatever a visitor types into a URL, and every key they invent would start an instance and run whatever the machine does when it starts.
+
+So `load` checks the key against something the server already holds, a row or a list of known ids, and answers `undefined` for the rest. Do the check there and nowhere else: a page that looks the key up first does not cover an event or a flow that names the same instance.
+:::
 
 A `load` that throws fails every request that waited for it, a page as a `500`, and the next request asks again. One that takes longer than ten seconds is treated the same way. `loadTimeout` on the machine sets the time in milliseconds. The framework cannot stop the work itself, so `load` is handed a `signal` that is aborted when its time is up. Pass it to the query or the fetch:
 
@@ -170,7 +178,8 @@ An instance is in memory while it is needed, and is let go a minute after:
 
 - **It is needed while a live page that named it is open**, and while one of its effects is running.
 - **A page with no live connection, an event and a `dispatch` each keep it a minute more.**
-- **Then it is let go.** It leaves memory, and its `after` timers are cancelled. A timer does not keep an instance, so a machine that polls on a timer stops when nobody is looking and starts again when somebody is.
+- **Its own work does not keep it.** An `after` timer of its own that fires and an effect of its own that completes are not a reach, so neither starts the minute again.
+- **Then it is let go.** It leaves memory, and its `after` timers are cancelled. A machine that polls on a timer stops when nobody is looking and starts again when somebody is.
 - **The next reach brings it back**, awaited as the first was.
 
 What it comes back with depends on what the machine has:
@@ -212,9 +221,7 @@ A final state is an end, so it declares no `on`, `entry` or `after`. It is also 
 
 A machine holds at most 10,000 instances at once. At that limit the one reached longest ago that nobody needs is let go to make room, and when none can be, the new key is refused.
 
-:::caution[What an instance per key does not do yet]
-`peers` and `subscribes` are not available on a machine with a key. A timer that must fire while nobody is looking needs something outside the process to send its event.
-:::
+A timer that must fire while nobody is looking needs something outside the process to send its event, since an instance that was let go has no timers.
 
 ## What a browser may send
 
@@ -228,7 +235,9 @@ events: events({
 }),
 ```
 
-`stator dev` lists, when it starts, each event a timer or a subscription sends that a browser could send too. An event that needs more than "may reach the machine" asks in its guard who sent it, with [`sender()`](/reference/machine/#reading-who-sent-the-event):
+`stator check` holds you to it for the events it can see. An event that a [flow](/guides/flows/) or an `after` timer sends to a shared machine, and that a browser the machine's `access` lets in could send too, is an error until it is marked `serverOnly`. Otherwise that browser could send the same event and be taken for the server.
+
+An event that needs more than "may reach the machine" asks in its guard who sent it, with [`sender()`](/reference/machine/#reading-who-sent-the-event):
 
 ```ts
 CLOSE: {
@@ -239,6 +248,26 @@ CLOSE: {
   to: 'closed',
 },
 ```
+
+`sender()` is the system for the app's own code (a timer, an effect's completion, `boot`, `app.dispatch`, a route that passes `{ as: system }`) and a person, with their claims, for a browser's event and a route's `dispatch`. A shared machine belongs to no session, so `claims()` is not there to call in its guard: it is a type error, and `sender()` is what to read.
+
+**Who someone is comes from `sender()`, never from the event.** A payload is whatever the browser sent, so a `userId` field in it proves nothing. An action is handed `sender()` as a guard is, and a transition's effect reads it as `meta.sender()`, so a shared machine can record who asked without an id in the event:
+
+```ts
+POST: {
+  when: (_ctx, _ev, { sender, refuse }) => {
+    const who = sender<Member>()
+    return (!who.system && who.claims !== undefined) || refuse('forbidden')
+  },
+  do: (ctx, ev, { sender }) => {
+    const who = sender<Member>()
+    if (who.system || !who.claims) return
+    ctx.posts.push({ text: ev.text, by: who.claims.userId })
+  },
+},
+```
+
+A state's entry effect follows no event, so it has no `sender`.
 
 :::danger[A guard is the only thing that decides who may send an event]
 `access` lets a session reach the machine. After that, every event not marked `serverOnly` can be sent by every session it lets in, whatever the page draws. Hiding a button does not withhold the event: anyone can post it by hand.
@@ -252,7 +281,7 @@ Check each event of a shared machine against three questions. Should a browser s
 
 ## Events from the server
 
-**From other machines, through emits.** A machine `emit`s and the shared machine `subscribes`. When the source is a session machine the framework adds `sourceSessionId` to the event, so the shared machine knows which session it came from. This is the path for "every order updates the shared board".
+**From other machines, through a flow.** A machine announces a fact with `emit`, and a [flow](/guides/flows/) that hears it says what to send and where: `to(BoardMachine, event)`, or `to(OrgCustomers.at(key), event)` for one instance. This is the path for "every order updates the shared board". The shared machine's guard still reads `sender()`, which is whoever sent the event that led to the fact. An event that has to name the session it came from carries the `SessionRef` a flow reads as `who.session`. The framework supplies it and a browser cannot.
 
 **From server code, through `app.dispatch`.** Webhooks, cron jobs and anything else with no HTTP session use the typed entry point on the app object, which `createApp` and `createDevApp` both return:
 
@@ -269,9 +298,11 @@ await app.dispatch(Board, { type: 'SWEEP' })
 
 ## When the authority lives in a session machine
 
-`access` and `sender()` read the session's claims. Sometimes what decides is state a session machine holds, such as a step a visitor has reached in a flow. Then the session machine is the gate: the page sends to it, its guard decides, and the shared machine subscribes to what it emits.
+`access` and `sender()` read the session's claims. Sometimes what decides is state a session machine holds, such as the step a visitor has reached in checkout. Then the session machine is the gate: the page sends to it, its guard decides, it announces a fact, and a flow carries that fact to the shared machine.
 
 ```ts title="machines/checkout.ts"
+import { defineMachine, events } from '@statorjs/stator/machine'
+
 export default defineMachine({
   name: 'CheckoutMachine',
   lifecycle: 'session',
@@ -290,14 +321,74 @@ export default defineMachine({
 ```
 
 ```ts title="machines/inventory.ts"
-// lifecycle: 'shared', with no access: only the subscription changes it
+// lifecycle: 'shared', with no access: no browser reaches it
 events: events({ ORDER_PLACED: serverOnly<{ items: Item[] }>() }),
-subscribes: [{ from: Checkout, event: 'orderPlaced', dispatch: 'ORDER_PLACED' }],
 ```
+
+```ts title="flows/orders.ts"
+import { defineFlow, to } from '@statorjs/stator/server'
+import CheckoutMachine from '../machines/checkout.ts'
+import InventoryMachine from '../machines/inventory.ts'
+
+export const takeFromStock = defineFlow({
+  from: CheckoutMachine,
+  event: 'orderPlaced',
+  send: (placed) => to(InventoryMachine, { type: 'ORDER_PLACED', items: placed.items }),
+})
+```
+
+The flow decides nothing about who may place an order. The guard on `PLACE` did, and the flow is the only road from there to the inventory.
 
 :::caution[The payload comes from context]
 The session machine's events are ordinary browser events, and anyone can send them from devtools. What the emit carries must come from the session's **context**, put there by a guard or a verified handler, and never from fields on the incoming event.
 :::
+
+## Reading another machine: `peers`
+
+A machine that needs to consult another names it in `peers`. Its guards, actions and selectors are then handed that machine's selectors under its name:
+
+```ts title="machines/cart.ts"
+import { defineMachine, events } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+import InventoryMachine from './inventory.ts'
+
+export default defineMachine({
+  name: 'CartMachine',
+  lifecycle: 'session',
+  peers: [InventoryMachine],
+  events: events({ ADD: v.object({ sku: v.string() }) }),
+  context: { lines: [] as string[] },
+  initial: 'open',
+  states: {
+    open: {
+      on: {
+        ADD: {
+          when: (_ctx, ev, { peers }) => (peers.InventoryMachine.stock[ev.sku] ?? 0) > 0,
+          do: (ctx, ev) => { ctx.lines.push(ev.sku) },
+        },
+      },
+    },
+  },
+})
+```
+
+**Peers are read-only.** A machine reads a peer's state and never sends to it. Sending between machines is a flow's. The cart above reads the inventory, a flow takes a placed order off it, and the inventory never imports the cart.
+
+A list names machines that have no key, and [collections](/guides/collections/#consulting-peers). To read one instance of a machine with a key, write `peers` as a function of who the machine is:
+
+```ts
+// a machine with a key reads the instance that shares its key
+peers: (who) => [Plan.at(who.key)],
+
+// a session machine reads the instance its claims name
+peers: (who) => [Plan.at(who.claims<Member>()?.orgId)],
+```
+
+- **`who` is the machine's own key or session**: `who.key` on a machine with a key, and `who.claims<T>()` on a session machine. The parameter needs no type written on it.
+- **A peer named by key may be absent**, so it is typed `T | undefined`. Its key may name nothing, or the claims it is read from may not be there: `peers.Plan?.seats ?? 0`.
+- **The function names the same machines whoever asks.** Only the key changes. It is asked once with no key and no claims when the machine is defined, so let a key be absent, as `who.claims<Member>()?.orgId` does.
+- **The instance read is held in memory while its reader is.**
+- **Machines that read one another in a circle are refused** where they are defined, by name. Two machines that each wait on the other's `load` are reported when the app starts.
 
 ## Effects and timers on shared machines
 
@@ -316,7 +407,7 @@ states: {
 },
 ```
 
-Completions dispatch back into the machine and fan out to live routes like any other change to a shared machine. The dev server's poll-loop lint skips shared machines: a server clock that need not survive a restart belongs here, not on a session machine.
+Completions dispatch back into the machine and fan out to live routes like any other change to a shared machine. On a machine with a key, each instance runs its own effects and timers, and an effect reads its key as `meta.key`. The dev server's poll-loop lint skips shared machines: a server clock that need not survive a restart belongs here, not on a session machine.
 
 ## Surviving restarts: `persist: true`
 
@@ -327,7 +418,7 @@ lifecycle: 'shared',
 persist: true,
 ```
 
-Persisted shared machines snapshot through an **SharedStore**, a separate interface from the session store (one blob per machine, no TTL). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
+Persisted shared machines snapshot through a **SharedStore**, a separate interface from the session store (one blob per machine, and one per instance for a machine with a key, with no TTL). A store you write yourself provides `loadAppMachine`, `saveAppMachine` and `deleteAppMachine`, the last for an instance that reached a [final state](#an-instance-that-is-finished). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
 
 ```ts
 import { RedisSharedStore } from '@statorjs/stator/server'
@@ -345,24 +436,3 @@ Setting `persist: true` on a *session* machine is a define-time error: session m
 ## The single-replica caveat
 
 Shared machines are in-process singletons. Two replicas would each run their own copy and drift, and the SharedStore assumes a single writer. Run one replica of an app with persisted shared machines.
-
-## Mutual machine relationships
-
-Sometimes two machines relate in both directions: a session cart names the shared inventory in `peers:` (stock-ceiling guards) while inventory `subscribes:` to the cart's `orderPlaced`. Declaring each half in its own module would make the two files import each other, a cycle the module loader resolves by handing one side `undefined`. Stator reports it at boot with a named error.
-
-The pattern: **the importing end owns both halves.** The machine that already imports the other attaches the reverse subscription after definition:
-
-```ts title="machines/cart.ts"
-// already imports inventory for peers:
-const CartMachine = defineMachine({ peers: [InventoryMachine], /* … */ })
-
-InventoryMachine.subscribes.push({
-  from: CartMachine,
-  event: 'orderPlaced',
-  dispatch: 'ORDER_PLACED',
-})
-
-export default CartMachine
-```
-
-The store still validates the emit name at construction, so the wiring stays checked.

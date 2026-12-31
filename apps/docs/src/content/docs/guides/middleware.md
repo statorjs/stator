@@ -77,7 +77,7 @@ Claims are a **projection**, not a second source of truth. Your machine still ow
 
 A session machine's guard reads the same claims, with [`claims<T>()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
 
-**Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. `clearSession()` deletes the session outright (logout on a shared machine). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
+**Lifecycle** — `rotateSession()` moves the session to a fresh id (the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login). A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. Whenever a request changes a session's claims, in a route or in middleware, the session's live connections close and reconnect, and the `Sessions` source announces `claimsChanged` for a [flow](/guides/flows/#sessions-as-a-source) to hear. `clearSession()` deletes the session outright (logout on a shared computer). In a **handler** both are *deferred* — applied after the handler returns, so state persists before the id changes, and claims set the same request follow to the new id. In **middleware** both are *immediate* (`await`), because there's no "after the handler" upstream:
 
 ```ts title="middleware.ts"
 // kill a revoked session at the door
@@ -89,7 +89,9 @@ if (s.claims() && (await isRevoked(s.claims()))) {
 
 A request already in flight on the same session finishes and saves first. The move then takes what it saved along, and the delete removes it, so the old id is never written back.
 
-Ending a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled, is not something a middleware or a route does. A machine says whose sessions end, and a flow ends them with `end(…)`. Their stored state and claims are deleted and their live pages are disconnected at once, with no wait for the next request. See [Ending another session](/reference/server/#ending-another-session).
+Ending a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled, is not something a middleware or a route does, and neither is handed a session's id. A machine announces the fact, and a [flow](/guides/flows/#ending-sessions) that hears it returns `endSessions<Claims>({ userId })` for every session whose claims match, or `endSession(session)` for one. Those sessions are refused from that moment and their live pages are disconnected at once. See [Ending another session](/reference/server/#ending-another-session).
+
+**Who may end a session is decided by a guard and by nothing else.** The flow acts on whatever fact the machine announced, so the guard on the transition that announces it is the whole check. The id it names comes from that machine's own context or from the claims, and never from a field of the event.
 
 A revocation check has to run on every request, so this one can't sit inside a path check: it reads claims everywhere, and no page keeps its derived caching. That is the price of the check. A site that needs both revocation and edge-cached public pages scopes the check to the paths a session matters on.
 
@@ -108,7 +110,7 @@ const to = safeLocalPath(returnTo) // from '@statorjs/stator/server'
 
 `cookies.get` reads the *inbound* request cookie — a `set` this request isn't visible to a later `get` in the same request (standard cookie semantics).
 
-**Signed cookies** — the jar also has `cookies.setSigned` / `getSigned`, which add a tamper-evident signature over the value using an app **secret** (`secret` in `stator.config.ts`, or `STATOR_SECRET` in the environment). This is the sealed short-lived-state primitive for auth handshakes (OAuth `state`/PKCE, magic-link, WebAuthn) — `getSigned` returns `undefined` for a missing *or* invalid signature, and calling either method with no secret throws. The full pattern (seal before the redirect, verify on the callback) is the [Signed cookies & sealed state](/recipes/sealed-state/) recipe.
+**Signed cookies** — the jar also has `cookies.setSigned` / `getSigned`, which add a tamper-evident signature over the value using an app **secret** (`secret` in `stator.config.ts`, or `STATOR_SECRET` in the environment). This is the sealed short-lived-state primitive for auth handshakes (OAuth `state`/PKCE, magic-link, WebAuthn) — `getSigned` returns `undefined` for a missing *or* invalid signature. An app always has a secret: production does not start without one, and the dev server makes its own. The full pattern (seal before the redirect, verify on the callback) is the [Signed cookies & sealed state](/recipes/sealed-state/) recipe.
 
 Reserved: machine names may not start with `__` (the prefix namespaces per-session framework keys like claims), and the session cookie is framework-managed — use the lifecycle ops, not the cookie jar, to touch it.
 

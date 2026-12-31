@@ -11,7 +11,7 @@ A `.stator` file is Stator's single-file component. It has up to four regions, e
 
 ```astro
 ---
-// 1. frontmatter — imports, props/reads, request/response
+// 1. frontmatter — imports, props/machines, request/response
 ---
 <!-- 2. template body — JSX-flavored markup -->
 
@@ -28,7 +28,7 @@ The `---` fences hold server-side setup: imports (machines are imported **type-o
 
 - **`Stator.props<P>()`** — a component's typed props. `const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()`.
 - **`Stator.machines([...])`** — a route's live machine instances, in order. Routes only. For a machine with a key it takes a function of the request, `Stator.machines((request) => [Orders.at(request.params.org)])`, which runs before the rest of the fence. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
-- **`Stator.request` / `Stator.response`** — a route's request context and response surface (status, headers, cookies). Routes only.
+- **`Stator.request` / `Stator.response`** — a route's request context and response surface (status, headers, cookies). Routes only. `Stator.request.canReach(machine)` asks whether this visitor may reach a machine before the page reads it. `Stator.response.notFound()` and `Stator.response.redirect(to, status)` end the route early, and both read well after `return`: `if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)`.
 
 The compiler enforces which markers are legal in which kind of file: `Stator.props` in a component, the route markers in a route, and it errors if you cross them.
 
@@ -42,13 +42,13 @@ Anything the fence *does* is done each time. A hit counter in a fence counts a l
 
 The function given to `Stator.machines` runs as often, and the compiler holds it to reading: it is an arrow that returns its array directly, and a key in it is made of the request and what is on it, a constant, and `??` for a fallback. Calling anything but the request there is a compile error.
 
-The fence is plain TypeScript, not TSX — no JSX inside it. Conditional markup lives in the template (`when()`/`match()`), and a not-found page is `routes/404.stator`, which a 404 is answered with, and is not returned from the fence; JSX in the fence is a located compile error.
+The fence is plain TypeScript, not TSX — no JSX inside it. Conditional markup lives in the template (`when()`/`match()`), and a not-found page is `routes/404.stator`, which a 404 is answered with when the fence says `return Stator.response.notFound()`, and is not markup returned from the fence; JSX in the fence is a located compile error.
 
 An **island** file may carry a fence as well. It runs on the server, per shell render — exactly a server component's contract — and its bindings are in scope for the template. No `Stator.*` markers are legal there: island props are declared by `static attrs`, and richer values arrive through the shell's use-site props. What a fence is for is server work the island owns — imports, computed constants, queries — see [the server fence](/guides/client-components/#the-server-fence) in the client-components guide.
 
 ## The template body
 
-The body is JSX-flavored markup that the compiler lowers to an `html\`…\`` server template. It supports text, `{read(...)}` bindings, the `when`/`each`/`match` control-flow callbacks, [directives](/guides/directives/), and component invocation (a capitalized tag like `<CartPage>`). Multiple top-level nodes are fine — the compiler wraps them. See [Writing templates](/guides/templates/).
+The body is JSX-flavored markup that the compiler lowers to an `html\`…\`` server template. It supports text, `{read(...)}` bindings and their `read:` shorthand, `once:` for a value rendered once on purpose, the `when`/`each`/`match` control-flow callbacks, [directives](/guides/directives/), and component invocation (a capitalized tag like `<CartPage>`). Multiple top-level nodes are fine — the compiler wraps them. See [Writing templates](/guides/templates/).
 
 ## `<style>` regions
 

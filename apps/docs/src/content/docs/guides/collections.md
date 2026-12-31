@@ -38,7 +38,7 @@ forecasts.delete('oslo')
 
 Three places write:
 
-- **`boot.ts`**, for a source that runs with the server: a poll, a subscription to another system. See [Startup work](/recipes/startup-and-background-work/).
+- **`boot.ts`**, for a source that runs with the server: a poll, a feed from another system. See [Startup work](/recipes/startup-and-background-work/).
 - **An effect**, for a record a machine went and fetched. See [Fetching into a collection](#fetching-into-a-collection) below.
 - **A route**, for a record that arrives in a request, such as a webhook.
 
@@ -121,7 +121,7 @@ The selector gets one argument per source and runs again when any of them change
 )}
 ```
 
-This is where to join a record with session state. A machine whose only job is to combine its peers for display is no longer needed for it.
+This is where to join a record with session state. A machine whose only job is to combine its peers for display is not needed for it.
 
 A selector sees only the sources its `read` was given. One that reaches another machine or a collection some other way, by naming it or through a helper that does, still renders, and then misses every later change to it:
 
@@ -136,11 +136,29 @@ const low = (qty: number) => qty <= settings.min
 
 ## Machines and collections
 
-A machine that must **react** to records subscribes to the collection. A machine that must **consult** them names the collection in `peers`.
+A machine that must **react** to records is sent an event by a flow that hears the collection. A machine that must **consult** them names the collection in `peers`.
 
-### Reacting: `subscribes`
+### Reacting: a flow
 
-```ts
+A collection announces one fact, `changed`. A [flow](/guides/flows/#a-collection-as-a-source) hears it and says which machine to tell:
+
+```ts title="flows/alerts.ts"
+import { defineFlow, to } from '@statorjs/stator/server'
+import { robots } from '../collections/robots.ts'
+import Alerts from '../machines/alerts.ts'
+
+export const tellAlerts = defineFlow({
+  from: robots,
+  event: 'changed',
+  send: (change) =>
+    to(Alerts, { type: 'ROBOTS_CHANGED', changed: [...change.changed], removed: [...change.removed] }),
+})
+```
+
+The machine reads the records themselves through `peers`:
+
+```ts title="machines/alerts.ts"
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { robots } from '../collections/robots.ts'
 
 export default defineMachine({
@@ -148,7 +166,6 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   peers: [robots],
-  subscribes: [{ from: robots, dispatch: 'ROBOTS_CHANGED' }],
   events: events({
     ROBOTS_CHANGED: serverOnly<{ changed: string[]; removed: string[] }>(),
   }),
@@ -173,11 +190,12 @@ export default defineMachine({
 })
 ```
 
-- The event carries **keys**, `changed` and `removed`. The machine reads the records themselves through `peers`.
-- One event is delivered per batch of writes, not one per record.
-- `dispatch` may be a function from the change to an event, or to `null` to deliver nothing: `dispatch: (change) => (change.changed.length ? { type: 'ROBOTS_CHANGED', ids: change.changed } : null)`. It is pure.
-- The subscriber is a **shared machine**. A collection is the same for every visitor, so there is no session to deliver to. A session machine that subscribes to one is an error at start.
-- **A machine is told what is already there.** When the machine starts and the collection is ready, it is delivered every key present, once, as `changed`. A machine built after the records arrived, as every machine is when `stator dev` rebuilds after an edit, does not wait for the next change to learn of them.
+- The fact carries **keys**, `changed` and `removed`. The machine reads the records through `peers`.
+- One fact is announced per batch of writes, not one per record.
+- `when` decides whether to act, and what it returns is handed to `send` as its third argument: `when: (change) => change.changed.length > 0`. Returning nothing from `send` sends nothing. Both are synchronous.
+- **Mark the event `serverOnly`.** The machine above is open to every browser, and the event is the server speaking. Without the mark a browser could send `ROBOTS_CHANGED` itself, and `stator check` refuses the flow until the event has it.
+- A flow from a collection sends to a **shared machine**, with `to(Machine, event)` or `to(Machine.at(key), event)`. Nobody is behind a collection's change, so there is no session to deliver to, and an event sent to a session machine is not delivered.
+- **A flow is told what is already there.** When the app starts and the collection is ready, the flow hears every key present, once, as `changed`. Machines built after the records arrived, as they all are when `stator dev` rebuilds after an edit, do not wait for the next change to learn of them.
 
 ### Consulting: `peers`
 
@@ -202,7 +220,7 @@ Think of a write as one of two things:
 - **An output**, made by an effect after the event has been handled.
 - **An input**, made outside any machine, by `boot.ts`, a route or a listener, which machines may then react to.
 
-One loop is still yours to prevent. A machine that subscribes to a collection its own effect writes will be delivered that write. Give the transition a guard that ends it, or write only when the value differs.
+One loop is still yours to prevent. A machine whose effect writes a collection, and that a flow tells of that collection's changes, is sent its own write. Give the transition a guard that ends it, or write only when the value differs.
 
 ## Fetching into a collection
 
@@ -226,7 +244,7 @@ The record goes to the collection, where every page that reads that key is patch
 
 ## Listening from app code
 
-`collection.subscribe(listener)` calls the listener once per batch with `{ changed, removed, status }` and returns a function that stops it. It is for server code that is neither a page nor a machine, such as [a second collection that follows the first on an interval](/recipes/a-collection-on-an-interval/).
+`collection.subscribe(listener)` calls the listener once per batch with `{ changed, removed, status }` and returns a function that stops it. It is for server code that is neither a page nor a flow, such as [a second collection that follows the first on an interval](/recipes/a-collection-on-an-interval/).
 
 ## Naming
 

@@ -55,6 +55,28 @@ const [cart] = Stator.machines([CartMachine])
 ---
 ```
 
+A [shared machine with a key](/guides/shared-machines/#an-instance-per-key) has an instance per key, and which one a page shows depends on the request. So the page's machines can be a function of the request, and `Machine.at(key)` names the instance:
+
+```astro title="routes/orgs/[org]/customers.stator"
+---
+import OrgCustomers from '../../../machines/org-customers.ts'
+import StaffMachine from '../../../machines/staff.ts'
+
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.params.org),
+])
+if (!Stator.request.canReach(customers)) return Stator.response.notFound()
+---
+```
+
+- The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready.
+- It is an arrow that returns its array directly. A key is read from the request and what is on it (`request.params`, `request.query`, `request.claims<T>()`, `request.headers.get(…)`), a constant, and `??` for a fallback. Anything else is a compile error.
+- A key that does not fit the machine's schema, or that the machine's `load` says names nothing, is a page that is not found.
+- A machine with a key named without one is a type error.
+
+**A key in a URL is the visitor's to type.** What keeps one organisation's page from another's visitor is the machine's `access` rule, which is given the key, and `canReach` is how the page asks it. A machine whose rule reads the claims cannot be read until the page has asked.
+
 ## Layouts via composition
 
 Wrap pages in a layout component that exposes insertion points with `<children>`:
@@ -89,27 +111,6 @@ Add a pragma to opt the route into [SSE](/guides/realtime-sse/):
 ---
 ```
 
-## Missing things: the `when()` 404 idiom
-
-Dynamic routes validate their params in the frontmatter and branch — there is no first-class 404 API:
-
-```astro
----
-const found = catalog.bySlug(String(params.slug))
----
-{when(!found, () => (
-  <section>
-    <h1>Never stocked that.</h1>
-    <p><a href="/">Back to the shop.</a></p>
-  </section>
-))}
-{when(!!found, () => (
-  /* the real page */
-))}
-```
-
-Set a real status code where it matters (crawlers): `Stator.response.status = 404` in the frontmatter's not-found path. When the lookup is async and lives in a `defer`, the function it calls can set the status instead. See [A missing row is a 404](/recipes/defer-vs-machine/#a-missing-row-is-a-404).
-
 ## Not found, and `routes/404.stator`
 
 A GET is answered by the first route that matches its path. When that route answers 404, the request is over: nothing else is tried.
@@ -140,7 +141,27 @@ if (!posts.has(slug)) {
 ---
 ```
 
-That is the same answer as `notFound()`. A page that sets `status = 404` and does not return goes on to render, which is how a route draws its own not-found markup in its own layout: with no `404.stator`, that markup is what goes out. A `return` with no value ends a page under any status.
+That is the same answer as `notFound()`. A `return` with no value ends a page under any status.
+
+A page that sets `status = 404` and does not return goes on to render, which is how a route draws its own not-found markup in its own layout. With no `404.stator`, that markup is what goes out:
+
+```astro title="routes/p/[id].stator"
+---
+const [polls] = Stator.machines([PollsMachine])
+const pollId = Stator.request.params.id ?? ''
+if (polls.byId(pollId) === undefined) Stator.response.status = 404
+---
+<Layout>
+  {when(read(polls, (p) => p.byId(pollId) !== undefined), () => (
+    <PollPage polls={polls} pollId={pollId} />
+  ))}
+  {when(read(polls, (p) => p.byId(pollId) === undefined), () => (
+    <p>No poll with that id exists. <a href="/">Back to all polls.</a></p>
+  ))}
+</Layout>
+```
+
+When the lookup is async and lives in a `defer`, the function it calls can set the status instead. See [A missing row is a 404](/recipes/defer-vs-machine/#a-missing-row-is-a-404).
 
 ### Redirecting
 
@@ -250,5 +271,3 @@ export const GET = defineDataRoute({
 ```
 
 `pass()` stops the route where it is called, so nothing after it runs, with or without the `return` in front of it. It is not a 404. A 404 says the thing does not exist. `pass()` says only that this route is not the one to ask, and when every route that matches passes, the request is not found. A page a later route rendered keeps its events and live updates on that route.
-
-The `when()` idiom above still has its place when a page wants to render its own not-found state in its own layout.

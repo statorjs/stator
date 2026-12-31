@@ -229,7 +229,7 @@ An island's markup is its own template — server-rendered content does not flow
 1. **Live attrs in.** Pass a `read()` as an island prop and the attribute becomes a live server binding. Declared attrs are observed: implement `${key}Changed(next)` and every patch lands there, coerced per your `static attrs` declaration.
 
    ```astro
-   <stock-badge stock={read(inventory, (i) => String(i.stock[sku]))} />
+   <StockBadge stock={read(inventory, (i) => String(i.stock[sku]))} />
    ```
 
    ```js
@@ -284,4 +284,14 @@ To change *server* state from an island, dispatch to a server machine:
 const result = await dispatch(CartMachine, { type: 'ADD_ITEM', productId: id })
 ```
 
-`dispatch` resolves `{ ok, committed, patchCount }` — three different facts. `ok` is transport; **`committed`** is whether the event actually transitioned a machine (a guard-dropped event is `ok && !committed`); `patchCount` is how many patches landed on *this* page. Buttons that announce success should look at `committed`.
+`dispatch` resolves `{ ok, committed, patchCount }` — three different facts. `ok` is transport; **`committed`** is whether the event actually transitioned a machine (a guard-dropped event is `ok && !committed`); `patchCount` is how many patches landed on *this* page. Buttons that announce success should look at `committed`. An answer that did not commit carries the guard's `refusal` when it gave one.
+
+A [shared machine](/guides/shared-machines/) takes the same call when its `access` rule lets this visitor in. One instance of a machine with a key is named with `Machine.at(key)`:
+
+```js
+await dispatch(OrgCustomers.at(this.attrs.org), { type: 'ACTIVE', id })
+```
+
+The page has to have named that instance in its `Stator.machines`, and an event for any other is refused.
+
+An island is code the visitor runs, so nothing it does is a check. Anyone can send any event the machine declares with any payload, and the key and the payload are only what the sender says. The machine's `access` rule decides who reaches it, its guards decide what each sender may do, and an event only server code raises is marked [`serverOnly`](/guides/shared-machines/#what-a-browser-may-send). A guard reads who is sending from `sender()` or the session's claims, never from a field of the event.

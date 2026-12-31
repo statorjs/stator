@@ -154,6 +154,13 @@ import { raw } from '@statorjs/stator/template'
 <div>{raw(sanitizedHtml)}</div>
 ```
 
+A read can give markup. In text position it is rendered with no element around it and replaced when it changes, and `read:html` does the same for an element's whole content:
+
+```astro
+<div class="e-content">{read(post, (p) => raw(renderContent(p.content)))}</div>
+<div class="e-content" read:html={renderContent(post.content)}></div>
+```
+
 ## Structured data with `<JsonLd>`
 
 For a schema.org block, use the typed component rather than a hand-written `<script>`:

@@ -9,7 +9,7 @@ Session-lifecycle state is persisted to a **store** between requests. Swapping s
 
 ## The Store interface
 
-Any store implements four required methods over opaque JSON snapshots, plus two optional methods:
+A store implements eight methods over opaque JSON snapshots, and every one is required:
 
 ```ts
 interface Store {
@@ -26,16 +26,16 @@ interface Store {
 
 TTL is **per session**, not per machine — a whole session expires together, so a cart never loses individual lines mid-checkout.
 
-Every method is required, and the app refuses to start on a store that lacks one.
+An app whose store lacks one refuses to start and names the method. The stores that ship with Stator have all eight. The first four read, write and delete a session's snapshots, and the framework needs the other four to rotate and expire sessions:
 
-- `renameSession` moves everything stored for one session id to another. A session is moved when it gains claims and when a route rotates it.
+- `renameSession` moves everything stored for one session id to another. A session is moved when it first gains claims, which the framework does without being asked, and when a route rotates it.
 - `expiresAt` answers when a session is due to expire, in epoch milliseconds: `ttlSeconds` on from the last `set` that gave one. It answers `Infinity` for a session held with no expiry and `null` when the store holds nothing for the session.
 - `sessionIds` lists the id of every session the store holds data for, as an async iterable, so a large store is walked a few at a time. An id may be given twice. The framework uses it to find the sessions a flow ended.
 - `sessionsDue` answers the sessions due at or before a time, soonest first, and no more than `limit` of them. Asked with `Infinity` and a limit of one, it says which session is due next.
 
 ### The framework expires sessions
 
-A session expires when it has gone unused for `sessions.ttlSeconds`. The framework does this itself. When a session's time comes it deletes what is stored, disconnects the session's live pages, and has the `Sessions` source announce `ended` with the reason `expired`.
+A session expires when it has gone unused for `sessions.ttlSeconds`. The framework does this itself. When a session's time comes it deletes what is stored, disconnects the session's live pages, and has the `Sessions` source announce `ended` with the reason `expired`. A [flow](/guides/flows/#sessions-as-a-source) can hear that, so a machine that tracks who is signed in learns of an expiry as it learns of a sign-out. A session past its time is refused by a request, an effect, a timer and a flow alike, whichever comes first.
 
 The store's part is to keep its sessions in the order they fall due and to say which are due. The server keeps one timer, set for the next session, and nothing for each session.
 
@@ -78,7 +78,7 @@ A crash loses only the cache, not committed state.
 
 ## Choosing from the environment
 
-Most apps want Redis in production and nothing to install locally, which used to mean writing the conditional yourself:
+Most apps want Redis in production and nothing to install locally, which is a conditional you can write yourself:
 
 ```ts
 // Works, but degrades in silence
@@ -115,11 +115,11 @@ Passing the key is what says you want durability from the environment. Calling `
 Every startup states the posture, at any log level, so a deploy log never leaves it to inference:
 
 ```
-stator v2.10.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions CachedStore
-stator v2.10.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions in-memory
+stator v4.0.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions CachedStore
+stator v4.0.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions in-memory
 ```
 
-In production, anything actually at risk also logs a warning — session machines on ephemeral storage, or `persist: true` shared machines with no durable app store. An app with no session machines has no session state to lose and is left alone. `stator build` says its part too: if your config declares no session store at all, the build notes it, because whether a store is *declared* is knowable from the code while which store it *resolves to* depends on the production environment a build machine doesn't have.
+In production, anything actually at risk also logs a warning — session machines on ephemeral storage, or `persist: true` shared machines with no durable shared store. An app with no session machines has no session state to lose and is left alone. `stator build` says its part too: if your config declares no session store at all, the build notes it, because whether a store is *declared* is knowable from the code while which store it *resolves to* depends on the production environment a build machine doesn't have.
 
 ## What persists
 
@@ -173,7 +173,7 @@ seed: (session) => {
 
 That makes the claims the durable fact for the life of the session, and a copy of the row. Claims are kept on the server under the session id and are never in the cookie, so a visitor cannot edit them. What can go stale is the copy: a role changed in the database does not reach a session that is already signed in. Treat a role change as the end of that person's sessions, so they sign in again and get fresh claims. Correcting the role inside a running session is the riskier fix, because the session can hold other state that was built for the old role and all of it would have to be found and cleared. The [authentication recipe](/recipes/authentication/#with-an-async-database-the-route-verifies) has the sign-in route that sets these claims.
 
-Facts that need I/O belong in an **entry effect**, which runs after the commit and reloads them by identity. It knows *whose* data to load from `meta.session`: the session id and its claims, the same claims middleware reads with [`stator(c).claims()`](/guides/middleware/):
+Facts that need I/O belong in an **entry effect**, which runs after the commit and reloads them by identity. It knows *whose* data to load from `meta.session`, which carries the session's claims, the same claims middleware reads with [`stator(c).claims()`](/guides/middleware/):
 
 ```ts
 type Me = { userId: string }

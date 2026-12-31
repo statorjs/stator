@@ -1,6 +1,6 @@
 ---
 title: Startup work & background sources
-description: "A boot.ts hook runs once when the server starts — the home for a long-lived source that polls or subscribes to an external system and feeds the shared-machine graph."
+description: "A boot.ts hook runs once when the server starts — the home for a long-lived source that polls or subscribes to an external system and feeds the shared-machine graph. A source somebody has to be watching is a machine with a key that polls on its own timer."
 sidebar:
   order: 11
 ---
@@ -31,7 +31,24 @@ export default defineBoot(async ({ dispatch }) => {
 })
 ```
 
-A source whose data is records, not events for a machine to judge, writes a [keyed collection](/guides/collections/) instead: `robots.set(id, robot)` in the poll, with no machine in between. Pages read the records directly, and a shared machine that needs to react [subscribes to the collection](/guides/collections/#reacting-subscribes).
+`boot` acts as the app itself, so a shared machine's `access` rule is not asked. Mark the events it sends [`serverOnly`](/recipes/server-only-events/), as `CONFIGURED: serverOnly<{ cfg: FleetConfig }>()` in the machine's `events()` map, or a browser the machine lets in could send a `TICK` of its own.
+
+A source whose data is records, not events for a machine to judge, writes a [keyed collection](/guides/collections/) instead: `robots.set(id, robot)` in the poll, with no machine in between. Pages read the records directly. A shared machine that needs to react is told by a [flow](/guides/flows/) that hears the collection:
+
+```ts
+// flows/robots.ts
+import { defineFlow, to } from '@statorjs/stator/server'
+import { robots } from '../collections/robots.ts'
+import AlertsMachine from '../machines/alerts.ts'
+
+export const robotsChanged = defineFlow({
+  from: robots,
+  event: 'changed',
+  // One fact for a batch of writes: the keys written and the keys removed.
+  send: (change) =>
+    to(AlertsMachine, { type: 'ROBOTS_CHANGED', changed: [...change.changed], removed: [...change.removed] }),
+})
+```
 
 `boot.ts` runs once per process. A dev restart re-runs it; an in-process rebuild does not; tests that only call `app.fetch` never trigger it (it fires from `listen`). Return a teardown and the framework runs it on `SIGTERM`/`SIGINT`, before closing the server — so a subscription's `unsubscribe` or a timer's `clearInterval` isn't left racing the exit.
 
@@ -59,12 +76,95 @@ expect(fleet.getSnapshot().value).toEqual(['idle'])  // guard-dropped while idle
 
 Env is ambient — read `process.env.MY_KEY` directly (`.env` is loaded before boot runs). Pass `config` when you need the framework's own settings (`config.origin` for outbound URLs).
 
-## Work only for what someone is watching
+## Work only for what someone is watching: a machine with a key
 
-A poll that refreshes everything at one rate does work nobody sees. `presence.sessions()` says which live pages are open right now, so the loop can refresh what is being watched often and the rest rarely:
+A source that matters only while somebody is looking at it does not belong in `boot.ts` at all. Make it a shared machine with a `key`. There is an instance for each thing being watched, `load` fills it before the first page renders, and an `after` timer fetches again while the instance is held.
+
+```ts
+// machines/forecast.ts
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+import { knownPlace } from '../lib/known-places.ts'
+import { type PlaceData, fetchPlace } from '../lib/forecasts.ts'
+
+const POLL_MS = 15 * 60_000
+
+// Every event is the server's. A browser sends this machine nothing.
+const ForecastEvents = events({
+  POLL: serverOnly(),
+  LOADED: serverOnly<{ data: PlaceData }>(),
+})
+type ForecastEvent = typeof ForecastEvents
+
+export default defineMachine({
+  name: 'Forecast',
+  lifecycle: 'shared',
+  key: v.string(),
+  // A forecast is the same for every visitor. `load` decides which exist.
+  access: () => true,
+  load: async (key) => {
+    const place = knownPlace(key)
+    if (!place) return undefined
+    return { context: { data: await fetchPlace(place.lat, place.lon) } }
+  },
+  events: ForecastEvents,
+  context: { data: undefined as PlaceData | undefined },
+  initial: 'watching',
+  states: {
+    watching: {
+      after: [{ delay: POLL_MS, send: { type: 'POLL' } }],
+      on: {
+        POLL: {
+          to: 'fetching',
+          effect: async (_ctx, _ev, meta): Promise<ForecastEvent | null> => {
+            const place = knownPlace(meta.key)
+            if (!place) return null
+            return { type: 'LOADED', data: await fetchPlace(place.lat, place.lon) }
+          },
+        },
+      },
+    },
+    fetching: {
+      on: { LOADED: { to: 'watching', do: (ctx, ev) => { ctx.data = ev.data } } },
+    },
+  },
+  selectors: { data: (ctx) => ctx.data },
+})
+```
+
+A page names the instance it shows, and that is all it takes to start the polling:
+
+```astro
+---
+// @stator live
+import Forecast from '../../machines/forecast.ts'
+
+const [forecast] = Stator.machines((request) => [Forecast.at(request.params.id)])
+---
+```
+
+What this gets you:
+
+- **It stops when nobody needs it.** An instance is needed while a live page that named it is open and while one of its effects is running. A minute after it was last reached it leaves memory and its timers are cancelled. The instance's own timer firing is not a reach, so polling does not keep itself alive. `idle` on the machine sets the time in milliseconds.
+- **It starts again on the next visit.** The next reach brings the instance back through `load`, so the page is shown a fresh forecast and never an empty one.
+- **Ten tabs cost one fetch.** Everybody who opens the same key reads the same instance.
+- **There is no teardown to write.** An `after` timer never holds the process open, so the server closes without waiting on one.
+
+:::danger[`load` is the guard on which keys exist]
+`access: () => true` lets anyone reach the machine, and a key comes from the URL, so the visitor chooses it. `load` is what stands between that and the server fetching for any key somebody types. It answers only for a place the server already knows, and `undefined` for anything else, which is a page that is not found. A machine with a key that anyone may reach must have a `load`, and the `load` must check the key against something the server holds.
+:::
+
+The [`weather` example](https://github.com/statorjs/stator/tree/main/examples/weather) is this pattern running, with a refresh a visitor can ask for.
+
+## Work only for what someone is watching: one loop
+
+When one source feeds everything, such as a single upstream connection, the loop stays in `boot.ts` and asks who is there. `presence.sessions()` says which live pages are open right now, so the loop can refresh what is being watched often and the rest rarely:
 
 ```ts
 // boot.ts
+import { defineBoot } from '@statorjs/stator/server'
+import Feeds from './machines/feeds.ts'
+
 export default defineBoot(({ dispatch, presence }) => {
   let tick = 0
   const timer = setInterval(async () => {
@@ -80,13 +180,13 @@ export default defineBoot(({ dispatch, presence }) => {
 })
 ```
 
-`route` is the route's pattern (`/r/:id`), and `params` holds the values for the page that is open, so a loop can also work per item. The set is read from the live connections on each tick: when the last viewer leaves, the route drops out by the next tick and there is no count to keep. Only `live: true` pages are present, and it covers this process's connections only.
+`route` is the route's pattern (`/r/:id`), and `params` holds the values for the page that is open, so a loop can also work per item. An entry says which page is open and not whose session it is. The set is read from the live connections on each tick: when the last viewer leaves, the route drops out by the next tick and there is no count to keep. Only `live: true` pages are present, and it covers this process's connections only.
 
 ## When *not* to reach for it
 
 `boot.ts` is for sources that run regardless of viewers. If your data is **viewer-driven**, there are better tools:
 
-- **Someone is looking at it** (a forecast, a dashboard they opened) — drive the refresh from the client (a small island ticking while the tab is visible) or from a machine's `after` revalidation. It's demand-aware for free: closed tabs stop asking, and you never poll for data nobody wants. The [`weather` example](https://github.com/statorjs/stator/tree/main/examples/weather) does exactly this.
-- **It reacts to something in the app** (an order was placed, a threshold crossed) — that's a machine **effect** on the transition, or a cross-machine subscription. No boot hook needed.
+- **Someone is looking at it** (a forecast, a dashboard they opened) — make it [a machine with a key that polls on an `after` timer](#work-only-for-what-someone-is-watching-a-machine-with-a-key). It's demand-aware for free: when the last page closes the instance is let go, and you never poll for data nobody wants.
+- **It reacts to something in the app** (an order was placed, a threshold crossed) — that's a machine **effect** on the transition, or a [flow](/guides/flows/) from the machine that announced it. No boot hook needed.
 
 Reach for `boot.ts` when the source is autonomous and server-lived — telemetry, an external feed, a queue — and there's no request to hang it on.

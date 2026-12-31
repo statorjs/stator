@@ -40,7 +40,7 @@ export const DELETE = defineApiRoute({
 
 ## The request
 
-`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`.
+`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims<T>()` reads the session's claims, and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading).
 
 ## Checking the body
 
@@ -107,9 +107,11 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 ## Mutate with dispatch
 
-`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and is asked first whether the person behind the request may reach it: a `dispatch` its `access` rule refuses answers the request with a `403`. For server-originated events with no session at all (webhooks, cron), use `app.dispatch(Machine, event)`.
+`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and is asked first whether the person behind the request may reach it: a `dispatch` its `access` rule refuses answers the request with a `403`. One instance of a machine with a key is named with `Machine.at(key)`, as in `dispatch(OrgCustomers.at(request.params.org), event)`, and a key that does not fit the machine's schema is a refusal with `code: 'invalid'`. For server-originated events with no session at all (webhooks, cron), use `app.dispatch(Machine, event)`.
 
-`dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
+**A route's own checks are not the machine's.** The same event can arrive from a page, so whatever decides who may send it belongs in the machine's guard, where every sender meets it. A handler passes on what was asked and lets the guard answer.
+
+`dispatch` resolves `{ committed, refusal?, navigate? }`. `navigate` is there when the transition that committed [names somewhere to go](/guides/dispatching-events/#how-patches-come-back). `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 
 Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`. It needs no `source`: a refusal the handler wrote goes out with `source: 'route'`, and one it passes on from `dispatch` keeps the `'schema'` or `'guard'` it came with:
 
@@ -137,13 +139,41 @@ import { system } from '@statorjs/stator/server'
 await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 ```
 
+## The session
+
+A command handler's helpers carry the session beside `dispatch`:
+
+- **`claims<T>()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them. Claims are kept on the server and are what [middleware](/guides/middleware/#session-identity--claims-lifecycle-cookies), a shared machine's `access` rule and a guard read.
+- **`rotateSession()`** moves the session to a new id, and **`clearSession()`** deletes it. Both are applied after the handler returns.
+- **`cookies`** reads and writes the app's own cookies.
+
+```ts title="routes/auth/login.ts"
+import { defineApiRoute } from '@statorjs/stator/server'
+import { verify } from '../../lib/accounts.ts'
+
+export const POST = defineApiRoute({
+  handler: async (request, { setClaims }) => {
+    const user = await verify(request) // your own check of the password
+    if (!user) return { refusal: { code: 'bad-credentials', message: 'That email and password do not match.' } }
+    setClaims({ userId: user.id, role: user.role })
+    return { directives: [{ type: 'navigate', to: '/' }] }
+  },
+})
+```
+
+**A session that gains claims is given a new id by the framework.** A session that arrived with a cookie, held no claims and is given some is rotated whether or not the handler calls `rotateSession()`, so a cookie planted before a sign-in is worth nothing after it. Call `rotateSession()` yourself for any other change of privilege.
+
+**Claims are the server's record of who a session is.** Set them only from what the server checked itself, such as a password it verified, and never from a field the request carried.
+
+A handler is never handed the session's id, and it cannot end a session other than its own. That is a [flow's](/guides/flows/#ending-sessions) to do, on a fact a machine announced.
+
 ## Commands don't read, queries don't dispatch
 
 A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read machine state; a data GET handler can **read** but not dispatch. The split is structural, not policy: a handler that cannot dispatch has nothing to interleave with effect completions or other sessions' commits, which is exactly what makes its reads safe. Command handlers that need state-dependent *responses* (redirect-to-created-id) remain a deferred design; the safe shape is settled (a read atomic with the dispatch), but a general "read anywhere in an async handler" can deadlock against effect completions and race shared state, so it will not exist in any version. Today's idioms: dispatch + navigate (the machine's guards decide; the page renders whichever state is true), put the data on a page and let `read()` do its job, or serve it from a data GET route.
 
 ## Data GET routes
 
-`defineDataRoute` defines a read-only **data route**, exported as `GET`: the handler receives `machines` — read proxies keyed by machine name, the same shape a page's render context uses — and no `dispatch`.
+`defineDataRoute` defines a read-only **data route**, exported as `GET`: the handler receives `machines` — read proxies keyed by machine name, the same shape a page's render context uses — and no `dispatch`. `machines` may be a function of the request, which is how a data route names one instance of a machine with a key: `machines: (request) => [OrgCustomers.at(request.params.org)]`.
 
 ```ts title="routes/api/collections/[name].ts"
 // GET /api/collections/:name

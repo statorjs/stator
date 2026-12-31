@@ -77,10 +77,12 @@ A `type="file"` input in one of these forms is a compile error, since a machine 
 `submit` takes the fields the page fixed at render as a second argument. A control cannot override one:
 
 ```astro
-<form on:submit={row.submit('RENAME', { id: row.id })}>
-  <input name="title" value={row.title} />
+<form on:submit={todos.submit('RENAME', { id: todo.key })}>
+  <input name="title" once:value={todo.title} />
 </form>
 ```
+
+A fixed field saves the form a hidden input. It is not a check. A request made by hand can carry any `id`, so whether this sender may rename that row is for the event's guard to say, and the guard reads who is sending from `sender()` or the session's claims and never from a field of the event.
 
 ### The form is checked against its event
 
@@ -246,8 +248,15 @@ A route form's controls are not checked against anything, since its schema belon
 An edit form's values are server state, so they arrive as server-rendered attributes: `value` for text and numbers, `checked` for booleans, `selected` for options.
 
 ```astro
-<input name="name" value={attendee.name} />
-<input name="updates" type="checkbox" checked={attendee.updates} />
+<input name="name" value={name} />
+<input name="updates" type="checkbox" checked={updates ?? false} />
+```
+
+That is a prop or a value loaded for the request. A value that comes from a machine is written with [`once:`](/guides/templates/#a-value-rendered-once), which says the control starts from it and does not follow it:
+
+```astro
+<input name="title" once:value={todo.title} />
+<RegForm desk={desk} once:name={attendee?.name} once:seats={attendee?.seats} />
 ```
 
 Attributes set a control's default, which is right for pre-fill: the state provides the starting point, then the visitor owns the draft. `false` and `null` render the attribute absent, so a checkbox can pre-fill unchecked. The framework never writes into a control the visitor is typing in.

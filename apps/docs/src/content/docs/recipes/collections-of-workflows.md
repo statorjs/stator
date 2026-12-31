@@ -12,12 +12,16 @@ Admin tools, dashboards, and queues share a shape: one machine owns a *collectio
 Put the machine-wide axis in `states:`. Put the per-record axis in a context map keyed by record id, moved only by declared events:
 
 ```ts
+// machines/alerts.ts
+import { defineMachine } from '@statorjs/stator/machine'
+
 type SavePhase = { phase: 'committing' } | { phase: 'conflict'; message: string }
 
 export default defineMachine({
   name: 'AlertsMachine',
   lifecycle: 'shared',
-  access: () => true,
+  // Staff only. Everyone this lets in can send SAVE and RELOAD.
+  access: (claims: { role: string } | undefined) => claims?.role === 'staff',
   events: AlertEvents, // an events({ … }) map; completions are serverOnly<T>()
   context: { entries: [] as AlertEntry[], saves: {} as Record<string, SavePhase> },
   initial: 'loading',
@@ -56,6 +60,8 @@ export default defineMachine({
 })
 ```
 
+This machine is shared, so its `access` rule is the guard on the whole of it: a session it lets in reads every record and can send every event not marked `serverOnly`. The completions are marked, since only the save effect raises them. Where only some of the people who can see the table may save, `SAVE` takes a guard that reads `sender()`.
+
 ## Why completions go in machine-level on:
 
 A completion event is an ordinary event, and the engine's rule is that an unhandled event drops. For a single-workflow machine that rule is correct — if the machine moved on, the completion is stale. For a collection it is a trap: the machine-wide axis moves for reasons unrelated to any record.
@@ -81,6 +87,40 @@ Per-record rules are ordinary guards over the map — `when: (ctx, ev) => !ctx.s
 
 ## The honest limit
 
-The chart shows the freshness axis. The per-record workflow — the more interesting one — lives in a map and is legible only by reading the actions that move it, which costs you some of "audit the machine by reading the chart". That is a known tension with a designed future (per-record statechart shapes are on the books), and hitting it painfully in a real app is exactly the evidence that design is waiting for. Until then: keep the map's phases a closed union, move it only in declared events, and put every completion in machine-level `on:`.
+The chart shows the freshness axis. The per-record workflow — the more interesting one — lives in a map and is legible only by reading the actions that move it, which costs you some of "audit the machine by reading the chart". Keep the map's phases a closed union, move it only in declared events, and put every completion in machine-level `on:`.
+
+## When each record gets its own machine
+
+A shared machine with a `key` has an instance per key, and each instance has its own chart, effects and timers. When a record's workflow is worth reading as a chart and the record has a page of its own (an order being fulfilled, a document under review), give it one:
+
+```ts
+// machines/order.ts
+import { defineMachine } from '@statorjs/stator/machine'
+import * as v from 'valibot'
+import { findOrder } from '../lib/orders.ts'
+
+export default defineMachine({
+  name: 'Order',
+  lifecycle: 'shared',
+  key: v.string(),
+  access: (claims: { role: string } | undefined) => claims?.role === 'staff',
+  // Undefined for an id that names no order: a page that is not found.
+  load: async (key) => {
+    const order = await findOrder(key)
+    return order ? { state: order.status, context: { order } } : undefined
+  },
+  // …
+})
+```
+
+```astro
+---
+const [order] = Stator.machines((request) => [Order.at(request.params.id)])
+---
+```
+
+A change to one order patches the pages that show that order and no others, and a completion cannot be stranded by another record, because no other record shares the chart. `load` is the guard on which keys exist, so it answers only for a record the server holds. [Shared machines](/guides/shared-machines/) covers keys in full.
+
+The map is still the pattern for a table. A page names its machines from the request alone, before anything is read, so a list page cannot name an instance for each row it is about to show. Many rows on one page, each with a small phase, is one machine and a map.
 
 The worked example is the [`stockroom` example](https://github.com/statorjs/stator/tree/main/examples/stockroom) — a live inventory table built on exactly this pattern: freshness axis in the chart, per-row saves in a context map, completions in machine-level `on:`, and optimistic-concurrency conflicts surfaced per row.

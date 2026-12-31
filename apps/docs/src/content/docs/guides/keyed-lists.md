@@ -10,7 +10,7 @@ sidebar:
 ```astro
 {each(
   read(cart, (c) => c.lines),
-  (line) => <CartLine line={line} />,
+  (line) => <CartLine line={line} cart={cart} />,
   { key: (l) => l.sku },
 )}
 ```
@@ -24,9 +24,14 @@ The callback is not given the item. It is given an **entry**: a handle with a `k
 ```astro
 ---
 import type { Entry } from '@statorjs/stator/collection'
+import type { InstanceOf } from '@statorjs/stator/template'
+import type CartMachine from '../machines/cart.ts'
 import type { Line } from '../machines/cart.ts'
 
-const { line } = Stator.props<{ line: Entry<Line> }>()
+const { line, cart } = Stator.props<{
+  line: Entry<Line>
+  cart: InstanceOf<typeof CartMachine>
+}>()
 ---
 <li>
   <span read:text={line.name}></span>
@@ -45,6 +50,7 @@ An entry is an ordinary value. Pass it to a component, read it inside a `when()`
 
 - **The key is what a row is known by.** Use the item's id. Keys are unique within a list, and a duplicate throws at render.
 - **`row.key` is a string.** A list keyed by a number writes `Number(row.key)` where an event wants the number.
+- **A key in an event is a claim, not a permission.** The page wrote `row.key` into the event, and a request made by hand can carry any key. Whether this sender may change that row is for the machine's guard to say.
 - **A row renders one root element of its own.** Patches address a list's rows by position, so a row with two roots would shift its siblings, and so would a row with none. A `when()` or `match()` goes inside the row's element, as `<li>{when(…)}</li>`, and not in place of it. The server checks this at render.
 - **The callback is given the row alone.** There is no position argument, because a position is right at render and wrong after a row moves. A position an event needs is the key. A position that is shown is a field of the item, or a CSS counter.
 

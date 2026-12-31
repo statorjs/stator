@@ -76,4 +76,6 @@ interface CollectionChange {
 }
 ```
 
-What a `subscribe` listener is called with, once per batch. A key set and removed inside one batch, having not been there before, is in neither list.
+What a `subscribe` listener is called with, once per batch. A key set and removed inside one batch, having not been there before, is in neither list. `CollectionListener` is the listener's type.
+
+A machine does not subscribe to a collection. It reads one as a [peer](/reference/machine/#definemachine), and it is sent an event when one changes by a [flow](/reference/server/#a-collection-as-a-source) whose `from` is the collection and whose `event` is `'changed'`.

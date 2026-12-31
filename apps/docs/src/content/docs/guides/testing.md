@@ -45,6 +45,34 @@ assert.equal(actor.getSnapshot().context.items.length, 1)
 assert.equal(Checkout.selectors.phase(actor.getSnapshot().context), 'ready')
 ```
 
+### Guards that ask who is sending
+
+A guard is what decides who may send an event, so it is the part of a machine most worth testing. Say who is asking and assert both answers.
+
+A session machine's guard reads `claims()`, which a test supplies when it makes the actor. A shared machine's guard reads `sender()`, which is the second argument to `send`:
+
+```ts
+it('only staff may close the board', () => {
+  const actor = createActor(Board).start()
+
+  const member = actor.send({ type: 'CLOSE' }, { system: false, claims: { role: 'member' } })
+  assert.equal(member.committed, false)
+  assert.equal(member.refusal?.code, 'forbidden')
+
+  const staff = actor.send({ type: 'CLOSE' }, { system: false, claims: { role: 'staff' } })
+  assert.equal(staff.committed, true)
+})
+
+it('a session machine reads its own claims', () => {
+  const actor = createActor(Checkout, { claims: () => ({ role: 'admin' }) }).start()
+  assert.equal(actor.send({ type: 'REFUND' }).committed, true)
+})
+```
+
+With no sender given, an event is from a person with the actor's claims, which is what a browser's event is. Pass `{ system: true }` for an event the app's own code sends, such as an effect's completion. `send` also reports `navigate` when the transition that fired names somewhere to go.
+
+`serverOnly` is not checked here either. Like a schema, it is enforced where an event arrives from a browser, so assert that refusal over HTTP.
+
 ## Effects: deterministic async without mocking timers
 
 In a bare actor, [effects](/guides/effects/) run on a microtask and feed their completion straight back — so the whole pending→complete arc is testable with one `await`:
@@ -122,6 +150,10 @@ assert.deepStrictEqual(refusal.issues.map((i: { path: string[] }) => i.path), [[
 ```
 
 The first GET establishes the session and its render bindings; the POST asserts the *wire contract* — that this event produces this patch. These are your integration tests, and there are far fewer of them than machine tests: they exist to prove the binding between machines and pages, not to re-test the logic.
+
+The same loop is how to test what happens between machines. A [flow](/guides/flows/#testing-a-flow) is found in `flows/` beside `machinesDir`, so an app made with `createApp` runs it: post the event a page would send, then read the page that shows the machine the flow sent to. A shared machine's `access` rule is tested here too, by asking for its page with and without a signed-in session and asserting the `403`.
+
+`createApp` makes a secret for the process outside production, so a test needs none. Take the session cookie from a first response, as above, and do not make up a session id: the cookie is signed, and an id the server did not issue is not taken.
 
 ## Client islands: the same engine, so the same tests
 

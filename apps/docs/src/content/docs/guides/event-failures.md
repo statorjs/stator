@@ -12,15 +12,15 @@ A visitor clicks, the event goes to the server, and most of the time it commits.
 Every send ends one of three ways:
 
 - **Committed.** A transition fired.
-- **Answered, not committed.** The machine was asked and said no. Either a guard refused with a reason, a guard refused without one, or the current state does not handle the event.
+- **Answered, not committed.** The server answered and said no. The payload failed the event's schema, a guard refused with a reason, a guard refused without one, or the current state does not handle the event.
 - **Failed.** The event never reached a machine, or the answer did not arrive: a network failure, a timeout, or an HTTP error.
 
 | What happened | Server answers | Island `dispatch()` result | Event fired |
 |---|---|---|---|
 | Committed | 200 | `{ ok: true, committed: true, patchCount }` | none |
-| A guard refused with `refuse()` | 422, with `refusal` in the envelope | `{ ok: true, committed: false, patchCount: 0, refusal }` | `stator:dispatch-refused`, with `refusal` |
+| The payload failed the event's schema, or a guard refused with `refuse()` | 422, with `refusal` in the envelope | `{ ok: true, committed: false, patchCount: 0, refusal }` | `stator:dispatch-refused`, with `refusal` |
 | A guard returned `false`, or the state does not handle the event | 200, `committed: false` | `{ ok: true, committed: false, patchCount }`, no `refusal` | `stator:dispatch-refused`, no `refusal` |
-| Turned away before any machine saw it (400, 403, 404, 413, or a middleware status) | that status, `{ "error": "…" }` | `{ ok: false, committed: false, patchCount: 0, error: { phase: 'http', status, message } }` | `stator:dispatch-error` |
+| Turned away before any machine saw it (400, 403, 404, 413, or a middleware status). A `403` is an event the page does not offer, one marked `serverOnly`, or a shared machine this visitor may not reach | that status, `{ "error": "…" }` | `{ ok: false, committed: false, patchCount: 0, error: { phase: 'http', status, message } }` | `stator:dispatch-error` |
 | A 5xx, or any error body that is not JSON | that status | `error: { phase: 'http', status }`, no `message` | `stator:dispatch-error` |
 | A 2xx whose body is not a JSON object | that status | `error: { phase: 'http', status, message: 'malformed response body' }` | `stator:dispatch-error` |
 | No response, after two retries | nothing | `error: { phase: 'network' }` | `stator:dispatch-error` |
@@ -28,7 +28,7 @@ Every send ends one of three ways:
 
 Read it as two questions. `ok` asks whether the machine answered; `committed` asks whether it said yes. `refusal` and `error` are never both present: a refusal is an answer, so it is never reported as `stator:dispatch-error`, and a listener for "something went wrong" does not fire for a mistyped email.
 
-A refusal is `{ code, message?, issues? }`, where each issue is `{ path, message }` and `path` names a field of the event (`['email']`). It comes from a guard that calls [`refuse()`](/reference/machine/#refusing-with-a-reason). Branch on `code`; show `message` and `issues` to the visitor. A 422 whose body has no `refusal` object (an app middleware's own 422, or a proxy's error page) counts as a failure, not a refusal.
+A refusal is `{ code, source, message?, issues? }`, where each issue is `{ path, message }` and `path` names a field of the event (`['email']`). `source` says who refused: `'schema'` when the payload failed the event's schema, with the code `'invalid'`, `'guard'` when a guard called [`refuse()`](/reference/machine/#refusing-with-a-reason), and `'route'` when a command route's handler refused on its own account. Branch on `code`; show `message` and `issues` to the visitor. A 422 whose body has no `refusal` object (an app middleware's own 422, or a proxy's error page) counts as a failure, not a refusal.
 
 A refusal with no reason is usually a stale click: the button's state moved on before the event arrived. It carries nothing to show, and the server answers it with a 200 on purpose. The recipes below say nothing for it.
 

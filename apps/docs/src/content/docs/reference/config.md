@@ -27,15 +27,15 @@ interface StatorConfig {
   port?: number       // dev/start listen port. Precedence: --port flag > $PORT > this > 3000
   host?: string       // bind address. start: all interfaces; dev: 127.0.0.1. --host overrides
   origin?: string     // canonical app URL (https://example.com) — absolute-URL generation + same-origin anchor
-  secret?: string     // signing key for the session cookie and signed cookies. Falls back to STATOR_SECRET. Required in production
+  secret?: string     // signing key for the session cookie and signed cookies. Falls back to STATOR_SECRET. Required in production: the app does not start without one
 
   persistence?: {
     session?: Store   // session-machine state. Default: InMemoryStore (restart-wipe)
-    app?: SharedStore    // shared-machine state for `persist: true` machines. Default: in-memory
+    shared?: SharedStore // shared-machine state for `persist: true` machines. Default: in-memory
   }
 
   sessions?: {
-    ttlSeconds?: number                    // per-session idle expiry. Default: 86400 (24h)
+    ttlSeconds?: number                    // per-session idle expiry. Default: 86400 (24h). The framework expires the session and announces it
     cookie?: { sameSite?: 'Lax' | 'Strict' } // Default: Lax. Strict → allowlist-only cross-site posture
   }
 
@@ -92,11 +92,12 @@ interface StatorConfig {
 ## Notes
 
 - **Persistence is grouped by concern.** `persistence.session` and `persistence.shared` are the two swappable [store adapters](/guides/persistence/); the other bags hold policy, not adapters. See `RedisStore`/`CachedStore`/`RedisSharedStore` in the [server reference](/reference/server/).
+- **An app needs a secret.** The session cookie is always signed with it, so the server takes back only a session id it issued. `stator start`, and `createApp` under `NODE_ENV=production`, throw at boot when neither `secret` nor `STATOR_SECRET` is set. `stator dev` makes one the first time and keeps it in `.stator/dev-secret`, which is not committed. [`stator secret`](/reference/cli/) prints a new one.
 - **Secrets belong in the environment.** Prefer `process.env.STATOR_SECRET` and a `REDIS_URL` over hard-coding — `.env.local` (gitignored) for local, real platform secrets in production. See [Production](/guides/production/).
 - **Derived caching is a proof, not a tag.** On a GET the framework can prove anonymous-identical — every declared read is a shared machine whose `access` reads no claims, and the handler read no session, no claims, no request header and no cookie — it emits `Cache-Control: public, s-maxage, stale-while-revalidate` itself. Any of those reads withdraws it. A `Cache-Control` already set, by middleware or by the handler, always wins. A response that sets a cookie, from middleware or a handler, is never marked, and neither is a redirect, an error, or the answer to a request that carries an `Authorization` header. Middleware that gates on anything other than `claims()` sets `no-store` itself. `request.raw` is outside the proof, and so is the request's host: a page that builds absolute URLs from `request.url` needs a CDN that keys on host. The dev servers never emit it.
 - **Request bodies are capped at 1 MiB unless you set a limit.** `requests.maxBodyBytes` caps every request body outside `/__events` (which has `events.maxBytes`): API routes and anything app middleware reads. A command route's `maxBodyBytes` on `defineApiRoute` overrides it for that route and method, up or down. A body over its limit is answered `413` with `{ "error": "request body exceeds N bytes" }`: before the handler runs when `Content-Length` declares it, otherwise as the body is read, with no more than the limit ever buffered. With neither key set the limit is 1048576 bytes, so an upload route sets its own.
 - **Security options** (`trustedOrigins`, `sessions.cookie.sameSite`) pair with the [middleware guide](/guides/middleware/); CORS is opt-in per route/app via the `cors()` middleware.
 - **`build` is rarely needed.** What lands in `dist/` is derived from your module graph, so a new directory needs no configuration — see [what gets copied](/guides/production/#what-gets-copied). `include` is for a directory reached only through a path your code builds at runtime.
-- **`createApp`/`createDevApp`** accept this same shape directly (plus dir options) for hand-wired entries — see [dev & build](/reference/dev-and-build/). The flat keys of 2.x (`store`, `sessionTtlSeconds`, …) were removed in 3.0 in favor of the nested shape here.
+- **`createApp`/`createDevApp`** accept this same shape directly (plus dir options) for hand-wired entries — see [dev & build](/reference/dev-and-build/).
 - **Image caching is a dial, not a switch.** The default (`maxAge: 0`) makes every use revalidate against a content-hash ETag — a cheap `304` per image per view, and a replaced image is visible immediately. `staleWhileRevalidate` is the usual upgrade: repeat views render instantly from cache while the browser revalidates in the background, so a changed image heals on the *next* view. `immutable` is for apps whose upload path generates a fresh URL for every file — once an immutable response is cached there is no server-side recovery, so treat enabling it as a promise. SVG serves as an original only (never resized or transcoded) with script-neutralizing security headers.
 - **Small hosts need the encode knobs.** sharp sizes its thread pool from the *reported* core count — on shared-cpu machines that's the physical host's, and one large AVIF encode can swamp a fractional vCPU. On a small machine set `concurrency: 1` and `threads: 1`; `encodeTimeoutMs` (default 15s) then guarantees no visitor waits on a pathological encode — the request serves the stored original while the variant finishes in the background. If AVIF encoding still dominates, pass `formats={['webp']}` to `<Picture>` and the endpoint never encodes AVIF at all.

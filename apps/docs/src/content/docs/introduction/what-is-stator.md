@@ -24,7 +24,8 @@ Interactivity that genuinely belongs in the browser (a theme toggle, an open/clo
 ## What you get
 
 - **`.stator` single-file components** — frontmatter for imports and props, a JSX-flavored body, scoped `<style>`, and an optional client `<script>`.
-- **Typed state machines** — `defineMachine` with a typed event union, transitions, guards, selectors, and cross-machine composition.
+- **Typed state machines** — `defineMachine` with a typed event union, transitions, guards, selectors, and cross-machine composition: a machine reads others through `peers`, and a [flow](/guides/flows/) says what one machine's fact sends to another.
+- **Session and shared machines** — a session machine is one visitor's own. A shared machine is one for everybody, or one per key, and is closed to browsers until its `access` rule says who may reach it.
 - **Machine-mediated dispatch** — you address a machine by its imported definition and send a typed event; no magic strings.
 - **Keyed collections** — `collection()` is a named, in-memory set of records that server code writes and pages and machines read with the same `read` and `each`. See [Keyed collections](/guides/collections/).
 - **Slot-level server rendering** — `read(machine, selector)` registers a binding; changes come back as targeted DOM patches over a small wire format, never a full re-render.
@@ -44,7 +45,7 @@ When a piece of state should never touch the server, a `.stator` file can *be* a
 ## What Stator is not (today)
 
 :::caution[Scope]
-Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable app→session delivery (the inbox), horizontal scaling across replicas, and nested/parallel statecharts are explicitly deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
+Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable delivery to another session's machines (the inbox), horizontal scaling across replicas, and nested/parallel statecharts are explicitly deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
 :::
 
 ## Where to go next

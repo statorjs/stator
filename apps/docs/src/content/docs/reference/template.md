@@ -58,7 +58,7 @@ function each<V>(members: ReadResult<readonly Member<V>[]>, fn: (entry: Entry<V>
 
 Renders a live list delimited by HTML comment markers. No wrapper element is injected, so the rows are real children of their parent: `each` works inside `<tbody>`, `<select>` and `<ul>`, and sibling selectors like `.a + .b` or `:nth-child` match what you wrote.
 
-The list is a read of an array a machine holds, with a `key`. Each row is an `Entry<T>`: a handle with a string `key` and nothing else, whose fields are read with `read(row, …)` wherever the entry is passed. A change to the list emits per-row `insert`/`remove`/`move` patches, so focus and CSS transitions survive a reorder, and a change to one row runs that row's reads alone. Two rules are enforced with thrown errors: keys are unique strings or finite numbers, and each row renders **exactly one root element**, since the patch ops address rows by position.
+The list is a read of an array a machine holds, with a `key`. Each row is an `Entry<T>`: a handle with a string `key` and nothing else, whose fields are read with `read(row, …)` wherever the entry is passed. A change to the list emits per-row `insert`/`remove`/`move` patches, so focus and CSS transitions survive a reorder, and a change to one row runs that row's reads alone. Two rules are enforced with thrown errors: keys are unique strings or finite numbers, and each row renders **exactly one root element**, since the patch ops address rows by position. A row whose root is a `when()`, `match()` or `each()` has no element of its own when that region renders nothing, so it throws at render: put the region inside the row's element, `<li>{when(…)}</li>`.
 
 Given a [keyed collection](/guides/collections/), or a read of one whose selector returns members, `each` is keyed by the record's key and takes no `key`.
 
@@ -96,6 +96,8 @@ An async region inside a synchronous render. The thunk is kicked during the rend
 
 Unlike `each`/`when`/`match` results, a `DeferResult` registers **no binding**: the region is static, never re-diffed, and the thunk is never re-run by `/__events` recomputes (that would run I/O under the session lock). Use it for request-scoped data; state that changes after first render belongs in a machine — see [Defer vs. machine](/recipes/defer-vs-machine/). Arm/result types: `DeferArms`, `DeferResult`.
 
+A `defer` cannot sit in a part of the page that is rendered again: an arm of a `when()` or `match()` that a read drives, or a row of `each()`. It is filled once, as the page is first sent, so it is a compile error where the compiler can see it and throws at render where it is reached through a component.
+
 ## raw
 
 ```ts
@@ -123,6 +125,98 @@ function styleList(spec: StyleListSpec): DirectiveInvocation
 
 Compound-attribute directives that own the whole `class` / `style` attribute. A spec mixes static strings, arrays, and `{ name: condition }` objects, where any condition (or entry) may be a `read()` — the directive registers one binding per machine in the spec, and any change re-emits the **full** composed attribute value in a single patch. Spec types: `ClassListSpec`, `StyleListSpec`.
 
+## Frontmatter: the Stator macros
+
+A `.stator` file's frontmatter has `Stator` in scope with nothing imported. The compiler rewrites each use, and the editor and `stator check` type them from `StatorMacros` in `@statorjs/stator/editor`.
+
+```ts
+interface StatorMacros {
+  props<P>(): P
+  machines(machines: MachineDef[] | ((request: RouteRequest) => Array<MachineDef | MachineAt>)): Handles
+  forwarded(name: `on:${string}`): (() => unknown) | undefined
+  request: RouteRequest
+  response: RouteResponseContext
+}
+```
+
+### Stator.machines
+
+```astro
+---
+const [cart, products] = Stator.machines([CartMachine, ProductsMachine])
+const [staff, customers] = Stator.machines((request) => [
+  StaffMachine,
+  OrgCustomers.at(request.params.org),
+])
+---
+```
+
+A route's machines, one binding per machine, in order. A list names machines that are the same for every request. A machine with a key is named by one of its instances, `Machine.at(key)`, and which one is the request's to say, so the machines are then a function of the request. The function runs before the rest of the frontmatter, the page renders once every instance it names is ready, and it uses the request and nothing else the frontmatter declares. The compiler holds it to an arrow that returns its array directly, with each key made of the request and what is on it, a constant and `??`. Naming a machine that has a key without one is a type error.
+
+A key that does not fit the machine's schema, and a key its `load` says names nothing, are a page that is not found. A binding for a shared machine whose `access` rule reads the claims cannot be read until the page has asked `Stator.request.canReach(machine)`.
+
+### Stator.request
+
+The route's request, typed as [`RouteRequest`](/reference/server/#defineroute):
+
+```ts
+interface RouteRequest {
+  raw: Request
+  params: Record<string, string>
+  query: Record<string, string | undefined>   // a plain object, not URLSearchParams
+  readonly method: string
+  readonly url: string
+  readonly headers: Headers
+  claims<T = unknown>(): T | undefined
+  canReach<T>(machine: T): boolean             // narrows the machine so it can be read
+  readonly error?: unknown                     // in routes/500.stator: what the page threw
+  formData(): Promise<FormData>
+  json<T = unknown>(): Promise<T>
+  text(): Promise<string>
+  arrayBuffer(): Promise<ArrayBuffer>
+}
+```
+
+**`canReach(machine)`** says whether this visitor may reach a shared machine the route names, by the machine's `access` rule. A page that reads a machine its visitor may not reach answers `403`, so a page for guests and members alike asks first and reads the machine only where the answer is yes:
+
+```astro
+---
+const [board] = Stator.machines([BoardMachine])
+if (!Stator.request.canReach(board)) return Stator.response.redirect('/login', 303)
+---
+```
+
+Until the page has asked, a `read`, a `send` or a property of such a machine is a type error in the editor and in `stator check`. `canReach` asks the rule and decides nothing itself: **who may reach a shared machine is its `access` rule, and who may send it an event is its guards.** Hiding a button in a template protects nothing. See [Asking before reading](/guides/shared-machines/#asking-before-reading).
+
+### Stator.response
+
+```ts
+interface RouteResponseContext {
+  status: number                    // default 200
+  readonly headers: Headers
+  readonly cookies: {
+    set(name: string, value: string, options?: RouteCookieOptions): void
+    delete(name: string, options?: { path?: string; domain?: string }): void
+  }
+  notFound(): never
+  redirect(to: LocalPath, status: 301 | 302 | 303 | 307 | 308): never
+  redirect(to: string, status: 301 | 302 | 303 | 307 | 308, options: { external: true }): never
+  pass(): never
+}
+```
+
+- **`notFound()`** sets the status to 404 and stops the route. The visitor is shown `routes/404.stator` when the app has one. A route's 404 is final: no other route is tried.
+- **`redirect(to, status)`** sends the visitor somewhere else and stops the route. The status is said each time. The target is typed as a path on this site: a string written in place that starts with `/`, or what [`safeLocalPath`](/reference/server/#middleware--security) returns. A value from the request is a type error until it has been through `safeLocalPath`, and an external URL needs `{ external: true }` as a third argument. A target that would leave the site without it throws.
+- **`pass()`** says the request is not this route's to answer and stops the route. The next route that matches the path is tried.
+- Each of the three stops the route where it is called, and each reads well after `return`: `if (!post) return Stator.response.notFound()`. A `return` with no value ends a page under whatever status it set.
+- Setting `status` and going on to render draws the route's own markup under that status.
+
+A file named for a status, `routes/403.stator` or `routes/503.stator`, is the app's page for it, and `routes/500.stator` is shown when a page throws. See [routing](/guides/routing/#not-found-and-routes404stator).
+
+### Stator.props and Stator.forwarded
+
+`Stator.props<P>()` is a component's props, typed by `P`. `Stator.forwarded('on:click')` is a directive a parent wrote on the component, for the component to place on an element of its own. Only `on:` directives forward. See [forwarding events to a component](/guides/templates/#forwarding-events-to-a-component).
+
 ## Lower-level exports
 
 What the compiler's output and the recompute pass run on — **Toolchain** tier per the [stability policy](/reference/overview/#stability-policy): these may change in a minor. (`HtmlFragment`, `ReadResult`, and `InstanceOf` are the exceptions your own render functions legitimately type against; they're Stable.)
@@ -135,5 +229,6 @@ What the compiler's output and the recompute pass run on — **Toolchain** tier 
 - `isDirectiveInvocation` — directive invocation plumbing.
 - `spreadAttrs` — the attribute-bag renderer `{...rest}` lowers to.
 - `clientShellAttrs` — attributes the compiler puts on a client island's server-rendered shell.
-- `InstanceOf` — re-exported machine instance type (what `read`'s first parameter is). An instance's `state` is typed to the machine's state-name union and its `send()` to the event union, so a typo in a state comparison, an event name, or a payload is a compile error.
+- `InstanceOf` — re-exported machine instance type (what `read`'s first parameter is). An instance's `state` is typed to the machine's state-name union and its `send()` to the event union, so a typo in a state comparison, an event name, or a payload is a compile error. `HandleOf` is what a page holds for a machine it names: the instance, once the page may read it.
+- `ownContent` / `trustedMarkup` — what the `read:text` and `read:html` directives lower to, and the wrapper `read:html` puts around its value.
 - Attribute types: `HTMLAttributes<Tag>` (a component's typed pass-through surface — see [attribute spread](/guides/templates/#attribute-spread)), `GlobalHTMLAttributes`, `AriaAttributes`, `ElementSpecificAttributes`, `StatorIntrinsicElements`, `StatorDirectiveAttributes`, and `Reactive` (the wrapper admitting a `ReadResult` where a plain value is expected). `SpreadAttrs` types the `{...rest}` bag.

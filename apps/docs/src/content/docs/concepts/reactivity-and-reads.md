@@ -15,6 +15,8 @@ A node that shows reactive state says so with `read(machine, selector)`:
 <p>Total: {read(cart, c => c.total)}</p>
 ```
 
+The `read:` directive is the same read written on the element: `<p read:text={cart.total}></p>` binds the element's own text, and `read:href={row.url}` binds an attribute.
+
 Nothing else is reactive. A bare `{cart.total}` would render once and never update, which is why `stator check` refuses it: a machine's value in markup goes through a `read`, or through `once` where rendering it once is what is meant. This is a deliberate trade: you type a little more, and in exchange the set of things that can update — and the reason each one does — is legible directly from the template. There is no "why did this re-render?" because the dependency is the selector you wrote, nothing more, nothing less.
 
 ## read() registers a binding
@@ -63,13 +65,13 @@ Inside a [client island](/guides/client-components/), the same spelling runs wit
 
 ## Four altitudes: the read family
 
-Four different constructs read machine state, each at a different altitude. Through 3.0 three of them shared the word *reads*; since 3.1 a route lists its `machines` and a machine lists its `peers`, and the old spellings are deprecated aliases until 4.0. They are distinct mechanisms, and it helps to see them side by side:
+Four different constructs read machine state, each at a different altitude. They are distinct mechanisms, and it helps to see them side by side:
 
 | You write | Where | What it does |
 | --- | --- | --- |
 | `read(instance, selector)` | a template node | Renders the current value **and** registers a live binding at that DOM position — this page's subject. |
-| `Stator.machines([Defs])` | route frontmatter | Binds the route to machine definitions and hands back live instances. Also the route's declared dependency set: [SSE fan-out](/guides/realtime-sse/) watches exactly these machines. |
-| `peers: [Defs]` | `defineMachine` | Declares that this machine may synchronously read those machines' state — and [server-pins](/concepts/server-client-boundary/) it, since cross-machine reads can't resolve in a browser. |
+| `Stator.machines([Defs])` | route frontmatter | Binds the route to machine definitions and hands back live instances. A machine with a key is named by a function of the request, `Stator.machines((request) => [Orders.at(request.params.org)])`. Also the route's declared dependency set: [SSE fan-out](/guides/realtime-sse/) watches exactly these machines. |
+| `peers: [Defs]` | `defineMachine` | Declares that this machine may synchronously read those machines' state, and never send to them — and [server-pins](/concepts/server-client-boundary/) it, since cross-machine reads can't resolve in a browser. |
 | `helpers.peers` | actions, guards, selectors | The resolved, typed access a `peers:` declaration grants at runtime — how the cart prices an item against the catalog. |
 
 When the docs say "a read" unqualified, they mean the first row — the template primitive.
