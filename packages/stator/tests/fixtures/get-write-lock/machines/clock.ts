@@ -1,10 +1,10 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'ClockMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ TICK: browser() }),
+  events: events({ TICK: browserAllowed() }),
   context: { ticks: 0 },
   initial: 'running',
   states: { running: {} },

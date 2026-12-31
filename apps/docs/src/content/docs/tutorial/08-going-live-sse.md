@@ -42,7 +42,7 @@ The catalog has nothing shared that changes yet, so give it something: a heart c
 The products machine is shared, so its state is the same for everyone. Give it an event, a place to keep the counts and a selector to read one. Update `machines/products.ts`. The `Product` type and `SEED_PRODUCTS` stay as they are:
 
 ```ts title="machines/products.ts"
-import { browser, defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 export default defineMachine({
@@ -50,7 +50,7 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   events: events({
-    HEART: browser(v.object({ productId: v.string() })),
+    HEART: browserAllowed(v.object({ productId: v.string() })),
   }),
 
   context: { products: SEED_PRODUCTS, hearts: {} as Record<string, number> },
@@ -78,7 +78,7 @@ export default defineMachine({
 })
 ```
 
-**`browser(…)` says a page may send this event, and `access: () => true` lets every visitor in.** A shared machine that lets browsers in has to say this for each event, so nothing is opened by accident. Together they mean any visitor can send `HEART`, which is fine for a heart. The schema checks the payload and the guard refuses a product that does not exist, so the worst a visitor can do is add hearts. An event that only your server should send is marked `serverOnly`, which the next step uses.
+**`browserAllowed(…)` says a page may send this event, and `access: () => true` lets every visitor in.** A shared machine that lets browsers in has to say this for each event, so nothing is opened by accident. Together they mean any visitor can send `HEART`, which is fine for a heart. The schema checks the payload and the guard refuses a product that does not exist, so the worst a visitor can do is add hearts. An event that only your server should send is marked `serverOnly`, which the next step uses.
 
 Now show the count and a button to add to it. Put this in each product card in `templates/product-list.stator`, beside the "Add to cart" button:
 

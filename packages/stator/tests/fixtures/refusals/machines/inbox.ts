@@ -1,4 +1,4 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 /** A webhook inbox: a delivery id seen before is refused as a duplicate. */
@@ -6,7 +6,7 @@ export default defineMachine({
   name: 'InboxMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ DELIVER: browser(payload<{ id: string }>()), IGNORE: browser() }),
+  events: events({ DELIVER: browserAllowed(payload<{ id: string }>()), IGNORE: browserAllowed() }),
   emits: { delivered: null },
   context: { seen: [] as string[] },
   initial: 'ready',

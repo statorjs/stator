@@ -42,14 +42,14 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true, // anyone may reach it
   events: events({
-    POST: browser(v.object({ text: v.string() })), // a page sends it
+    POST: browserAllowed(v.object({ text: v.string() })), // a page sends it
     SWEEP: serverOnly(), // only the server does
   }),
   // or: access: (claims: Staff | undefined) => claims?.role === 'staff',
 })
 ```
 
-`access` gates the pages that read the machine, their live connections, and the events a browser sends. **A machine with an `access` rule must say who sends each of its events.** Go through each one: an event a page, a form or an island sends becomes `browser(schema)`, or `browser()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
+`access` gates the pages that read the machine, their live connections, and the events a browser sends. **A machine with an `access` rule must say who sends each of its events.** Go through each one: an event a page, a form or an island sends becomes `browserAllowed(schema)`, or `browserAllowed()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
 
 A page that reads a machine whose rule looks at the claims must ask first, with `Stator.request.canReach(machine)`. Reading before asking is a type error.
 

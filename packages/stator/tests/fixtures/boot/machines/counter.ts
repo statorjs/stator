@@ -1,4 +1,4 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 // App-lifecycle singleton — a boot hook dispatches BUMP into it, and a route
 // renders the count, so a test can observe that boot's dispatch landed.
@@ -7,7 +7,7 @@ export default defineMachine({
   name: 'BootCounter',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ BUMP: browser() }),
+  events: events({ BUMP: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

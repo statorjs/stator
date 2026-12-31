@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { browser, createActor, defineMachine, events, serverOnly } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  createActor,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../src/engine/index.ts'
 import { payload } from './helpers/payload.ts'
 
 /**
  * A shared machine with an `access` rule lets browsers in, so each of its
- * events says who sends it: `browser(…)` or `serverOnly(…)`.
+ * events says who sends it: `browserAllowed(…)` or `serverOnly(…)`.
  */
 
 const chart = {
@@ -38,7 +44,7 @@ describe('an event that does not say who sends it', () => {
       (err: Error) => {
         assert.match(err.message, /machine "Board" has an access rule/)
         assert.match(err.message, /one of its events does not say who sends it: ADD\./)
-        assert.match(err.message, /ADD: browser\(schema\)/)
+        assert.match(err.message, /ADD: browserAllowed\(schema\)/)
         assert.match(err.message, /ADD: serverOnly<Payload>\(\)/)
         assert.doesNotMatch(err.message, /DONE/)
         return true
@@ -67,15 +73,15 @@ describe('an event that does not say who sends it', () => {
   })
 })
 
-describe('browser()', () => {
+describe('browserAllowed()', () => {
   it('marks an event a browser may send, with a schema or with no payload', () => {
     const Board = defineMachine({
       name: 'Board',
       lifecycle: 'shared',
       access: () => true,
       events: events({
-        ADD: browser(payload<{ by: number }>()),
-        CLEAR: browser(),
+        ADD: browserAllowed(payload<{ by: number }>()),
+        CLEAR: browserAllowed(),
         SETTLED: serverOnly<{ total: number }>(),
       }),
       context: { n: 0 },
@@ -118,7 +124,7 @@ describe('browser()', () => {
       ...chart,
       name: 'Mine',
       lifecycle: 'session',
-      events: events({ ADD: browser() }),
+      events: events({ ADD: browserAllowed() }),
     })
     assert.equal(Mine.events.ADD?.trust, 'client')
   })

@@ -4,7 +4,7 @@
 import { dispatch as clientDispatch } from '../src/client/dispatch.ts'
 import type { NameAnInstance, StatorMacros } from '../src/editor.ts'
 import {
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   type StandardSchemaV1,
@@ -24,7 +24,7 @@ type Equal<A, B> =
 declare function is<A, B>(...ok: Equal<A, B> extends true ? [] : [never]): void
 
 const chart = {
-  events: events({ ADD: browser() }),
+  events: events({ ADD: browserAllowed() }),
   context: { n: 0 },
   initial: 'idle' as const,
   states: { idle: { on: { ADD: () => {} } } },
@@ -66,7 +66,7 @@ defineMachine({
   key: Branded,
   // The rule's `key` is written out, and must be what the schema gives.
   access: (claims: { org: OrgIdOut } | undefined, key: OrgIdOut) => claims?.org === key,
-  events: events({ LOADED: serverOnly(), SAVE: browser() }),
+  events: events({ LOADED: serverOnly(), SAVE: browserAllowed() }),
   context: { n: 0 },
   initial: 'loading',
   states: {
