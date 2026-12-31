@@ -39,7 +39,7 @@ Interactivity that belongs in the browser (a theme toggle, an open/closed menu) 
 ## What Stator is not (today)
 
 :::caution[Scope]
-Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable delivery to another session's machines, horizontal scaling across replicas, and nested or parallel statecharts are deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
+Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. [A content site](/recipes/a-content-site/) shows what it does offer a site that is mostly pages, and when a generator is the better tool. Durable delivery to another session's machines, horizontal scaling across replicas, and nested or parallel statecharts are deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
 :::
 
 ## Where to go next

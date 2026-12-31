@@ -56,12 +56,16 @@ Automatically managed by Chisel.
 
 ### RECIPES
 - [a-collection-on-an-interval](recipes/a-collection-on-an-interval)
+- [a-content-site](recipes/a-content-site)
+- [a-room-with-who-is-here](recipes/a-room-with-who-is-here)
 - [authentication](recipes/authentication)
+- [authorization-with-a-database](recipes/authorization-with-a-database)
 - [collections-of-workflows](recipes/collections-of-workflows)
 - [defer-vs-machine](recipes/defer-vs-machine)
 - [file-uploads](recipes/file-uploads)
 - [gated-routes-and-redirects](recipes/gated-routes-and-redirects)
 - [neovim-setup](recipes/neovim-setup)
+- [payments-with-a-webhook](recipes/payments-with-a-webhook)
 - [receiving-webhooks](recipes/receiving-webhooks)
 - [sealed-state](recipes/sealed-state)
 - [server-only-events](recipes/server-only-events)

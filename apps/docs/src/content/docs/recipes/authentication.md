@@ -229,6 +229,8 @@ export const POST = defineApiRoute({
 
 ## Authorization is guards
 
+When a guard needs a fact that lives in an async database, [Authorization with a database](/recipes/authorization-with-a-database/) has the three ways to get it there.
+
 **The state chart is the ACL.** Posting exists only in the `authenticated` state, so an anonymous `POST_NOTICE` is not a transition. To audit your attack surface, read the chart: every state, every accepted event, every guard.
 
 **Guards are the security of the app.** A page that hides a button protects nothing, because anyone can send the button's event without the page. The guard on the transition is the only thing that decides whether it happens, so every event that not everyone may send needs one.
