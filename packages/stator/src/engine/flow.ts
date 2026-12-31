@@ -65,8 +65,8 @@ type SessionSource = AnyMachineDef & {
  * it holds nothing a page reads and takes no event. `claimsChanged` is
  * announced when a request changes the session's claims, with `who.claims()`
  * the new ones, before the request is answered. `ended` is announced when a
- * session clears itself (`cleared`) or a flow ends it (`ended`), and
- * `who.session` still names it.
+ * session clears itself (`cleared`), a flow ends it (`ended`) or its time
+ * comes (`expired`), and `who.session` still names it.
  */
 export const Sessions = {
   name: SESSION_SOURCE,

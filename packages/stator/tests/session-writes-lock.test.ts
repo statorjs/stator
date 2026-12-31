@@ -67,6 +67,15 @@ class WatchedStore implements Store {
   renameSession(from: string, to: string): Promise<void> {
     return this.inner.renameSession(from, to)
   }
+  sessionIds(): AsyncIterable<string> {
+    return this.inner.sessionIds()
+  }
+  expiresAt(sid: string): Promise<number | null> {
+    return this.inner.expiresAt(sid)
+  }
+  sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>> {
+    return this.inner.sessionsDue(at, limit)
+  }
 }
 
 let app: StatorApp | undefined

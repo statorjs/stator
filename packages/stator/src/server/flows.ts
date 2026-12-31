@@ -14,7 +14,7 @@ import {
 } from '../engine/flow.ts'
 import type { AnyMachineDef, EventObject, Sender } from '../engine/index.ts'
 import { instanceId, isMachineAt, keyOf } from '../engine/index.ts'
-import type { ModuleLoader } from './discovery.ts'
+import { type ModuleLoader, nativeLoader } from './discovery.ts'
 import {
   askedFrom,
   type DispatchContext,
@@ -62,7 +62,7 @@ export interface FlowJob {
  *  its file and its export. */
 export async function discoverFlows(
   dir: string,
-  load: ModuleLoader = (file) => import(file),
+  load: ModuleLoader = nativeLoader,
 ): Promise<NamedFlow[]> {
   const entries = await readdir(resolve(dir), { withFileTypes: true }).catch(
     (e: NodeJS.ErrnoException) => {
@@ -348,7 +348,8 @@ async function deliverToSession(
   const { fanOut, navigateOrigin } = await import('./sse.ts')
   const { scheduleSessionEffects } = await import('./effects.ts')
   const { endIfRevoked } = await import('./revocations.ts')
-  if (await endIfRevoked(store, sessionId)) return
+  const { expireIfDue } = await import('./sessions.ts')
+  if ((await endIfRevoked(store, sessionId)) || (await expireIfDue(store, sessionId))) return
   await withSessionLock(sessionId, async () => {
     if ((await store.persistence.get(sessionId, SESSION_REF_KEY)) === null) {
       flowLog.debug({ sid: logSid(sessionId) }, 'a flow sent to a session that has ended: dropped')

@@ -863,17 +863,28 @@ describe('a flow that ends a session', () => {
     )
   })
 
-  it('refuses a session the store could not be searched for, when it is next used', async () => {
-    const store = new InMemoryStore()
-    ;(store as { sessionIds?: unknown }).sessionIds = undefined
+  /** A store whose list of sessions is not given until it is let go, as a
+   *  large store's is not while the search is on its way through it. */
+  class SlowToList extends InMemoryStore {
+    letGo!: () => void
+    private readonly waiting = new Promise<void>((done) => {
+      this.letGo = done
+    })
+    override async *sessionIds(): AsyncIterable<string> {
+      await this.waiting
+      yield* super.sessionIds()
+    }
+  }
+
+  it('refuses a session the search has not reached, when it is next used', async () => {
+    const store = new SlowToList()
     const app = world((m) => ({ ...watching(m), ...cutOffOrg(m) }), store)
     await app.machineStore.bootSharedMachines()
     await app.signedIn('ada', { name: 'Ada', org: 'acme' })
     await app.signedIn('bo', { name: 'Bo', org: 'globex' })
 
     await dispatchShared(app.machineStore, app.m.Accounts, { type: 'SUSPEND', org: 'acme' })
-    await revocationsSettled(app.machineStore)
-    assert.equal(await app.alive('ada'), true, 'nothing could go and look for it')
+    assert.equal(await app.alive('ada'), true, 'the search has not come to it')
 
     assert.equal(anyRevocations(app.machineStore), true)
     assert.deepEqual(
@@ -885,11 +896,16 @@ describe('a flow that ends a session', () => {
     assert.equal(await endIfRevoked(app.machineStore, 'ada'), true)
     assert.deepEqual([await app.alive('ada'), await app.alive('bo')], [false, true])
     assert.equal(Object.keys(app.carts()).length, 1, 'the machine that kept a row was told')
+
+    // The search finishes, finds nothing left to end, and the rule is dropped.
+    store.letGo()
+    await revocationsSettled(app.machineStore)
+    assert.equal(anyRevocations(app.machineStore), false)
+    assert.equal(await app.alive('bo'), true)
   })
 
   it('still refuses the sessions after the server starts again', async () => {
-    const store = new InMemoryStore()
-    ;(store as { sessionIds?: unknown }).sessionIds = undefined
+    const store = new SlowToList()
     const sharedStore = new InMemorySharedStore()
     const m = accounts()
     const started = () =>
@@ -901,7 +917,7 @@ describe('a flow that ends a session', () => {
     await first.bootSharedMachines()
     await store.set('ada', CLAIMS_KEY, { name: 'Ada', org: 'acme' }, { ttlSeconds: 60 })
     await dispatchShared(first, m.Accounts, { type: 'SUSPEND', org: 'acme' })
-    await revocationsSettled(first)
+    first.stopReleasing()
 
     const second = started()
     await second.bootSharedMachines()

@@ -54,6 +54,7 @@ import { discoverRoutes } from './route-discovery.ts'
 import { isStatorQueryRoute } from './routing.ts'
 import { devSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
+import { resumeExpiry } from './sessions.ts'
 import { dispatchShared, removedDispatchToApp } from './shared-dispatch.ts'
 import { drainAndClose } from './shutdown.ts'
 import { broadcastEnvelope } from './sse.ts'
@@ -460,6 +461,9 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
     wireAppEffects(store)
     await store.bootSharedMachines()
     await resumeRevocations(store)
+    // Not waited for: a session is checked when it is used, whether or not
+    // this has reached it.
+    void resumeExpiry(store)
     // Dev-only lint: a session machine whose `after` timer drives a loop with
     // a data-loading entry effect is server-side polling that runs for
     // sessions nobody is watching. Warn with the steer, don't block.

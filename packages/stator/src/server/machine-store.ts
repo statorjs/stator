@@ -21,6 +21,8 @@ import { createInstanceProxy, type InstanceHandle, idForProxy } from './instance
 import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
 import { RESERVED_KEY_PREFIX } from './session.ts'
+import { ExpiringStore } from './session-expiry.ts'
+import { expireSession } from './sessions.ts'
 import { InMemorySharedStore, type SharedStore } from './shared-store.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
 import { closeSessionConnections, isInstanceWatched } from './sse.ts'
@@ -120,11 +122,31 @@ export class MachineStore {
    *  unwired effects are dropped loudly. */
   private appEffectScheduler: ((invocation: EffectInvocation) => void) | null = null
 
+  /** The session store, with a timer set for when the next session is due. */
+  readonly persistence: ExpiringStore
+
   constructor(
     defs: AnyMachineDef[],
-    readonly persistence: Store,
+    persistence: Store,
     opts?: { sessionTtlSeconds?: number; sharedStore?: SharedStore; flows?: NamedFlow[] },
   ) {
+    // A store that was built over another one's, as dev builds one on an
+    // edit, starts from the store the app configured.
+    const configured = persistence instanceof ExpiringStore ? persistence.inner : persistence
+    for (const method of ['renameSession', 'expiresAt', 'sessionIds', 'sessionsDue'] as const) {
+      if (typeof configured[method] !== 'function') {
+        throw new Error(
+          `stator: the session store has no ${method}() method, which a session store must ` +
+            'have. See the Store interface: renameSession moves a session to a new id, ' +
+            'expiresAt says when one is due, sessionIds lists the sessions held, and ' +
+            'sessionsDue says which are due, soonest first.',
+        )
+      }
+    }
+    this.persistence = new ExpiringStore(configured)
+    this.persistence.onDue = async (sessionId) => {
+      await expireSession(this, sessionId)
+    }
     this.sessionTtlSeconds = opts?.sessionTtlSeconds ?? 86400
     this.flows = opts?.flows ?? []
     this.sharedStore = opts?.sharedStore ?? new InMemorySharedStore()
@@ -613,11 +635,12 @@ export class MachineStore {
     return true
   }
 
-  /** Stop asking after instances: for a store that is being replaced or shut
-   *  down. Nothing is let go, and nothing more will be. */
+  /** Stop asking after instances and expiring sessions: for a store that is
+   *  being replaced or shut down. Nothing is let go, and nothing more will be. */
   stopReleasing(): void {
     for (const timer of this.idleTimers.values()) clearTimeout(timer)
     this.idleTimers.clear()
+    this.persistence.stop()
   }
 
   /**

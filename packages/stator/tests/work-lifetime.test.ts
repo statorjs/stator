@@ -230,6 +230,7 @@ describe('re-entry guards', () => {
       // t=12s: past the ORIGINAL expiry — the session is gone. (A refreshing
       // persist would have kept it until t=18s.)
       mock.timers.tick(4_000)
+      await store.persistence.settled()
       assert.equal(await store.persistence.get(sid, 'M'), null)
     } finally {
       mock.timers.reset()

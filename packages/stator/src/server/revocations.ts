@@ -210,13 +210,6 @@ function search(store: MachineStore, state: Pending, revocation: Revocation): vo
       if (await one(sessionId)) ended += 1
     }
     const done = () => revocation.session !== undefined && ended > 0
-    if (!store.persistence.sessionIds) {
-      // The store cannot say which sessions it holds. Each is still refused
-      // when it is next used, for as long as one could have lasted.
-      log.debug({ flow: revocation.flow, ended }, 'a flow ended sessions that have a live page')
-      if (done()) await drop(store, state, revocation)
-      return
-    }
     if (!done()) {
       const delay = monitorEventLoopDelay({ resolution: 10 })
       delay.enable()

@@ -6,6 +6,7 @@ import { endIfRevoked } from './revocations.ts'
 import { CLAIMS_KEY, currentSessionId } from './session.ts'
 import { withSessionLock } from './session-lock.ts'
 import { SessionRuntime } from './session-runtime.ts'
+import { expireIfDue } from './sessions.ts'
 import { sendToShared } from './shared-dispatch.ts'
 import { fanOut, navigateOrigin } from './sse.ts'
 
@@ -266,7 +267,7 @@ async function settleSessionEntry(
   machineName: string,
   effectId: string,
 ): Promise<void> {
-  if (await endIfRevoked(store, sessionId)) return
+  if ((await endIfRevoked(store, sessionId)) || (await expireIfDue(store, sessionId))) return
   await withSessionLock(sessionId, async () => {
     const def = store.getDef(machineName)
     if (!def) return
@@ -301,8 +302,9 @@ export async function reenterSessionEvent(
 ): Promise<void> {
   // The session may have been given a new id since this work began.
   const sessionId = currentSessionId(startedAs)
-  // A session a flow ended takes no more events, its own machines' included.
-  if (await endIfRevoked(store, sessionId)) return
+  // A session a flow ended, or whose time has come, takes no more events,
+  // its own machines' included.
+  if ((await endIfRevoked(store, sessionId)) || (await expireIfDue(store, sessionId))) return
   await withSessionLock(sessionId, async () => {
     const def = store.getDef(machineName)
     if (!def) return // machine graph changed under us (dev reload) — drop

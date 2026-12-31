@@ -21,7 +21,7 @@ export const reserve = defineFlow({
 - **`when` decides whether to act.** What it returns is handed to `send` as its third argument, and anything falsy refuses. `peers: (who) => […]` names machines the flow reads, and each is loaded before `when` is asked.
 - **A machine a flow sends to is loaded first**, then handed the event.
 - **A flow holds nothing and awaits nothing.** `when` and `send` are synchronous. Work that waits belongs in an effect of the machine the flow sends to.
-- **`Sessions` is a source**: `claimsChanged` when a request changes a session's claims, and `ended` when a session ends, with the reason `cleared` or `ended`.
+- **`Sessions` is a source**: `claimsChanged` when a request changes a session's claims, and `ended` when a session ends, with the reason `cleared`, `ended` or `expired`.
 - **A keyed collection is a source**: `defineFlow({ from: collection, event: 'changed', send: (change) => … })` hears the keys written and removed, a batch at a time. Nobody is behind that fact, so it cannot be sent on to a session machine.
 - **Flows run on the server only.** An island that imports `defineFlow` is refused by the build.
 - **A chain of flows 16 deep is taken for a loop** and stopped, with an error that names the chain.

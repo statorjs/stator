@@ -60,6 +60,7 @@ import {
   withRequestSessionLock,
 } from './session.ts'
 import { SessionRuntime } from './session-runtime.ts'
+import { expireIfDue } from './sessions.ts'
 import {
   closeIfSessionExpired,
   enqueue,
@@ -452,9 +453,13 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     sessionUse(c)
     const resumed = resumeSession(c)
     if (resumed) {
-      // A session a flow ended is deleted here, before anything reads it.
+      // A session a flow ended, or one whose time has come, is deleted here,
+      // before anything reads it.
       // The visitor is anonymous, under a new id.
-      if (await endIfRevoked(config.store, resumed.sid)) replaceEndedSession(c, resumed)
+      const ended =
+        (await endIfRevoked(config.store, resumed.sid)) ||
+        (await expireIfDue(config.store, resumed.sid))
+      if (ended) replaceEndedSession(c, resumed)
       resumed.claims = (await config.store.persistence.get(resumed.sid, CLAIMS_KEY)) ?? undefined
       resumed.claimsSaved = JSON.stringify(resumed.claims)
     }

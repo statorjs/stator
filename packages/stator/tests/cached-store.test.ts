@@ -36,6 +36,20 @@ class SpyStore implements Store {
     this.deleteCalls++
     this.data.delete(sid)
   }
+  async renameSession(from: string, to: string): Promise<void> {
+    const held = this.data.get(from)
+    this.data.delete(from)
+    if (held) this.data.set(to, held)
+  }
+  async *sessionIds(): AsyncIterable<string> {
+    yield* this.data.keys()
+  }
+  async expiresAt(sid: string): Promise<number | null> {
+    return this.data.has(sid) ? Number.POSITIVE_INFINITY : null
+  }
+  async sessionsDue(): Promise<Array<{ id: string; dueAt: number }>> {
+    return []
+  }
 
   resetCounters(): void {
     this.getCalls = 0
@@ -98,12 +112,16 @@ describe('CachedStore', () => {
     assert.equal(spy.getCalls, 0)
   })
 
-  it('answers expiresAt from the backing store, and has none when the backing has none', async () => {
+  it('answers when sessions are due from the backing store, which keeps their order', async () => {
     const backing = new InMemoryStore()
     const cached = new CachedStore(backing)
     await cached.set('s1', 'M', {}, { ttlSeconds: 60 })
-    assert.equal(await cached.expiresAt?.('s1'), await backing.expiresAt('s1'))
-    assert.equal(new CachedStore(new SpyStore()).expiresAt, undefined)
+    await cached.set('s2', 'M', {}, { ttlSeconds: 120 })
+    assert.equal(await cached.expiresAt('s1'), await backing.expiresAt('s1'))
+    assert.deepEqual(
+      await cached.sessionsDue(Number.POSITIVE_INFINITY, 1),
+      await backing.sessionsDue(Number.POSITIVE_INFINITY, 1),
+    )
   })
 
   it('evicts the oldest entry when maxEntries is exceeded', async () => {

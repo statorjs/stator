@@ -184,13 +184,14 @@ interface Store {
   set(sessionId, machineName, snapshot, opts?: { ttlSeconds?: number }): Promise<void>
   has(sessionId: string, machineName: string): Promise<boolean>
   deleteSession(sessionId: string): Promise<void>
-  renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
-  expiresAt?(sessionId: string): Promise<number | null>
-  sessionIds?(): AsyncIterable<string>
+  renameSession(oldSessionId: string, newSessionId: string): Promise<void>
+  expiresAt(sessionId: string): Promise<number | null>
+  sessionIds(): AsyncIterable<string>
+  sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>>
 }
 ```
 
-The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. `renameSession` is optional on custom adapters, but `rotateSession` throws without it (and `CachedStore` requires it on its backing store to expose it). `expiresAt` is optional too: it answers when a session's data expires in epoch milliseconds, `Infinity` for no expiry and `null` for a session the store holds nothing for, and a live connection reads it to close when its session expires. Implementations:
+The persistence boundary for session-scoped machine state. TTL is **per-session, not per-entry**: any `set` refreshes the whole session's expiry, so an active checkout keeps the cart alive too. Every method is required, and the app refuses to start on a store that lacks one. The store keeps its sessions in the order they fall due, and the framework expires each itself and announces it as `ended`: see [persistence](/guides/persistence/). Implementations:
 
 - **`InMemoryStore`** — the default. Lazy expiry, gone on restart. Fine for dev.
 - **`RedisStore`** — one Redis hash per session, machine names as fields; `HSET` + `EXPIRE` pipelined so the session TTL refreshes atomically. Takes a `redis://`/`rediss://` URL or ioredis options. Exposes `close()` and the raw client.
@@ -322,7 +323,7 @@ Everything stored for the session is deleted, its machines' state and its claims
 - `endSessions(…)` covers the sessions whose claims were written before it was returned. A person who signs in again afterwards keeps the new session.
 - `ended` is announced for each session as it is found, so the announcements for a large group arrive over a short while and not together.
 - What is still to be ended is saved with the shared machines, and the search is taken up again when the server starts.
-- A custom store lists its sessions with `sessionIds()`, an async iterable of ids that the framework walks a few at a time. A store without it cannot be searched. Each session named is still refused and deleted when it is next used, and one that is never used again expires as usual.
+- A session the search has not reached yet is still refused, and deleted, when it is next used.
 - A request already being handled for the session finishes with the claims it started with. A timer or an effect of its machines that settles afterwards is dropped.
 - It closes this process's connections only, like fan-out.
 

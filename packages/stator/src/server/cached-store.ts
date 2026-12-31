@@ -39,12 +39,6 @@ export class CachedStore implements Store {
   private cache = new Map<string, CacheEntry>()
   private readonly maxEntries: number
   private readonly memoryTtlMs: number
-  /** Answered by the backing store, which holds every session. Absent when
-   *  the backing store cannot list them. */
-  sessionIds?: () => AsyncIterable<string>
-  /** Answered by the backing store, which owns expiry. Absent when the
-   *  backing store cannot say. */
-  readonly expiresAt?: (sid: string) => Promise<number | null>
 
   constructor(
     private readonly backing: Store,
@@ -52,8 +46,6 @@ export class CachedStore implements Store {
   ) {
     this.maxEntries = opts.maxEntries ?? 10_000
     this.memoryTtlMs = (opts.memoryTtlSeconds ?? 300) * 1000
-    if (backing.expiresAt) this.expiresAt = (sid) => backing.expiresAt!(sid)
-    if (backing.sessionIds) this.sessionIds = () => backing.sessionIds!()
   }
 
   private key(sid: string, name: string): string {
@@ -107,6 +99,20 @@ export class CachedStore implements Store {
     await this.backing.deleteSession(sid)
   }
 
+  /** Answered by the backing store, which holds every session. */
+  sessionIds(): AsyncIterable<string> {
+    return this.backing.sessionIds()
+  }
+
+  /** Answered by the backing store, which keeps when each session is due. */
+  expiresAt(sid: string): Promise<number | null> {
+    return this.backing.expiresAt(sid)
+  }
+
+  sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>> {
+    return this.backing.sessionsDue(at, limit)
+  }
+
   async renameSession(oldSid: string, newSid: string): Promise<void> {
     // Drop (don't move) cache entries — the next read repopulates from the
     // backing under the new id. Simpler than key surgery, and rotation is
@@ -114,9 +120,6 @@ export class CachedStore implements Store {
     const prefix = `${oldSid}:`
     for (const k of [...this.cache.keys()]) {
       if (k.startsWith(prefix)) this.cache.delete(k)
-    }
-    if (!this.backing.renameSession) {
-      throw new Error('stator: CachedStore backing store does not support renameSession')
     }
     await this.backing.renameSession(oldSid, newSid)
   }
