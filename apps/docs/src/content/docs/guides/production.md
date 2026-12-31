@@ -138,7 +138,7 @@ export default defineConfig({
 
 ## Deploy checklist
 
-- **Always-on, single instance.** SSE connections need the process running, so disable scale-to-zero. Don't scale out: fan-out and shared machines are in-process, and multi-replica is deferred.
+- **Always-on, single instance.** SSE connections need the process running, so disable scale-to-zero. Don't scale out: fan-out and shared machines are in-process. [Scaling](/guides/scaling/) has the reasons and what a deploy looks like.
 - **Terminate TLS in front of the app.** Stator serves HTTP/1.1, where a browser allows about 6 connections per origin across every tab in the profile. Any TLS-terminating proxy (Fly, Traefik, nginx, Cloudflare) moves the browser to HTTP/2, where the live channels multiplex over one connection. See [Realtime with SSE](/guides/realtime-sse/).
 - **Purge the CDN on deploy, if you cache pages.** A deploy [reloads open live tabs](/guides/realtime-sse/) onto the new build. With a purge the cutover is immediate. Without one, a tab whose reload is answered from the cache with the old page shows `data-stator-connection="stale"` and retries until the cached copy expires, which is within the page's `s-maxage` (60 seconds by default).
 - **Set a request body limit, and the proxy's to match.** `requests.maxBodyBytes` in `stator.config.ts` caps every request body outside `/__events`, and a route can set its own (see [body size](/guides/api-routes/#body-size)). With neither set, a body over 1 MiB is refused. A proxy in front applies its own limit first, so keep it at or above the largest one your app sets.

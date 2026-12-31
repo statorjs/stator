@@ -38,6 +38,7 @@ Automatically managed by Chisel.
 - [production](guides/production)
 - [realtime-sse](guides/realtime-sse)
 - [routing](guides/routing)
+- [scaling](guides/scaling)
 - [scoped-styles](guides/scoped-styles)
 - [styling-and-assets](guides/styling-and-assets)
 - [templates](guides/templates)
