@@ -1,6 +1,6 @@
 ---
 title: "components"
-description: "Built-in server components — Image/Picture for CLS-safe responsive images, JsonLd for typed structured data."
+description: "Built-in server components: Image and Picture for CLS-safe responsive images, JsonLd for typed structured data."
 sidebar:
   order: 7
 ---
@@ -25,11 +25,11 @@ import { JsonLd } from '@statorjs/stator/components'
 <JsonLd json={{ "@type": "Product", name: "Pocket Notebook" }} />
 ```
 
-The payload is typed against `schema-dts`, gets `@context` added (or is wrapped as an `@graph` for an array), and is serialized with `<`, `>` and `&` written as JSON `\u003c`-style escapes (the form JSON-LD specifies for `<script>` content) — so a value containing `</script>` can't break out of the element, and consumers still parse the original text. Use this rather than hand-writing the block through `raw()`: a literal `<script>` in a template would trip both text auto-escaping and the inline-script-is-a-client-component rule.
+The payload is typed against `schema-dts`. It gets `@context` added, or is wrapped as an `@graph` for an array. It is serialized with `<`, `>` and `&` written as JSON `\u003c`-style escapes, the form JSON-LD specifies for `<script>` content. A value containing `</script>` can't break out of the element, and consumers still parse the original text. Use this instead of hand-writing the block through `raw()`. A literal `<script>` in a template would trip both text auto-escaping and the rule that an inline script is a client component.
 
 ## Lower-level exports
 
-- `ldToString(json, space?)` — the serializer `JsonLd` uses: one entity (with `@context`) or an `@graph`, escaped safe for verbatim embedding in a `<script>` element.
+- `ldToString(json, space?)` is the serializer `JsonLd` uses. It returns one entity (with `@context`) or an `@graph`, escaped so it is safe to embed verbatim in a `<script>` element.
 
 ## Image / Picture
 
@@ -74,12 +74,23 @@ interface ResolvedPicture {
 }
 ```
 
-`<Image>` emits one `<img>` with `width`/`height` always present (the browser reserves the aspect-ratio box before any bytes load), a `srcset` over the [image endpoint](/guides/styling-and-assets/#images) for endpoint-served sources, and `loading="lazy"` + `decoding="async"` defaults. It also carries its own scoped baseline styles — `display: block`, `max-width: 100%`, `height: auto` — so it looks reasonable with zero app CSS; layer your own radius, margin, or `object-fit` on top via `class`. `<Picture>` wraps it in modern-format `<source>` elements with the stored format as fallback, and collapses to a plain `<img>` when no source applies (a remote URL, or an image smaller than every candidate width).
+`<Image>` emits one `<img>`:
 
-`getImage()`/`getPicture()` are the pure resolvers beneath `<Image>`/`<Picture>` — no markup, just the computed `src`/`srcset`/dimensions (and, for `getPicture()`, the resolved `<source>` list). Reach for these directly when you need a `<picture>` shape the first-party component doesn't offer: pass the same props, place the result in your own markup. `SOURCE_TYPES` (`Record<ImageFormat, string>`, e.g. `avif` → `'image/avif'`) is exported alongside them for building your own `<source type>` attributes.
+- `width`/`height` are always present, so the browser reserves the aspect-ratio box before any bytes load.
+- Endpoint-served sources get a `srcset` over the [image endpoint](/guides/styling-and-assets/#images).
+- `loading="lazy"` and `decoding="async"` are the defaults.
+- It carries its own scoped baseline styles (`display: block`, `max-width: 100%`, `height: auto`), so it needs no app CSS. Layer your own radius, margin or `object-fit` on top with `class`.
 
-**Cropping.** `crop` is a ratio the endpoint cover-crops to (`?w=&h=`), and the reported `width`/`height` describe the *cropped* result, so the reserved box matches what actually arrives. The ratio must be on the endpoint's allowlist (`images.aspectRatios` — square, 4:3, 3:2, 16:9 and their portrait duals by default); one the endpoint would reject is a render **error**, never a silently dropped source. Use `sources` when the geometry *varies by breakpoint* — art direction, the genuinely hard mode of `<picture>`: each entry crops under its media condition, crossed with every format *including the stored one* (without that row, a browser with no modern-format support would fall past the media condition to the uncropped fallback), and a per-source `crop` overrides the component-level one for that breakpoint. A single fixed geometry — a thumbnail grid — is just `crop` on the component, no media query required. Inside a configured app, srcset widths and crop validation read the resolved config from the render state, so component output can't drift from what the endpoint accepts.
+`<Picture>` wraps it in modern-format `<source>` elements with the stored format as the fallback. It collapses to a plain `<img>` when no source applies: a remote URL, or an image smaller than every candidate width.
 
-**Loading control.** Pass `priority` for the one above-the-fold image and it means `loading="eager"` + `fetchpriority="high"` — lazy-loading a hero is the classic self-inflicted LCP regression. That rollup assumes a hero, though, and a grid wants its whole first row eager with only the first at high priority, so `loading`, `fetchpriority`, and `decoding` are settable directly with their native names and values. The shorthand and the attributes it stands for are mutually exclusive in the types: `<Image priority loading="lazy">` has no defensible meaning, so it fails to typecheck rather than resolving silently.
+`getImage()`/`getPicture()` are the pure resolvers beneath `<Image>`/`<Picture>`. They return no markup, only the computed `src`/`srcset`/dimensions (and, for `getPicture()`, the resolved `<source>` list). Use them when you need a `<picture>` shape the built-in component doesn't offer: pass the same props and place the result in your own markup. `SOURCE_TYPES` (`Record<ImageFormat, string>`, e.g. `avif` → `'image/avif'`) is exported alongside them for building your own `<source type>` attributes.
 
-Remote URLs (`http…`) render untouched: no srcset, no proxying, no transforms — and they require dimensions exactly like everything else, which is what keeps every `<Image>` CLS-safe by construction. GIFs and SVGs render as originals only.
+**Cropping.** `crop` is a ratio the endpoint cover-crops to (`?w=&h=`). The reported `width`/`height` describe the cropped result, so the reserved box matches what arrives. The ratio must be on the endpoint's allowlist (`images.aspectRatios`: square, 4:3, 3:2, 16:9 and their portrait duals by default). A ratio the endpoint would reject is a render error, never a silently dropped source.
+
+Use `sources` when the geometry varies by breakpoint (art direction). Each entry crops under its media condition, crossed with every format including the stored one. Without the stored-format row, a browser with no modern-format support would fall past the media condition to the uncropped fallback. A per-source `crop` overrides the component-level one for that breakpoint. A single fixed geometry, such as a thumbnail grid, needs only `crop` on the component and no media query.
+
+Inside a configured app, srcset widths and crop validation read the resolved config from the render state, so component output can't drift from what the endpoint accepts.
+
+**Loading control.** Pass `priority` for the one above-the-fold image. It means `loading="eager"` and `fetchpriority="high"`, because a lazy-loaded hero image is an LCP regression. A grid wants its whole first row eager with only the first image at high priority, so `loading`, `fetchpriority` and `decoding` are also settable directly with their native names and values. The shorthand and the attributes it stands for are mutually exclusive in the types: `<Image priority loading="lazy">` fails to typecheck.
+
+Remote URLs (`http…`) render untouched: no srcset, no proxying, no transforms. They require dimensions like everything else, which keeps every `<Image>` CLS-safe. GIFs and SVGs render as originals only.

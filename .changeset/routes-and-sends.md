@@ -14,6 +14,6 @@ Five rules that were loose are now firm, and a page can end early.
 
 **Every file under `routes/` is a route.** A file that exports none stops the app at start and names the file, where it used to be skipped and its URL a 404 with no explanation. A file or directory whose name starts with `_` is never loaded and never a route, so a helper or an island that has to sit beside a route is named `_helper.ts`. A route file named `_x.ts` no longer serves `/_x`.
 
-**A machine's `send` outside a render throws.** In a template it describes an event for the page to send. Called anywhere else on the server it used to send outside the dispatch path, so nothing was saved and no page was told. Server code sends with `dispatch` in a command route, `dispatchToApp` for an app machine, and `emit` with `subscribes` between machines.
+**A machine's `send` outside a render throws.** In a template it describes an event for the page to send. Called anywhere else on the server it used to send outside the dispatch path, so nothing was saved and no page was told. Server code sends with `dispatch` in a command route, `app.dispatch` for a shared machine, and a flow between machines.
 
 **An attribute spread refuses `srcdoc` and the runtime's own attributes** (`data-stator-*`, `data-event-*`, `data-slot`, `data-ref`), with an error. `style` and `class` spread as before.

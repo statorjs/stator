@@ -25,7 +25,7 @@ export const reserve = defineFlow({
 - **A keyed collection is a source**: `defineFlow({ from: collection, event: 'changed', send: (change) => … })` hears the keys written and removed, a batch at a time. Nobody is behind that fact, so it cannot be sent on to a session machine.
 - **Flows run on the server only.** An island that imports `defineFlow` is refused by the build.
 - **A chain of flows 16 deep is taken for a loop** and stopped, with an error that names the chain.
-- **No event is handed a session's id.** The `sourceSessionId` a subscription added to an event is gone. An event that needs to name a session carries a `SessionRef`, which `sender().session` and a flow's `who.session` give.
+- **No event is handed a session's id.** The `sourceSessionId` a subscription added to an event is gone. An event that needs to name a session carries a `SessionRef`, which a flow's `who.session` gives.
 
 **To move a subscription:** take the entry out of the machine's `subscribes` and write it as a flow from the machine that emits, sending to the machine that subscribed. A machine that still declares `subscribes` throws where it is defined and says so.
 

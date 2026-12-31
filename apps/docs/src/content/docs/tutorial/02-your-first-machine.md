@@ -5,11 +5,11 @@ sidebar:
   order: 2
 ---
 
-Desksmith has two pieces of state: the **catalog** (the same for everyone, set once) and the **cart** (one per visitor). Each is a machine.
+Desksmith has two pieces of state. The **catalog** is set once and is the same for everyone. The **cart** is one per visitor. In this step you write each as a machine.
 
 ## defineMachine, the unit of state
 
-A machine is defined with `defineMachine` and lives in its own file under `machines/`. Start with the catalog — `machines/products.ts`:
+A machine is defined with `defineMachine` and lives in its own file under `machines/`. Start with the catalog. Create `machines/products.ts`:
 
 ```ts title="machines/products.ts"
 import { defineMachine } from '@statorjs/stator/machine'
@@ -50,19 +50,19 @@ export default defineMachine({
 
 ### Shared vs session lifetime
 
-`lifecycle: 'shared'` means **one instance for the whole server**, which suits a catalog that is the same for every visitor. A shared machine says who may reach it from a browser, and `access: () => true` says anyone may. Without that line no page could show it. The cart, by contrast, is `lifecycle: 'session'`: each visitor gets their own, and nobody else reaches it.
+`lifecycle: 'shared'` means one instance for the whole server, which suits a catalog that is the same for every visitor. A shared machine says who may reach it from a browser, and `access: () => true` says anyone may. Without that line no page could show it. [Shared machines](/guides/shared-machines/) has more on the rule.
 
-More on the rule in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
+The cart will be `lifecycle: 'session'`: each visitor gets their own, and nobody else reaches it.
 
 A tiny fixed catalog is fine in a machine for this tutorial. A real catalog belongs in storage and is read where it is needed, because a machine's whole context is cloned on every transition. See [Where data lives](/recipes/where-data-lives/).
 
 ## Context & initial state
 
-`context` is the machine's data. `initial` names the starting state, and `states` declares the state graph. The catalog never changes, so it has a single `ready` state with no transitions — it just holds data and exposes selectors.
+`context` is the machine's data. `initial` names the starting state, and `states` declares the state graph. The catalog never changes, so it has a single `ready` state with no transitions. It holds data and exposes selectors.
 
 ## Events & transitions
 
-The cart is where things happen. Create `machines/cart.ts`:
+The cart is where things change. Create `machines/cart.ts`:
 
 ```ts title="machines/cart.ts"
 import { defineMachine, events } from '@statorjs/stator/machine'
@@ -139,21 +139,21 @@ export default defineMachine({
 })
 ```
 
-A few things are doing real work here:
+Four parts of this file are new:
 
-- **`events({ … })`** declares the cart's events, keyed by type. An entry is the schema of the event's payload, or `null` for an event with none. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s; Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
-- **`do(ctx, ev)`** mutates a draft of the context. You write plain mutations; the engine clones and commits.
-- **Guarded branches.** `ADD_ITEM` is an array of candidates; the first whose `when` passes wins. A first-time add pushes a new line; a repeat add bumps the quantity.
-- **`peers: [ProductsMachine]`** lets the cart pull the catalog. Inside `do`, `peers.ProductsMachine.byId(...)` resolves the product so the cart can capture its price.
+- **`events({ … })`** declares the cart's events, keyed by type. An entry is the schema of the event's payload, or `null` for an event with none. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s. Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
+- **`do(ctx, ev)`** mutates a draft of the context. You write plain mutations, and the engine clones and commits.
+- **Guarded branches.** `ADD_ITEM` is an array of candidates, and the first whose `when` passes wins. A first add pushes a new line. A repeat add raises the quantity.
+- **`peers: [ProductsMachine]`** lets the cart read the catalog. Inside `do`, `peers.ProductsMachine.byId(...)` finds the product so the cart can record its price.
 
 ## Selectors
 
-`selectors` are pure derived views over `context` — they're the surface templates will read. `itemCount` and `total` aggregate; `contains` and `isEmpty` answer questions. A selector that takes an argument (like `contains`) returns a function.
+`selectors` are pure views derived from `context`. They are what templates read. `itemCount` and `total` add things up, and `contains` and `isEmpty` answer questions. A selector that takes an argument, like `contains`, returns a function.
 
 ## Discovery
 
-Both files live in `machines/`, so they're registered automatically when the server boots. You never add them to a central registry — the only place you import a machine is where you actually use it (a route's frontmatter, or another machine's `peers`).
+Both files live in `machines/`, so Stator registers them when the server starts. You import a machine only where you use it: in a route's frontmatter, or in another machine's `peers`.
 
 ## What you built · next
 
-Two machines: a shared catalog and a per-session cart. They hold state but nothing renders yet. In [step 3](/tutorial/03-rendering-with-read/) we put them on screen with `read()`.
+You have two machines: a shared catalog, and a cart for each session. They hold state, but nothing renders yet. In [step 3](/tutorial/03-rendering-with-read/) you put them on screen with `read()`.

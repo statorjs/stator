@@ -29,8 +29,8 @@ The numbers match the `TEACHING MOMENT` comments in the code.
 
 - **Accounts** → SQLite (`lib/db.ts`, `./harbor.db` or `WITH_AUTH_DB`): reference data, real storage that survives restarts.
 - **Session identity** → `AuthMachine` (session): reactive, per-browser.
-- **The board** → `BoardMachine` (app, `persist: true`): shared, live over SSE.
-- **Watched notices** → `PrefsMachine` (app, `persist: true`, keyed by *userId*): per-**user** state.
+- **The board** → `BoardMachine` (shared, `persist: true`): shared, live over SSE.
+- **Watched notices** → `PrefsMachine` (shared, `persist: true`, keyed by *userId*): per-**user** state.
 
 `persist: true` saves shared machines to the app store in `stator.config.ts`: Redis when `REDIS_URL` is set. Without it the store is in memory, so the board and watches reset when the server restarts while accounts don't.
 

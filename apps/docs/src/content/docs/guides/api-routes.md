@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-An API route is a `.ts` file under `routes/` that handles non-page requests — form posts, mutations, JSON endpoints.
+An API route is a `.ts` file under `routes/` that handles non-page requests: form posts, mutations and JSON endpoints.
 
 ## Define a route
 
@@ -23,7 +23,7 @@ export const POST = defineApiRoute({
 })
 ```
 
-Export by method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`). The export name is the HTTP method; `defineApiRoute` has no `method` field. The mutation methods are **command** routes, as above. A `GET` export is either a page (`defineRoute`) or a **[data route](#data-get-routes)** (`defineDataRoute`) serving JSON, XML, or text instead of a rendered page.
+Export by method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`). The export name is the HTTP method, and `defineApiRoute` has no `method` field. The mutation methods are **command** routes, as above. A `GET` export is either a page (`defineRoute`) or a **[data route](#data-get-routes)** (`defineDataRoute`) serving JSON, XML, or text instead of a rendered page.
 
 A `DELETE` is the same shape under another export name:
 
@@ -40,7 +40,7 @@ export const DELETE = defineApiRoute({
 
 ## The request
 
-`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`.
+`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims<T>()` reads the session's [claims](/guides/middleware/), and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine).
 
 ## Checking the body
 
@@ -83,7 +83,7 @@ A form posted with [`data-stator-enhance`](/guides/forms-and-inputs/#a-form-that
 
 ## Body size
 
-Set a limit on how large a request body can be. `requests.maxBodyBytes` in `stator.config.ts` applies to every API route and to anything your middleware reads; `maxBodyBytes` on a command route's `defineApiRoute` overrides it for that route and method, up or down:
+Set a limit on how large a request body can be. `requests.maxBodyBytes` in `stator.config.ts` applies to every API route and to anything your middleware reads. `maxBodyBytes` on a command route's `defineApiRoute` overrides it for that route and method, up or down:
 
 ```ts title="stator.config.ts"
 export default defineConfig({
@@ -107,9 +107,11 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 ## Mutate with dispatch
 
-`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and is asked first whether the person behind the request may reach it: a `dispatch` its `access` rule refuses answers the request with a `403`. For server-originated events with no session at all (webhooks, cron), use `app.dispatch(Machine, event)`.
+`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and a `dispatch` its `access` rule refuses answers the request with a `403`. One instance of a machine with a key is named with `Machine.at(key)`, and a key that does not fit the machine's schema is a refusal with `code: 'invalid'`. For an event with no session behind it (webhooks, cron), use [`app.dispatch`](/guides/dispatching-events/#where-dispatch-happens).
 
-`dispatch` resolves `{ committed, refusal? }`. `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
+**A route's own checks are not the machine's.** The same event can arrive from a page, so whatever decides who may send it belongs in the machine's guard, where every sender meets it. A handler passes on what was asked and lets the guard answer.
+
+`dispatch` resolves `{ committed, refusal?, navigate? }`. `navigate` is there when the transition that committed [names somewhere to go](/guides/dispatching-events/#how-patches-come-back). `refusal` is there when the payload failed its schema (`code: 'invalid'`, `source: 'schema'`, with `issues`) or the machine's guard refused with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason), and what it becomes is the handler's call. Its `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
 
 Return it, and the route answers as `/__events` refuses: a `422` with `{ committed: false, refusal }`, which a form posted with `data-stator-enhance` shows beside its fields. A handler can also write a refusal of its own, with any `code`. It needs no `source`: a refusal the handler wrote goes out with `source: 'route'`, and one it passes on from `dispatch` keeps the `'schema'` or `'guard'` it came with:
 
@@ -137,13 +139,31 @@ import { system } from '@statorjs/stator/server'
 await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 ```
 
+## The session
+
+A command handler's helpers carry the session beside `dispatch`:
+
+- **`claims<T>()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them.
+- **`rotateSession()`** moves the session to a new id, and **`clearSession()`** deletes it. Both are applied after the handler returns.
+- **`cookies`** reads and writes the app's own cookies.
+
+**Set claims only from what the server checked itself**, such as a password it verified, and never from a field the request carried. A handler is never handed the session's id, and it cannot end a session other than its own. [Middleware & security](/guides/middleware/#session-identity-claims-lifecycle-cookies) covers claims, rotation and cookies, with a sign-in route.
+
 ## Commands don't read, queries don't dispatch
 
-A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read machine state; a data GET handler can **read** but not dispatch. The split is structural, not policy: a handler that cannot dispatch has nothing to interleave with effect completions or other sessions' commits, which is exactly what makes its reads safe. Command handlers that need state-dependent *responses* (redirect-to-created-id) remain a deferred design; the safe shape is settled (a read atomic with the dispatch), but a general "read anywhere in an async handler" can deadlock against effect completions and race shared state, so it will not exist in any version. Today's idioms: dispatch + navigate (the machine's guards decide; the page renders whichever state is true), put the data on a page and let `read()` do its job, or serve it from a data GET route.
+A command handler (`POST`/`PUT`/`PATCH`/`DELETE`) can **dispatch** but not read machine state. A data GET handler can **read** but not dispatch. The split is structural, not policy: a handler that cannot dispatch has nothing to interleave with effect completions or other sessions' commits, which is what makes its reads safe.
+
+A command handler whose response depends on state, such as a redirect to a created id, is a deferred design. The safe shape is settled (a read atomic with the dispatch). A general "read anywhere in an async handler" can deadlock against effect completions and race shared state, so it will never exist.
+
+Three idioms cover the need:
+
+- **Dispatch and navigate.** The machine's guards decide, and the page renders whichever state is true.
+- **Put the data on a page** and let `read()` do its job.
+- **Serve it from a data GET route.**
 
 ## Data GET routes
 
-`defineDataRoute` defines a read-only **data route**, exported as `GET`: the handler receives `machines` — read proxies keyed by machine name, the same shape a page's render context uses — and no `dispatch`.
+`defineDataRoute` defines a read-only **data route**, exported as `GET`. The handler receives `machines` (read proxies keyed by machine name, the same shape a page's render context uses) and no `dispatch`. `machines` may be a function of the request, which is how a data route names one instance of a machine with a key: `machines: (request) => [OrgCustomers.at(request.params.org)]`.
 
 ```ts title="routes/api/collections/[name].ts"
 // GET /api/collections/:name
@@ -156,17 +176,15 @@ export const GET = defineDataRoute({
 })
 ```
 
-Machines hydrate under the session lock — a snapshot coherent *across* machines — and the lock is released before the handler runs. Session machines answer with the requesting cookie's own state; shared machines answer with the shared instance.
+Machines hydrate under the session lock, which gives a snapshot coherent across machines, and the lock is released before the handler runs. Session machines answer with the requesting cookie's own state, and shared machines answer with the shared instance.
 
-**The response.** A plain value is JSON, always. A string takes its `Content-Type` from the URL's extension — `routes/feed.xml.ts` serves `/feed.xml` as `application/xml` (also `.atom`, `.txt`, `.ics`, `.csv`, `.css`), with `text/plain` as the fallback. A raw `Response` passes through verbatim, `Content-Type` filled from the extension only when you set none.
+**The response.** A plain value is always JSON. A string takes its `Content-Type` from the URL's extension: `routes/feed.xml.ts` serves `/feed.xml` as `application/xml` (also `.atom`, `.txt`, `.ics`, `.csv`, `.css`), with `text/plain` as the fallback. A raw `Response` passes through verbatim, with `Content-Type` filled from the extension only when you set none.
 
-Dynamic segments compose with the extension: `routes/p/[id].json.ts` serves `/p/:id.json` — the captured param excludes the literal suffix, and the suffixed route outranks a bare `/p/:id` page at match time, so a poll page and its JSON twin coexist.
+Dynamic segments compose with the extension: `routes/p/[id].json.ts` serves `/p/:id.json`. The captured param excludes the literal suffix, and the suffixed route outranks a bare `/p/:id` page at match time, so a poll page and its JSON twin coexist.
 
 **Conditional GETs are free.** Synthesized responses carry a strong `ETag` and answer `If-None-Match` with a bodyless 304, so polling consumers stop paying for unchanged data.
 
 Data routes serve no HTML: no client runtime is injected, `live:` does not exist for them, and `/__events` refuses route keys that target them.
-
-`defineApiRoute` has no `method` field. The export name is the method, and a `GET` that returns data is a `defineDataRoute`.
 
 ## Return value
 
@@ -192,7 +210,7 @@ Side effects applied after patches:
 
 ## Content negotiation
 
-HTML clients get a 303 redirect from a `navigate` directive; JSON clients get the envelope. The same handler serves both.
+HTML clients get a 303 redirect from a `navigate` directive, and JSON clients get the envelope. The same handler serves both.
 
 ## Concurrency
 

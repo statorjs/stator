@@ -16,14 +16,12 @@ Both show a refusal in the form, with what was typed still in it. Neither needs 
 
 ## The input owns the draft
 
-Uncommitted typing is not machine state. Nothing else needs to read it, and the browser already gives the draft a home with cursor, IME and undo handled natively. Guard it with platform constraints, not events:
+Uncommitted typing is not machine state. The browser already gives the draft a home with cursor, IME and undo handled natively. Guard it with platform constraints, not events:
 
 ```astro
 <input name="email" type="email" required maxlength="60" />
 <input name="seats" type="number" min="1" max="6" value="1" />
 ```
-
-A constraint prevents bad input outright. A prevented character never needs correcting, so there is nothing to jank.
 
 ## A form that sends an event
 
@@ -77,10 +75,12 @@ A `type="file"` input in one of these forms is a compile error, since a machine 
 `submit` takes the fields the page fixed at render as a second argument. A control cannot override one:
 
 ```astro
-<form on:submit={row.submit('RENAME', { id: row.id })}>
-  <input name="title" value={row.title} />
+<form on:submit={todos.submit('RENAME', { id: todo.key })}>
+  <input name="title" once:value={todo.title} />
 </form>
 ```
+
+A fixed field saves the form a hidden input. **It is not a check.** A request made by hand can carry any `id`, so the event's guard decides whether this sender may rename that row. The guard never takes who is sending from a field of the event. See [Dispatching events](/guides/dispatching-events/).
 
 ### The form is checked against its event
 
@@ -134,7 +134,7 @@ REGISTER: {
 },
 ```
 
-A field-level problem goes in `issues`, keyed by the field's name, and lands under that field. A problem with the whole submission goes in `message`, and lands in `error:form`. A refusal is the answer to one submit and is not state: the machine stores nothing, and a refresh shows a clean form.
+A field-level problem goes in `issues`, keyed by the field's name, and lands under that field. A problem with the whole submission goes in `message`, and lands in `error:form`. A refusal is the answer to one submit and is not state: the machine stores nothing, and a refresh shows a clean form. [When an event doesn't go through](/guides/event-failures/) has the refusal's full shape.
 
 Style the states with plain CSS. The form carries `data-stator-pending` while its POST is in flight, and ignores a second submit in that time:
 
@@ -168,15 +168,9 @@ states: {
 })}
 ```
 
-Going back to `open` renders the form again, so it comes back empty. Whether a form empties, stays filled, is replaced by a confirmation or steps on to a next question is a decision about your application, and the chart is where it is made. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it, and [the tutorial's last chapter](/tutorial/09-async-effects/) builds it. A form whose event leaves the machine in the same state stays as the visitor typed it.
+Going back to `open` renders the form again, so it comes back empty. A form whose event leaves the machine in the same state stays as the visitor typed it. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it. [The tutorial's last step](/tutorial/09-async-effects/) builds it.
 
-When the next thing to show is another page, the transition says so with [`navigate`](/reference/machine/#sending-the-page-somewhere), and the page that submitted the form goes there:
-
-```ts
-REGISTER: { when: /* … */, to: 'registered', emit: 'REGISTERED', navigate: '/thanks' },
-```
-
-It works the same when the form's event starts an effect and the answer comes later. The transition for the effect's completion names the page, and the form's page is sent there when the effect is done. That page has to be live to hear it.
+When the next thing to show is another page, the transition says so with `navigate`, and the page that submitted the form goes there. See [Dispatching events](/guides/dispatching-events/).
 
 ## A form that goes somewhere else
 
@@ -237,7 +231,7 @@ Three things answer the form:
 - **A returned refusal.** A handler that returns `{ refusal }` is answered 422 and the form shows it. Pass on the one `dispatch` handed back when a guard refused, or write your own: `{ refusal: { code: 'bad-credentials', message: "That email and password didn't match." } }`.
 - **A directive.** `{ type: 'navigate', to }` sends the page there. `{ type: 'reload' }` loads the current page again, which is how a route form that stays comes back empty.
 
-The `error:for` and `error:form` elements, the pending attribute and the second-submit rule are the same as for a form that sends an event. What differs is what is sent. The request is real `FormData`, so every value is a string, a checked box arrives as `on` and an unchecked one is not sent at all. The route's schema does the coercion, as `seats` and `updates` do above. A file input works here, and [file uploads](/recipes/file-uploads/) covers it.
+The `error:for` and `error:form` elements, the pending attribute and the second-submit rule are the same as for a form that sends an event. What differs is what is sent. The request is `FormData`, so every value is a string, and the route's schema does the coercion, as `seats` and `updates` do above. A file input works here, and [file uploads](/recipes/file-uploads/) covers it.
 
 A route form's controls are not checked against anything, since its schema belongs to the route and not to an event.
 
@@ -246,11 +240,18 @@ A route form's controls are not checked against anything, since its schema belon
 An edit form's values are server state, so they arrive as server-rendered attributes: `value` for text and numbers, `checked` for booleans, `selected` for options.
 
 ```astro
-<input name="name" value={attendee.name} />
-<input name="updates" type="checkbox" checked={attendee.updates} />
+<input name="name" value={name} />
+<input name="updates" type="checkbox" checked={updates ?? false} />
 ```
 
-Attributes set a control's default, which is right for pre-fill: the state provides the starting point, then the visitor owns the draft. `false` and `null` render the attribute absent, so a checkbox can pre-fill unchecked. The framework never writes into a control the visitor is typing in.
+That is a prop or a value loaded for the request. A value that comes from a machine is written with [`once:`](/guides/templates/#a-value-rendered-once), which says the control starts from it and does not follow it:
+
+```astro
+<input name="title" once:value={todo.title} />
+<RegForm desk={desk} once:name={attendee?.name} once:seats={attendee?.seats} />
+```
+
+`false` and `null` render the attribute absent, so a checkbox can pre-fill unchecked. The framework never writes into a control the visitor is typing in.
 
 ## Feedback before the submit
 
@@ -261,20 +262,9 @@ The platform's constraints cover most of it: `required`, `type="email"`, `min`, 
 <p role="alert">{read(checks, (c) => c.emailError)}</p>
 ```
 
-Write each field's rule once, as a schema, and use it on both tiers. The machine declares its events with the schemas, so the server checks every payload before a guard runs. The island imports the same schemas and runs them for instant feedback. The server never trusts the client's copy.
+Write each field's rule once, as a schema, and use it on both tiers. The machine declares its events with the schemas, and the island imports the same schemas by name and runs them as the visitor types. The server never trusts the client's copy. See [checking a form with the machine's schema](/guides/client-components/#checking-a-form-with-the-machines-schema).
 
-```ts
-// lib/schemas.ts
-export const Email = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email("That doesn't look like an email address."))
-
-// in the island's client machine
-CHECK_EMAIL: (s, e) => {
-  const result = v.safeParse(Email, e.value)
-  s.emailError = result.success ? null : result.issues[0].message
-},
-```
-
-An island that imports a schema by name gets the validator in its bundle. An island can also send the event itself with `dispatch()` and place the refusal wherever it likes. [When an event doesn't go through](/guides/event-failures/) has that version in full.
+An island can also send the event itself with `dispatch()` and place the refusal wherever it likes. [When an event doesn't go through](/guides/event-failures/) has that version in full.
 
 ## Without JavaScript
 
@@ -282,4 +272,4 @@ Showing a refusal in the form is the page runtime's work. A form bound with `mac
 
 ## What about live input masks?
 
-Formatting as you type (phone masks, currency) is caret-math territory that belongs to a dedicated mask library wired through `ref:`. Machine-side, store the normalized value and format it with a selector wherever it displays. The input itself formats on commit, not per keystroke.
+Formatting as you type (phone masks, currency) means moving the caret correctly, and that belongs to a dedicated mask library attached through `ref:`. In the machine, store the normalized value and format it with a selector wherever it is shown. The input formats on commit, not on each keystroke.

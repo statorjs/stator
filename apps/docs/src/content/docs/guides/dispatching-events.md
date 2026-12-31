@@ -5,9 +5,7 @@ sidebar:
   order: 8
 ---
 
-Dispatch is how state changes. You address a machine by its imported definition and send a typed event — no magic strings.
-
-## Typed, no magic strings
+Dispatch is how state changes. You address a machine by its imported definition and send it a typed event, with no magic strings.
 
 ```ts
 dispatch(CartMachine, { type: 'ADD_ITEM', productId: id })
@@ -17,17 +15,66 @@ The event is checked against the events the machine declares (`EventInputOf<type
 
 ## Where dispatch happens
 
-- **In a template handler** — `on:click={() => cart.send({ type: 'ADD_ITEM', productId: id })}` (the read instance's `send`). The handler is serialized at render time; the page runtime POSTs the event to `/__events` when it fires.
-- **In an [API route](/guides/api-routes/)** — `dispatch(Machine, event)` from the handler's helpers, entirely server-side.
-- **In a [client island](/guides/client-components/#committing-to-the-server)** — `dispatch(Machine, event)` from `@statorjs/stator/client` crosses the wire to the server machine. Details below.
+- **In a template handler**: `on:click={() => cart.send({ type: 'ADD_ITEM', productId: id })}`, the read instance's `send`. The handler is serialized at render time, and the page runtime POSTs the event to `/__events` when it fires.
+- **In an [API route](/guides/api-routes/)**: `dispatch(Machine, event)` from the handler's helpers, entirely server-side.
+- **In a [client island](/guides/client-components/#committing-to-the-server)**: `dispatch(Machine, event)` from `@statorjs/stator/client` crosses the wire to the server machine. See [Client dispatch](#client-dispatch).
+- **In server code with no request behind it**, such as a webhook, a cron job or `boot`: `app.dispatch(Machine, event)`, which reaches a [shared machine](/guides/shared-machines/).
+
+A shared machine with a `key` has an instance per key, and every one of these names the instance it means with `Machine.at(key)`: `dispatch(OrgCustomers.at(orgId), event)`. From a browser, that reaches only an instance the page named.
+
+Calling a machine's `send` on the server outside a render throws. In a template `send` describes an event for the page to send, and it is not a way to send one from server code.
+
+`app.dispatch` is on the app object, which `createApp` and `createDevApp` both return:
+
+```ts
+import Board from './machines/board.ts'
+
+const app = await createApp({ /* … */ })
+
+// e.g. inside a webhook handler or a setInterval:
+await app.dispatch(Board, { type: 'SWEEP' })
+```
+
+It sends the event, persists the machine if it opted in, and fans the change out to every live connection whose page reads it. A cron job can move a dashboard in real time.
+
+## Who may send
+
+Being able to send an event is not permission to send it. Three things decide, and each is yours to write:
+
+- **A [shared machine](/guides/shared-machines/#who-may-reach-it-access) is closed until its `access` rule opens it.** A browser the rule refuses gets a `403` and the machine never sees the event.
+- **An event only server code sends is marked `serverOnly`** in the machine's `events()` map. A browser that posts one is refused. See [server-only events](/recipes/server-only-events/).
+- **Everything else is the guard's.** A browser that may reach a machine may send it every event that is not `serverOnly`, whatever buttons the page draws. An event that only some people may send needs a guard that reads `claims()` on a session machine, or [`sender()`](/reference/machine/#reading-who-sent-the-event) on a shared one, and refuses the rest.
+
+The mark goes on the event in the machine's [`events()` map](/reference/machine/#declaring-events):
+
+```ts
+events: events({
+  POST: v.object({ text: v.string() }),      // a visitor's
+  SWEEP: serverOnly(),                        // a timer's
+  IMPORTED: serverOnly<{ rows: Row[] }>(),    // an effect's
+}),
+```
+
+`stator check` holds you to it for the events it can see. An event that a [flow](/guides/flows/) or an `after` timer sends to a shared machine, and that a browser the machine's `access` lets in could send too, is an error until it is marked `serverOnly`. Otherwise that browser could send the same event and be taken for the server.
+
+Take who someone is from the server: the session's claims, `sender()`, or the machine's own context. A field of the event is whatever the browser chose to send.
 
 ## Cross-machine fan-out
 
-A dispatch records every touched machine. Subscribers ([`subscribes`/`emits`](/concepts/composition/#subscribes--emits)) react, their machines are persisted, and on a live route the changes fan out to connected sessions.
+A dispatch records every touched machine. When the machine [emits](/concepts/composition/#emits-and-flows) a fact, the [flows](/guides/flows/) that hear it send their events on, the machines those reach are persisted too, and on a live route the changes fan out to connected sessions.
 
 ## How patches come back
 
-The dispatch triggers a [recompute](/concepts/reactivity-and-reads/#recompute-and-diff); the response is a [patch list](/concepts/rendering-and-patches/) targeting only the changed slots.
+The dispatch triggers a [recompute](/concepts/reactivity-and-reads/#recompute-and-diff), and the response is a [patch list](/concepts/rendering-and-patches/) that targets only the changed slots.
+
+A transition can also send the page that asked somewhere else, with `navigate`:
+
+```ts
+PLACE: { to: 'placed', navigate: '/thanks' },
+OPEN: { navigate: (ctx, ev) => `/orders/${ev.id}` },
+```
+
+Only the page whose event led to the transition goes. When the transition follows an effect that event started, the page is sent on over its live connection once the effect completes. Other pages that read the machine are patched and stay where they are, and an event with no page behind it moves nobody. A route's `dispatch` reports it as `navigate` on its result.
 
 ## Client dispatch
 
@@ -42,29 +89,29 @@ if (result.committed) {
 }
 ```
 
-A machine an island imports only to dispatch to collapses to an identity stub (`{ name }`) in the browser bundle — the event types travel, the machine's body never does. (A machine the island passes to `use()` is the other case: it [runs in the browser](/concepts/server-client-boundary/#running-a-machine-or-addressing-one).)
+A machine an island imports only to dispatch to collapses to an identity stub (`{ name }`) in the browser bundle. The event types travel and the machine's body never does. A machine the island passes to `use()` is the other case: it [runs in the browser](/concepts/server-client-boundary/#running-a-machine-or-addressing-one).
 
-`dispatch` resolves — it never throws — with a `DispatchResult` reporting three separate facts:
+`dispatch` never throws. It resolves with a `DispatchResult`:
 
-- **`ok`** — the server processed the event and answered. It is `false` when the event never reached a machine or the answer did not arrive: a network failure, a timeout, a non-2xx status other than a refusal's 422, or a body that is not a JSON envelope. A refusal is an answer, so it is `ok: true`.
-- **`committed`** — the event committed a transition. `ok && !committed` means the payload failed its schema or a guard dropped it, and the UI should not pretend something happened.
-- **`refusal`** — present only with `ok: true` and `committed: false`, when there is a reason: `{ code, source, message?, issues? }`. `source` is `'schema'` when the payload failed the event's [schema](#payloads-are-checked-against-the-machines-schemas) (the code is `'invalid'` and `issues` names each field), and `'guard'` when the machine's guard said why with [`refuse(code, …)`](/reference/machine/#refusing-with-a-reason). A command route that refuses on its own account answers with `'route'`. The server answers either with a **422** carrying the usual envelope plus `refusal`; a guard that returns plain `false`, or an event the current state does not handle, is still a 200 with no `refusal`. `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
-- **`patchCount`** — patches applied to *this* page. A committed event may patch zero slots here if the machines it touched aren't bound on the current route.
-- **`error`** — present only when `ok` is false: `{ phase: 'network' | 'timeout' | 'http', status?, message? }`. `message` is the server's own sentence for a turned-away request (a 400, 403, 404 or 413 answers `{ "error": "…" }`), and is absent when the body was not JSON.
+- **`ok`** is `true` when the server processed the event and answered. A refusal is an answer, so it is `ok: true`.
+- **`committed`** is `true` when the event committed a transition. `ok && !committed` means the payload failed its schema or a guard dropped it, and the UI should not pretend something happened.
+- **`refusal`** says why, when there is a reason: `{ code, source, message?, issues? }`. `code` is typed by the machine's `refusals:` vocabulary, plus `'invalid'`.
+- **`patchCount`** is the number of patches applied to this page. A committed event may patch zero slots here if the machines it touched aren't bound on the current route.
+- **`error`** is present only when `ok` is false: `{ phase: 'network' | 'timeout' | 'http', status?, message? }`.
+
+[When an event doesn't go through](/guides/event-failures/) has every outcome, the status the server answers with, and what to show for each.
 
 ## What a page may send
 
 `/__events` accepts an event only when the page it names **offers** it: some template or island that page can render sends that event type. The list is read from your source, not from what a visitor happens to see. A button inside an inactive `when` arm, a `defer` section or a row that isn't rendered yet still counts, so a slow click is never refused for arriving late.
 
-What the rule excludes is what no UI sends. An effect's completion (`CHARGE_OK`), an `after:` timer's event, an event only another machine raises: none appears in a template, so a browser that posts one gets a **403**. That holds without any declaration from you.
+What the rule excludes is what no UI sends. An effect's completion (`CHARGE_OK`), an `after:` timer's event, an event only a flow sends: none appears in a template, so a browser that posts one gets a **403**. That holds without any declaration from you, and marking such an event [`serverOnly`](/recipes/server-only-events/) refuses it on every page.
 
-Three things to know:
-
-- **Write event types as literals.** The list is built from `{ type: 'ADD' }` in `machine.send(…)` and `dispatch(Machine, …)`. A type computed at runtime can't be listed, so a page that has one stays open, accepting every event its machines handle. `stator check` warns and names the line; branch to one send per type to close it.
+- **Write event types as literals.** The list is built from `{ type: 'ADD' }` in `machine.send(…)` and `dispatch(Machine, …)`. A type computed at runtime can't be listed, so a page that has one stays open, accepting every event its machines handle. `stator check` warns and names the line. Branch to one send per type to close it.
 - **It is per page.** An event the product page sends is refused when posted under the cart page's route. A test that posts to `/__events` has to name a page that offers the event.
-- **It is not authorization.** The list is by event type and the same for every visitor: an admin-only button puts its event on the page's list for everyone. Whether *this* visitor may commit it is still the machine guard's decision.
+- **It is not authorization.** The list is by event type and the same for every visitor: an admin-only button puts its event on the page's list for everyone. Whether this visitor may commit it is still the machine guard's decision.
 
-`events: { gate: 'warn' }` in `stator.config.ts` logs what would be refused and lets it through, for rolling the rule onto an existing app; `'off'` disables it.
+`events: { gate: 'warn' }` in `stator.config.ts` logs what would be refused and lets it through, for rolling the rule onto an existing app. `'off'` disables it.
 
 ### Payloads are checked against the machine's schemas
 
@@ -87,12 +134,10 @@ A schema says what a payload is made of. Whether it is true (the email is not ta
 
 **Every event has an entry in the map.** A machine's events are declared with `events()` and nowhere else, so there is no event the server takes without something to check it against. A machine with no `events` handles none, and a handler for an event the map does not declare is a type error, and an error when the machine is defined.
 
-An event body is capped at 64 KiB (`events.maxBytes`); a larger one is refused with a 413 before it is parsed.
+An event body is capped at 64 KiB (`events.maxBytes`). A larger one is refused with a 413 before it is parsed.
 
 ## Failure and retry semantics
 
-Every event POST carries an `eventId`. Network and timeout failures retry with backoff under the same id, and the server's replay cache makes a duplicate that did arrive safe to re-send — so a flaky connection can't apply an event twice. Non-2xx responses are terminal immediately: the server saw the event and answered. Their body is read, so the server's `error` string reaches `result.error.message` and the window event's `message`.
+Every event POST carries an `eventId`. Network and timeout failures retry with backoff under the same id, and the server's replay cache makes a duplicate that did arrive safe to send again, so a flaky connection can't apply an event twice. Non-2xx responses are terminal immediately: the server saw the event and answered.
 
-When a failure is final, a `stator:dispatch-error` CustomEvent fires, so one `window` listener can own the "something didn't go through" UI for the whole page. An island's `dispatch()` fires it on `window`; a template `on:` handler posts through the same transport and fires it from the element that sent the event, from where it bubbles to `window`.
-
-What to show when an event is refused or fails, in an island and on a page with no island, is in [When an event doesn't go through](/guides/event-failures/).
+What a final failure fires, and what to show when an event is refused or fails, is in [When an event doesn't go through](/guides/event-failures/).

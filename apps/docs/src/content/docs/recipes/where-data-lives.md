@@ -5,30 +5,26 @@ sidebar:
   order: 5
 ---
 
-Every framework eventually gets the question: *where's my database?* Stator's answer is a line you draw once and never blur — **machine context holds the state your UI re-renders against, and everything else lives in real storage.** Get the line right and your app stays fast for free. Get it wrong — a catalog in context, upload bytes in a snapshot — and you build a performance cliff by hand.
+Stator's answer to "where is my database?" is one line: **machine context holds the state your UI re-renders against, and everything else lives in real storage.** Cross that line, with a catalog in context or upload bytes in a snapshot, and you build a performance cliff by hand.
 
 ## The one rule: context is for what re-renders
 
-A machine's context is *reactive working state* — the current selection, a form draft, a workflow's phase, a small derived view. It is not your data layer. Reference data (user accounts, a product catalog, historical rows) is read from storage where it's needed and never copied wholesale into a machine.
-
-The rule isn't stylistic. It falls out of how the engine keeps state coherent.
+A machine's context is reactive working state: the current selection, a form draft, a workflow's phase, a small derived view. It is not your data layer. Reference data (user accounts, a product catalog, historical rows) is read from storage where it is needed and never copied wholesale into a machine.
 
 ## Why: context is cloned per transition and serialized per touch
 
 Two mechanics decide the cost of everything you put in context:
 
-- **Every committed transition clones the whole context.** The engine hands your action a fresh `structuredClone` of context to mutate, then commits it — so an action pays to copy *all* of context, even the parts it never touches. Effects get their own commit-time clone on top of that.
-- **Every touched machine is serialized to the store.** After a commit, the machine's full snapshot (state value + context) is serialized and written to the persistence adapter — per touched machine, per request.
+- **Every committed transition clones the whole context.** The engine hands your action a fresh `structuredClone` of context to mutate, then commits it. An action pays to copy all of context, including the parts it never touches. Effects get their own commit-time clone on top of that.
+- **Every touched machine is serialized to the store.** After a commit, the machine's full snapshot (state value and context) is serialized and written to the persistence adapter, per touched machine, per request.
 
 :::caution[The self-inflicted cliff]
-Put a 10,000-row catalog in context and *every unrelated event* — a toggle, a form keystroke — pays to `structuredClone` and re-serialize all 10,000 rows. Nothing rendered against them, but they ride along on every transition. This is the single most common Stator performance mistake, and it's invisible until the dataset grows.
+Put a 10,000-row catalog in context and every unrelated event, a toggle or a form keystroke, pays to `structuredClone` and serialize all 10,000 rows. It is invisible until the dataset grows. The fix is never to optimize the clone. That data was never working state, so move it to storage.
 :::
-
-The fix is never "optimize the clone." It's "that data was never working state — move it to storage."
 
 ## Reading data: synchronously, where it's needed
 
-Frontmatter, guards, and selectors are **synchronous by contract** (that's what keeps live diffing coherent — `await` has no home in a frontmatter block). So reach for storage with a synchronous API. `node:sqlite` (Node 24+) is a good default — its blocking API is exactly what synchronous code can call directly.
+Frontmatter, guards and selectors are **synchronous by contract**, so reach for storage with a synchronous API. `node:sqlite` (Node 24+) is a good default, because synchronous code can call its blocking API directly.
 
 ```ts
 // lib/catalog.ts
@@ -41,7 +37,7 @@ export const searchProducts = (q: string) =>
   db.prepare('SELECT * FROM products WHERE name LIKE ? LIMIT 50').all(`%${q}%`)
 ```
 
-Read it in a guard, a selector, or straight in a page's frontmatter — all synchronous:
+Read it in a guard, a selector or a page's frontmatter:
 
 ```ts
 // a guard reads reference data to decide a transition
@@ -51,15 +47,16 @@ ADD_TO_CART: {
 },
 ```
 
-Context here holds the *cart* (small, reactive, re-renders) — the product catalog stays in SQLite and is read on demand.
+Context here holds the cart, which is small and re-renders. The product catalog stays in SQLite and is read on demand.
 
 ## Reading async data: `defer` or a loading machine
 
-When the data is genuinely async — a third-party API, a slow query — it can't go in frontmatter. Two escape hatches, by whether the result needs to be *reactive*:
+Data that is async, such as a third-party API or a slow query, cannot go in frontmatter. There are two ways to load it, depending on whether the result needs to be reactive:
 
-- **Static-per-request** → [`defer()`](/recipes/defer-vs-machine/). The framework resolves the async region outside the synchronous render and streams it in as finished HTML. Perfect for "load this once, render it, done."
-- **Reactive** → a machine with a `loading → ready | error` **entry effect**. The
-  entry effect is the load role — it fetches on state entry, and the result lands in context as live state the page reads with `read()`.
+- **Static per request**: `defer()`. Use it to load something once and render it.
+- **Reactive**: a machine with a `loading → ready | error` **entry effect**. It fetches on state entry, and the result lands in context as live state the page reads with `read()`.
+
+[Fetching data: defer vs a machine](/recipes/defer-vs-machine/) is the recipe for choosing.
 
 ```ts
 // the reactive shape: an entry effect loads, the result becomes live state
@@ -72,13 +69,15 @@ states: {
 },
 ```
 
-Even here, be deliberate: `ctx.rows` is now working state the UI renders, so it *should* live in context — but scope it to what the view needs (a page of results), not the whole table.
+A shared machine has a second place to load. Its [`load`](/guides/shared-machines/) is awaited before the first page that reads the machine renders, so that page is never shown the `loading` state.
+
+Even here, be deliberate. `ctx.rows` is working state the UI renders, so it belongs in context. Scope it to what the view needs (a page of results), not the whole table.
 
 ## Records the app is told about: a collection
 
 Some reactive data is not working state either. A forecast, a device's status, a row another system owns: the UI re-renders against it, and yet no machine decides it. The app is told, and cannot refuse.
 
-Copying such records into a machine's context makes the machine a cache. Every unrelated event clones them, and every page that shows one record re-runs when any of them changes. A [keyed collection](/guides/collections/) is their home: server code writes a record under a key, and a page that reads that key is patched when it changes.
+Copying such records into a machine's context makes the machine a cache. A [collection](/guides/collections/) is their home: server code writes a record under a key, and a page that reads that key is patched when it changes.
 
 The test is one question. **Can this app refuse the change?** If it can, the state is a workflow and belongs in a machine. If it cannot, it is a record and belongs in a collection.
 
@@ -86,7 +85,7 @@ A collection is held in memory, so it is for what the server can load again: the
 
 ## Writing data: effects write
 
-Reads come from storage synchronously. Writes go **out** through an effect — the one place a machine is allowed to touch the outside world. A transition effect is the command role (at-most-once), which is exactly where an external write belongs:
+Writes go **out** through an [effect](/guides/effects/), the one place a machine may touch the outside world. A transition effect runs at most once, which is where an external write belongs:
 
 ```ts
 // a transition effect performs the durable write, then reports the outcome
@@ -101,7 +100,7 @@ SAVE: {
 },
 ```
 
-Read-in-load, write-in-command: the `entry` effect fetches, the transition `effect` persists. That pairing keeps machines pure of I/O except at two clearly marked seams.
+The `entry` effect fetches and the transition `effect` persists. That pairing keeps a machine's I/O at two clearly marked seams.
 
 ## The checklist
 
@@ -110,7 +109,7 @@ Read-in-load, write-in-command: the `entry` effect fetches, the transition `effe
 - the current selection, tab, or route-local view state
 - a form draft in flight
 - a workflow's phase (`idle` / `saving` / `failed`) and its small result
-- a *page* of results a view is currently showing
+- a page of results a view is currently showing
 
 **Belongs in a collection** (reactive, learned from outside, reloadable):
 
@@ -130,6 +129,6 @@ When something big must be referenced from a machine, keep the **id** in context
 
 ## In production you'd add
 
-- **A real persistence adapter.** The in-memory store is for development. Point the framework at Redis (or your adapter) so snapshots survive restarts — another reason to keep them small.
+- **A real [store](/guides/persistence/).** The in-memory store is for development. Point the framework at Redis (or your adapter) so snapshots survive restarts, which is another reason to keep them small.
 - **Indexes on your reference tables.** A guard or selector that reads storage runs on the request path. An unindexed `LIKE` scan on every keystroke is its own cliff.
-- **A plan for resets.** A deploy that changes a machine's code resets that machine's sessions, and there is no snapshot migration. Keep anything that must outlive a deploy in storage and reload it on entry. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).
+- **A plan for resets.** A deploy that changes a machine's code resets that machine's sessions, and there is no snapshot migration. Keep anything that must outlive a deploy in storage and reload it on entry or in `load`. See [Persistence](/guides/persistence/).

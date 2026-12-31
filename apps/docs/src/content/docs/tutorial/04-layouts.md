@@ -1,22 +1,22 @@
 ---
 title: 4. Layouts and styling
-description: "Wrap pages in a layout — a full HTML document and shared header via <children> — and style components with scoped and global CSS."
+description: "Wrap pages in a layout that provides the HTML document and a shared header through <children>, and style components with scoped and global CSS."
 sidebar:
   order: 4
 ---
 
-So far each route renders a bare `<main>` fragment. To be a real page it needs a full HTML document — `<!doctype html>`, `<head>`, `<body>` — and you don't want to repeat that (or a shared header) in every route. That's what a **layout** is: a component that provides the document shell and places your page inside it. We'll build the layout, then style the whole app.
+So far each route renders a bare `<main>` fragment. A page needs a full HTML document, and you do not want to repeat that or a shared header in every route. A **layout** is a component that provides the document and places your page inside it. In this step you build the layout, then style the whole app.
 
 ## Why a document shell
 
-Two reasons every page needs a real document:
+Every page needs a full document for two reasons:
 
 - The browser needs `<head>` (title, styles) and `<body>` to render properly.
-- Stator **auto-injects its client runtime** into the document's `<body>` — the script that turns `on:click` into a server round-trip. A bare fragment has no `<body>`, so events wouldn't work. (You don't add the runtime yourself; the framework does — but it needs a document to put it in.)
+- Stator injects its client runtime into the document's `<body>`. That is the script that turns `on:click` into a round trip to the server. A bare fragment has no `<body>`, so events would not work.
 
 ## The base layout
 
-A layout is just a `.stator` component. Create `templates/base-layout.stator` — the document shell, with a stylesheet link and two **slots** for content:
+A layout is a `.stator` component. Create `templates/base-layout.stator`. It is the document shell, with a stylesheet link and two **slots** for content:
 
 ```astro title="templates/base-layout.stator"
 <!doctype html>
@@ -39,14 +39,14 @@ A layout is just a `.stator` component. Create `templates/base-layout.stator` �
 
 `<children />` marks where content goes. There are two kinds:
 
-- `<children />` — the **default** slot, for the page body.
-- `<children name="header" />` — a **named** slot, for content the caller marks with `child="header"`.
+- `<children />` is the **default** slot, for the page body.
+- `<children name="header" />` is a **named** slot, for content the caller marks with `child="header"`.
 
-This is a compile-time composition feature — not the browser's `<slot>` element, and no shadow DOM.
+The compiler does this composition. It is not the browser's `<slot>` element, and there is no shadow DOM.
 
 ## Global styles
 
-Some CSS is app-wide: the color palette, a font, a CSS reset, and the **dark theme** (which the theme toggle in step 6 will switch on). That belongs in a plain stylesheet, not scoped to any one component. Create `static/app.css`:
+Some CSS belongs to the whole app: the color palette, a font, a CSS reset, and the dark theme that the theme toggle in step 6 switches on. That goes in a plain stylesheet, not scoped to any one component. Create `static/app.css`:
 
 ```css title="static/app.css"
 :root {
@@ -82,11 +82,11 @@ a { color: var(--accent); }
 h1 { font-size: 1.6rem; }
 ```
 
-The `[data-theme='dark']` block redefines the same variables; flipping `data-theme` on `<html>` (step 6) swaps the whole palette. Files under `static/` are served as-is — `base-layout` links this one with `<link rel="stylesheet" href="/static/app.css" />`.
+The `[data-theme='dark']` block redefines the same variables, so setting `data-theme` on `<html>` (step 6) swaps the whole palette. Files under `static/` are served as they are, which is how `base-layout` links this one.
 
 ## The customer layout
 
-Now a layout that fills the header once — with the shop brand and a live cart count — passes the page through, and carries its **own** scoped styles. Create `templates/customer-layout.stator`:
+The second layout fills the header once, with the shop's name and a live cart count. It passes the page through, and it carries its own scoped styles. Create `templates/customer-layout.stator`:
 
 ```astro title="templates/customer-layout.stator"
 ---
@@ -118,16 +118,16 @@ const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()
 </style>
 ```
 
-Two composition details:
+Two things compose here:
 
 - The `<div child="header">` fills `BaseLayout`'s `<children name="header" />`. `child="x"` targets the `<children>` named `x`.
-- `<children />` inside `<BaseLayout>` forwards *this* layout's page content into BaseLayout's default `<children>`.
+- `<children />` inside `<BaseLayout>` forwards this layout's page content into BaseLayout's default `<children>`.
 
-And the `<style>` block is the key styling idea: **it's scoped to this component.** Stator hashes the block and rewrites its selectors so `.brand-bar` only matches elements *this* file renders — it can't leak into other components, and other components' `.brand-bar` (if any) wouldn't be affected. App-wide rules (the reset, theme tokens) stay in the linked `app.css`; component-specific rules live in a scoped `<style>`. Note the scoped CSS still reads the global tokens (`var(--border)`). See [Scoped styles](/guides/scoped-styles/) for the details.
+The `<style>` block is **scoped to this component**. Stator rewrites its selectors so `.brand-bar` matches only elements this file renders. Rules for the whole app stay in `app.css`, and scoped CSS still reads the global tokens, such as `var(--border)`. See [Scoped styles](/guides/scoped-styles/) for the details.
 
 ## Style the catalog
 
-Give the product grid from step 3 a scoped `<style>` too. Add this to the bottom of `templates/product-list.stator`:
+Give the product grid from step 3 a scoped `<style>` as well. Add this to the bottom of `templates/product-list.stator`:
 
 ```astro title="templates/product-list.stator" side="none"
 <style>
@@ -152,11 +152,11 @@ Give the product grid from step 3 a scoped `<style>` too. Add this to the bottom
 </style>
 ```
 
-Because the cards use `var(--surface)` / `var(--text)` (inherited), they'll follow the theme into dark mode automatically.
+The cards use `var(--surface)` and inherit `var(--text)`, so they follow the theme into dark mode.
 
 ## Wrap the pages
 
-Update the routes to render through the layout. `routes/index.stator`:
+Update the routes to render through the layout. Start with `routes/index.stator`:
 
 ```astro title="routes/index.stator"
 ---
@@ -173,8 +173,8 @@ const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 </CustomerLayout>
 ```
 
-Do the same for `routes/cart.stator` — wrap its contents in `<CustomerLayout cart={cart}>`. Both pages now render a full, styled document with the shared header.
+Do the same for `routes/cart.stator`: import `CustomerLayout` and wrap the page's contents in `<CustomerLayout cart={cart}>`. The layout already renders the page's `<main>`, so take out any `<main>` the cart page wrote for itself. Both pages render a full, styled document with the shared header.
 
 ## What you built · next
 
-A reusable layout (document shell + customer chrome with a live cart count, composed with default and named `<children>`), a global `app.css` for theme tokens and the dark palette, and component-scoped `<style>` blocks. Desksmith looks like a real shop now. In [step 5](/tutorial/05-handling-events/) we make "Add to cart" interactive.
+You have a document shell and a customer header with a live cart count, a global `app.css`, and scoped `<style>` blocks for components. In [step 5](/tutorial/05-handling-events/) you make "Add to cart" work.
