@@ -28,6 +28,7 @@ import { resumeRevocations } from './revocations.ts'
 import { discoverRoutes } from './route-discovery.ts'
 import { appSecret } from './secret.ts'
 import { setSessionSameSite } from './session.ts'
+import { resumeExpiry } from './sessions.ts'
 import { dispatchShared, removedDispatchToApp, type SendAs } from './shared-dispatch.ts'
 import type { SharedStore } from './shared-store.ts'
 import { drainAndClose } from './shutdown.ts'
@@ -254,6 +255,9 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
   wireAppEffects(store)
   await store.bootSharedMachines()
   await resumeRevocations(store)
+  // Not waited for: a session is checked when it is used, whether or not
+  // this has reached it.
+  void resumeExpiry(store)
 
   const routes = await discoverRoutes(routesDir)
   const middleware = config.middlewareFile
@@ -364,6 +368,7 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
       })
     },
     close: async () => {
+      store.stopReleasing()
       const was = running
       running = undefined
       if (!was) return

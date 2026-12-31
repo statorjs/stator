@@ -160,6 +160,30 @@ describe('a live connection whose session ends', () => {
   })
 })
 
+describe('a request for a session whose time came while the server was not running', () => {
+  it('is that of an anonymous visitor, under a new id', async () => {
+    await start(3600)
+    const cookie = await signIn()
+    const sid = cookie.split('=')[1]!.split('.')[0]!
+    const member = async (as: string) =>
+      (await (await req('/member', { headers: { Cookie: as } })).text()).includes('id="member"')
+    assert.equal(await member(cookie), true)
+
+    // As a server that has just started finds it: past its time, and not
+    // yet reached.
+    const sessions = app!.store.persistence
+    const claims = await sessions.inner.get(sid, '__claims')
+    await sessions.inner.set(sid, '__claims', claims, { ttlSeconds: -1 })
+    sessions.catchingUp = true
+
+    const res = await req('/member', { headers: { Cookie: cookie } })
+    assert.equal((await res.text()).includes('id="member"'), false)
+    const issued = cookieOf(res)
+    assert.ok(issued && !issued.includes(sid), 'the browser kept the id that expired')
+    assert.equal(await sessions.inner.get(sid, '__claims'), null)
+  })
+})
+
 describe('ending a session from outside it', () => {
   const sidOf = (cookie: string) => cookie.split('=')[1]!.split('.')[0]!
   const memberMarkup = async (cookie: string) =>
@@ -185,9 +209,13 @@ describe('ending a session from outside it', () => {
     assert.equal(await memberMarkup(other), true)
   })
 
-  it('a request refuses a session the store could not be searched for, and signing in again works', async () => {
+  it('a request refuses a session the search has not reached, and signing in again works', async () => {
     await start(3600)
-    ;(app!.store.persistence as { sessionIds?: unknown }).sessionIds = undefined
+    // The list of sessions never comes, as a large store's has not yet.
+    const stored = app!.store.persistence.inner as { sessionIds: () => AsyncIterable<string> }
+    stored.sessionIds = async function* () {
+      await new Promise(() => {})
+    }
     const cookie = await signIn()
     const other = await signIn('u2')
 
@@ -286,13 +314,16 @@ describe('InMemoryStore.expiresAt', () => {
     assert.equal(await new InMemoryStore().expiresAt('nobody'), null)
   })
 
-  it('answers the expiry a write set, and null once it has passed', async () => {
+  it('answers when a write made the session due, and null once it is deleted', async () => {
     const store = new InMemoryStore()
     const before = Date.now()
     await store.set('s1', 'M', {}, { ttlSeconds: 1 })
     const at = await store.expiresAt('s1')
     assert.ok(at !== null && at >= before + 1000 && at <= Date.now() + 1000)
+    // A session that is due is held until whatever expires it deletes it.
     await sleep(1050)
+    assert.equal(await store.expiresAt('s1'), at)
+    await store.deleteSession('s1')
     assert.equal(await store.expiresAt('s1'), null)
   })
 

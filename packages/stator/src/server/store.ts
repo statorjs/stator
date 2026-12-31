@@ -29,40 +29,66 @@ export interface Store {
   ): Promise<void>
   has(sessionId: string, machineName: string): Promise<boolean>
   deleteSession(sessionId: string): Promise<void>
-  /** Move EVERY machine snapshot from one session id to another (used by
-   *  session rotation on privilege change). Optional for custom adapters;
-   *  rotation fails loudly when the configured store lacks it. */
-  renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
-  /** When a session's data expires, in epoch ms: `Infinity` when it is held
-   *  with no expiry, null when the store holds nothing for the session.
-   *  Optional for custom adapters. A live connection reads it to learn when
-   *  its session is due to end; without it the connection knows only about
-   *  the extensions this process made. */
-  expiresAt?(sessionId: string): Promise<number | null>
+  /** Move everything stored for one session id to another. A session is
+   *  moved to a new id when it gains claims and when a route rotates it. */
+  renameSession(oldSessionId: string, newSessionId: string): Promise<void>
+  /** When the session is due to expire, in epoch ms: `ttlSeconds` on from
+   *  the last `set` that gave one. `Infinity` for a session held with no
+   *  expiry, and null when the store holds nothing for it. */
+  expiresAt(sessionId: string): Promise<number | null>
   /** The id of every session the store holds data for, a few at a time: a
    *  large store is walked and never held in memory whole. An id may be
-   *  given twice, and one that ends meanwhile may still be given. Optional
-   *  for custom adapters. It is how sessions are found by what is stored for
-   *  them, to end the sessions of one person. Without it a session a flow
-   *  ended is refused and deleted when it is next used, and is not looked
-   *  for. */
-  sessionIds?(): AsyncIterable<string>
+   *  given twice, and one that ends meanwhile may still be given. It is how
+   *  the framework finds the sessions a flow ended. */
+  sessionIds(): AsyncIterable<string>
+  /**
+   * The sessions due to expire at or before a time, soonest first, and no
+   * more than `limit` of them. Asked with `Infinity` and a limit of one, it
+   * answers which session is due next and when.
+   *
+   * The store keeps its sessions in the order they fall due, so that this
+   * reads the front of that order and never looks at every session. Every
+   * session is given the same life, so a session that is extended is due
+   * after all the others: keeping the order is moving one session to the
+   * end, and is never a sort.
+   *
+   * A session that is due is still held, and still read. The framework
+   * deletes it, with `deleteSession`, once it has said the session ended.
+   * A store may drop a session on its own a long while after it was due,
+   * `STORE_GRACE_SECONDS`, in case nothing ever came to delete it.
+   */
+  sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>>
 }
 
-/** How often a write looks for expired sessions nobody came back to. */
+/** How long past its due time a store keeps a session before dropping it on
+ *  its own: long enough for a server that was stopped to start again and
+ *  expire the session itself, saying that it ended. */
+export const STORE_GRACE_SECONDS = 24 * 60 * 60
+const GRACE_MS = STORE_GRACE_SECONDS * 1000
+
+/** How often a write looks for sessions nothing came to delete. */
 const SWEEP_INTERVAL_MS = 60_000
 
 /**
- * In-memory implementation. A read of an expired session returns null and
- * drops the session's data. A session nobody reads again is dropped by a
- * sweep, which a write runs at most once a minute, so a visitor who never
- * returns does not hold memory for the life of the process. The sweep rides
- * on writes and needs no timer: a store with no traffic is not growing.
- * Per-session expiry is tracked separately from the data map.
+ * In-memory implementation. Sessions are kept in the order they fall due. A
+ * session that is due is held until it is deleted, which the framework does
+ * when it expires the session. One that nothing came to delete is dropped a
+ * day after it was due, by a read of it or by a sweep that a write runs at
+ * most once a minute. The sweep rides on writes and needs no timer: a store
+ * with no traffic is not growing.
  */
 export class InMemoryStore implements Store {
   private data = new Map<string, Map<string, unknown>>()
-  private expiryAt = new Map<string, number>() // sessionId → epoch ms
+  /**
+   * When each session is due, in epoch ms, soonest first. A session that is
+   * extended is deleted and set again, which puts it last, and last is where
+   * it belongs while every session is given the same life. A due time that
+   * is not the latest, as one written with a shorter life is, is put in its
+   * place by one sort before the order is next read.
+   */
+  private dueAt = new Map<string, number>()
+  private latest = Number.NEGATIVE_INFINITY
+  private inOrder = true
   private sweepDueAt = Date.now() + SWEEP_INTERVAL_MS
 
   /** How many sessions hold data. */
@@ -73,30 +99,52 @@ export class InMemoryStore implements Store {
   async *sessionIds(): AsyncIterable<string> {
     // The ids as they are now: sessions come and go while they are walked.
     for (const sid of [...this.data.keys()]) {
-      if (this.data.has(sid) && !this.isExpired(sid)) yield sid
+      if (this.data.has(sid) && !this.isDropped(sid)) yield sid
     }
+  }
+
+  async sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>> {
+    if (!this.inOrder) {
+      this.dueAt = new Map([...this.dueAt].sort((a, b) => a[1] - b[1]))
+      this.inOrder = true
+    }
+    const due: Array<{ id: string; dueAt: number }> = []
+    for (const [id, dueAt] of this.dueAt) {
+      if (dueAt > at || due.length >= limit) break
+      due.push({ id, dueAt })
+    }
+    return due
+  }
+
+  private noteDue(sid: string, at: number): void {
+    // Deleted first, so that it is set at the end.
+    this.dueAt.delete(sid)
+    if (at < this.latest) this.inOrder = false
+    else this.latest = at
+    this.dueAt.set(sid, at)
   }
 
   private sweep(now: number): void {
     if (now < this.sweepDueAt) return
     this.sweepDueAt = now + SWEEP_INTERVAL_MS
-    for (const [sid, at] of this.expiryAt) {
-      if (at <= now) this.dropSession(sid)
+    for (const [sid, at] of this.dueAt) {
+      if (at + GRACE_MS <= now) this.dropSession(sid)
     }
   }
 
-  private isExpired(sid: string): boolean {
-    const at = this.expiryAt.get(sid)
-    return at !== undefined && at <= Date.now()
+  /** Whether the session was due so long ago that nothing is coming for it. */
+  private isDropped(sid: string): boolean {
+    const at = this.dueAt.get(sid)
+    return at !== undefined && at + GRACE_MS <= Date.now()
   }
 
   private dropSession(sid: string): void {
     this.data.delete(sid)
-    this.expiryAt.delete(sid)
+    this.dueAt.delete(sid)
   }
 
   async get(sid: string, name: string): Promise<unknown | null> {
-    if (this.isExpired(sid)) {
+    if (this.isDropped(sid)) {
       this.dropSession(sid)
       return null
     }
@@ -109,9 +157,8 @@ export class InMemoryStore implements Store {
     snapshot: unknown,
     opts?: { ttlSeconds?: number },
   ): Promise<void> {
-    // Drop any stale data before writing — set() against an expired session
-    // is effectively a fresh session.
-    if (this.isExpired(sid)) this.dropSession(sid)
+    // A write to a session that was dropped starts it afresh.
+    if (this.isDropped(sid)) this.dropSession(sid)
     this.sweep(Date.now())
 
     let session = this.data.get(sid)
@@ -121,14 +168,12 @@ export class InMemoryStore implements Store {
     }
     session.set(name, snapshot)
 
-    if (opts?.ttlSeconds) {
-      // Refresh the whole session's expiry, not just this entry's.
-      this.expiryAt.set(sid, Date.now() + opts.ttlSeconds * 1000)
-    }
+    // The whole session is due this long from now, not this entry alone.
+    if (opts?.ttlSeconds) this.noteDue(sid, Date.now() + opts.ttlSeconds * 1000)
   }
 
   async has(sid: string, name: string): Promise<boolean> {
-    if (this.isExpired(sid)) {
+    if (this.isDropped(sid)) {
       this.dropSession(sid)
       return false
     }
@@ -140,23 +185,23 @@ export class InMemoryStore implements Store {
   }
 
   async expiresAt(sid: string): Promise<number | null> {
-    if (this.isExpired(sid)) {
+    if (this.isDropped(sid)) {
       this.dropSession(sid)
       return null
     }
     if (!this.data.has(sid)) return null
-    return this.expiryAt.get(sid) ?? Number.POSITIVE_INFINITY
+    return this.dueAt.get(sid) ?? Number.POSITIVE_INFINITY
   }
 
   async renameSession(oldSid: string, newSid: string): Promise<void> {
-    if (this.isExpired(oldSid)) {
+    if (this.isDropped(oldSid)) {
       this.dropSession(oldSid)
       return
     }
     const session = this.data.get(oldSid)
-    const expiry = this.expiryAt.get(oldSid)
+    const due = this.dueAt.get(oldSid)
     this.dropSession(oldSid)
     if (session) this.data.set(newSid, session)
-    if (expiry !== undefined) this.expiryAt.set(newSid, expiry)
+    if (due !== undefined) this.noteDue(newSid, due)
   }
 }

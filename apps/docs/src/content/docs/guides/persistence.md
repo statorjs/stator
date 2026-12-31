@@ -17,16 +17,33 @@ interface Store {
   set(sessionId: string, machineName: string, snapshot: unknown, opts?: { ttlSeconds?: number }): Promise<void>
   has(sessionId: string, machineName: string): Promise<boolean>
   deleteSession(sessionId: string): Promise<void>
-  renameSession?(oldSessionId: string, newSessionId: string): Promise<void>
-  expiresAt?(sessionId: string): Promise<number | null>
+  renameSession(oldSessionId: string, newSessionId: string): Promise<void>
+  expiresAt(sessionId: string): Promise<number | null>
+  sessionIds(): AsyncIterable<string>
+  sessionsDue(at: number, limit: number): Promise<Array<{ id: string; dueAt: number }>>
 }
 ```
 
 TTL is **per session**, not per machine — a whole session expires together, so a cart never loses individual lines mid-checkout.
 
-`renameSession` moves every snapshot from one session id to another. It's optional for a custom adapter, but [`rotateSession`](/recipes/authentication/) — the login/logout session-fixation defense — **fails loudly without it**, and so does setting claims on a session that had none, which moves the session too. A custom store that will ever sit under authentication must implement it. The built-in stores all do.
+Every method is required, and the app refuses to start on a store that lacks one.
 
-`expiresAt` answers when a session's data expires, in epoch milliseconds: `Infinity` for data held with no expiry and `null` when the store holds nothing for the session. A live page's connection reads it to close when its session expires. Without it the connection still closes on time when this process made every write that extended the session. The built-in stores all implement it.
+- `renameSession` moves everything stored for one session id to another. A session is moved when it gains claims and when a route rotates it.
+- `expiresAt` answers when a session is due to expire, in epoch milliseconds: `ttlSeconds` on from the last `set` that gave one. It answers `Infinity` for a session held with no expiry and `null` when the store holds nothing for the session.
+- `sessionIds` lists the id of every session the store holds data for, as an async iterable, so a large store is walked a few at a time. An id may be given twice. The framework uses it to find the sessions a flow ended.
+- `sessionsDue` answers the sessions due at or before a time, soonest first, and no more than `limit` of them. Asked with `Infinity` and a limit of one, it says which session is due next.
+
+### The framework expires sessions
+
+A session expires when it has gone unused for `sessions.ttlSeconds`. The framework does this itself. When a session's time comes it deletes what is stored, disconnects the session's live pages, and has the `Sessions` source announce `ended` with the reason `expired`.
+
+The store's part is to keep its sessions in the order they fall due and to say which are due. The server keeps one timer, set for the next session, and nothing for each session.
+
+- **Keeping the order is cheap.** Every session is given the same life, so a session that is extended is due after all the others. The in-memory store moves it to the end of a list. The Redis store updates one entry in a sorted set, in the same round trip as the write. Neither sorts anything.
+- **A session that is due is still held.** The framework reads it once more to say whose it was, then deletes it. A store may drop a session on its own a day after it was due, in case nothing came to delete it.
+- A session that fell due while the server was stopped is expired when the server starts, and announced like any other.
+- An open page does not keep a session alive. Only a request that uses the session does.
+- With the in-memory store, sessions are lost when the process stops, and nothing is announced for them.
 
 ## In-memory (default)
 

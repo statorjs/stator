@@ -47,6 +47,7 @@ const BUNDLED = [
 // `flow.ts` and `flows.ts` are what is between machines: a flow holds no
 // state, so a change to one leaves every snapshot as good as it was.
 // `revocations.ts` ends sessions a flow named, and no machine runs through it.
+// `session-expiry.ts` and `sessions.ts` end sessions whose time has come.
 const CUT = [
   'build/machines.ts',
   'engine/describe.ts',
@@ -56,6 +57,8 @@ const CUT = [
   'server/logger.ts',
   'server/render-context.ts',
   'server/revocations.ts',
+  'server/session-expiry.ts',
+  'server/sessions.ts',
   'server/sse.ts',
   'server/validate-event.ts',
 ]

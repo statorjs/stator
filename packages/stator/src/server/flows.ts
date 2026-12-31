@@ -348,7 +348,8 @@ async function deliverToSession(
   const { fanOut, navigateOrigin } = await import('./sse.ts')
   const { scheduleSessionEffects } = await import('./effects.ts')
   const { endIfRevoked } = await import('./revocations.ts')
-  if (await endIfRevoked(store, sessionId)) return
+  const { expireIfDue } = await import('./sessions.ts')
+  if ((await endIfRevoked(store, sessionId)) || (await expireIfDue(store, sessionId))) return
   await withSessionLock(sessionId, async () => {
     if ((await store.persistence.get(sessionId, SESSION_REF_KEY)) === null) {
       flowLog.debug({ sid: logSid(sessionId) }, 'a flow sent to a session that has ended: dropped')

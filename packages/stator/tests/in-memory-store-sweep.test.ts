@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it, type TestContext } from 'node:test'
-import { InMemoryStore } from '../src/server/store.ts'
+import { InMemoryStore, STORE_GRACE_SECONDS } from '../src/server/store.ts'
 
 /**
- * The in-memory session store frees a session that expired and was never
- * read again. Without that, every visitor who does not come back holds their
+ * The in-memory session store keeps a session that is due until it is
+ * deleted, which the framework does when it expires the session. One that
+ * nothing came to delete is dropped a day after it was due. Without that, a
+ * store used with nothing to expire its sessions would hold every visitor's
  * snapshots for the life of the process.
  */
+
+/** A day, which is how long past due a session is kept. */
+const DAY = STORE_GRACE_SECONDS
 
 const clock = (t: TestContext) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
@@ -14,26 +19,31 @@ const clock = (t: TestContext) => {
 }
 
 describe('InMemoryStore sweep', () => {
-  it('drops expired sessions nobody read again, on a later write', async (t) => {
+  it('drops sessions nothing came to delete, on a later write', async (t) => {
     const advance = clock(t)
     const store = new InMemoryStore()
     for (let i = 0; i < 50; i++) await store.set(`gone-${i}`, 'Cart', { n: i }, { ttlSeconds: 30 })
     assert.equal(store.size, 50)
 
+    // Past due, and still held for whatever is to expire them.
     advance(120)
+    await store.set('here', 'Cart', { n: 1 }, { ttlSeconds: 30 })
+    assert.equal(store.size, 51)
+
+    advance(DAY)
     await store.set('here', 'Cart', { n: 1 }, { ttlSeconds: 30 })
     assert.equal(store.size, 1)
     assert.deepEqual(await store.get('here', 'Cart'), { n: 1 })
   })
 
-  it('keeps a session that has not expired, and one with no expiry', async (t) => {
+  it('keeps a session that is not long past due, and one with no expiry', async (t) => {
     const advance = clock(t)
     const store = new InMemoryStore()
     await store.set('long', 'Cart', 'a', { ttlSeconds: 3600 })
     await store.set('forever', 'Cart', 'b')
     await store.set('short', 'Cart', 'c', { ttlSeconds: 30 })
 
-    advance(120)
+    advance(DAY + 120)
     await store.set('other', 'Cart', 'd', { ttlSeconds: 30 })
     assert.equal(await store.get('long', 'Cart'), 'a')
     assert.equal(await store.get('forever', 'Cart'), 'b')
@@ -45,17 +55,18 @@ describe('InMemoryStore sweep', () => {
     const advance = clock(t)
     const store = new InMemoryStore()
     await store.set('a', 'Cart', 1, { ttlSeconds: 1 })
-    advance(61)
-    await store.set('b', 'Cart', 1, { ttlSeconds: 1 }) // sweeps `a`
+    advance(DAY + 61)
+    await store.set('b', 'Cart', 1, { ttlSeconds: -DAY }) // sweeps `a`
     assert.equal(store.size, 1)
 
     advance(5)
-    await store.set('c', 'Cart', 1, { ttlSeconds: 1 }) // `b` has expired, and the next look is not due
+    // `b` is long past due, and the next look is not.
+    await store.set('c', 'Cart', 1, { ttlSeconds: 1 })
     assert.equal(store.size, 2)
 
     advance(60)
     await store.set('d', 'Cart', 1, { ttlSeconds: 1 })
-    assert.equal(store.size, 1)
+    assert.equal(store.size, 2)
   })
 
   it('a session whose expiry was refreshed is kept', async (t) => {
