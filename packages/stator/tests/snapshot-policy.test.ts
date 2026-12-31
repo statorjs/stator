@@ -173,10 +173,7 @@ describe('shared machines (persist: true): same rule at boot', () => {
     const store1 = new MachineStore([v1], new InMemoryStore(), { sharedStore })
     await store1.bootSharedMachines()
     await dispatchShared(store1, v1, { type: 'BUMP', by: 7 })
-    assert.equal(
-      ((await sharedStore.loadAppMachine('TallyMachine')) as { code?: string }).code,
-      'tally-v1',
-    )
+    assert.equal(((await sharedStore.load('TallyMachine')) as { code?: string }).code, 'tally-v1')
 
     const same = makeTally()
     setCodeHash(same, 'tally-v1')

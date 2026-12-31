@@ -135,16 +135,16 @@ describe('RedisSharedStore (app)', { skip: !REDIS_URL }, () => {
   })
 
   it('round-trips app snapshots with no TTL', async () => {
-    assert.equal(await store.loadAppMachine('BoardMachine'), null)
+    assert.equal(await store.load('BoardMachine'), null)
     const snapshot = { value: ['ready'], context: { total: 42 } }
-    await store.saveAppMachine('BoardMachine', snapshot)
-    assert.deepStrictEqual(await store.loadAppMachine('BoardMachine'), snapshot)
+    await store.save('BoardMachine', snapshot)
+    assert.deepStrictEqual(await store.load('BoardMachine'), snapshot)
   })
 
   it('treats corrupted blobs as missing', async () => {
     const raw = new RedisStore(REDIS_URL ?? '', 'unused')
     await raw.raw.set(`${prefix}:CorruptMachine`, 'not-json{')
-    assert.equal(await store.loadAppMachine('CorruptMachine'), null)
+    assert.equal(await store.load('CorruptMachine'), null)
     await raw.raw.del(`${prefix}:CorruptMachine`, `${prefix}:BoardMachine`)
     await raw.close()
   })

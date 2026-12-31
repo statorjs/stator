@@ -125,7 +125,7 @@ Only `lifecycle: 'session'` machines are stored through the session `Store`. A s
 
 ## Shared machines
 
-A shared machine with [`persist: true`](/guides/shared-machines/#surviving-restarts-persist-true) is saved through a **SharedStore**, a separate interface from the session store: one blob per machine, and one per instance for a machine with a key, with no TTL. A store you write yourself provides `loadAppMachine`, `saveAppMachine` and `deleteAppMachine`, the last for an instance that reached a [final state](/guides/shared-machines/#an-instance-that-is-finished). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
+A shared machine with [`persist: true`](/guides/shared-machines/#surviving-restarts-persist-true) is saved through a **SharedStore**, a separate interface from the session store: one blob per machine, and one per instance for a machine with a key, with no TTL. A store you write yourself provides `load`, `save` and `delete`, the last for an instance that reached a [final state](/guides/shared-machines/#an-instance-that-is-finished). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
 
 ```ts
 import { RedisSharedStore } from '@statorjs/stator/server'

@@ -20,12 +20,12 @@ import { waitFor } from './helpers/mocks.ts'
 /** An app store whose next `failNext` writes reject. */
 class FlakyAppStore extends InMemorySharedStore {
   failNext = 0
-  override async saveAppMachine(name: string, snapshot: unknown): Promise<void> {
+  override async save(name: string, snapshot: unknown): Promise<void> {
     if (this.failNext > 0) {
       this.failNext -= 1
       throw new Error('redis down')
     }
-    await super.saveAppMachine(name, snapshot)
+    await super.save(name, snapshot)
   }
 }
 
@@ -105,7 +105,7 @@ describe('app entry effect: a failed settle write', () => {
     // own persist (which succeeds) leaves the store settled and in `ready`.
     await waitFor(
       async () => {
-        const saved = (await sharedStore.loadAppMachine(Loader.name)) as {
+        const saved = (await sharedStore.load(Loader.name)) as {
           value: string[]
           pendingEntry?: unknown
         }

@@ -164,7 +164,7 @@ Where you recorded a session id against an account, record a claim such as the a
 
 **The framework expires sessions.** A session whose time runs out is deleted by the framework, and `Sessions` announces `ended` with the reason `expired`.
 
-**A custom `Store` has four methods to provide:** `renameSession(from, to)`, `expiresAt(sessionId)`, `sessionIds()` and `sessionsDue(at, limit)`. An app whose store lacks one refuses to start and names it. A store also no longer drops a session at its time: it holds a due session until the framework deletes it. See [Persistence](/guides/persistence/). A custom `SharedStore` needs `deleteAppMachine(name)`.
+**A custom `Store` has four methods to provide:** `renameSession(from, to)`, `expiresAt(sessionId)`, `sessionIds()` and `sessionsDue(at, limit)`. An app whose store lacks one refuses to start and names it. A store also no longer drops a session at its time: it holds a due session until the framework deletes it. See [Persistence](/guides/persistence/). A custom `SharedStore` has three methods, `load(name)`, `save(name, snapshot)` and `delete(name)`. The first two were `loadAppMachine` and `saveAppMachine`, and `delete` is new.
 
 ## Templates
 

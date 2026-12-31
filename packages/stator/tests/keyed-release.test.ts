@@ -279,7 +279,7 @@ describe('an instance of a machine with a key and persist', () => {
     await dispatchShared(f.store, f.Tally.at('acme'), { type: 'ADD' })
     await dispatchShared(f.store, f.Tally.at('acme'), { type: 'ADD' })
     await dispatchShared(f.store, f.Tally.at('globex'), { type: 'ADD' })
-    assert.ok(await f.shared.loadAppMachine('Tally["acme"]'))
+    assert.ok(await f.shared.load('Tally["acme"]'))
     await sleep(IDLE * 3)
     assert.equal(f.store.sharedInstance('Tally["acme"]'), undefined)
     await dispatchShared(f.store, f.Tally.at('acme'), { type: 'ADD' })
@@ -303,7 +303,7 @@ describe('an instance of a machine with a key and persist', () => {
     assert.equal(f.store.sharedInstance('Tally["acme"]'), undefined, 'let go while waiting')
     await sleep(IDLE * 2)
     // The timer's time has passed with nothing in memory to hear it.
-    const saved = (await f.shared.loadAppMachine('Tally["acme"]')) as { context: { rang: number } }
+    const saved = (await f.shared.load('Tally["acme"]')) as { context: { rang: number } }
     assert.equal(saved.context.rang, 0)
     // Reaching it again finds the deadline behind it, and it fires while
     // something goes on reaching the instance.
@@ -432,9 +432,9 @@ describe('an instance that reaches a final state', () => {
   it('has its snapshot deleted and leaves memory, and the next reach starts a new one', async () => {
     const f = auctions()
     await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
-    assert.ok(await f.shared.loadAppMachine('Auction["vase"]'))
+    assert.ok(await f.shared.load('Auction["vase"]'))
     await dispatchShared(f.store, f.Auction.at('vase'), { type: 'CLOSE' })
-    assert.equal(await f.shared.loadAppMachine('Auction["vase"]'), null)
+    assert.equal(await f.shared.load('Auction["vase"]'), null)
     await gone()
     assert.equal(f.store.sharedInstance('Auction["vase"]'), undefined)
     await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
@@ -447,7 +447,7 @@ describe('an instance that reaches a final state', () => {
     const late = await dispatchShared(f.store, f.Auction.at('vase'), { type: 'BID' })
     assert.equal(late.committed, false)
     await gone()
-    assert.equal(await f.shared.loadAppMachine('Auction["vase"]'), null)
+    assert.equal(await f.shared.load('Auction["vase"]'), null)
   })
 
   it('lets go an instance of a machine that nothing else could', async () => {

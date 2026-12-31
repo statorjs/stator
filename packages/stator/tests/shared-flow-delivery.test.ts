@@ -12,20 +12,23 @@ import { InMemoryStore } from '../src/server/store.ts'
  * what a flow sent it is not treated as changed.
  */
 
-/** An SharedStore that records which machines were saved. */
+/** A SharedStore that records which machines were saved. */
 function recordingAppStore(): SharedStore & { saved: string[] } {
   const blobs = new Map<string, unknown>()
   const saved: string[] = []
   return {
     saved,
-    async loadAppMachine(name) {
+    async load(name) {
       return blobs.get(name) ?? null
     },
-    async saveAppMachine(name, snapshot) {
+    async save(name, snapshot) {
       saved.push(name)
       blobs.set(name, snapshot)
     },
-  } as SharedStore & { saved: string[] }
+    async delete(name) {
+      blobs.delete(name)
+    },
+  }
 }
 
 describe('a flow between shared machines', () => {
