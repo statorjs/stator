@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  browser,
+  browserAllowed,
   createActor,
   defineMachine,
   type EffectInvocation,
@@ -13,7 +13,7 @@ function chart(payload?: () => Record<string, unknown>) {
     name: 'Chart',
     lifecycle: 'shared',
     access: () => true,
-    events: events({ GO: browser(), ON: browser(), BREAK: browser() }),
+    events: events({ GO: browserAllowed(), ON: browserAllowed(), BREAK: browserAllowed() }),
     emits: { WENT: payload ? { payload } : null },
     context: { n: 0 },
     initial: 'a',

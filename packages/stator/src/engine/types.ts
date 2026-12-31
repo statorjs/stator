@@ -653,7 +653,7 @@ export interface EventDef {
    *  raises it (marked `serverOnly` in the map, or named in the list). */
   trust: 'client' | 'server'
   /** True when the map said outright that a browser may send it, with
-   *  `browser(…)`. A shared machine with an `access` rule requires it. */
+   *  `browserAllowed(…)`. A shared machine with an `access` rule requires it. */
   said?: boolean
 }
 

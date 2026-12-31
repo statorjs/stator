@@ -62,7 +62,7 @@ Defines a machine: flat states, typed events and inline transitions. `events` ta
 - Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`.
 - Declaring it on a session machine is an error.
 
-**`access` is not the guard on what a session may do.** A machine with an `access` rule must mark each event [`browser` or `serverOnly`](#declaring-events). A session the rule lets in may send any event marked `browser`. Write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
+**`access` is not the guard on what a session may do.** A machine with an `access` rule must mark each event [`browserAllowed` or `serverOnly`](#declaring-events). A session the rule lets in may send any event marked `browserAllowed`. Write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
 
 **`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`.
 
@@ -153,8 +153,8 @@ defineMachine({ name: 'CheckoutMachine', lifecycle: 'session', events: CheckoutE
 |---|---|---|
 | a schema | checked against the schema wherever the event comes in from outside | a page, an island, server code |
 | `null` | none, and any other key is dropped | a page, an island, server code |
-| `browser(schema)` | checked against the schema, like a bare schema | a page, an island, server code |
-| `browser()` | none, like `null` | a page, an island, server code |
+| `browserAllowed(schema)` | checked against the schema, like a bare schema | a page, an island, server code |
+| `browserAllowed()` | none, like `null` | a page, an island, server code |
 | `serverOnly<T>()` | typed as `T`, checked by nothing at runtime | server code only |
 | `serverOnly(schema)` | checked against the schema when server code dispatches it | server code only |
 
@@ -171,7 +171,7 @@ For most schemas the two are the same type.
 
 **`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. [Server-only events](/recipes/server-only-events/) says which form to use where.
 
-**A shared machine with an `access` rule marks every event.** The rule lets browsers in, so a bare schema or `null` there is a type error, and `defineMachine` throws for it and names the event. `browser(…)` opens the event to every session the rule lets in, and `serverOnly(…)` closes it to all of them. On a session machine, and on a shared machine with no `access` rule, a bare entry is fine: only the owner reaches the first and no browser reaches the second. `browser` says where an event may come from. Who may send it is a guard's to say.
+**A shared machine with an `access` rule marks every event.** The rule lets browsers in, so a bare schema or `null` there is a type error, and `defineMachine` throws for it and names the event. `browserAllowed(…)` opens the event to every session the rule lets in, and `serverOnly(…)` closes it to all of them. On a session machine, and on a shared machine with no `access` rule, a bare entry is fine: only the owner reaches the first and no browser reaches the second. `browserAllowed` says where an event may come from. Who may send it is a guard's to say.
 
 **Naming the union.** An effect's return annotation needs the union by name, and `EventOf<typeof Machine>` cannot be used inside the machine's own definition. Declare the map as a `const` above the machine and take its type, as above. A machine with no effect can pass `events({ … })` inline.
 

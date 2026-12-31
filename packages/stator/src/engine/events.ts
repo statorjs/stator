@@ -12,7 +12,7 @@ export type PayloadSchema = StandardSchemaV1<unknown, object>
 export declare const CHECKED: unique symbol
 
 const SERVER_ONLY = Symbol.for('@statorjs/stator/server-only')
-const BROWSER = Symbol.for('@statorjs/stator/browser')
+const BROWSER_ALLOWED = Symbol.for('@statorjs/stator/browser-allowed')
 const EVENT_MAP = Symbol.for('@statorjs/stator/event-map')
 const EVENT_DEFS = Symbol.for('@statorjs/stator/event-defs')
 
@@ -24,9 +24,9 @@ export interface ServerOnly<Out extends object, In = Out> {
   readonly __types?: { input: In; output: Out }
 }
 
-/** An event a browser may send, said outright. Made by `browser`. */
-export interface Browser<Out extends object, In = Out> {
-  readonly [BROWSER]: true
+/** An event a browser may send, said outright. Made by `browserAllowed`. */
+export interface BrowserAllowed<Out extends object, In = Out> {
+  readonly [BROWSER_ALLOWED]: true
   readonly schema: PayloadSchema | null
   /** Type-level only. */
   readonly __types?: { input: In; output: Out }
@@ -36,7 +36,7 @@ export interface Browser<Out extends object, In = Out> {
 export type EventEntry =
   | PayloadSchema
   | ServerOnly<object, unknown>
-  | Browser<object, unknown>
+  | BrowserAllowed<object, unknown>
   | null
 
 /** The schema map of a machine: event type → payload schema, `null` for an
@@ -48,7 +48,7 @@ type OutputOf<T> = T extends null
     {}
   : T extends ServerOnly<infer Out, unknown>
     ? Out
-    : T extends Browser<infer Out, unknown>
+    : T extends BrowserAllowed<infer Out, unknown>
       ? Out
       : T extends StandardSchemaV1
         ? StandardSchemaV1.InferOutput<T>
@@ -59,7 +59,7 @@ type InputOf<T> = T extends null
     {}
   : T extends ServerOnly<object, infer In>
     ? In
-    : T extends Browser<object, infer In>
+    : T extends BrowserAllowed<object, infer In>
       ? In
       : T extends StandardSchemaV1
         ? StandardSchemaV1.InferInput<T>
@@ -80,7 +80,7 @@ export interface SameAsOutput {
 type SentBy<T> =
   T extends ServerOnly<object, unknown>
     ? 'server'
-    : T extends Browser<object, unknown>
+    : T extends BrowserAllowed<object, unknown>
       ? 'browser'
       : 'unsaid'
 
@@ -115,8 +115,8 @@ export function serverOnly(schema?: PayloadSchema): ServerOnly<object, unknown> 
 
 /**
  * Mark an event as one a browser may send: a page's `send`, a form, an
- * island's `dispatch`. `browser(schema)` checks the payload as any event's
- * is checked, and `browser()` is an event with none.
+ * island's `dispatch`. `browserAllowed(schema)` checks the payload as any event's
+ * is checked, and `browserAllowed()` is an event with none.
  *
  * A shared machine with an `access` rule lets browsers in, so each of its
  * events has to say which it is, this or `serverOnly`. The mark opens the
@@ -124,16 +124,18 @@ export function serverOnly(schema?: PayloadSchema): ServerOnly<object, unknown> 
  * them may commit it is the transition's guard to say.
  */
 // biome-ignore lint/complexity/noBannedTypes: "no payload" is the empty object type
-export function browser(): Browser<{}>
-export function browser<S extends PayloadSchema>(
+export function browserAllowed(): BrowserAllowed<{}>
+export function browserAllowed<S extends PayloadSchema>(
   schema: S,
-): Browser<StandardSchemaV1.InferOutput<S>, StandardSchemaV1.InferInput<S>>
-export function browser(schema?: PayloadSchema): Browser<object, unknown> {
-  return { [BROWSER]: true, schema: schema ?? null }
+): BrowserAllowed<StandardSchemaV1.InferOutput<S>, StandardSchemaV1.InferInput<S>>
+export function browserAllowed(schema?: PayloadSchema): BrowserAllowed<object, unknown> {
+  return { [BROWSER_ALLOWED]: true, schema: schema ?? null }
 }
 
-function isBrowser(v: unknown): v is Browser<object, unknown> {
-  return typeof v === 'object' && v !== null && (v as Record<symbol, unknown>)[BROWSER] === true
+function isBrowserAllowed(v: unknown): v is BrowserAllowed<object, unknown> {
+  return (
+    typeof v === 'object' && v !== null && (v as Record<symbol, unknown>)[BROWSER_ALLOWED] === true
+  )
 }
 
 function isServerOnly(v: unknown): v is ServerOnly<object, unknown> {
@@ -143,7 +145,7 @@ function isServerOnly(v: unknown): v is ServerOnly<object, unknown> {
 /**
  * Declare a machine's events as a map of payload schemas, keyed by event
  * type: a schema, `null` for an event with no payload, `serverOnly(...)` for
- * one the browser may not send, or `browser(...)` for one it may. It is the only way a machine is given
+ * one the browser may not send, or `browserAllowed(...)` for one it may. It is the only way a machine is given
  * events. Its guards, actions and effects are typed from the map, and
  * `defineMachine` reads the map itself to check what comes in.
  */
@@ -193,7 +195,7 @@ type Unsaid<E> = E extends {
   : never
 
 export interface EachEventSaysWhoSends<Types> {
-  readonly 'this machine has an access rule, so each event says who sends it: browser(schema) for one a page sends, serverOnly<T>() for one only the server sends': Types
+  readonly 'this machine has an access rule, so each event says who sends it: browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends': Types
 }
 
 export interface EventsAreDeclared {
@@ -234,7 +236,7 @@ export function readEvents(carrier: unknown): Record<string, EventDef> | undefin
     for (const [type, entry] of Object.entries((held[EVENT_MAP] ?? {}) as EventMap)) {
       defs[type] = isServerOnly(entry)
         ? { schema: entry.schema, payload: true, trust: 'server' }
-        : isBrowser(entry)
+        : isBrowserAllowed(entry)
           ? { schema: entry.schema, payload: entry.schema !== null, trust: 'client', said: true }
           : { schema: entry, payload: entry !== null, trust: 'client' }
     }

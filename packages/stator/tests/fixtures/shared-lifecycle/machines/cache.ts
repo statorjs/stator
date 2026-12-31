@@ -1,5 +1,5 @@
 import {
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   serverOnly,
@@ -22,9 +22,9 @@ export default defineMachine({
   access: () => true,
   events: events({
     LOADED: serverOnly<{ data: string }>(),
-    WATCH: browser(),
+    WATCH: browserAllowed(),
     TICK: serverOnly(),
-    PIN: browser(),
+    PIN: browserAllowed(),
   }),
   context: { data: '', loads: 0 },
   initial: 'loading',

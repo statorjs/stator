@@ -1,6 +1,6 @@
 // Type-level tests for a collection in `peers`. Checked by `tsc --noEmit`.
 import { collection } from '../src/collection/index.ts'
-import { browser, defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { payload } from './helpers/payload.ts'
 
 type Robot = { fault: boolean }
@@ -26,7 +26,7 @@ defineMachine({
   lifecycle: 'shared',
   access: () => true,
   peers: [robots, Other],
-  events: events({ CHECK: browser(payload<{ id: string }>()) }),
+  events: events({ CHECK: browserAllowed(payload<{ id: string }>()) }),
   context: {},
   initial: 'on',
   states: {
