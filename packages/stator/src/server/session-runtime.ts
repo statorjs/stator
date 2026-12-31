@@ -195,9 +195,10 @@ export class SessionRuntime {
   /**
    * Run the flows this runtime's dispatches set off, as this session, whose
    * lock the caller holds. What they change is added to `touched`, to be
-   * saved and told to pages with the rest. Call it before persisting.
+   * saved and told to pages with the rest. Call it before persisting. It
+   * answers where a transition a flow led to said to send the page.
    */
-  settleFlows(touched: Set<string>, origin?: Origin): Promise<void> {
+  settleFlows(touched: Set<string>, origin?: Origin): Promise<string | undefined> {
     return settleFlows(this.store, {
       jobs: this.flowJobs,
       touched,

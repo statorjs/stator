@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { defineFlow, to } from '../src/engine/flow.ts'
 import { createActor, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
@@ -28,12 +29,36 @@ function fixture(lifecycle: 'session' | 'shared') {
     SAVED: serverOnly<{ id: number }>(),
     CHAIN: null,
     CHAINED: serverOnly<Record<never, never>>(),
+    HAND: null,
+    HAND_AND_GO: null,
+  })
+  /** Told by a flow, and says where the page goes. */
+  const Shelf = defineMachine({
+    name: 'Shelf',
+    lifecycle,
+    events: events({ TAKE: serverOnly<Record<never, never>>() }),
+    context: { taken: 0 },
+    initial: 'open',
+    states: {
+      open: {
+        on: {
+          TAKE: {
+            do: (ctx) => {
+              ctx.taken += 1
+            },
+            navigate: '/shelf',
+          },
+        },
+      },
+    },
+    selectors: {},
   })
   const Desk = defineMachine({
     name: 'Desk',
     lifecycle,
     ...(lifecycle === 'shared' ? { access: () => true } : {}),
     events: DeskEvents,
+    emits: ['handed'],
     context: { saves: 0 },
     initial: 'open',
     states: {
@@ -55,12 +80,21 @@ function fixture(lifecycle: 'session' | 'shared') {
           // first is still the one answered.
           CHAIN: { effect: async (): Promise<typeof DeskEvents> => ({ type: 'CHAINED' }) },
           CHAINED: { effect: async (): Promise<typeof DeskEvents> => ({ type: 'SAVED', id: 99 }) },
+          HAND: { emit: 'handed' },
+          HAND_AND_GO: { emit: 'handed', navigate: '/own' },
         },
       },
     },
     selectors: { saves: (ctx) => ctx.saves },
   })
-  const store = new MachineStore([Desk], new InMemoryStore())
+  const handOver = defineFlow({
+    from: Desk,
+    event: 'handed',
+    send: () => to(Shelf, { type: 'TAKE' }),
+  })
+  const store = new MachineStore([Desk, Shelf], new InMemoryStore(), {
+    flows: [{ name: 'test.handOver', flow: handOver }],
+  })
   wireAppEffects(store)
   const page: DiscoveredRoute = {
     urlPath: '/desk',
@@ -176,6 +210,16 @@ for (const lifecycle of ['session', 'shared'] as const) {
       assert.equal(answer.committed, true)
       assert.deepEqual(answer.directives, [{ type: 'navigate', to: '/elsewhere' }])
       assert.deepEqual((await send('STAY', 'tab-a')).directives, [])
+    })
+
+    it('answers the page with where a transition a flow led to said to go', async () => {
+      const { send } = await appOf(fixture(lifecycle))
+      assert.deepEqual((await send('HAND')).directives, [{ type: 'navigate', to: '/shelf' }])
+    })
+
+    it("answers with the event's own transition when it and a flow's both name somewhere", async () => {
+      const { send } = await appOf(fixture(lifecycle))
+      assert.deepEqual((await send('HAND_AND_GO')).directives, [{ type: 'navigate', to: '/own' }])
     })
 
     it("sends the page that asked on when its event's effect completes, and no other page", async () => {
