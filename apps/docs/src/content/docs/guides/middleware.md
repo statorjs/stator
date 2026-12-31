@@ -47,7 +47,7 @@ What middleware can read is **session claims**: a small, app-owned projection of
 
 Stator ships the primitives an auth flow needs, not an auth system. What a claim contains, how you verify a password and which provider you federate to are yours, or a third-party toolkit's. The framework gives you three things, on `stator(c)` in middleware and on the handler `ctx` in a route.
 
-**Claims** are opaque per-session identity, persisted for you. Set the minimum a coarse check needs, never the whole user record:
+**Claims** are opaque per-session identity, persisted for you. They are kept on the server and are never in the cookie, so a visitor cannot edit them. Set the minimum a coarse check needs, never the whole user record. **Set them only from what the server checked itself**, such as a password it verified, and never from a field the request carried:
 
 ```ts title="routes/auth/login.ts"
 // after verifying credentials against your own store
@@ -77,7 +77,7 @@ Claims are a **projection**, not a second source of truth. Your machine still ow
 
 A session machine's guard reads the same claims, with [`claims<T>()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
 
-**Lifecycle.** `rotateSession()` moves the session to a fresh id. This is the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. Whenever a request changes a session's claims, in a route or in middleware, the session's live connections close and reconnect, and the `Sessions` source announces `claimsChanged` for a [flow](/guides/flows/#sessions-as-a-source) to hear. `clearSession()` deletes the session outright (logout on a shared computer). In a **handler** both are deferred: they are applied after the handler returns, so state persists before the id changes, and claims set in the same request follow to the new id. In **middleware** both are immediate (`await`), because there is no "after the handler" upstream:
+**Lifecycle.** `rotateSession()` moves the session to a fresh id. This is the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. Whenever a request changes a session's claims, in a route or in middleware, the session's live connections close and reconnect, and the `Sessions` source announces `claimsChanged` for a [flow](/guides/flows/#sessions-as-a-source) to hear. `clearClaims()` drops the claims and keeps the session. `clearSession()` deletes the session outright (logout on a shared computer). In a **handler** both are deferred: they are applied after the handler returns, so state persists before the id changes, and claims set in the same request follow to the new id. In **middleware** both are immediate (`await`), because there is no "after the handler" upstream:
 
 ```ts title="middleware.ts"
 // kill a revoked session at the door
@@ -89,9 +89,7 @@ if (s.claims() && (await isRevoked(s.claims()))) {
 
 A request already in flight on the same session finishes and saves first. The move then takes what it saved along, and the delete removes it, so the old id is never written back.
 
-Ending a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled, is not something a middleware or a route does, and neither is handed a session's id. A machine announces the fact, and a [flow](/guides/flows/#ending-sessions) that hears it returns `endSessions<Claims>({ userId })` for every session whose claims match, or `endSession(session)` for one. Those sessions are refused from that moment and their live pages are disconnected at once. See [Ending another session](/reference/server/#ending-another-session).
-
-**Who may end a session is decided by a guard and by nothing else.** The flow acts on whatever fact the machine announced, so the guard on the transition that announces it is the whole check. The id it names comes from that machine's own context or from the claims, and never from a field of the event.
+Ending a session other than the one making the request, for a "sign out everywhere" button or an account that was disabled, is not something a middleware or a route does, and neither is handed a session's id. A [flow](/guides/flows/) does it, on a fact a machine announced: see [Ending another session](/reference/server/#ending-another-session). **Who may end a session is decided by the guard on the transition that announces the fact, and by nothing else.** The id it names comes from that machine's own context or from the claims, and never from a field of the event.
 
 A revocation check has to run on every request, so this one can't sit inside a path check: it reads claims everywhere, and no page keeps its derived caching. That is the price of the check. A site that needs both revocation and edge-cached public pages scopes the check to the paths a session matters on.
 

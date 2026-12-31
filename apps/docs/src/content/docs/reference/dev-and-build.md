@@ -40,9 +40,9 @@ The dev server. Your app runs natively from its source tree, the same way `stato
 - Machines, routes, flows and middleware are discovered from their real paths.
 - Islands are bundled behind the same seam the production build uses, and served from memory on the production URLs with the production `<head>` shape.
 
-There is no bundler in the server path, so dev and production share one module graph and one compile path. An `import.meta.url`-relative path in app code (a SQLite file, a data dir) means the same thing in both.
+There is no bundler in the server path, so dev and production share one module graph and one compile path, and an `import.meta.url`-relative path in app code means the same thing in both.
 
-On a source change the server recompiles what changed, re-evaluates the changed modules and their transitive importers, then reloads connected browsers. Every other module keeps its instance, so a `lib/db.ts` that opens a connection at top level runs once per session, not once per edit. A failed rebuild keeps the last good graph serving and shows the compile error, with its code frame, in a full-screen overlay. These signals ride a page's existing live channel when it has one, and a small dedicated SSE channel when it doesn't. A `live: true` page in dev therefore holds one event stream, not two, which matters because the browser's per-origin connection budget is shared across every open tab.
+On a source change the server recompiles what changed, re-evaluates the changed modules and their transitive importers, then reloads connected browsers. Every other module keeps its instance, so a `lib/db.ts` that opens a connection at top level runs once per session, not once per edit. A failed rebuild keeps the last good graph serving and shows the compile error, with its code frame, in a full-screen overlay. These signals ride a page's existing live channel when it has one, and a small dedicated SSE channel when it doesn't, so a `live: true` page in dev holds one event stream and not two.
 
 Sourcemaps work on both planes:
 
@@ -61,11 +61,11 @@ The inspector toolbar is injected by default (`dev: { inspector: false }` disabl
 
 The Machines tab is laid out master-detail: machines listed with their live state (your session's first, then shared machines), with the detail beside. It cross-links. A route's machine chips jump to that machine, a machine's detail lists the routes that read it, and static GET routes are links to the page. Drag the drawer's top edge to resize it. Height, tab and selection persist across dev reloads.
 
-The Machines tab is fed by `GET /@stator/inspect`, a dev-server-only endpoint scoped to the caller's own session cookie. It works with `curl` too. Production never serves it, because machine context is working state and may hold anything. A production app can still opt into the toolbar with `dev: { inspector: true }` on [`createApp`](/reference/server/#createapp), for a demo site that wants the wire visible. There the Machines tab shows a notice instead.
+The Machines tab is fed by `GET /@stator/inspect`, a dev-server-only endpoint scoped to the caller's own session cookie. It works with `curl` too. Production never serves it, because machine context is working state and may hold anything. A production app can still opt into the toolbar with `dev: { inspector: true }` on [`createApp`](/reference/server/#createapp). There the Machines tab shows a notice instead.
 
 If the requested port is taken, the dev server shifts to the next free one instead of failing, so two Stator apps run side by side. Production `listen` fails with a one-line message instead, because an operator needs to see the collision.
 
-`app.dispatch` is the dev counterpart of [`StatorApp.dispatch`](/reference/server/#appdispatch). It follows the current store across rebuilds, so SSE fan-out reaches live connections. Prefer it (or `boot.ts`'s `ctx.dispatch`) over importing the standalone `dispatchShared`. The dev server rebuilds its store on machine edits, and the standalone form doesn't follow it.
+`app.dispatch` is the dev counterpart of [`StatorApp.dispatch`](/reference/server/#appdispatch). It follows the current store across rebuilds, so SSE fan-out reaches live connections. The standalone `dispatchShared` does not follow it, so prefer `app.dispatch` or `boot.ts`'s `ctx.dispatch`.
 
 ## buildApp
 

@@ -28,8 +28,6 @@ const [products, cart] = Stator.machines([ProductsMachine, CartMachine])
 
 `Stator.machines([ProductsMachine, CartMachine])` is how a route gets live machine instances. It returns them in the order you asked for. A reusable component in `templates/` receives machines as props through `Stator.props<...>()`, which you use below.
 
-That makes three ways to read machine state: the route's `Stator.machines`, the template's `read()` below, and the machine option `peers:` from step 2. They are separate mechanisms that resemble each other. The [read family table](/concepts/reactivity-and-reads/#four-altitudes-the-read-family) puts them side by side.
-
 ## read(machine, selector)
 
 `read(machine, selector)` is how a page shows machine state. It runs the selector and registers a **binding** on the surrounding node:
@@ -38,7 +36,7 @@ That makes three ways to read machine state: the route's `Stator.machines`, the 
 <p>Cart: {read(cart, c => c.itemCount)} items</p>
 ```
 
-The count in that `<p>` is bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches this one slot. A bare `{expr}` without `read()` renders once and never updates. That is right for a constant or a prop, and `stator check` refuses it for a machine's state, so a value that should be live cannot be left behind by accident.
+The count in that `<p>` is bound to the cart's `itemCount`. When the cart changes, the server recomputes this binding and patches this one slot. A bare `{expr}` without `read()` renders once and never updates. That is right for a constant or a prop, and `stator check` refuses it for a machine's state.
 
 Next, render the catalog. The product grid goes in a reusable component that takes the machines as props. Create `templates/product-list.stator`:
 
@@ -138,7 +136,7 @@ The route uses two of Stator's three control-flow helpers, `when` and `each`.
 
 ### each()
 
-`each(read(…), (row) => …, { key })` renders a live list. You saw it for the product grid, and here it renders the cart lines. Each row is a handle on its line, so `read:text` on a field keeps that one cell current: when you add events in the next step, a changed quantity patches its own row and no other. A line added or removed inserts or removes one row. The [live lists guide](/guides/keyed-lists/) has the rest.
+`each(read(…), (row) => …, { key })` renders a live list. You saw it for the product grid, and here it renders the cart lines. When you add events in the next step, a changed quantity patches its own row and no other, and a line added or removed inserts or removes one row. The [live lists guide](/guides/keyed-lists/) has the rest.
 
 ### match()
 

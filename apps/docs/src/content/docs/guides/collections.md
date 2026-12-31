@@ -190,11 +190,10 @@ export default defineMachine({
 })
 ```
 
-- The fact carries keys, `changed` and `removed`. The machine reads the records through `peers`.
-- One fact is announced per batch of writes, not one per record.
-- `when` decides whether to act, and what it returns is handed to `send` as its third argument: `when: (change) => change.changed.length > 0`. Returning nothing from `send` sends nothing. Both are synchronous.
+- The fact carries keys, `changed` and `removed`, and one fact is announced per batch of writes. The machine reads the records themselves through `peers`.
+- A flow's `when` decides whether to act: `when: (change) => change.changed.length > 0`.
 - **Mark the event `serverOnly`.** The machine above is open to every browser, and the event is the server speaking. Without the mark a browser could send `ROBOTS_CHANGED` itself, and `stator check` refuses the flow until the event has it.
-- A flow from a collection sends to a shared machine, with `to(Machine, event)` or `to(Machine.at(key), event)`. Nobody is behind a collection's change, so there is no session to deliver to, and an event sent to a session machine is not delivered.
+- A flow from a collection sends to a shared machine. Nobody is behind a collection's change, so there is no session to deliver to, and an event sent to a session machine is not delivered.
 - **A flow is told what is already there.** When the app starts and the collection is ready, the flow hears every key present, once, as `changed`. Machines built after the records arrived, as they all are when `stator dev` rebuilds after an edit, do not wait for the next change to learn of them.
 
 ### Consulting: `peers`

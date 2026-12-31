@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Directives are colon-namespaced attributes (`name:arg`) that the compiler turns into runtime calls. Each one owns its whole attribute. Input capture is not a directive: the control owns its draft, and a form sends it once, when it is submitted. See [Forms and inputs](/guides/forms-and-inputs/).
+Directives are colon-namespaced attributes (`name:arg`) that the compiler turns into runtime calls. Each one owns its whole attribute. Input capture is not a directive. See [Forms and inputs](/guides/forms-and-inputs/).
 
 ## on: events
 
@@ -15,7 +15,7 @@ The handler must be a single `machine.send(...)`:
 <button on:click={() => cart.send({ type: 'ADD_ITEM', productId: id })}>Add</button>
 ```
 
-On a form, `on:submit` also takes `machine.submit('EVENT')`, with no arrow function. The form's controls become the event's fields when it is submitted:
+On a form, `on:submit` also takes `machine.submit('EVENT')`, with no arrow function. See [Forms and inputs](/guides/forms-and-inputs/#a-form-that-sends-an-event):
 
 ```astro
 <form on:submit={desk.submit('REGISTER')}>…</form>
@@ -33,11 +33,11 @@ A server template binds `on:click`, `on:dblclick`, `on:submit`, `on:change` and 
 <Plate read:silhouette={line.silhouette} />
 ```
 
-`read:text` and `read:html` set the element's own content, any other name is an attribute, and on a component it is a prop. A read of several sources stays the call, `read([a, b], (a, b) => …)`. See [the read: shorthand](/guides/templates/#the-read-shorthand) for how the source is found.
+`read:text` and `read:html` set the element's own content, any other name is an attribute, and on a component it is a prop. See [the read: shorthand](/guides/templates/#the-read-shorthand).
 
 ## once: a value taken once
 
-`once:<name>={expr}` takes the value as it is when that part of the page renders and binds nothing. It is for a value that should not follow the machine, such as the starting value of a field someone will type in:
+`once:<name>={expr}` takes the value as it is when that part of the page renders and binds nothing:
 
 ```astro
 <input name="title" once:value={todo.title} />
@@ -47,7 +47,7 @@ It takes the names `read:` takes. See [a value rendered once](/guides/templates/
 
 ## error: where a refusal is shown
 
-`error:for="field"` marks the element that shows a refused field's message, and `error:form` the element for a message about the whole submission. Both go inside a `<form>`, render hidden, and are filled by the page runtime when the form is refused:
+`error:for="field"` marks the element that shows a refused field's message, and `error:form` the element for a message about the whole submission. Both go inside a `<form>`:
 
 ```astro
 <input name="email" type="email" />
@@ -55,7 +55,7 @@ It takes the names `read:` takes. See [a value rendered once](/guides/templates/
 <p role="alert" error:form></p>
 ```
 
-They work in a form bound with `machine.submit` and in one posted with `data-stator-enhance`. See [a refusal is shown in the form](/guides/forms-and-inputs/#a-refusal-is-shown-in-the-form).
+See [a refusal is shown in the form](/guides/forms-and-inputs/#a-refusal-is-shown-in-the-form).
 
 ## class:list
 

@@ -9,7 +9,7 @@ A package can ship `.stator` components, scoped styles included. A consuming app
 
 ## What a library ships
 
-**A library ships compiled output, not `.stator` source.** The dev server and the production build never compile anything inside `node_modules`. So a library compiles its components before publishing. Each `x.stator` becomes a sibling `x.stator.ts` (the server render module), plus `x.stator.css` when it has a `<style>` block. Svelte and Vue libraries work the same way.
+**A library ships compiled output, not `.stator` source.** The dev server and the production build never compile anything inside `node_modules`. So a library compiles its components before publishing. Each `x.stator` becomes a sibling `x.stator.ts` (the server render module), plus `x.stator.css` when it has a `<style>` block.
 
 The CLI does that step. `stator build:lib [dir]` walks the directory (default `src`), writes each component's siblings, rewrites `.stator` imports between them to the compiled modules, and aggregates the stylesheet described below. Scope ids are qualified by the package name from `package.json`, so two libraries with the same file layout never share a `data-s-<hash>`, and one's scoped rules cannot reach the other's markup. Run it from `prepublishOnly`, or a workspace `build` script, and commit nothing it writes:
 
@@ -63,7 +63,7 @@ Compiled modules carry inline source maps pointing at the `.stator` file beside 
 
 ## CSS follows what a route reaches
 
-A consuming app collects a route's CSS by walking its import graph. The walk crosses into a package at the bare specifier the app imports, follows that package's own relative imports, and continues into any Stator package it imports in turn, so a library component composing others is reached whole. Each reached component contributes its sibling `.css`, read by path beside the compiled module. A route gets the styles of exactly the components it can reach, the same way it does for the app's own components, however the library lays out its files or names its exports.
+A consuming app collects a route's CSS by walking its import graph. The walk crosses into a package at the bare specifier the app imports, follows that package's own relative imports, and continues into any Stator package it imports in turn, so a library component composing others is reached whole. Each reached component contributes its sibling `.css`, read by path beside the compiled module. A route gets the styles of exactly the components it can reach, however the library lays out its files or names its exports.
 
 So the `exports` map only needs entries for what an app imports, a barrel or per-component subpaths, and no `.css` entries for Stator apps:
 
@@ -94,7 +94,7 @@ node_modules
 
 ## Consuming a library
 
-There is nothing to configure. `stator dev` and `stator build` fold each reached library component's sibling CSS into the stylesheet of every route that reaches it, including through an inactive `match`/`when`/`each` arm, since a live update can activate the arm with no fresh request. The walk follows a library into the packages it imports, to any depth, as long as they are Stator packages (`@statorjs/stator` itself, or a package that depends on it), so a library component that renders `<Image>` brings `<Image>`'s CSS with it. Packages that do not depend on Stator are never walked. See [Scoped styles](/guides/scoped-styles/).
+There is nothing to configure. A route's stylesheet includes a library component reached through an inactive `match`/`when`/`each` arm, since a live update can activate the arm with no fresh request. The walk follows a library into the packages it imports, to any depth, as long as they are Stator packages (`@statorjs/stator` itself, or a package that depends on it). Packages that do not depend on Stator are never walked.
 
 ## Shipping islands
 

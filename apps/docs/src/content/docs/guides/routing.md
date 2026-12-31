@@ -42,7 +42,7 @@ const { params, query } = Stator.request
 ---
 ```
 
-`query` collapses repeated keys to the first value. The request also carries `claims<T>()`, the session's claims, and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading).
+`query` collapses repeated keys to the first value. The request also carries `claims<T>()`, the session's [claims](/guides/middleware/), and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](#asking-before-reading-a-shared-machine).
 
 ## Declare machine reads
 
@@ -70,12 +70,53 @@ if (!Stator.request.canReach(customers)) return Stator.response.notFound()
 ---
 ```
 
-- The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready.
-- It is an arrow that returns its array directly. A key is read from the request and what is on it (`request.params`, `request.query`, `request.claims<T>()`, `request.headers.get(…)`), a constant, and `??` for a fallback. Anything else is a compile error.
+- The function runs before the rest of the frontmatter, and the page renders once every instance it names is ready. It is given the request and uses nothing else the frontmatter declares.
+- It is an arrow that returns its array directly, with no body of statements, so the page's machines are still known when it is compiled.
+- A key is read, not computed: the request and what is on it (`request.params`, `request.query`, `request.claims<T>()`, `request.headers.get(…)`), a constant, and `??` for a fallback. Calling anything else is a compile error, because the function runs for every request the page takes.
+- A key that needs to change shape, from the `'42'` in a URL to the number `42`, is changed by the key's schema.
 - A key that does not fit the machine's schema, or that the machine's `load` says names nothing, is a page that is not found.
 - A machine with a key named without one is a type error.
 
-**A key in a URL is the visitor's to type.** What keeps one organisation's page from another's visitor is the machine's `access` rule, which is given the key, and `canReach` is how the page asks it. A machine whose rule reads the claims cannot be read until the page has asked.
+**A key in a URL is the visitor's to type.** What keeps one organization's page from another's visitor is the machine's `access` rule, which is given the key, and `canReach` is how the page asks it.
+
+## Asking before reading a shared machine
+
+A page that reads a [shared machine](/guides/shared-machines/#who-may-reach-it-access) its visitor may not reach is refused whole, with a `403`. So a page asks first, with `Stator.request.canReach(machine)`, and decides what such a visitor gets:
+
+```astro title="routes/desk.stator"
+---
+const [board] = Stator.machines([BoardMachine])
+if (!Stator.request.canReach(board)) return Stator.response.redirect('/login', 303)
+---
+<p>{read(board, (b) => b.open)} open tickets</p>
+```
+
+**The types hold you to it.** A machine whose `access` reads the claims cannot be read until the page has asked. A `read`, a `send` or a property of it before the question is a type error in the editor and in `stator check`, and the error names `AskCanReachFirst`. After the question the machine is typed as itself. A machine with `access: () => true` reaches everyone, so it needs no question.
+
+A page lists its machines once, for every visitor, so a page for guests and members alike names a members' machine for both. Ask in the frontmatter, keep the answer, and read the machine only where it is yes:
+
+```astro title="routes/index.stator"
+---
+const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
+const watches = Stator.request.canReach(prefs)
+---
+{watches && (
+  <footer>watching: {read([prefs, auth], (p, a) => p.watchedBy(a.userId).length)}</footer>
+)}
+```
+
+A guest's page never reads `PrefsMachine`, so it renders. The answer is the request's, taken once: a visitor whose access changes sees the difference when the page next loads.
+
+A [data route](/guides/api-routes/#data-get-routes) asks the same way, with its handler's `request`:
+
+```ts
+handler: (request, { machines }) => {
+  if (!request.canReach(machines.BoardMachine)) return new Response(null, { status: 403 })
+  return { open: machines.BoardMachine.open }
+}
+```
+
+A page that reads without asking, in code the types did not check, still answers `403`. The app's [`routes/403.stator`](#a-page-for-any-other-status) is shown for it when there is one, and that page can redirect to sign-in for the whole app.
 
 ## Layouts via composition
 
@@ -153,7 +194,7 @@ if (!posts.has(slug)) {
 ---
 ```
 
-That is the same answer as `notFound()`. A `return` with no value ends a page under any status.
+A `return` with no value ends a page under any status.
 
 A page that sets `status = 404` and does not return goes on to render, which is how a route draws its own not-found markup in its own layout. With no `404.stator`, that markup is what goes out:
 

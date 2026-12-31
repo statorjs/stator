@@ -49,13 +49,13 @@ button[data-stator-pending] {
 
 You never set a loading flag yourself. The runtime owns the attribute, counts it across rapid dispatches, and clears it on every failure path.
 
-The runtime handles failures as well. A network drop or a timeout retries twice with backoff. Every dispatch carries an idempotency key, so a retry whose first attempt did land replays the original response and does not add to the cart twice. If the request still cannot get through, a `stator:dispatch-error` event fires from the button and bubbles up to `window`, and the dev inspector shows it as a row. An event the cart answered but did not commit, because a guard said no or its current state does not handle the event, fires `stator:dispatch-refused`. [When an event doesn't go through](/guides/event-failures/) shows how to turn both into a message.
+The runtime handles failures as well. A network drop or a timeout retries twice with backoff. Every dispatch carries an idempotency key, so a retry whose first attempt did land does not add to the cart twice. A request that still cannot get through shows as a row in the dev inspector. [When an event doesn't go through](/guides/event-failures/) shows how to turn a failure or a refusal into a message.
 
 Try it: set DevTools Network to "Slow 3G" and click "Add to cart."
 
 ## The wire patch
 
-Open your browser's network panel and click "Add to cart." The response is not a new page. It is a small list of patches for what changed, which here is the header's cart count. Everything else on the page is untouched. One event produces a handful of small updates.
+Open your browser's network panel and click "Add to cart." The response is not a new page. It is a small list of patches for what changed, which here is the header's cart count. Everything else on the page is untouched.
 
 ## transitions → selectors → slots
 
@@ -181,8 +181,8 @@ const [cart] = Stator.machines([CartMachine])
 </style>
 ```
 
-Each button follows the same pattern as "Add to cart": a typed event to `CartMachine`. The cart's whole behavior is five events. Increment a line, and only that line's quantity, the total, and the header count are patched. Remove the last item, and the empty-cart `when` appears, because `isEmpty` changed.
+Each button follows the same pattern as "Add to cart": a typed event to `CartMachine`. Increment a line, and only that line's quantity, the total, and the header count are patched. Remove the last item, and the empty-cart `when` appears, because `isEmpty` changed.
 
 ## What you built · next
 
-You have a working store. You can add to the cart from the catalog, change quantities, remove lines, and clear the cart, each with a small patch, and the header count stays in sync. In [step 6](/tutorial/06-a-client-component/) you add an interaction that should not touch the server: a theme toggle.
+You have a working store. Every cart action is a typed event answered with a small patch. In [step 6](/tutorial/06-a-client-component/) you add an interaction that should not touch the server: a theme toggle.

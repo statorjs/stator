@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-`@statorjs/stator/machine` is the engine itself. It is browser-safe (no server imports) and runs identically on the server and in a client island. It is the only entry that exports `defineMachine`: every machine imports it from here, and nothing in the import says where the machine runs.
+`@statorjs/stator/machine` is the engine itself. It is browser-safe, with no server imports, and runs the same on the server and in an island (a client component). It is the only entry that exports `defineMachine`.
 
 ## defineMachine
 
@@ -53,36 +53,47 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 }
 ```
 
-Defines a machine: flat states, typed events and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action and guard then sees the event narrowed to its `on` key. A machine that declares `peers` gets a typed `helpers.peers` map (keyed by machine name, selectors preserved) in its actions, guards and selectors. A selector that reads a peer shows another machine's verdict as display state, and bindings on the reading machine re-diff when a machine it reads changes. Declaring `peers` server-pins the machine, since cross-machine reads can't resolve in the browser.
+Defines a machine: flat states, typed events and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action and guard sees the event narrowed to its `on` key. [Shared machines](/guides/shared-machines/) explains `access`, `key`, `load`, `persist`, `idle`, `final` and `peers` in full.
 
-**`access` says who reaches a shared machine.** It is given the claims of the session asking, or `undefined` for a visitor with none. It gates three things:
+**`access` says who reaches a shared machine from a browser.** It is given the claims of the session asking, or `undefined` for a visitor with none. It gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person.
 
-- A page or data route that reads the machine.
-- A live connection to such a page.
-- An event sent from a browser or by a route for a person.
+- With no `access`, no browser reaches the machine. `access: () => true` opens it to anyone.
+- A rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/).
+- Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`.
+- Declaring it on a session machine is an error.
 
-With no `access` the machine is the app's own and no browser reaches it. `access: () => true` opens it to anyone. A rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/). Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`. Declaring it on a session machine is an error. The whole picture is in [Shared machines](/guides/shared-machines/#who-may-reach-it-access).
+**`access` is not the guard on what a session may do.** A session the rule lets in may send any event that is not marked [`serverOnly`](#declaring-events). Mark every event that only server code sends, and write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
 
-**`access` is the guard on who reaches the machine, and it is not the guard on what they may do.** A session the rule lets in may send any event that is not marked [`serverOnly`](#declaring-events). Mark every event that only server code sends, and write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
+**`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`.
 
-**`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`. The key is checked against the schema where the instance is reached. `access` is given it as its second argument, and effects read it as `meta.key`. An instance starts when something first reaches it. Naming a machine that has a key without one is a type error. `at(undefined)` and `at(null)` name nothing, so a page that names one from a claim its visitor may not have is told no by `canReach`. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+- The key is checked against the schema where the instance is reached.
+- `access` is given the key as its second argument, and effects read it as `meta.key`.
+- An instance starts when something first reaches it.
+- Naming a machine that has a key without one is a type error.
+- `at(undefined)` and `at(null)` name nothing, so `canReach` answers no for a key read from a claim the visitor does not have.
 
-**`load` fills a shared machine before anything reads it.** It answers what `seed` answers for a session machine.
+**`load` fills a shared machine before anything reads it.**
 
 - **For a machine with a key**, it is given the key and awaited when an instance is first reached, before the page that named it renders. `undefined` says the key names nothing: the page is not found and an event to it is refused.
 - **For a machine with one instance**, it runs when the app starts, with no key, unless a saved snapshot was restored.
 
-A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one. The `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error. See [An instance per key](/guides/shared-machines/#an-instance-per-key).
+A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one. The `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error.
 
 **`load` is the guard on which keys exist.** A machine with a key whose `access` takes no claims must have a `load`, and `defineMachine` throws when it has none. Without one, anyone could start an instance for any key they make up. Answer `undefined` for every key that names nothing real.
 
-**`persist` keeps a shared machine across restarts.** Its snapshot is saved through the [`SharedStore`](/reference/server/#shared-stores) and read back while the machine's code is unchanged. With a key, each instance is saved under its own id and read back when the instance is next reached. Declaring it on a session machine is an error, since a session machine is always saved through the session store.
+**`persist` keeps a shared machine across restarts.** Its snapshot is saved through the [`SharedStore`](/reference/server/#shared-stores) and read back while the machine's code is unchanged. With a key, each instance is saved under its own id and read back when it is next reached. Declaring it on a session machine is an error, since a session machine is always saved through the session store.
 
-**`idle` says how long an instance with a key is kept once nobody needs it.** An instance is needed while a live page that named it is open and while one of its effects is running. It leaves memory, and its timers are cancelled, that long after it was last reached: a minute when `idle` is not given. Its own timers firing and its own effects finishing are not a reach. The next reach brings it back, from its snapshot with `persist` and from `load` otherwise. A machine with neither keeps its instances until the process ends, and `idle` on one is an error, as it is on a machine with no key. At 10,000 instances a machine lets go the one reached longest ago that nobody needs, and refuses a new key only when none can be let go. See [How long an instance is kept](/guides/shared-machines/#how-long-an-instance-is-kept).
+**`idle` says how long an instance with a key is kept once nobody needs it**, in milliseconds. It is a minute when not given.
 
-**`final: true` on a state finishes the instance that enters it.** Its saved snapshot is deleted, and it leaves memory as soon as no live page that named it is open. The next reach of that key starts a new instance, from `load` when the machine has one. A final state declares no `on`, `entry` or `after`, and only a machine with a key may have one. See [An instance that is finished](/guides/shared-machines/#an-instance-that-is-finished).
+- An instance is needed while a live page that named it is open and while one of its effects is running.
+- It leaves memory, and its timers are cancelled, that long after it was last reached. Its own timers firing and its own effects finishing are not a reach.
+- The next reach brings it back, from its snapshot with `persist` and from `load` otherwise.
+- A machine with neither keeps its instances until the process ends. `idle` on one is an error, as it is on a machine with no key.
+- At 10,000 instances a machine lets go the one reached longest ago that nobody needs, and refuses a new key only when none can be let go.
 
-**`peers` names what a machine reads, and it only reads.** A guard, an action and a selector see each peer under `helpers.peers`, by name. A machine never sends to a peer: what happens between machines is a [flow](/guides/flows/). The list form names machines and collections, the same ones whoever asks:
+**`final: true` on a state finishes the instance that enters it.** Its saved snapshot is deleted, and it leaves memory as soon as no live page that named it is open. The next reach of that key starts a new instance, from `load` when the machine has one. A final state declares no `on`, `entry` or `after`, and only a machine with a key may have one.
+
+**`peers` names what a machine reads, and it only reads.** A guard, an action and a selector see each peer under a typed `helpers.peers`, by name, with its selectors. A machine never sends to a peer: what happens between machines is a [flow](/guides/flows/). Bindings on the reading machine re-diff when a machine it reads changes. Declaring `peers` pins the machine to the server, since a read of another machine cannot resolve in the browser. The list form names machines and collections, the same ones whoever asks:
 
 ```ts
 peers: [InventoryMachine]
@@ -101,7 +112,7 @@ peers: (who) => [Plan.at(who.claims<Staff>()?.org)]         // on a session mach
 
 **`emits` declares the facts a machine announces.** A transition names one with `emit`, and the fact carries what its `payload` returns, computed after the action. Nothing hears a fact but a flow, written with [`defineFlow`](/reference/server/#defineflow) in `flows/`, and a flow is the only way one machine's event leads to another's.
 
-**Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code (the file plus every module it reaches, tree-shaken). A snapshot whose hash no longer matches the running machine is discarded at hydration, and the machine starts fresh. Machine state is working state, not persistence. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy) for the rule, what moves the hash, and the reload-on-entry idiom for durable facts.
+**Snapshots are bound to the machine's code.** Every persisted snapshot is stamped with a hash of the machine's code: the file plus every module it reaches, tree-shaken. A snapshot whose hash no longer matches the running machine is discarded at hydration, and the machine starts fresh. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).
 
 Each entry in an `on` map is a transition, or an ordered array of guarded candidates where the first passing `when` wins:
 
@@ -156,7 +167,7 @@ A schema is any [Standard Schema](https://standardschema.dev) validator whose ou
 
 For most schemas the two are the same type.
 
-**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. Use `serverOnly<T>()` for an event only your own server code raises from data it already trusts, such as an effect's completion, a timer or a flow's delivery, and `serverOnly(schema)` to keep a schema for one built from outside data. See [Server-only events](/recipes/server-only-events/).
+**`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. [Server-only events](/recipes/server-only-events/) says which form to use where.
 
 **Every event not marked `serverOnly` is open to any browser that reaches the machine.** On a shared machine that is every session its `access` rule lets in. An event a flow or an `after` timer sends to a shared machine with an `access` rule must be `serverOnly`, or a browser could send it and be taken for the server, and [`stator check`](/reference/cli/) refuses it. `serverOnly` says where an event may come from. Who may send an open event is a guard's to say.
 
@@ -164,13 +175,13 @@ For most schemas the two are the same type.
 
 **A chart that names an undeclared event fails at definition.** `defineMachine` throws when an `on` key or an `after` send is not in the map, and lists the missing types.
 
-**In an island.** A schema never reaches the browser unless an island asks for one by name. An island that only dispatches to a machine gets a `{ name }` stub. A machine an island runs with `use()` is bundled with its map emptied, and the validator goes with it. `Machine.events` is not readable in an island script. To check a form before it is sent, import the schema itself. See [Client components](/guides/client-components/#checking-a-form-with-the-machines-schema).
+**In an island.** A schema reaches the browser only when an island imports it by name. An island that only dispatches to a machine gets a `{ name }` stub, and a machine an island runs with `use()` is bundled with its map emptied. `Machine.events` is not readable in an island script. See [Client components](/guides/client-components/).
 
-**In a published library.** A package that emits declarations for a machine it exports needs one extra import in the machine's file: `import { type CHECKED, defineMachine, events } from '@statorjs/stator/machine'`. The event union carries a symbol key that records what a sender writes, and a declaration can only name a symbol its file imports. Without the import, `tsc` reports that `CHECKED` cannot be named. A linter that removes unused imports needs telling to keep it. An app never emits declarations, so it never needs this.
+**In a published library.** A package that emits declarations for a machine it exports imports `CHECKED` in the machine's file: `import { type CHECKED, defineMachine, events } from '@statorjs/stator/machine'`. The event union carries a symbol key, and a declaration can only name a symbol its file imports. Without the import, `tsc` reports that `CHECKED` cannot be named. A linter that removes unused imports needs telling to keep it. An app never emits declarations, so it never needs this.
 
 **Session resets.** A machine's schemas are part of its code, so editing one resets that machine's sessions on deploy, as editing a guard does. A patch or minor release of the validator does not. A major does.
 
-**`events()` is the only way a machine is given events.** A union written as a type (`events: {} as MyEvents`) is a type error, and `defineMachine` throws for it, because it gives the server nothing to check a payload against. A machine with no `events` handles none. The value `events()` returns is still the event union, so `type CartEvent = typeof CartEvents` names it for an effect's return type. A client `machine()` is not affected: its events never come from outside, so `events: {} as MyEvents` there is a type and nothing more.
+**`events()` is the only way a machine is given events.** A union written as a type (`events: {} as MyEvents`) is a type error, and `defineMachine` throws for it, because it gives the server nothing to check a payload against. A machine with no `events` handles none. A client `machine()` is not affected: its events never come from outside, so `events: {} as MyEvents` there is a type and nothing more.
 
 ### Refusing with a reason
 
@@ -201,26 +212,32 @@ interface RefusalIssue {
 }
 ```
 
-A guard that should tell the sender why it said no calls `refuse` from its helpers and returns what it returns, which is always `false`:
+A guard that tells the sender why it said no calls `refuse` from its helpers and returns what it returns, which is always `false`. [When an event doesn't go through](/guides/event-failures/) shows one and what the sender does with the reason.
+
+Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
+
+- The first `refuse` call during one `send` is the one reported. Later calls in the same `send` still return `false` and record nothing.
+- With an array of candidates, a reason is reported only when every candidate refused. A candidate whose guard passes commits the event and drops whatever an earlier one recorded, and so does a guard that calls `refuse` and then returns `true`.
+- An event the current state does not handle, and a guard that returns `false` without calling `refuse`, are refused with no reason. The framework adds no codes of its own.
+- `refuse` is only on the helpers handed to guards. Actions get `ActionHelpers`. A guard written against `ActionHelpers` still type-checks.
+
+`'invalid'` is the code for "the payload is wrong, see `issues`": a schema's refusal carries it, with `source: 'schema'`. A guard may refuse with the same code, and `source: 'guard'` tells the two apart. A reason is read by whoever sent the event, so it is as public as the page: do not put another session's data in a message.
+
+**A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `app.dispatch`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
 
 ```ts
-REGISTER: {
-  when: (ctx, ev, { refuse }) => {
-    if (ctx.attendees.some((a) => a.email === ev.email))
-      return refuse('duplicate', {
-        issues: [{ path: ['email'], message: 'That email is already on the roster.' }],
-      })
-    if (ctx.seatsTaken + ev.seats > ctx.capacity)
-      return refuse('full', { message: 'Not enough seats are left for a party that size.' })
-    return true
-  },
-  do: (ctx, ev) => { /* … */ },
-}
+defineMachine({
+  name: 'DeskMachine',
+  lifecycle: 'session',
+  events: DeskEvents,
+  refusals: {} as 'duplicate' | 'full',
+  // …
+})
 ```
 
 ### Reading the session's claims in a guard
 
-A guard on a session machine reads the claims of its session with `claims<T>()` from its helpers. They are the claims [`stator(c).claims<T>()`](/guides/middleware/) reads, so a check on who is signed in needs no copy of the role held in a machine:
+A guard on a session machine reads its session's claims with `claims<T>()` from its helpers. They are the claims [`stator(c).claims<T>()`](/guides/middleware/) reads:
 
 ```ts
 ARCHIVE: {
@@ -230,22 +247,16 @@ ARCHIVE: {
 }
 ```
 
-The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims. An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored. `claims()` returns `undefined` for a session with none, and always for a machine in an island, which belongs to no session. A shared machine belongs to none either, and calling `claims()` in its guard is a type error: [`sender()`](#reading-who-sent-the-event) is who sent the event, with that person's claims. Only guards are given `claims()`. An action that needs to know who is acting reads `sender()`, and never takes an identity from the event's payload, which is whatever a browser sent. In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
+- The read is of the claims as they stand when the event is sent. A handler that calls `setClaims` and then sends has its guard read the new claims.
+- An event with no request around it, such as an effect's completion or an `after` timer, reads the claims the session has stored.
+- `claims()` returns `undefined` for a session with none, and always for a machine in an island, which belongs to no session.
+- A shared machine belongs to no session, and calling `claims()` in its guard is a type error. Read [`sender()`](#reading-who-sent-the-event) there.
+- Only guards are given `claims()`. An action that needs to know who is acting reads `sender()`.
+- In a test, `createActor(Machine, { claims: () => ({ role: 'admin' }) })` supplies them.
 
 ### Reading who sent the event
 
-`claims()` says whose machine this is. `sender()` says who sent the event, which is a different question as soon as a machine is shared: a shared machine has no session, and a route, a webhook and a timer send events too. A guard and an action read one value with two cases, a person or the system. The system is the app's own code acting with no person asking:
-
-```ts
-RENAME: {
-  when: (_ctx, _ev, { sender, refuse }) => {
-    const who = sender<Staff>()
-    return who.system || who.claims?.role === 'admin' || refuse('forbidden')
-  },
-}
-```
-
-An action is given the same `sender()`, so it can record who made a change, and a transition's effect has it as `meta.sender()`: who sent the event the effect follows. That is how a shared machine keeps something for the person who asked, with no id in the event for a browser to forge:
+`claims()` says whose machine this is. `sender()` says who sent the event: a person, or the system, which is the app's own code acting with no person asking. A guard and an action read it from their helpers, and a transition's effect reads it as `meta.sender()`:
 
 ```ts
 SAVE: {
@@ -261,9 +272,9 @@ SAVE: {
 },
 ```
 
-The effect's completion is a new event, sent by the system. A state's entry effect follows no event, so its `meta` has no `sender`.
-
-`who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident, and the system is let through only where the guard says so.
+- `who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident.
+- An effect's completion is a new event, sent by the system. A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
+- A state's entry effect follows no event, so its `meta` has no `sender`.
 
 | The event came from | `sender()` |
 | --- | --- |
@@ -277,7 +288,7 @@ The effect's completion is a new event, sent by the system. A state's entry effe
 | a flow that hears `Sessions` | the person whose session it is, with that session's claims |
 | a flow that hears a collection | the system |
 
-**A route sends for its request's person.** A route that passes on what a person asked for runs on the server, and the app did not decide it. So `dispatch` inside a request is that person's, and a guard treats a form posted to a route as it treats the same event sent from the page. A route takes the system's authority by saying so, with `system` from `@statorjs/stator/server`:
+**A route sends for its request's person.** `dispatch` inside a request is that person's, so a guard treats a form posted to a route as it treats the same event sent from the page. A route takes the system's authority by saying so, with `system` from `@statorjs/stator/server`:
 
 ```ts
 import { system } from '@statorjs/stator/server'
@@ -288,34 +299,11 @@ await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 
 Use it where the authority comes from what the request carries and not from who is signed in: a verified webhook, a reset or invite token, a sign-in for a visitor with no claims yet. A route that forgets it is refused the first time it runs. `{ as: claims }` sends for someone else, and `{ as: undefined }` is a visitor with no claims, which is not the server.
 
-**A flow keeps the sender.** When a session machine announces a fact for a browser's event and a [flow](/guides/flows/) sends it on to a shared machine, the shared machine's guard reads the person who sent the first event, across any number of flows. The permission check can sit in the machine that holds the data.
+**A flow keeps the sender.** When a [flow](/guides/flows/) sends a fact on, the receiving machine's guard reads the person who sent the first event, across any number of flows.
 
 **Who someone is comes from the server, never from an event's payload.** A payload is what a browser sent, and a browser can send any id it likes. Read `sender()` for the person, `claims()` for the session, `meta.key` for the instance, and a flow's `who` for where a fact came from.
 
-**An effect's completion is the system's.** A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
-
 In a test, `actor.send(event)` with no sender is a person with the claims `createActor` was given, or with none. Pass the sender to say otherwise: `actor.send(event, { system: true })`. A machine in an island runs in the browser, where a guard protects nothing: its events are a person's with no claims, and its own completions are the system's.
-
-Because `refuse` returns `false`, guards still combine as booleans: `(a || refuse('a')) && (b || refuse('b'))` refuses with the code of the first check that failed. The reason is reported on the result of `actor.send` (see below) and is never written to the machine: nothing about it is in the snapshot, and the next event starts with no reason recorded.
-
-**A typed vocabulary.** `refusals` declares the codes a machine refuses with. It is a phantom carrier: pass `{} as 'duplicate' | 'full'`, and the engine reads only its type (it is not on the def at runtime). `refuse`'s code in the machine's guards is then that union, so `refuse('duplicat')` is a compile error, and so is comparing `result.refusal?.code === 'duplicat'` on any dispatch result addressed to the machine: an island's `dispatch()`, an API route's `dispatch` and `app.dispatch`. `RefusalOf<typeof Machine>` reads the union back, with `'invalid'` added for a machine declared with `events()`, since a schema refuses with that code. Without `refusals`, a code is any `string`.
-
-```ts
-defineMachine({
-  name: 'DeskMachine',
-  lifecycle: 'session',
-  events: DeskEvents,
-  refusals: {} as 'duplicate' | 'full',
-  // …
-})
-```
-
-- The first `refuse` call during one `send` is the one reported. Later calls in the same `send` still return `false` and record nothing.
-- With an array of candidates, a reason is reported only when every candidate refused. A candidate whose guard passes commits the event and drops whatever an earlier one recorded, and so does a guard that calls `refuse` and then returns `true`.
-- An event the current state does not handle, and a guard that returns `false` without calling `refuse`, are refused with no reason. The framework adds no codes of its own.
-- `refuse` is only on the helpers handed to guards. Actions get `ActionHelpers`. A guard written against `ActionHelpers` still type-checks.
-
-`'invalid'` is the code for "the payload is wrong, see `issues`": a schema's refusal carries it, with `source: 'schema'`. A guard may refuse with the same code, and `source: 'guard'` tells the two apart. A reason is read by whoever sent the event, so it is as public as the page: do not put another session's data in a message.
 
 ### Sending the page somewhere
 
@@ -411,7 +399,7 @@ interface EffectSession {
 }
 ```
 
-For session machines the server host sets `meta.session` on every effect: the session's app-defined claims as of the moment the effect started. The session's id is not there, because it is the session's credential. These are the same claims middleware reads with `stator(c).claims()`. With it, an entry effect can reload a durable fact by identity on a fresh start or after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip. Shared machines have no session and client islands run no host, so it is `undefined` there.
+For session machines the server host sets `meta.session` on every effect: the session's claims as of the moment the effect started, the same claims `stator(c).claims()` reads. The session's id is not there, because it is the session's credential. Shared machines have no session and islands run no host, so it is `undefined` there. An entry effect uses it to reload a durable fact by identity after a [snapshot reset](/guides/persistence/#what-survives-a-deploy), with no client round trip.
 
 ### seed
 
@@ -420,7 +408,15 @@ seed?: (session: { claims<T>(): T | undefined }) =>
   { state?: S; context?: Partial<C> } | undefined
 ```
 
-**Session machines only.** Where the machine starts when it has no usable snapshot: a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy). It is given the session's claims, the same claims middleware reads with `stator(c).claims()`. The host applies it synchronously before the first render. `context` is merged over the defaults. `state`, if given, replaces `initial` and is entered for real: its entry effect fires and its `after` timers arm. Return `undefined` to start at `initial` with the defaults. It is never consulted when a snapshot hydrates. It runs under a guard's rules, so keep it synchronous and quick. Declaring it on a shared machine is an error. The sign-in idiom is in the [persistence guide](/guides/persistence/#what-survives-a-deploy).
+**Session machines only.** Where the machine starts when it has no usable snapshot: a new session, or a [snapshot reset](/guides/persistence/#what-survives-a-deploy).
+
+- It is given the session's claims, and the host applies it synchronously before the first render.
+- `context` is merged over the defaults.
+- `state`, if given, replaces `initial` and is entered for real: its entry effect fires and its `after` timers arm.
+- Returning `undefined` starts at `initial` with the defaults.
+- It is never consulted when a snapshot hydrates.
+- It runs under a guard's rules, so keep it synchronous and quick.
+- Declaring it on a shared machine is an error.
 
 ## Entry effects
 
@@ -440,7 +436,7 @@ states: {
 
 A state's `entry` is async I/O the host schedules when the state is entered: on a fresh start at the initial state, or on a value-changing transition. It never runs on a bare snapshot restore. It goes through the same host-scheduled, off-lock pipeline as a transition effect, without the event argument, since a state entry has no triggering event.
 
-Entry effects are the **load** role and transition effects are the **command** role. The host may re-invoke an entry effect whose completion never settled (a process died mid-flight), and it aborts `meta.signal` when the state is exited. Write entry effects as re-runnable reads. Keep non-idempotent external writes (charges, sends) in transition effects, which run at most once and are never aborted. See the [effects guide](/guides/effects/).
+Entry effects are the **load** role and transition effects are the **command** role. The host may re-invoke an entry effect whose completion never settled, and it aborts `meta.signal` when the state is exited. Write entry effects as re-runnable reads. Keep non-idempotent external writes in transition effects, which run at most once and are never aborted. See the [effects guide](/guides/effects/).
 
 ## State timeouts: after
 

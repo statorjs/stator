@@ -90,7 +90,7 @@ export const recordOrder = defineFlow({
 })
 ```
 
-To move one over: take the entry out of the machine that subscribed, and write a flow from the machine that emits to the machine that subscribed. A machine that still declares `subscribes` throws where it is defined.
+A machine that still declares `subscribes` throws where it is defined. Take the entry out, and write a flow from the machine that emits to the machine that subscribed.
 
 Three things differ from a subscription.
 
@@ -210,7 +210,7 @@ if (!member) return Stator.response.redirect('/login', 303)
 
 Nothing here needs a change, and each is worth a look once the app is running.
 
-- [Machines with a key](/guides/shared-machines/): an instance for each organisation, document or place, with `load`, `persist` and `idle`.
+- [Machines with a key](/guides/shared-machines/): an instance for each organization, document or place, with `load`, `persist` and `idle`.
 - [Flows](/guides/flows/): rules between machines, with `Sessions` and collections as sources.
 - `navigate` on a transition sends the page that asked somewhere when it commits.
 - `final` states finish an instance of a machine with a key.

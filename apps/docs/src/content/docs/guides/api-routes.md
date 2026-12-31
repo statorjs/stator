@@ -40,7 +40,7 @@ export const DELETE = defineApiRoute({
 
 ## The request
 
-`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims<T>()` reads the session's claims, and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading).
+`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims<T>()` reads the session's [claims](/guides/middleware/), and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine).
 
 ## Checking the body
 
@@ -107,7 +107,7 @@ A body over its limit is answered `413` with `{ "error": "request body exceeds N
 
 ## Mutate with dispatch
 
-`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and is asked first whether the person behind the request may reach it: a `dispatch` its `access` rule refuses answers the request with a `403`. One instance of a machine with a key is named with `Machine.at(key)`, as in `dispatch(OrgCustomers.at(request.params.org), event)`, and a key that does not fit the machine's schema is a refusal with `code: 'invalid'`. For server-originated events with no session at all (webhooks, cron), use `app.dispatch(Machine, event)`.
+`dispatch(Machine, event)` is typed against the machine's declared events, and the payload is checked against the event's [schema](/reference/machine/#declaring-events) before the machine sees it: a handler usually passes on a parsed request body, which is outside data. A session machine must be in the route's loaded `machines` graph. A [shared machine](/guides/shared-machines/) takes the event too, and a `dispatch` its `access` rule refuses answers the request with a `403`. One instance of a machine with a key is named with `Machine.at(key)`, and a key that does not fit the machine's schema is a refusal with `code: 'invalid'`. For an event with no session behind it (webhooks, cron), use [`app.dispatch`](/guides/dispatching-events/#where-dispatch-happens).
 
 **A route's own checks are not the machine's.** The same event can arrive from a page, so whatever decides who may send it belongs in the machine's guard, where every sender meets it. A handler passes on what was asked and lets the guard answer.
 
@@ -143,29 +143,11 @@ await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 
 A command handler's helpers carry the session beside `dispatch`:
 
-- **`claims<T>()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them. Claims are kept on the server and are what [middleware](/guides/middleware/#session-identity-claims-lifecycle-cookies), a shared machine's `access` rule and a guard read.
+- **`claims<T>()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them.
 - **`rotateSession()`** moves the session to a new id, and **`clearSession()`** deletes it. Both are applied after the handler returns.
 - **`cookies`** reads and writes the app's own cookies.
 
-```ts title="routes/auth/login.ts"
-import { defineApiRoute } from '@statorjs/stator/server'
-import { verify } from '../../lib/accounts.ts'
-
-export const POST = defineApiRoute({
-  handler: async (request, { setClaims }) => {
-    const user = await verify(request) // your own check of the password
-    if (!user) return { refusal: { code: 'bad-credentials', message: 'That email and password do not match.' } }
-    setClaims({ userId: user.id, role: user.role })
-    return { directives: [{ type: 'navigate', to: '/' }] }
-  },
-})
-```
-
-**A session that gains claims is given a new id by the framework.** A session that arrived with a cookie, held no claims and is given some is rotated whether or not the handler calls `rotateSession()`, so a cookie planted before a sign-in is worth nothing after it. Call `rotateSession()` yourself for any other change of privilege.
-
-**Claims are the server's record of who a session is.** Set them only from what the server checked itself, such as a password it verified, and never from a field the request carried.
-
-A handler is never handed the session's id, and it cannot end a session other than its own. That is a [flow's](/guides/flows/#ending-sessions) to do, on a fact a machine announced.
+**Set claims only from what the server checked itself**, such as a password it verified, and never from a field the request carried. A handler is never handed the session's id, and it cannot end a session other than its own. [Middleware & security](/guides/middleware/#session-identity-claims-lifecycle-cookies) covers claims, rotation and cookies, with a sign-in route.
 
 ## Commands don't read, queries don't dispatch
 

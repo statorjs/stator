@@ -78,16 +78,14 @@ A crash loses only the cache, not committed state.
 
 ## Choosing from the environment
 
-Most apps want Redis in production and nothing to install locally, which is a conditional you can write yourself:
+Most apps want Redis in production and nothing to install locally. You can write that conditional yourself:
 
 ```ts
 // Works, but degrades in silence
 const store = url ? new RedisStore(url) : new InMemoryStore()
 ```
 
-The fallback is not the problem. It is right for development, and right for CI, where a build machine has no business holding production credentials. The problem is that in production the app runs, looks healthy, and quietly loses every session on restart. Written this way, the framework cannot tell that outcome from a deliberate choice, so it cannot warn you.
-
-`sessionStore` moves the conditional inside, which is enough to change that:
+Written this way, an app with no URL in production runs, looks healthy and loses every session on restart, and the framework cannot tell that from a deliberate choice. `sessionStore` moves the conditional inside, so it can warn you:
 
 ```ts
 import { sessionStore } from '@statorjs/stator/server'
@@ -108,7 +106,7 @@ A URL means Redis, wherever it comes from, so pointing CI at a test Redis only t
 stator: REDIS_URL is empty, so session state is in memory and will not survive a restart
 ```
 
-Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing, or omitting `persistence.session` entirely, chooses in-memory deliberately and is never reported. `sharedStore` does the same for [persisted shared machines](/guides/shared-machines/). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
+Passing the key is what says you want durability from the environment. Calling `sessionStore()` with nothing, or omitting `persistence.session` entirely, chooses in-memory deliberately and is never reported. `sharedStore` does the same for [persisted shared machines](#shared-machines). Neither ever refuses to start: persistent storage is assumed to be what you want, never required.
 
 ## Knowing what you got
 
@@ -119,11 +117,26 @@ stator v4.0.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions Ca
 stator v4.0.0 · http://localhost:3000/ · 4 machines · 4 routes · sessions in-memory
 ```
 
-In production, anything at risk also logs a warning: session machines on ephemeral storage, or `persist: true` shared machines with no durable shared store. An app with no session machines has no session state to lose and is left alone. `stator build` says its part too: if your config declares no session store at all, the build notes it. Whether a store is declared is knowable from the code, while which store it resolves to depends on the production environment a build machine doesn't have.
+In production, anything at risk also logs a warning: session machines on ephemeral storage, or `persist: true` shared machines with no durable shared store. An app with no session machines has no session state to lose and is left alone. `stator build` notes it when your config declares no session store at all. Which store a declared one resolves to depends on the production environment, which a build machine doesn't have.
 
 ## What persists
 
-Only `lifecycle: 'session'` machines are stored through the session `Store`. Shared machines live in process memory and re-seed on boot unless they opt in with `persist: true`, which saves them through the `SharedStore`. See [Sessions and state](/concepts/sessions-and-state/).
+Only `lifecycle: 'session'` machines are stored through the session `Store`. A shared machine lives in process memory and starts fresh with the process unless it opts in with `persist: true`. See [Sessions and state](/concepts/sessions-and-state/).
+
+## Shared machines
+
+A shared machine with [`persist: true`](/guides/shared-machines/#surviving-restarts-persist-true) is saved through a **SharedStore**, a separate interface from the session store: one blob per machine, and one per instance for a machine with a key, with no TTL. A store you write yourself provides `loadAppMachine`, `saveAppMachine` and `deleteAppMachine`, the last for an instance that reached a [final state](/guides/shared-machines/#an-instance-that-is-finished). `InMemorySharedStore` is the default. Pass `RedisSharedStore` for real durability:
+
+```ts
+import { RedisSharedStore } from '@statorjs/stator/server'
+
+const app = await createApp({
+  // …
+  persistence: { shared: new RedisSharedStore(process.env.REDIS_URL!) },
+})
+```
+
+When the app starts, a saved snapshot restores the machine before it starts. An unusable snapshot is logged as an error and the machine starts fresh, which is the safe default. Writes are event-driven: whenever a transition touches the machine, the new snapshot is saved. The shared store assumes a single writer, so run one replica.
 
 ## What survives a deploy
 
@@ -162,18 +175,9 @@ export default defineMachine({
 
 `seed` runs under the same rules as a guard: synchronous and quick. A local lookup is fine and a network call is not. A seeded state is entered for real: its entry effect fires and its `after` timers arm, as for any fresh start.
 
-When the database is async, `seed` cannot read the row, so the claims have to carry what the first render needs, such as the name and role. `seed` then returns them as they stand:
+When the database is async, `seed` cannot read the row, so the claims carry what the first render needs, such as the name and role, and `seed` returns them as they stand. The claims are then a copy of the row, and a role changed in the database does not reach a session that is already signed in. Treat a role change as the end of that person's sessions, so they sign in again and get fresh claims. The [authentication recipe](/recipes/authentication/) has the sign-in route, the `seed` and the flow that ends a person's sessions.
 
-```ts
-seed: (session) => {
-  const me = session.claims<StaffClaims>()
-  return me ? { state: 'signedIn', context: { ...me } } : undefined
-},
-```
-
-That makes the claims the durable fact for the life of the session, and a copy of the row. Claims are kept on the server under the session id and are never in the cookie, so a visitor cannot edit them. What can go stale is the copy: a role changed in the database does not reach a session that is already signed in. Treat a role change as the end of that person's sessions, so they sign in again and get fresh claims. Correcting the role inside a running session is the riskier fix, because the session can hold other state that was built for the old role and all of it would have to be found and cleared. The [authentication recipe](/recipes/authentication/#with-an-async-database-the-route-verifies) has the sign-in route that sets these claims.
-
-Facts that need I/O belong in an **entry effect**, which runs after the commit and reloads them by identity. It knows whose data to load from `meta.session`, which carries the session's claims, the same claims middleware reads with [`stator(c).claims()`](/guides/middleware/):
+Facts that need I/O belong in an **entry effect**, which runs after the commit and reloads them by identity. It knows whose data to load from `meta.session`, which carries the session's [claims](/guides/middleware/):
 
 ```ts
 type Me = { userId: string }
@@ -212,7 +216,7 @@ export default defineMachine({
 })
 ```
 
-With that shape a reset is a cache miss: deploys, restarts, TTL expiry, a flushed Redis, and a second replica all become the same non-event. Effects run after the commit, never inline, so the first render of a fresh machine shows its `loading` state and the `LOADED` completion lands moments later, over SSE on a [live route](/guides/realtime-sse/) or on the next request otherwise. That is the ordinary entry-effect rhythm, and it needs nothing from the client. It is also why sign-in uses `seed` instead: a gate should not flash. `meta.session` and `seed` are for session machines only. Shared machines and client islands have no session.
+With that shape a reset is a cache miss: deploys, restarts, TTL expiry, a flushed Redis and a second replica all become the same non-event. The first render of a fresh machine shows its `loading` state and the `LOADED` completion lands moments later, over SSE on a [live route](/guides/realtime-sse/) or on the next request otherwise. That is also why sign-in uses `seed` instead: a gate should not flash. `meta.session` and `seed` are for session machines only. Shared machines and islands have no session.
 
 `persist: true` shared machines follow the same rule: they survive restarts while the machine's code is unchanged. A shared tally or counter that must outlive a code change is a durable fact too.
 

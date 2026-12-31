@@ -5,13 +5,13 @@ sidebar:
   order: 8
 ---
 
-Every event a client sends arrives at the same place: a `POST /__events` with a machine name and an event `type`. That is what a `<button on:click={() => cart.send({ type: 'BEGIN_CHECKOUT' })}>` produces, and it is also what anyone can type into a devtools console against your running app. The wire does not know which events your UI meant to expose.
+Every event a browser sends arrives as a `POST /__events` with a machine name and an event `type`, and anyone can type one into a devtools console against your running app.
 
-Most events are fine to expose. A guard-dropped `ADD` or a role-checked `MODERATE` fails harmlessly. The dangerous ones are the events your machine handles but no client should ever send: effect completions (`CHARGE_APPROVED`, `SAVE_OK`), `after:` timer events, and the events a [flow](/guides/flows/) sends from another machine. These are server truth. A machine handles `CHARGE_APPROVED` because its own charge effect returns it, so a client that POSTs `CHARGE_APPROVED` directly is claiming a settlement that never happened.
+Most events are fine to expose, because a guard decides them. The dangerous ones are the events your machine handles but no browser should ever send: effect completions (`CHARGE_APPROVED`, `SAVE_OK`), `after:` timer events, and the events a [flow](/guides/flows/) sends from another machine. A browser that posts `CHARGE_APPROVED` directly is claiming a settlement that never happened.
 
 ## The page's own events are the first gate
 
-Stator refuses most of these for you. `/__events` accepts an event only when [the page offers it](/guides/dispatching-events/#what-a-page-may-send), meaning a template or island on that page sends that type. A completion no template sends is refused with a 403 before it reaches the machine.
+Stator refuses most of these for you. `/__events` accepts an event only when the page offers it, meaning a template or island on that page sends that type. A completion no template sends is refused with a 403 before it reaches the machine. [Dispatching events](/guides/dispatching-events/) covers that rule.
 
 `serverOnly` is the explicit statement on top, and it covers the cases that rule cannot:
 
@@ -57,35 +57,21 @@ The completion still reaches the machine. When the charge effect returns `{ type
 
 A session machine is reached only by its own browser. A [shared machine](/guides/shared-machines/) is reached by every session its `access` rule lets in, and **each of those sessions can send it any event that is not marked `serverOnly`**. An unmarked event that a flow or a timer sends is one a browser can send too, and be taken for the server.
 
-So on a shared machine the rule is short: an event is either one a visitor may send, with a guard that reads `sender()` where not every visitor may, or it is `serverOnly`.
+So on a shared machine an event is either one a visitor may send, with a guard that reads `sender()` where not every visitor may, or it is `serverOnly`.
 
-```ts
-// machines/forecast.ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-
-// Every event is the server's. POLL is this machine's own timer, REFRESH is
-// sent by a flow when a visitor asks, and LOADED is the fetch finishing.
-// A browser sends this machine nothing.
-const ForecastEvents = events({
-  POLL: serverOnly(),
-  REFRESH: serverOnly(),
-  LOADED: serverOnly<{ data: PlaceData }>(),
-})
-```
-
-`stator check` reads the source for this mistake. An event that a flow or an `after` timer sends to a shared machine, and that a browser the machine's `access` lets in could send too, is an error that says to mark it `serverOnly`. A flow or a timer written in a way the check cannot follow is not covered, so the habit still matters.
+`stator check` reports an event that a flow or an `after` timer sends to a shared machine and that a browser could send too. A flow or a timer written in a way the check cannot follow is not covered, so the habit still matters.
 
 ## It's a coarse gate, not authorization
 
-`serverOnly` answers one question: could a client ever legitimately send this event? For a completion the answer is no, for everyone, always, so it is a mark on the event and not a per-user rule.
+`serverOnly` answers one question: could a browser ever legitimately send this event? For a completion the answer is no, for everyone, always, so it is a mark on the event and not a per-user rule.
 
-Whether this user may commit an event they are allowed to send is still the machine **guard's** job. A `DELETE_ALL` button on an admin page makes `DELETE_ALL` client-sendable for every session that renders it. The guard (`when: (ctx) => ctx.role === 'admin'`) decides whether it commits. A coarse gate plus a fine guard is the same layering as [middleware admission plus in-route guards](/guides/middleware/).
+**Whether this visitor may commit an event they are allowed to send is still the guard's job.** A `DELETE_ALL` button on an admin page makes `DELETE_ALL` sendable by every session that renders it. The guard (`when: (ctx) => ctx.role === 'admin'`) decides whether it commits.
 
 ## Enforced in dev and prod
 
-The gate runs everywhere. The declaration is explicit, so there are no false positives, and dev and production behave the same: a UI that dispatches a server-only event by accident gets the same 403 locally as in production, and you catch it while building.
+The gate behaves the same in dev and production, so a UI that sends a server-only event by accident gets the 403 locally and you catch it while building.
 
-The wire has one more rule beside it. An event type the machine's chart never handles, in any state or at machine level, is refused with **400** naming it: it can never commit, so it is a typo or a client from an older deploy. An event the chart handles in a different state is not refused. The same click can be valid now and stale a moment later, so it reaches the machine and reports `committed: false`.
+The wire has one more rule beside it. An event type the machine's chart never handles, in any state or at machine level, is refused with **400** naming it: it can never commit, so it is a typo or a client from an older deploy. An event the chart handles in a different state is not refused. It reaches the machine and reports `committed: false`.
 
 ## When a completion needs to carry proof
 
@@ -108,7 +94,5 @@ CHARGE_APPROVED: {
   do: (ctx) => { ctx.pending = '' },
 },
 ```
-
-For the common case, a completion no client should ever send, `serverOnly` is the whole answer. Reach for the nonce guard when a completion crosses a trust boundary inside the server and you want the guard, as well as the wire, to enforce it.
 
 The [reference storefront](https://github.com/statorjs/stator/tree/main/apps/store) uses `serverOnly` on its cart's charge completions. It is the running example behind this recipe.

@@ -16,12 +16,10 @@ Everything in Stator follows from four ideas. With these in mind, the rest of th
 
 A **machine** is the canonical source of truth for a slice of state. It owns a `context` (the data), a set of `states`, and the transitions between them. Nothing else holds an authoritative copy: not the template, not the DOM, not a client store.
 
-Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
-
 Machines have a **lifecycle** that says how long an instance lives:
 
 - `lifecycle: 'session'` is one instance per browser session (a cart, a form, a wizard). It is persisted between requests via the [store](/concepts/sessions-and-state/).
-- `lifecycle: 'shared'` is one instance for the whole server process (a live poll tally, feature flags). Its `access` rule says which sessions reach it, and with no rule no browser does. A shared machine that declares a `key` has an instance per key instead (one organisation's customers, one place's forecast), named `Machine.at(key)`.
+- `lifecycle: 'shared'` is one instance for everybody (a live poll tally, feature flags), or one per key (one organization's customers, one place's forecast). See [Shared machines](/guides/shared-machines/).
 
 ```ts
 export default defineMachine({
@@ -31,10 +29,6 @@ export default defineMachine({
   // states, transitions, selectors…
 })
 ```
-
-### Shared-machine persistence caveat
-
-Shared-lifecycle machines live in process memory and by default re-seed on boot. A machine that must survive restarts opts in with `persist: true` and a [`SharedStore`](/guides/shared-machines/#surviving-restarts-persist-true). Durable delivery from the server to another session's machines is not built. That is the deferred [inbox](/introduction/why-stator/#what-ships-and-whats-deferred) work.
 
 ## Events are the only way state changes
 
@@ -46,11 +40,11 @@ on: {
 }
 ```
 
-Dispatch is machine-mediated: you address a machine by its imported definition and send an event from its declared union, so the event is type-checked at the call site. No string names a machine or an event. See [Events and dispatch](/concepts/events-and-dispatch/) for the full path from click to commit, and [Dispatching events](/guides/dispatching-events/) for each dispatch surface.
+You address a machine by its imported definition and send an event from its declared union, so the event is type-checked at the call site. See [Events and dispatch](/concepts/events-and-dispatch/) for the full path from click to commit.
 
 ### Guards are the security model
 
-Because events are the only way in, the rules about who may do what live in one place: the machine. A shared machine's `access` rule says who reaches it. An event only server code raises is declared `serverOnly`, so no browser can send it. A transition's guard (`when`) decides everything else, and reads who sent the event from `sender()`. Identity always comes from the server's own state, the session's claims or the machine's context, and never from an event's payload, which is whatever a browser chose to send. An app is as secure as its guards, so write them. See [Who may send, and who sent](/concepts/events-and-dispatch/#who-may-send-and-who-sent).
+Because events are the only way in, the rules about who may do what live in one place: the machine. A shared machine's `access` rule says who reaches it, an event only server code raises is declared `serverOnly`, and a transition's guard (`when`) decides everything else. **Identity always comes from the server's own state and never from an event's payload**, which is whatever a browser chose to send. An app is as secure as its guards, so write them. See [Who may send, and who sent](/concepts/events-and-dispatch/#who-may-send-and-who-sent).
 
 ## Templates read and never own state
 
@@ -60,24 +54,18 @@ A template declares, on each node, which piece of machine state that node shows:
 <h1>Total: {read(cart, c => c.total)}</h1>
 ```
 
-`read(machine, selector)` registers a **binding**. Only `read(...)`, or its `read:` shorthand on an element, produces a live slot. A machine's value written bare, as `{cart.total}`, would render once and never update, so `stator check` refuses it. Nothing is auto-tracked. The dependency is exactly what you wrote, which is why the server can update the bound node and nothing else. See [Reactivity and reads](/concepts/reactivity-and-reads/).
+`read(machine, selector)` registers a **binding**. Nothing is auto-tracked. The dependency is exactly what you wrote, which is why the server can update the bound node and nothing else. See [Reactivity and reads](/concepts/reactivity-and-reads/).
 
 ## The boundary is import location
 
 A machine definition is location-agnostic: the same definition can run on the server in one place and in the browser in another. One visible thing decides where it runs: **where you import it.**
 
 - Imported in a `.stator` file's frontmatter, it runs on the **server**.
-- Imported in a `.stator` file's `<script>`, it runs in the **browser** (a [client island](/guides/client-components/)).
+- Imported in a `.stator` file's `<script>`, it runs in the **browser**, in an [island](/guides/client-components/) (a client component).
 
-There is no `"use client"`, no file coloring, no viral transitivity. The import site is the declaration. See [The server/client boundary](/concepts/server-client-boundary/).
+There is no `"use client"`, no file coloring, no viral transitivity. The import site is the declaration. `read(machine, selector)` is the one display primitive on both sides: a server machine updates by wire patch, a client machine by a local subscription, and the spelling never changes.
 
-### One reactivity model both sides
-
-`read(machine, selector)` is the one display primitive on both sides of the boundary: declare on a node what state it shows. The compiler lowers it by the machine's location. A server machine updates by wire patch, a client machine by a local subscription, and the spelling never changes.
-
-### Portability is checked, not inferred
-
-Some machines can only run on the server, because they read another machine or a collection through `peers`. Putting such a machine in a client `<script>` is a **compile error** that names the offending capability. Placement is your decision, and legality is the compiler's.
+Placement is your decision, and legality is the compiler's. A machine that reads another machine or a collection can only run on the server, and putting it in a client `<script>` is a **compile error** that names the reason. See [The server/client boundary](/concepts/server-client-boundary/).
 
 ## A request's lifecycle
 
@@ -98,25 +86,7 @@ Machines compose two ways:
 - **`peers`** is synchronous, read-only access to another machine's state (the cart reads the shared inventory to cap a quantity at what is in stock).
 - **`emits` and flows** carry news between machines. A machine announces a fact with `emits`, and a flow in `flows/` hears it and says what to send to which machine (an order that is paid for takes its items out of stock). The flow is the only file that names both ends.
 
-```ts title="machines/cart.ts"
-peers: [InventoryMachine],
-```
-
-```ts title="flows/orders.ts"
-import { defineFlow, to } from '@statorjs/stator/server'
-import CartMachine from '../machines/cart.ts'
-import InventoryMachine from '../machines/inventory.ts'
-
-export const takeFromStock = defineFlow({
-  from: CartMachine,
-  event: 'orderPlaced',
-  send: (placed) => to(InventoryMachine, { type: 'ORDER_PLACED', items: placed.items }),
-})
-```
-
-A peer is read-only: a machine never sends to another machine, and its state changes only through its own events and guards.
-
-On a single replica this also powers live cross-session updates over [SSE](/guides/realtime-sse/). Multi-replica fan-out is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). See [Composition](/concepts/composition/) and the [flows guide](/guides/flows/).
+A machine never sends to another machine, and its state changes only through its own events and guards. See [Composition](/concepts/composition/).
 
 ## Where to go next
 

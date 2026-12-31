@@ -23,8 +23,6 @@ import { Card, CardGrid } from '@astrojs/starlight/components'
 
 Most frameworks put canonical state in the browser and spend much of their API surface keeping it in agreement with the server. Stator inverts that. A typed state machine on the server is the single source of truth, templates declare exactly what they read from it, and every interaction is an event. The server diffs what changed and sends the DOM a few small patches. No hydration, no client store, no second copy of the truth.
 
-Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
-
 Shops, dashboards, admin tools and multi-step flows are sessions and server state. Building one as a SPA plus an API means shipping two programs for what is, architecturally, one. Stator lets you write that one program in TypeScript.
 
 <CardGrid stagger>
@@ -35,7 +33,7 @@ Shops, dashboards, admin tools and multi-step flows are sessions and server stat
     `read(machine, selector)` binds a DOM position to state. When an event changes the answer, that position gets a patch, over the POST response or pushed live to every connected session via SSE. You get fine-grained updates without owning a client state stack.
   </Card>
   <Card title="Islands without coloring" icon="laptop">
-    When state belongs in the browser (a theme toggle, a quantity stepper), the same machine engine runs there as a custom element. There is no `"use client"` pragma. A file is a client island because of its structure, and the compiler keeps server code out of your bundles.
+    When state belongs in the browser (a theme toggle, a quantity stepper), the same machine engine runs there as a custom element. There is no `"use client"` pragma. A file is an island (a client component) because of its structure, and the compiler keeps server code out of your bundles.
   </Card>
   <Card title="Honest by construction" icon="approve-check">
     Events are typed against each machine's declared union, on both sides of the wire. Escaping is automatic. The server–client boundary is a line you can point to in every file.

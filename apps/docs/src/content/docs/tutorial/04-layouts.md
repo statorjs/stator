@@ -5,14 +5,14 @@ sidebar:
   order: 4
 ---
 
-So far each route renders a bare `<main>` fragment. A page needs a full HTML document, with `<!doctype html>`, `<head>` and `<body>`, and you do not want to repeat that or a shared header in every route. A **layout** is a component that provides the document and places your page inside it. In this step you build the layout, then style the whole app.
+So far each route renders a bare `<main>` fragment. A page needs a full HTML document, and you do not want to repeat that or a shared header in every route. A **layout** is a component that provides the document and places your page inside it. In this step you build the layout, then style the whole app.
 
 ## Why a document shell
 
 Every page needs a full document for two reasons:
 
 - The browser needs `<head>` (title, styles) and `<body>` to render properly.
-- Stator injects its client runtime into the document's `<body>`. That is the script that turns `on:click` into a round trip to the server. A bare fragment has no `<body>`, so events would not work. You do not add the runtime yourself, but the framework needs a document to put it in.
+- Stator injects its client runtime into the document's `<body>`. That is the script that turns `on:click` into a round trip to the server. A bare fragment has no `<body>`, so events would not work.
 
 ## The base layout
 
@@ -82,7 +82,7 @@ a { color: var(--accent); }
 h1 { font-size: 1.6rem; }
 ```
 
-The `[data-theme='dark']` block redefines the same variables, so setting `data-theme` on `<html>` (step 6) swaps the whole palette. Files under `static/` are served as they are, and `base-layout` links this one with `<link rel="stylesheet" href="/static/app.css" />`.
+The `[data-theme='dark']` block redefines the same variables, so setting `data-theme` on `<html>` (step 6) swaps the whole palette. Files under `static/` are served as they are, which is how `base-layout` links this one.
 
 ## The customer layout
 
@@ -123,7 +123,7 @@ Two things compose here:
 - The `<div child="header">` fills `BaseLayout`'s `<children name="header" />`. `child="x"` targets the `<children>` named `x`.
 - `<children />` inside `<BaseLayout>` forwards this layout's page content into BaseLayout's default `<children>`.
 
-The `<style>` block is **scoped to this component**. Stator hashes the block and rewrites its selectors so `.brand-bar` matches only elements this file renders. It cannot leak into other components, and a `.brand-bar` in another component is not affected. Rules for the whole app (the reset, the theme tokens) stay in the linked `app.css`, and rules for one component live in its scoped `<style>`. Scoped CSS still reads the global tokens, such as `var(--border)`. See [Scoped styles](/guides/scoped-styles/) for the details.
+The `<style>` block is **scoped to this component**. Stator rewrites its selectors so `.brand-bar` matches only elements this file renders. Rules for the whole app stay in `app.css`, and scoped CSS still reads the global tokens, such as `var(--border)`. See [Scoped styles](/guides/scoped-styles/) for the details.
 
 ## Style the catalog
 
@@ -177,4 +177,4 @@ Do the same for `routes/cart.stator`: import `CustomerLayout` and wrap the page'
 
 ## What you built · next
 
-You have a reusable layout: a document shell and a customer header with a live cart count, composed with default and named `<children>`. You also have a global `app.css` for the theme tokens and the dark palette, and scoped `<style>` blocks for components. Desksmith looks like a shop. In [step 5](/tutorial/05-handling-events/) you make "Add to cart" work.
+You have a document shell and a customer header with a live cart count, a global `app.css`, and scoped `<style>` blocks for components. In [step 5](/tutorial/05-handling-events/) you make "Add to cart" work.

@@ -47,7 +47,7 @@ The shape is always **pending state now, completion event later**. `SUBMIT` comm
 
 The completion re-enters through the normal event path: state persists, and [live routes](/guides/realtime-sse/) see the change over SSE immediately. Non-live pages show it on their next request. Until then, the pending state is what the user sees.
 
-A completion event is a declared event like any other, so say who may send it. **Mark a completion `serverOnly`** in the machine's `events()` map, as in `CHARGE_OK: serverOnly<{ chargeId: string }>()`, and a browser that posts it is refused. Without the mark it is an event a browser can send: on a session machine from any page that offers it, and on a shared machine from every browser its `access` rule lets in. A completion that says a card was charged must not be something a visitor can type. See [server-only events](/recipes/server-only-events/).
+**Mark a completion `serverOnly`** in the machine's `events()` map, as in `CHARGE_OK: serverOnly<{ chargeId: string }>()`, and a browser that posts it is refused. Without the mark a browser can send it, and a completion that says a card was charged must not be something a visitor can type. See [server-only events](/recipes/server-only-events/).
 
 `meta.effectId` is unique per logical invocation, and a re-invoked entry effect keeps its id. Pass it to external calls as an idempotency key and use it to correlate logs.
 
@@ -83,9 +83,24 @@ The two effect positions carry different lifetime contracts:
 
 `after` timers re-arm on restore with elapsed credit (the deadline is when the state was entered plus the delay), so a restart does not kill a countdown. They are still not durable: a machine nobody touches again after a restart never re-arms. That makes them right for process housekeeping and wrong as the engine of periodic refresh. For "keep this data fresh while someone is looking at it", put the clock on the client. A visibility-aware interval that dispatches a refresh event is demand-aware by construction (hidden tab, no ticks), and the machine keeps the policy: a staleness guard decides whether a tick causes any work. Server-side machine activity does not refresh the session's TTL. Only real user requests do.
 
-Data that every visitor shares has another home for its clock: a [shared machine with a key](/guides/shared-machines/#how-long-an-instance-is-kept). An instance is kept while a live page that named it is open, and its `after` timers are cancelled when it is let go. Its own timers and its own effect completions do not keep it in memory, so a machine that fetches again on a timer stops when nobody is looking, with no clock in the browser.
+Data that every visitor shares has another home for its clock: a [shared machine](/guides/shared-machines/). Its timers fire on wall clock, with no session attached, which suits a cache that refreshes itself or a circuit breaker:
 
-The dev server enforces this. At boot it runs a lint over the machine graph (`findPollLoops`) and warns about self-rescheduling poll loops on session machines: a state whose `after` timer sends an event that cycles back and re-arms it. That is server-side polling that would run for sessions nobody is watching. One-shot `after` rescues and shared-machine housekeeping clocks are not flagged.
+```ts
+states: {
+  fresh: {
+    after: [{ delay: CACHE_TTL_MS, send: { type: 'EXPIRE' } }],
+    on: { EXPIRE: { to: 'stale' } },
+  },
+  stale: {
+    entry: async (): Promise<Events> => ({ type: 'REFRESHED', data: await fetchUpstream() }),
+    on: { REFRESHED: { to: 'fresh', do: (ctx, ev) => { ctx.data = ev.data } } },
+  },
+},
+```
+
+On a [machine with a key](/guides/shared-machines/#how-long-an-instance-is-kept), an instance is kept while a live page that named it is open, and its `after` timers are cancelled when it is let go. Its own timers and its own effect completions do not keep it in memory, so a machine that fetches again on a timer stops when nobody is looking, with no clock in the browser.
+
+The dev server enforces this. When it starts it runs a lint over the machine graph (`findPollLoops`) and warns about self-rescheduling poll loops on session machines: a state whose `after` timer sends an event that cycles back and re-arms it. That is server-side polling that would run for sessions nobody is watching. One-shot `after` rescues and shared-machine housekeeping clocks are not flagged.
 
 ## What effects are not
 

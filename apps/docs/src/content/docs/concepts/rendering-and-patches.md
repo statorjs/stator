@@ -11,7 +11,7 @@ This page traces what happens between a machine changing and the DOM updating: t
 
 Rendering a route runs once, synchronously, against an active render state. As the template executes, each `read()`, `each`, `when`, and reactive directive **registers a binding** on that render state and produces HTML. When the pass finishes, the server holds two things: the HTML to send, and a map of every binding on the page keyed by slot id and indexed by source machine.
 
-This pass is the only time the template runs. After it, the page is its registered bindings. Nothing re-executes the template to update the DOM. Updates come from [recompute](/concepts/reactivity-and-reads/#recompute-and-diff) and patching.
+After this pass, the page is its registered bindings. Nothing re-executes the template to update the DOM. Updates come from [recompute](/concepts/reactivity-and-reads/#recompute-and-diff) and patching.
 
 ## Slot and element id allocation
 
@@ -47,7 +47,7 @@ When a list or branch body is replaced wholesale with an `html` patch, the new H
 
 ## Native DOM apply
 
-On the client, a small applier dispatches each patch on `target.kind` then `op` and performs the matching native DOM operation: set text, swap inner HTML, set or remove an attribute. No framework runtime reconciles a tree. It is direct DOM mutation. An unknown op is logged and skipped instead of throwing, so a page whose runtime is older than the server skips an op it does not know and keeps working.
+On the client, a small applier dispatches each patch on `target.kind` then `op` and performs the matching native DOM operation: set text, swap inner HTML, set or remove an attribute. No framework runtime reconciles a tree. An unknown op is logged and skipped instead of throwing, so a page whose runtime is older than the server skips an op it does not know and keeps working.
 
 ## Transport-agnostic
 

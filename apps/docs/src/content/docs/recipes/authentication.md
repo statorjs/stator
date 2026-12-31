@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Most frameworks make auth a list of things to remember in every handler: check the session, compare the owner, don't trust the client's `userId`. Stator's architecture removes most of that list. This recipe is the short version of the [`with-auth` example](https://github.com/statorjs/stator/tree/main/examples/with-auth) (`pnpm create stator my-app --template with-auth`). Read the example to see it run, and read this to add it to your app. Protecting pages once people are signed in is its own recipe: [Gated routes and redirects](/recipes/gated-routes-and-redirects/).
+This recipe is the short version of the [`with-auth` example](https://github.com/statorjs/stator/tree/main/examples/with-auth) (`pnpm create stator my-app --template with-auth`). Read the example to see it run, and read this to add sign-in and sign-out to your app. Protecting pages once people are signed in is its own recipe: [Gated routes and redirects](/recipes/gated-routes-and-redirects/).
 
 ## The one idea: identity is addressing
 
@@ -13,7 +13,7 @@ No wire event carries a `userId`. The HttpOnly session cookie routes every reque
 
 ## Accounts live in a database, not a machine
 
-Machines hold live state that pages render against. User accounts are reference data that nothing re-renders against, so they belong in real storage. `node:sqlite` (Node 24+) is a good default: its API is synchronous, so guards and frontmatter, which are synchronous too, can call it directly.
+User accounts are reference data that no page renders live, so they belong in a database. `node:sqlite` (Node 24+) is a good default: its API is synchronous, so guards and frontmatter, which are synchronous too, can call it directly.
 
 ```ts
 // lib/db.ts
@@ -63,7 +63,7 @@ export function verifyPasswordConstantTime(
 
 ## Login is a guarded transition
 
-Credentials travel as a form, and the `LOGIN` guard verifies them. A wrong password is a guard drop: `committed: false`, the machine does not move, and there is no half-authenticated state to fall into. Authentication fails closed.
+Credentials travel as a form, and the `LOGIN` guard verifies them. A wrong password is a guard drop: `committed: false`, and the machine does not move. Authentication fails closed.
 
 ```ts
 // machines/auth.ts
@@ -114,7 +114,7 @@ export default defineMachine({
 The password passes through one event into one guard. Events are not persisted (only context snapshots are), and context stores identity, never the credential.
 
 :::danger[The one anti-pattern]
-Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything a machine handles can be sent from browser devtools through `/__events`, so that event is instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework rejects its own reserved `@`-prefixed events at `/__events`, but it cannot stop you from writing a forgeable event, so this rule is yours to keep. The one exception is an event marked `serverOnly`, which the wire refuses from every browser. The [async database](#with-an-async-database-the-route-verifies) section below uses one.
+Never give a session machine a bare identity-granting event like `SET_IDENTITY { userId, role }`. Anything a machine handles can be sent from browser devtools through `/__events`, so that event is instant privilege escalation. An event must either **prove itself** (`LOGIN` carries credentials) or **grant nothing**. The framework rejects its own reserved `@`-prefixed events at `/__events`, but it cannot stop you from writing a forgeable event, so this rule is yours to keep. The one exception is an event marked [`serverOnly`](/recipes/server-only-events/), which is refused from every browser. The [async database](#with-an-async-database-the-route-verifies) section below uses one.
 :::
 
 ## The sign-in route writes claims
@@ -152,13 +152,11 @@ export const POST = defineApiRoute({
 })
 ```
 
-Claims are a small fact about who the session is, kept by the framework beside the session's machines. Three things read them:
+Claims are a small fact about who the session is, kept by the framework beside the session's machines. Middleware reads them to gate a path, a shared machine's `access` rule reads them to decide who may reach it, and `seed` reads them below. `AuthMachine` stays the source of truth. The claims hold only `{ userId, role }`, written from the database row, so nothing a browser sends ends up in them. [Middleware](/guides/middleware/) covers claims, session rotation and cookies in full.
 
-- **[Middleware](/guides/middleware/)**, which runs before any machine and cannot read one. `stator(c).claims()` is how it turns an anonymous visitor away from `/profile`.
-- **A shared machine's `access` rule**, which is handed the claims of the session asking. [Shared machines say who may reach them](#shared-machines-say-who-may-reach-them) below.
-- **`seed`**, which puts a session machine back where it was when its stored state is gone.
+`rotateSession()` moves the session to a fresh id, so a cookie captured while anonymous is worthless after sign-in.
 
-`AuthMachine` stays the source of truth. The claims hold only what those three need, here `{ userId, role }`, and they are written from the database row, so nothing a browser sends ends up in them.
+The sign-in form posts with `data-stator-enhance`, so the refusal is shown in the form with the email still typed. The message names no field: which of the two was wrong is not the visitor's to know. [Forms and inputs](/guides/forms-and-inputs/) covers the form's side.
 
 A deploy that changes `machines/auth.ts` discards its stored state, and the claims are what is left. `seed` runs on a fresh start, before the first render, and reads the row again from the claims' `userId`:
 
@@ -173,97 +171,22 @@ seed: (session) => {
 },
 ```
 
-A session that still has its stored state is never seeded.
+A session that still has its stored state is never seeded. [Persistence](/guides/persistence/) covers `seed` and what survives a deploy.
 
 ## With an async database, the route verifies
 
-A guard is synchronous, so the guarded `LOGIN` above needs a driver that answers without `await`. Postgres and most hosted databases are async. With one of those, the check moves to the sign-in route, which can await. The route sets the claims, and a [flow](/guides/flows/) that hears the claims change tells the machine.
+A guard is synchronous, so the guarded `LOGIN` above needs a driver that answers without `await`. Postgres and most hosted databases are async. With one of those, the check moves to the sign-in route, which can await:
 
-```ts
-// machines/staff.ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+1. The route awaits your lookup and constant-time verify. A wrong password returns a `refusal` and sets no claims.
+2. On a match it calls `setClaims` with what the first render needs, such as `{ staffId, name, role }`, then `rotateSession()`.
+3. A [flow](/guides/flows/) from `Sessions` on `claimsChanged` sends the machine a `SIGNED_IN` event that carries the claims.
+4. The machine's `seed` returns the claims as they stand, because `seed` is synchronous too and cannot read the row again.
 
-export type StaffClaims = { staffId: number; name: string; role: 'admin' | 'viewer' }
+**`SIGNED_IN` must be marked [`serverOnly`](/recipes/server-only-events/).** It is the bare identity-granting event the warning above describes, and the mark is what makes it allowed: only server code can send it, and here that is the flow. The password stays in the handler and never becomes an event. The claims are trusted for the life of the session, so read [Persistence](/guides/persistence/) for what that means when the row changes.
 
-export default defineMachine({
-  name: 'StaffMachine',
-  lifecycle: 'session',
-  events: events({
-    // Grants identity, so no browser may send it.
-    SIGNED_IN: serverOnly<StaffClaims>(),
-    SIGN_OUT: null,
-  }),
-  context: { staffId: 0, name: '', role: '' },
-  initial: 'anonymous',
-  // The claims put a fresh start back where the session was.
-  seed: (session) => {
-    const me = session.claims<StaffClaims>()
-    return me ? { state: 'signedIn', context: { ...me } } : undefined
-  },
-  states: {
-    anonymous: {
-      on: {
-        SIGNED_IN: {
-          to: 'signedIn',
-          do: (ctx, ev) => { ctx.staffId = ev.staffId; ctx.name = ev.name; ctx.role = ev.role },
-        },
-      },
-    },
-    signedIn: { on: { SIGN_OUT: { to: 'anonymous', do: (ctx) => { ctx.staffId = 0; ctx.name = ''; ctx.role = '' } } } },
-  },
-})
-```
+A visitor who is not signed in is sent to the sign-in page by middleware, and that request may create a session. That is intended.
 
-```ts
-// routes/auth/login.ts
-import { defineApiRoute } from '@statorjs/stator/server'
-import * as v from 'valibot'
-import { authenticate } from '../../lib/staff.ts'
-import type { StaffClaims } from '../../machines/staff.ts'
-
-export const POST = defineApiRoute({
-  body: v.object({ email: v.string(), password: v.string() }),
-  handler: async (request, { setClaims, rotateSession }) => {
-    // Your async lookup and constant-time verify. Undefined for a wrong
-    // password and for an unknown email alike.
-    const person = await authenticate(request.body.email, request.body.password)
-    if (!person) {
-      return { refusal: { code: 'bad-credentials', message: 'That email and password do not match an account.' } }
-    }
-
-    const claims: StaffClaims = { staffId: person.id, name: person.name, role: person.role }
-    setClaims(claims)
-    rotateSession()
-    return { directives: [{ type: 'navigate', to: '/' }] }
-  },
-})
-```
-
-```ts
-// flows/staff.ts
-import { defineFlow, Sessions, to } from '@statorjs/stator/server'
-import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
-
-/** The session's machine is told who signed in, as the claims name them. */
-export const signedIn = defineFlow({
-  from: Sessions,
-  event: 'claimsChanged',
-  // A session left with no claims is refused here.
-  when: (_changed, { who }) => who.claims<StaffClaims>(),
-  send: (_changed, _helpers, me) => to(StaffMachine, { type: 'SIGNED_IN', ...me }),
-})
-```
-
-`Sessions` announces `claimsChanged` when a request changes a session's claims, before the request is answered, and the event goes to the machine in that session and no other. The route has one job and no order to get wrong.
-
-What keeps this safe:
-
-- **`SIGNED_IN` is [`serverOnly`](/recipes/server-only-events/).** It is the bare identity-granting event the warning above describes, and the mark is what makes it allowed. A browser that posts it to `/__events` gets a 403 before the chart sees it. Only server code can send it, and here that is the flow.
-- **A wrong password sets no claims.** Nothing is announced, the session never leaves `anonymous`, and it still fails closed.
-- **The password stays in the handler.** It never becomes an event, so it never reaches a machine.
-- **The claims carry what the first render needs.** `seed` is synchronous too, so it cannot read the row again. The claims hold the name and role and are trusted for the life of the session. [What survives a deploy](/guides/persistence/#what-survives-a-deploy) covers what that means when the row changes.
-
-A visitor who is not signed in is sent to the sign-in page by middleware, and that request may create a session. That is intended. [Gated routes and redirects](/recipes/gated-routes-and-redirects/) covers the gate. The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs this version against Postgres.
+The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs this version against Postgres: see `machines/staff.ts`, `routes/auth/login.ts` and `flows/office.ts`.
 
 ## Register: hash at the edge
 
@@ -306,7 +229,7 @@ export const POST = defineApiRoute({
 
 ## Authorization is guards
 
-**The state chart is the ACL.** Posting exists only in the `authenticated` state. An anonymous `POST_NOTICE` is not a 403, it is not a transition. To audit your attack surface, read the chart: every state, every accepted event, every guard.
+**The state chart is the ACL.** Posting exists only in the `authenticated` state, so an anonymous `POST_NOTICE` is not a transition. To audit your attack surface, read the chart: every state, every accepted event, every guard.
 
 **Guards are the security of the app.** A page that hides a button protects nothing, because anyone can send the button's event without the page. The guard on the transition is the only thing that decides whether it happens, so every event that not everyone may send needs one.
 
@@ -323,9 +246,11 @@ WITHDRAW: {
 },
 ```
 
+**A shared machine belongs to no session, so identity is not addressing there.** Its `access` rule says who may reach it, every event only the server sends is marked `serverOnly`, and a guard reads who sent an event from `sender()` and never from the event. [Shared machines](/guides/shared-machines/) covers all three.
+
 ## Identity in emits comes from context, never the event
 
-When identity must cross into shared state, such as a member posting to a shared board, the emit's **payload selector stamps identity from the machine's own context**, never from the client's event. This is the trust boundary, and it is a pure function you can search for: `grep "payload:" machines/` is your complete identity audit.
+When identity must cross into shared state, such as a member posting to a shared board, the emit's **payload selector stamps identity from the machine's own context**, never from the client's event. `grep "payload:" machines/` is your complete identity audit.
 
 ```ts
 emits: {
@@ -340,71 +265,11 @@ emits: {
 
 A hostile client can put `authorId: 'someone-else'` in the event. The selector does not read it.
 
-A [flow](/guides/flows/) carries the fact to the shared board. The board's events are all `serverOnly`, so the flow is the only road to it and nothing arrives that `AuthMachine` did not first allow:
-
-```ts
-// flows/board.ts
-import { defineFlow, to } from '@statorjs/stator/server'
-import AuthMachine from '../machines/auth.ts'
-import BoardMachine from '../machines/board.ts'
-
-export const postNotice = defineFlow({
-  from: AuthMachine,
-  event: 'noticePosted',
-  send: (posted) => to(BoardMachine, { type: 'ADD', ...posted }),
-})
-```
-
-## Shared machines say who may reach them
-
-A shared machine belongs to no session, so identity is not addressing there. Its `access` rule is the guard on the whole machine: it is handed the claims of the session asking, and a session it refuses gets a 403 for a page that reads the machine, for its live connection and for every event.
-
-```ts
-// machines/prefs.ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-
-export default defineMachine({
-  name: 'PrefsMachine',
-  lifecycle: 'shared',
-  // Members only.
-  access: (claims: { userId: string } | undefined) => claims !== undefined,
-  persist: true,
-  events: events({
-    TOGGLE: serverOnly<{ userId: string; noticeId: string; watching: boolean }>(),
-  }),
-  // ...
-})
-```
-
-**A shared machine with no `access` is reached by no browser. One with `access: () => true` is reached by every browser, and any event on it not marked `serverOnly` can be sent by anyone.** Write the rule for who may see the machine, mark every event only the server sends, and guard the rest. A guard on a shared machine reads who sent the event from `sender()`, which carries that person's claims. It never takes an id from the event.
-
-A page that names a members' machine asks before it reads it:
-
-```astro
----
-const [auth, prefs] = Stator.machines([AuthMachine, PrefsMachine])
-if (!Stator.request.canReach(prefs)) return Stator.response.redirect('/login', 303)
----
-```
-
-[Shared machines](/guides/shared-machines/) covers `access` in full.
-
-## Sessions rotate on privilege change
-
-`rotateSession()` is an API-route helper and the defense against session fixation. On login it moves the whole session to a fresh id, so a cookie captured while anonymous becomes worthless. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. On logout, `rotateSession({ clear: true })` deletes the old session's state and issues a fresh anonymous id.
-
-```ts
-// login handler
-const { committed } = await dispatch(AuthMachine, { type: 'LOGIN', email, password })
-if (!committed) return { refusal: { code: 'bad-credentials', message: "That email/password combination didn't check out." } }
-rotateSession()
-```
-
-The sign-in form posts with `data-stator-enhance`, so a returned refusal is shown in the form, with the email still typed. The message names no field: which of the two was wrong is not the visitor's to know. [Forms and inputs](/guides/forms-and-inputs/#a-form-that-goes-somewhere-else) covers the form's side.
+A [flow](/guides/flows/) carries the fact to the shared board. The board's events are all `serverOnly`, so the flow is the only road to it and nothing arrives that `AuthMachine` did not first allow.
 
 ## Sign out everywhere
 
-`rotateSession({ clear: true })` ends the session the request came in on. Ending other sessions, such as every browser a member left signed in, takes a machine that announces a fact and a flow that hears it.
+A sign-out route calls `rotateSession({ clear: true })`, which deletes the state of the session the request came in on and issues a fresh anonymous id. Ending other sessions, such as every browser a member left signed in, takes a machine that announces a fact and a flow that hears it.
 
 The member's own `AuthMachine` announces it. The event carries nothing, and the payload is the machine's own `userId`:
 
@@ -463,7 +328,7 @@ export const POST = defineApiRoute({
 })
 ```
 
-`endSessions<Claims>({ userId })` ends every session whose claims hold that value. Each is refused from that moment and its live pages are hung up at once. A value is matched as it stands, so `'7'` is not `7`, and a member who signs in again afterwards keeps the new session. `endSession(ref)` ends one session, named by the `SessionRef` that `sender().session` or a flow's `who.session` gives.
+`endSessions<Claims>({ userId })` ends every session whose claims hold that value. Each is refused from that moment and its live pages are disconnected at once. `endSession(ref)` ends one session. [Ending another session](/reference/server/#ending-another-session) has the rules for both.
 
 :::danger[The machine's guard is the only thing deciding who may end sessions]
 Ending somebody's sessions is the most dangerous thing in this app, and **nothing in the flow or the route decides who may do it**. The route names no user. The flow acts on whatever fact it hears. The decision is made where the fact is announced: `AuthMachine` announces `signedOutEverywhere` only from `authenticated`, with a `userId` that is its own, so a member can end their own sessions and nobody else's.
@@ -471,20 +336,11 @@ Ending somebody's sessions is the most dangerous thing in this app, and **nothin
 If you add a way to sign another person out, such as an admin suspending an account, write the guard on the machine that announces it. That guard is all that stands between any signed-in member and everyone's sessions. An `endSessions` in a flow whose source announces the fact unguarded, or with an id taken from an event's payload, lets anyone end anyone's session.
 :::
 
-The framework also ends a session itself when its time runs out. `Sessions` announces `ended` with the reason `cleared`, `ended` or `expired`, so a machine that tracks who is signed in can hear an expiry through a [flow](/guides/flows/) as it hears a sign-out.
-
-## CSRF: cookie writes are origin-checked
-
-Every state-changing request is authenticated by the `stator_sid` cookie, so the framework handles cross-site request forgery and no per-form token is required. Two defenses cover the classic cross-site POST. The cookie is `SameSite=Lax`, so a cross-site POST does not carry it. Every mutating route, form POSTs **and** `/__events`, rejects browser requests whose `Sec-Fetch-Site` / `Origin` header says `cross-site`. Cookieless server-to-server callers such as webhooks send no such header and are unaffected.
-
-Two caveats for your threat model:
-
-- A sibling **subdomain** is `same-site`, not `cross-site`, so neither defense blocks it. Use `SameSite=Strict` or an app-level check if you do not trust every subdomain on your registrable domain.
-- **Login CSRF** (making a victim's browser sign in as the attacker) is not fully neutralized by `SameSite` alone. Add a per-form token on the login route if it is in scope for you.
+The framework also ends a session itself when its time runs out, and a flow can hear that as it hears a sign-out. See [Persistence](/guides/persistence/).
 
 ## Bonus: private content never crosses the wire
 
-To show members more than visitors, filter on the server with a **viewer-aware selector**. Do not ship everything and hide it with CSS. A visitor's HTML and live-update stream do not contain members-only content: it is absent, not hidden.
+To show members more than visitors, filter on the server with a selector that takes the viewer as an argument. A visitor's HTML and live updates do not contain members-only content: it is absent, not hidden.
 
 ```ts
 selectors: {
@@ -499,11 +355,12 @@ selectors: {
 
 ## In production you'd add
 
-None of these teach a Stator-specific pattern, so the example leaves them out. A real app wants them:
+The example leaves these out. A real app wants them:
 
-- **Rate limiting** on login. scrypt's cost is a floor, not a strategy, and without per-IP limits in front `/__events` is a brute-force channel for the `LOGIN` guard.
+- **Rate limiting** on login. Without per-IP limits in front, `/__events` is a brute-force channel for the `LOGIN` guard.
 - **Account enumeration.** Login is constant-time above, but registration still reveals whether an email is taken (the `exists` refusal). Swap it for an email-verification step if enumeration matters.
 - **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, and revoke server-side. A first-class token cookie is not built. It is a roadmap candidate.
-- **Role revocation.** Context and claims copy the role at login, so demoting a user in the database does not reach their live session. End that person's sessions so they sign in again, because a session can hold other state built for the old role. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions<Claims>({ userId })`.
+- **Role revocation.** Context and claims copy the role at login, so demoting a user in the database does not reach their live session. End that person's sessions so they sign in again. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions<Claims>({ userId })`.
+- **A login CSRF token.** The framework rejects cross-site writes and needs no per-form token for them, as [Middleware](/guides/middleware/) explains. Login CSRF, which makes a victim's browser sign in as the attacker, is not fully covered by `SameSite` alone. Add a per-form token on the login route if it is in scope for you.
 - **Password reset** via your mailer, and HTTPS. The session cookie is `Secure` under `NODE_ENV=production`.
 - **`STATOR_SECRET`** on every deployment. The session cookie is signed with it, and an app does not start in production without one. `stator secret` prints a new one.

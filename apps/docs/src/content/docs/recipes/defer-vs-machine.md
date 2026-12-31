@@ -5,15 +5,15 @@ sidebar:
   order: 3
 ---
 
-Stator gives you two ways to get async data onto a page, and picking the wrong one is the most common source of early confusion. One question divides them.
+Stator gives you two ways to get async data onto a page. One question divides them.
 
 ## The one rule
 
 > **If the value must change after first render, it's a machine. If it's fetched once for this view and then it's done, it's a `defer`.**
 
-Everything else follows from that. `defer` is the ephemeral, one-shot, per-request door: no name, no state chart, no persistence, gone after the response. A machine is the stateful, reactive, shared door: a named entity the runtime persists and live-updates over SSE.
+`defer` is the one-shot, per-request door: no name, no state chart, no persistence, gone after the response. A machine is the stateful, reactive door: a named thing the runtime persists and updates live.
 
-Frontmatter stays synchronous, which is what keeps live diffing coherent, so `await` never belongs there. `defer` is where a per-request fetch lives:
+Frontmatter stays synchronous, so `await` never belongs there. [`defer`](/guides/templates/) is where a per-request fetch lives:
 
 ```jsx
 ---
@@ -27,7 +27,7 @@ const { id } = Stator.request.params
 </main>
 ```
 
-The thunk runs outside the synchronous render, in parallel with every other `defer` on the page. The framework awaits them all, which takes as long as the slowest and not the sum, and renders complete HTML. Data that is already resolved or synchronous fills with no added latency and no placeholder.
+Every `defer` on a page runs in parallel, so the page waits as long as the slowest and not the sum, and is sent as complete HTML.
 
 ## A missing row is a 404
 
@@ -55,7 +55,7 @@ const load = async () => {
 Three things to know:
 
 - **Read `Stator.response` into a `const` in the frontmatter**, as above, and let the function close over it. Write it as a member read. `const { response } = Stator` is not supported.
-- **It is a route 404 like any other.** With a [`routes/404.stator`](/guides/routing/#not-found-and-routes404stator) the visitor gets that page, and without one they get this route's own "No product has that id."
+- **It is a route 404 like any other.** With a [`routes/404.stator`](/guides/routing/) the visitor gets that page, and without one they get this route's own "No product has that id."
 - **Only the response changes, not the page around the `defer`.** The frontmatter has already run by the time the row arrives, so a `<title>` or anything else outside the arm cannot use the row.
 
 ## The three-question test
@@ -79,7 +79,7 @@ Three **no**s mean `defer`. Any **yes** means a machine.
 })}
 ```
 
-The article does not change while you read it. If it did, you would refresh. As a machine it would be an instance per slug, held in memory and watched for changes, to hold copy that never changes.
+The article does not change while you read it. As a machine it would be an instance per slug, held in memory to hold copy that never changes.
 
 **Search or a query result set for this request.**
 
@@ -91,21 +91,9 @@ The article does not change while you read it. If it did, you would refresh. As 
 
 Results are for this query. You do not live-update them, you search again.
 
-**Read-only third-party enrichment.**
+**Read-only third-party enrichment.** A shipping quote, an FX rate at page load, weather for a shown location. Nothing to own or keep.
 
-```jsx
-{defer(() => shipping.estimate(zip, weight), { ready: (e) => <Estimate {...e} /> })}
-```
-
-A shipping quote, an FX rate at page load, weather for a shown location. Read-only, view-scoped, nothing to own or keep.
-
-**An immutable artifact, like an order receipt.**
-
-```jsx
-{defer(() => orders.get(params.orderId), { ready: (o) => <Receipt order={o} /> })}
-```
-
-Fixed the moment it exists. The cart is a machine because it mutates. The receipt is a `defer` because it never will.
+**An immutable artifact, like an order receipt.** It is fixed the moment it exists. The cart is a machine because it changes. The receipt is a `defer` because it never will.
 
 ## It's a machine when…
 
@@ -124,7 +112,7 @@ const [catalog] = Stator.machines([Catalog])
 })}
 ```
 
-The initial fetch runs in the machine's entry effect. When it resolves, SSE swaps the skeleton for the grid, and every later change patches the same slot. A shared machine can skip the skeleton: its [`load`](/guides/shared-machines/) is awaited before the first page that reads it renders, so that page is sent already full. For a value that must live-update, this is strictly better than `defer`: it paints at once and streams, where `defer` would block first paint and still not update.
+The initial fetch runs in the machine's entry effect. When it resolves, the live connection swaps the skeleton for the grid, and every later change patches the same slot. A shared machine can skip the skeleton: its [`load`](/guides/shared-machines/) is awaited before the first page that reads it renders.
 
 ## They compose as siblings, not by nesting
 
@@ -152,11 +140,11 @@ static, so the value would never update. For a live value, use a machine and pla
 the read in a sibling slot outside the defer.
 ```
 
-This is deliberate, and it is caught at build time and as you type in the editor. A `defer` slot is never re-diffed, which is what keeps its I/O off the session lock, so a live binding inside one could never update. The message names the fix: move the read to a sibling slot or, if the value is reactive, model it as a machine.
+It is caught at build time and as you type in the editor. A `defer` slot is never diffed again, so a live binding inside one could never update. Move the read to a sibling slot or, if the value is reactive, model it as a machine.
 
-This applies only to machine reads. Iterating the resolved value itself with `orders.map(...)` is fine, since that data is static too. `each` is for live lists, so a plain array is rendered with `map`.
+This applies only to machine reads. Iterating the resolved value itself with `orders.map(...)` is fine, since that data is static too.
 
-The boundary holds the other way as well. A `defer` cannot sit inside an arm of a `when()` or `match()` that a read drives, or inside a row of `each()`: a defer is filled once, as the page is first sent, so it would come back empty when the arm or row was rendered again. Move the defer outside, or load the data in a machine and show it with `read()`.
+The boundary holds the other way as well. A `defer` cannot sit inside an arm of a `when()` or `match()` that a read drives, or inside a row of `each()`. [Templates](/guides/templates/) has the rule.
 
 ## A tricky case: a cart backed by an external system
 
@@ -175,5 +163,3 @@ states: {
   syncing: { entry: async () => ({ type: 'LOADED', cart: await commerce.getCart() }), on: { /* … */ } },
 }
 ```
-
-`defer` would be right for this cart only if it were a one-shot immutable snapshot. That is what an order receipt is, and a cart is not.

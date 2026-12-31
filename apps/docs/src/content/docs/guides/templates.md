@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A template body is JSX-flavored markup. This page covers the body. [Directives](/guides/directives/) (`on:`, `ref:`, `class:list`) have their own page.
+A template body is JSX-flavored markup. This page covers the body. [Directives](/guides/directives/) lists the colon-namespaced attributes such as `on:`, `ref:` and `class:list`.
 
 ## Showing a machine's state
 
@@ -15,7 +15,7 @@ A machine's state is shown with `read(machine, selector)`, which renders the val
 <p>Total: {read(cart, (c) => c.total)}</p>
 ```
 
-A plain `{expr}` renders once and is escaped. That is right for a constant, a prop or a value loaded for the request, and wrong for a machine's state, which would be shown as it was and never updated. `stator check` refuses a machine's value that reaches markup outside a `read`, whether it is written in place (`{cart.total}`) or through a name the frontmatter set from it (`const total = cart.total`).
+A plain `{expr}` renders once and is escaped. That is right for a constant, a prop or a value loaded for the request. A machine's state written that way would never update, so `stator check` refuses a machine's value that reaches markup outside a `read`, whether it is written in place (`{cart.total}`) or through a name the frontmatter set from it (`const total = cart.total`).
 
 `read()` goes in text, or is a whole attribute value. Mixing literal text with a `read()` in one attribute is a compile error. Put the whole value in the selector instead.
 
@@ -69,9 +69,7 @@ Some values are meant to be taken once: the starting value of a field someone wi
 
 `once(source, selector)` takes what `read` takes for one source and gives the plain value as it is when that part of the page renders. `once(value)` marks a value the frontmatter already took. Nothing is bound, so a later change sends no patch. Inside a `when()` arm the value is taken again each time the arm is rendered.
 
-A machine's value in markup is in a `read` or a `once`. Anything else is the error above.
-
-`Stator.*` markers (`Stator.request`, `Stator.props()`, …) only work in the [frontmatter](/concepts/the-stator-file/#the-frontmatter-fence). Using one in the template is a compile error, so read it into a const there:
+`Stator.*` markers (`Stator.request`, `Stator.props()`, …) only work in the [frontmatter](/concepts/the-stator-file/#the-frontmatter). Using one in the template is a compile error, so read it into a const there:
 
 ```astro
 ---
@@ -87,7 +85,7 @@ An attribute binding treats booleans as presence. A selector that returns `false
 <button disabled={read(cart, (c) => c.count === 0)}>Begin checkout</button>
 ```
 
-`checked`, `value`, and `selected` as attributes set defaults only, and a form control the user has touched ignores them. That is the browser's rule, and it is what a pre-filled form wants: state provides the start, the visitor owns the draft, and a commit comes back as a typed event. See [Forms and inputs](/guides/forms-and-inputs/).
+`checked`, `value` and `selected` as attributes set defaults only, and a form control the visitor has touched ignores them. See [Forms and inputs](/guides/forms-and-inputs/).
 
 ## Conditionals: when and match
 
@@ -108,23 +106,7 @@ Use `when` for one condition, and `match` to pick one of several by value.
 
 ## Lists: each and map
 
-`each` renders a list a machine holds, by key. The row is an [entry](/guides/keyed-lists/): a handle with a `key`, whose fields are read like a machine's.
-
-```astro
-<ul>
-  {each(
-    read(cart, (c) => c.lines),
-    (line) => (
-      <li>
-        <span read:text={line.qty}></span> × <span read:text={line.name}></span>
-      </li>
-    ),
-    { key: (l) => l.sku },
-  )}
-</ul>
-```
-
-A change to the list becomes per-row `insert`, `remove` and `move` patches, and a change to one row runs that row's reads alone. See [Live lists](/guides/keyed-lists/).
+`each` renders a list a machine holds, one keyed row at a time, and keeps it current. See [Live lists](/guides/keyed-lists/).
 
 An array that is not a machine's, such as a constant or rows loaded for the request, is rendered once with `map`:
 
@@ -154,7 +136,7 @@ import { raw } from '@statorjs/stator/template'
 <div>{raw(sanitizedHtml)}</div>
 ```
 
-A read can give markup. In text position it is rendered with no element around it and replaced when it changes, and `read:html` does the same for an element's whole content:
+A read can give markup. In text position it is rendered with no element around it and replaced when it changes:
 
 ```astro
 <div class="e-content">{read(post, (p) => raw(renderContent(p.content)))}</div>

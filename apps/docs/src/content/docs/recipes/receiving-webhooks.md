@@ -9,7 +9,7 @@ A webhook is a server-to-server `POST`: Stripe telling you a payment cleared, Gi
 
 ## Where a webhook lands: a shared machine
 
-[Session machines are addressed by the browser's cookie](/recipes/authentication/), and a webhook has no session, so it has no session machine to route into. Its home is a **shared machine**: one that belongs to no session, lives long, and holds cross-cutting state such as billing, inventory or audit.
+A webhook has no session, so it has no session machine to route into. Its home is a [shared machine](/guides/shared-machines/) that holds cross-cutting state such as billing, inventory or audit.
 
 A route's `dispatch` sends for the person whose request it is, and a shared machine's `access` rule is asked about them. A webhook is nobody. Once the handler has checked the signature, the event is the app's own, and the route says so with `{ as: system }`:
 
@@ -47,9 +47,9 @@ export const POST = defineApiRoute({
 })
 ```
 
-`{ as: system }` is the whole of the webhook's authority, so **the signature check above it is the guard**. A route that passes `{ as: system }` without first proving the request is real hands the app's authority to anyone who can reach the URL.
+**The signature check above `{ as: system }` is the guard.** A route that passes `{ as: system }` without first proving the request is real hands the app's authority to anyone who can reach the URL.
 
-`dispatch` checks the payload against the event's schema before the machine sees it, so declare what a delivery must contain. The event is `serverOnly`, since no browser sends it, and it takes a schema because its payload comes from outside your process:
+The event is [`serverOnly`](/recipes/server-only-events/), since no browser sends it, and it takes a schema because its payload comes from outside your process. `dispatch` checks the payload against it before the machine sees it:
 
 ```ts
 // machines/billing.ts
@@ -75,7 +75,7 @@ A body that does not match comes back `{ committed: false, refusal: { code: 'inv
 
 ## Prove it's real: verify the signature
 
-The framework's cookie and CSRF defenses guard browser requests. A cookieless server-to-server caller passes them untouched, so the trust has to come from the payload itself. Every provider signs the body with a shared secret. Verify it before you dispatch, in constant time.
+The framework's cross-site guard covers browser requests, and a cookieless server-to-server caller passes it untouched, so the trust has to come from the payload itself. Every provider signs the body with a shared secret. Verify it before you dispatch, in constant time.
 
 ```ts
 // lib/webhook.ts
@@ -89,8 +89,6 @@ export function verifySignature(body: string, header: string | null, secret: str
   return a.length === b.length && timingSafeEqual(a, b)
 }
 ```
-
-This is the [same "prove itself or grant nothing" rule](/recipes/authentication/) the authentication recipe uses to ban forgeable events. A webhook proves itself with a signature, or it gets nothing.
 
 ## Process exactly once: a guard makes duplicates a no-op
 
@@ -110,19 +108,17 @@ PAYMENT_EVENT: {
 },
 ```
 
-A duplicate hits the guard, which refuses it by name, and the machine does not transition, so `dispatch` returns `{ committed: false, refusal: { code: 'duplicate' } }`. That code is what the route reads to tell "processed" from "already handled", and `refusals:` on the machine makes a misspelled code a compile error.
+A duplicate hits the guard, which refuses it by name, so `dispatch` returns `{ committed: false, refusal: { code: 'duplicate' } }`. `refusals:` on the machine makes a misspelled code a compile error.
 
-:::note[The refusal code is your idempotency signal]
-`{ committed: true }` means the event moved the machine. `refusal.code === 'duplicate'` means the guard recognised a delivery it has seen. Reading the code rather than `committed: false` keeps a duplicate apart from any other reason the machine might decline (a state that does not handle the event, a second guard added later). The route answers 200 either way, because the provider's job is done in both cases.
-:::
+The route reads the code and not `committed: false`, which keeps a duplicate apart from any other reason the machine might decline. It answers 200 either way, because the provider's job is done in both cases.
 
 ## Answer fast, work in effects
 
-Providers time out and retry a slow endpoint. Make the decision synchronously (verify, dedupe, record) and push slow work, such as charging, emailing or calling another API, into a transition **effect**, which runs after the response is on its way. The route acknowledges in milliseconds and the slow work happens off the request path.
+Providers time out and retry a slow endpoint. Make the decision synchronously (verify, dedupe, record) and push slow work, such as charging, emailing or calling another API, into a transition [effect](/guides/effects/), which runs off the request path.
 
 ## In production you'd add
 
 - **Per-provider signature schemes.** Stripe signs a timestamped payload with a replay window, GitHub uses `X-Hub-Signature-256`, others differ. Verify to the provider's spec, and reject stale timestamps to close replay.
-- **A bounded, durable processed-id store.** `ctx.processed` as an ever-growing array is the [context cliff](/recipes/where-data-lives/) that recipe warns about: it is cloned and re-serialized on every event. Cap it to a recent window, or key a table in real storage and dedupe with a guard that reads it.
+- **A bounded, durable processed-id store.** `ctx.processed` as an ever-growing array is the [context cliff](/recipes/where-data-lives/): it is cloned and serialized on every event. Cap it to a recent window, or key a table in real storage and dedupe with a guard that reads it.
 - **A small body limit.** A request body is limited to 1 MiB by default. Provider payloads are a few kilobytes, so `maxBodyBytes: 64 * 1024` on the webhook route refuses anything else with a 413 before your signature check reads it.
 - **A dead-letter path** for events whose processing effect fails, so a bad payload does not vanish silently.

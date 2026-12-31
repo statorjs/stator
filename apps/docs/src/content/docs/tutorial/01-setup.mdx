@@ -13,7 +13,7 @@ By the end you will have used each main part of Stator: machines, server renderi
 
 ## What we're building
 
-Desksmith is a catalog of desk goods grouped into categories, with an "Add to cart" button on each product, a cart page where you change quantities, and a theme toggle that lives in the browser. You start with the catalog and grow outward.
+You start with the catalog and grow outward.
 
 ### The shape of a Stator app
 
@@ -45,7 +45,7 @@ desksmith/
 This is the **end state**, what you will have by the last step. Create each file when its step tells you to, and not before.
 
 :::note[The installable version goes further]
-To keep each step on one Stator idea, this tutorial builds a flat version, with plain class names and a single `static/app.css`. The `pnpm create stator --template desksmith` scaffold is the same app taken further: every component keeps its styles in a scoped `<style>` block, and repeated markup like a product card or a cart line is its own small component. The machines, `read()` bindings, events, and effects are identical. After the tutorial, that source shows how the pieces divide up in a real project.
+To keep each step on one Stator idea, this tutorial builds a flat version, with plain class names and a single `static/app.css`. The `pnpm create stator --template desksmith` scaffold is the same app taken further: every component keeps its styles in a scoped `<style>` block, and repeated markup like a product card or a cart line is its own small component. The machines, `read()` bindings, events, and effects are identical.
 :::
 
 :::caution[Don't create empty machine files]
@@ -97,7 +97,7 @@ Stator generates type declarations for each component into `.stator/types/`, so 
 }
 ```
 
-`tsc` ignores the `**/*.stator` glob, because it only compiles the generated `.ts`. The language server uses the glob to give your `.stator` files completions and type errors with the same options as the rest of the project.
+`tsc` ignores the `**/*.stator` glob, because it only compiles the generated `.ts`.
 
 The `.stator/` directory is generated, so add it to `.gitignore`:
 
@@ -116,7 +116,7 @@ Install dependencies and run `stator check`. It generates the `.stator` type dec
 
 ## The dev server
 
-`stator dev` starts the dev server and finds `machines/`, `routes/`, and `static/`. The default in-memory store is fine for the tutorial, and you add a `stator.config.ts` for Redis in [step 7](/tutorial/07-persisting-state/). During development, `.stator` files compile as they are imported. There is no separate build step to run while you work, and your app runs from its source tree exactly as it will in production.
+`stator dev` starts the dev server and finds `machines/`, `routes/`, and `static/`. The default in-memory store is fine for the tutorial, and you add a `stator.config.ts` for Redis in [step 7](/tutorial/07-persisting-state/). During development, `.stator` files compile as they are imported, so there is no separate build step to run while you work.
 
 ## Run it
 

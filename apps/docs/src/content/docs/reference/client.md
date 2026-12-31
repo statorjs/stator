@@ -64,7 +64,7 @@ function machine<C, E, S>(context: C, behavior: { name?; events: E; on?; select?
 }
 ```
 
-Terse sugar for component-local state. It desugars to a single-state `defineMachine`. Context and behavior are separate arguments so the context infers first and types every handler and selector. The three typing tiers are the client half of typed events (see the [client components guide](/guides/client-components/)):
+Terse sugar for component-local state. It desugars to a single-state `defineMachine`. Context and behavior are separate arguments so the context infers first and types every handler and selector:
 
 ```ts
 const Counter = machine(
@@ -76,7 +76,7 @@ const Counter = machine(
 )
 ```
 
-Use it when a full state chart is more than the component needs. Move to `defineMachine` when you need more than one state.
+Move to `defineMachine` when you need more than one state. See the [client components guide](/guides/client-components/).
 
 ## bind
 
@@ -140,9 +140,9 @@ button[data-stator-pending] { opacity: 0.6; pointer-events: none; }
 html[data-stator-connection="disconnected"] .offline-banner { display: block; }
 ```
 
-Hang fault styling off `disconnected` and `stale` only. `idle` is a deliberate release, not a problem. Styling it like an outage puts a banner on every tab switch.
+Hang fault styling off `disconnected` and `stale` only. `idle` is a deliberate release, not a problem.
 
-**Proactive release.** A live page hands its connection back when nobody is watching it: 30 seconds after the tab is hidden, immediately on `pagehide` (including a bfcache eviction), and immediately on `freeze`. It reconnects when the tab becomes visible again, on a bfcache restore, and on `resume`. A browser never reclaims these sockets on its own, and the HTTP/1.1 pool (6 per origin in Chrome) is shared across every tab in the profile. With enough idle tabs, every request to the origin blocks, not only the live ones. Releasing is safe because reconnect is a full resync. See the [realtime guide](/guides/realtime-sse/).
+**Proactive release.** A live page hands its connection back when nobody is watching it: 30 seconds after the tab is hidden, immediately on `pagehide` (including a bfcache eviction), and immediately on `freeze`. It reconnects when the tab becomes visible again, on a bfcache restore, and on `resume`. Reconnect is a full resync. The [realtime guide](/guides/realtime-sse/) says why.
 
 **Window events.** The runtime fires these for code to listen to:
 

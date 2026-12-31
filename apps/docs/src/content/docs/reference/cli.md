@@ -23,7 +23,7 @@ Every command finds `machines/`, `flows/`, `routes/`, `templates/` and `static/`
 
 ## Commands
 
-- **`stator dev`** runs the development server: live reload, the wire inspector, compile-error overlays and `.stator` compilation on import. Your app runs natively from its source tree, the same way `stator start` runs a build, with no bundler in the server path. It serves on `port` (default 3000) and shifts up if that port is taken. It needs no secret set. It makes one the first time and keeps it in `.stator/dev-secret`, which is not committed, so a session outlives a restart.
+- **`stator dev`** runs the [development server](/reference/dev-and-build/#createdevapp): live reload, the wire inspector, compile-error overlays and `.stator` compilation on import. It serves on `port` (default 3000) and shifts up if that port is taken. It needs no secret set. It makes one the first time and keeps it in `.stator/dev-secret`, which is not committed, so a session outlives a restart.
 - **`stator build`** compiles the app to `dist/`: plain TypeScript, island assets bundled with esbuild, and a manifest. It runs `stator check` first, so a broken server import or a bad prop fails the build instead of shipping. When it has a previous manifest to compare against, it prints which machines' sessions the build resets on deploy, and it says when it has none. `--previous <path>` names the last deployed `stator-manifest.json` for a pipeline that builds from a fresh checkout (see [Dev and build](/reference/dev-and-build/#buildapp)).
 - **`stator start`** serves a built `dist/` in production. It reads the same `stator.config.ts` as `dev`, and no bundler or compiler runs in the process. It does not start without a secret: set `STATOR_SECRET` where the app runs, or `secret` in `stator.config.ts`. `stator build` prints a note when none is set where it builds.
 - **`stator check [dir]`** typechecks the whole stack. It is the single gate for whether your app is sound, and it ends in a pass or a fail. It runs four steps:
@@ -77,7 +77,7 @@ Each command sets `NODE_ENV` when nothing else has: `development` for `dev`, `te
 3. Hang up every [live connection](/guides/realtime-sse/).
 4. Wait for in-flight requests.
 
-Live connections are hung up, not waited for. An SSE response is one request that lasts as long as the page is open, so waiting for every connection to end would mean waiting forever. Dropping a live channel is cheap: the browser reconnects and re-syncs from the server's baseline, or reloads if it comes back to a newer build.
+Live connections are hung up, not waited for, since an SSE response lasts as long as the page is open. The browser reconnects and re-syncs from the server's baseline, or reloads if it comes back to a newer build.
 
 `STATOR_SHUTDOWN_TIMEOUT_MS` bounds the wait for in-flight requests and defaults to `5000`. When it expires, the remaining sockets are destroyed and the process exits anyway, with a warning that names the deadline. Keep it under your platform's own kill grace (`docker stop` allows 10s, and Kubernetes' `terminationGracePeriodSeconds` and systemd's `TimeoutStopSec` are usually longer). A second signal exits immediately without draining.
 

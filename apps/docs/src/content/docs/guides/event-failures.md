@@ -148,7 +148,7 @@ The island that sends to it. Field errors go under the field, a message goes in 
 </script>
 ```
 
-Inside `if (!result.ok)` the type has narrowed, so `result.error` is defined with no further check. The messages are client-machine state: they belong to this page and this visitor, they die with the page, and the input keeps the visitor's typing because nothing writes to it (see [forms and inputs](/guides/forms-and-inputs/)). A form that needs none of this, because a refusal belongs beside its fields, is bound in the template with no island: see [forms and inputs](/guides/forms-and-inputs/#a-refusal-is-shown-in-the-form).
+Inside `if (!result.ok)` the type has narrowed, so `result.error` is defined with no further check. The messages are client-machine state: they belong to this page and this visitor, they die with the page, and the input keeps the visitor's typing because nothing writes to it. A form whose refusal belongs beside its fields needs no island: see [forms and inputs](/guides/forms-and-inputs/).
 
 ## In a server template
 

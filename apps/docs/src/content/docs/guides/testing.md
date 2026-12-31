@@ -5,11 +5,11 @@ sidebar:
   order: 16
 ---
 
-In client-canonical frameworks, business logic lives inside components, so testing it means rendering: jsdom, testing-library, mock servers, and a slow suite that still misses things. In Stator your business logic is a machine that **doesn't know the UI exists**, so most of your tests are fast functions of events in, state out. The examples below use Node's built-in test runner, which is what `stator test` runs, but nothing here is runner-specific.
+In Stator your business logic is a machine that **doesn't know the UI exists**, so most of your tests are fast functions of events in, state out. The examples below use Node's built-in test runner, which is what `stator test` runs, but nothing here is runner-specific.
 
 ## Machines: test the logic without rendering anything
 
-`createActor` (from `@statorjs/stator/machine`) starts an [actor](/concepts/state-machines/#definition-actor-instance), a running machine, anywhere, including a plain test file. Send events and assert snapshots. Tests use Node's own runner and assertions (`node:test`, `node:assert/strict`), so there is nothing to install:
+`createActor` (from `@statorjs/stator/machine`) starts an [actor](/concepts/state-machines/#definition-actor-instance), a running machine, anywhere, including a plain test file. Send events and assert snapshots. Node's own runner and assertions (`node:test`, `node:assert/strict`) mean there is nothing to install:
 
 ```ts
 import assert from 'node:assert/strict'
@@ -33,7 +33,7 @@ it('a full cart moves to submitting', () => {
 })
 ```
 
-In the second test, the `snapshot` option **arranges any starting state directly**, with no clicking through the app to reach step three of a flow. That, plus typed events (a misspelled event type is a compile error in the test too), is most of what makes this style pay off.
+In the second test, the `snapshot` option **arranges any starting state directly**, with no clicking through the app to reach step three. A misspelled event type is a compile error in the test too.
 
 An actor is the machine itself, past the doors: `actor.send` does not run the event's [schema](/reference/machine/#declaring-events), which is checked where an event arrives from outside. So test guards and transitions here with well-formed events, and test what a schema refuses over HTTP, below.
 
@@ -151,7 +151,7 @@ assert.deepStrictEqual(refusal.issues.map((i: { path: string[] }) => i.path), [[
 
 The first GET establishes the session and its render bindings. The POST asserts the wire contract: this event produces this patch. These are your integration tests, and there are far fewer of them than machine tests. They prove the binding between machines and pages, and do not re-test the logic.
 
-The same loop is how to test what happens between machines. A [flow](/guides/flows/#testing-a-flow) is found in `flows/` beside `machinesDir`, so an app made with `createApp` runs it: post the event a page would send, then read the page that shows the machine the flow sent to. A shared machine's `access` rule is tested here too, by asking for its page with and without a signed-in session and asserting the `403`.
+The same loop is how to test what happens between machines. A [flow](/guides/flows/) is found in `flows/` beside `machinesDir`, so an app made with `createApp` runs it: post the event a page would send, then read the page that shows the machine the flow sent to. A shared machine's `access` rule is tested here too, by asking for its page with and without a signed-in session and asserting the `403`.
 
 `createApp` makes a secret for the process outside production, so a test needs none. Take the session cookie from a first response, as above, and do not make up a session id: the cookie is signed, and an id the server did not issue is not taken.
 
@@ -165,9 +165,7 @@ Island state is built from `machine()` and the same actor engine, so its logic t
 
 A test file's process ends when nothing in it is still open, so close what a test starts: `await app.close()` in `after()` for an app you called `listen()` on, and the same for a database handle or a timer of your own. A test that needs a real port (a browser-driven one) can take a free one: `const { port } = await app.listen(0)`. A file that leaves something open makes the run wait. `stator test --test-force-exit` ends each file as soon as its tests finish, but Node can then drop the last results of a file before the runner has read them, and the run reports fewer tests with no failure. Prefer closing things.
 
-Stator ships its source as TypeScript and loads it with its own loader. Packages built on Stator (component libraries, runtime packages) ship JS that imports that source. Node won't strip types inside `node_modules`, so any process that imports such a package needs Stator's loader registered first. `stator dev`, `start`, `build` and `test` register it themselves.
-
-Anything else that runs your code (an editor's test runner, a maintenance script) registers it with one flag:
+`stator test` registers Stator's TypeScript loader itself, as `stator dev`, `start` and `build` do. Anything else that runs your tests, such as an editor's test runner, registers it with one flag:
 
 ```sh
 node --import @statorjs/stator/register --test tests/cart.test.ts
@@ -180,8 +178,8 @@ Without it, the failure looks like `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`
 
 ## Where to spend your budget
 
-- **Most tests: machines.** Guards, transitions, effects and selectors: every business rule, at unit-test speed, arranged via snapshots.
+- **Most tests: machines.** Every business rule, at unit-test speed, arranged via snapshots.
 - **A thin layer: `app.fetch` integration.** One or two per page proving the wiring: render, dispatch, patch.
 - **A few: DOM/browser.** Islands and anything that only exists client-side.
 
-If you find yourself wanting a browser test to check a business rule, the rule usually belongs in a machine, where it becomes a three-line test.
+A business rule that seems to need a browser test usually belongs in a machine, where it becomes a three-line test.

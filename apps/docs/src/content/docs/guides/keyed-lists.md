@@ -40,9 +40,9 @@ const { line, cart } = Stator.props<{
 </li>
 ```
 
-`read:text={line.qty}` is short for `read(line, (l) => l.qty)`. Both are live: when that line's quantity changes, that one cell is patched and no other row is touched.
+`read:text={line.qty}` is the [`read:` shorthand](/guides/templates/#the-read-shorthand) for `read(line, (l) => l.qty)`. When that line's quantity changes, that one cell is patched and no other row is touched.
 
-A field can only be reached through a read, so a row cannot go stale by accident. There is no plain `{line.qty}` to write and forget about. State that is live in the machine is live in the row.
+A field can only be reached through a read, so a row cannot go stale by accident. There is no plain `{line.qty}` to write.
 
 An entry is an ordinary value. Pass it to a component, read it inside a `when()` arm, use it as one source of a read of several, or read it in a list nested inside the row. It is live in all of them.
 
@@ -89,7 +89,7 @@ State that lives outside the item, such as which row is being edited, stays a re
 
 ## A value a row starts from
 
-Sometimes a row should take a value once and then leave it alone. The starting value of an edit field is the common case, since a live value would write over what the user is typing. Say so with `once`:
+A row that should take a value once and then leave it alone, such as the starting value of an edit field, says so with [`once:`](/guides/templates/#a-value-rendered-once):
 
 ```astro
 {when(read(todos, (t) => t.editingId === todo.key), () => (
@@ -97,9 +97,9 @@ Sometimes a row should take a value once and then leave it alone. The starting v
 ))}
 ```
 
-`once:` takes the value as it is when that part of the page renders and binds nothing. Inside an arm it is taken again each time the arm is rendered, so a field that opens later starts from the title as it is then. See [once](/guides/templates/#a-value-rendered-once).
+Inside an arm the value is taken again each time the arm is rendered, so a field that opens later starts from the title as it is then.
 
-On form controls, `checked` and `value` are attributes, and once the user has touched a control the browser keeps its own state. A live `read:checked` on a touched checkbox will not visibly toggle it. That is the [forms model](/guides/forms-and-inputs/): the control owns its draft, and the machine owns the commit.
+Once the visitor has touched a form control the browser keeps its own state, so a live `read:checked` on a touched checkbox will not visibly toggle it. See [Forms and inputs](/guides/forms-and-inputs/).
 
 ## A list that is not live
 
@@ -111,13 +111,13 @@ On form controls, `checked` and `value` are attributes, and once the user has to
 
 Rows of a mapped array are ordinary markup, so they can hold reads, arms and live lists of their own. Handing `each` a plain array is a type error that says to use `map`.
 
-If the array came from a machine, do not use `map`: the rows would be rendered once and keep their values when the machine changes. `stator check` reports that as an error. Give `each` a read of the list.
+Do not use `map` on an array that came from a machine. The rows would never update, and `stator check` reports it as an error. Give `each` a read of the list.
 
 ## When the list is a collection
 
 A list of records the app is told about, such as forecasts or devices, is better held in a [keyed collection](/guides/collections/) than in a machine's context. `each(collection, (row) => …)` is keyed by the record's key with no `key` to pass. Its rows are entries too, read the same way.
 
-A list belongs in one machine when the machine decides it: a cart's lines, a queue the user reorders, rows with a workflow of their own. That is the list this page is about.
+A list belongs in one machine when the machine decides it: a cart's lines, a queue the visitor reorders, rows with a workflow of their own.
 
 ## What a change costs
 

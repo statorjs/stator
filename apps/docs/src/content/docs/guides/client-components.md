@@ -60,7 +60,7 @@ import { TICKETS } from '../lib/rules.ts'
 
 As a rule of thumb, **the fence is for server work the island owns, and data that differs per use stays a prop.** A catalog the form always renders, a computed constant or a database query goes in the fence. A pre-fill value for one visitor, or a parent's `read()`, is a prop, because it varies by use site.
 
-The fence runs once per render of the shell. An island placed three times runs its fence three times, and a server re-render that contains the island runs it again, as a server component's frontmatter does.
+An island placed three times runs its frontmatter three times, and a server re-render that contains the island runs it again.
 
 ### Typing the shell's props
 
@@ -222,7 +222,7 @@ The fallback is an ordinary shell expression, evaluated once on the server: a li
 
 ## Islands are leaves
 
-Islands are the only code Stator bundles, and by design there is no bundler plugin to configure. Tailwind, global CSS, images, and WASM are handled outside the bundler, so they apply to the whole app and not only to islands. See [Styling and assets](/guides/styling-and-assets/).
+Islands are the only code Stator bundles, and there is no bundler plugin to configure. See [Styling and assets](/guides/styling-and-assets/).
 
 An island's markup is its own template. Server-rendered content does not pass through it, and that boundary is deliberate. Four channels cover composition with the server:
 
@@ -284,20 +284,6 @@ To change server state from an island, dispatch to a server machine:
 const result = await dispatch(CartMachine, { type: 'ADD_ITEM', productId: id })
 ```
 
-`dispatch` resolves `{ ok, committed, patchCount }`, which are three different facts:
+`dispatch` never throws. It resolves with a result, and a button that announces success should look at its `committed`, which says the event transitioned a machine. [Dispatching events](/guides/dispatching-events/) describes the result and how to name one instance of a machine with a key. [When an event doesn't go through](/guides/event-failures/) shows what to do with a refusal or a failure.
 
-- `ok` says the request reached the server and was answered.
-- **`committed`** says the event transitioned a machine. An event a guard dropped is `ok && !committed`.
-- `patchCount` is how many patches were applied to this page.
-
-A button that announces success should look at `committed`. An answer that did not commit carries the guard's `refusal` when it gave one.
-
-A [shared machine](/guides/shared-machines/) takes the same call when its `access` rule lets this visitor in. One instance of a machine with a key is named with `Machine.at(key)`:
-
-```js
-await dispatch(OrgCustomers.at(this.attrs.org), { type: 'ACTIVE', id })
-```
-
-The page has to have named that instance in its `Stator.machines`, and an event for any other is refused.
-
-An island is code the visitor runs, so nothing it does is a check. Anyone can send any event the machine declares with any payload, and the key and the payload are only what the sender says. The machine's `access` rule decides who reaches it, its guards decide what each sender may do, and an event only server code raises is marked [`serverOnly`](/guides/shared-machines/#what-a-browser-may-send). A guard reads who is sending from `sender()` or the session's claims, never from a field of the event.
+**An island is code the visitor runs, so nothing it does is a check.** Anyone can send any event the machine declares with any payload. The machine's `access` rule decides who reaches it, its guards decide what each sender may do, and an event only server code raises is marked `serverOnly`. A guard never takes who is sending from a field of the event. See [Dispatching events](/guides/dispatching-events/).

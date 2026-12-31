@@ -9,7 +9,7 @@ Desksmith renders, reacts, persists, and updates live, but it cannot take an ord
 
 ## The checkout machine, synchronous first
 
-This is the tutorial's first machine with more than one state. Every machine so far has stayed in a single state. A checkout moves, from shipping details to payment to done, so its transitions name a target with `to:`. Create `machines/checkout.ts`:
+Every machine so far has stayed in a single state. A checkout moves, from shipping details to payment to done, so its transitions name a target with `to:`. Create `machines/checkout.ts`:
 
 ```ts title="machines/checkout.ts"
 import { defineMachine, events } from '@statorjs/stator/machine'
@@ -108,14 +108,14 @@ export default defineMachine({
 
 Four things are new here besides `to:`:
 
-- **Events that carry a form.** `SUBMIT_SHIPPING` and `SUBMIT_PAYMENT` are declared with schemas, and each schema lists what its step's form sends. The schema is the door: a blank name or a card that is not four digits is refused before the machine sees it, so the transitions need no guard and the `do` handlers read fields that are already trimmed and the right shape. The messages in the schema are what the visitor will read. See [Dispatching events](/guides/dispatching-events/#payloads-are-checked-against-the-machines-schemas).
-- **Each step takes only its own event.** `SUBMIT_PAYMENT` has no transition in `shipping`, so sending it there does nothing. Which fields can be written when is the chart, not a check you write.
-- **`emits: ['ORDER_PLACED']` and `emit: 'ORDER_PLACED'`.** The machine announces a fact when the order is placed. Nothing hears it yet. A flow at the end of this step will. Declared emits are how machines compose without importing each other's internals. See [Composition](/concepts/composition/).
+- **Events that carry a form.** `SUBMIT_SHIPPING` and `SUBMIT_PAYMENT` are declared with schemas, and each schema lists what its step's form sends. A blank name or a card that is not four digits is refused before the machine sees it, so the transitions need no guard and the `do` handlers read fields that are already trimmed. The messages in the schema are what the visitor will read.
+- **Each step takes only its own event.** `SUBMIT_PAYMENT` has no transition in `shipping`, so sending it there does nothing.
+- **`emits: ['ORDER_PLACED']` and `emit: 'ORDER_PLACED'`.** The machine announces a fact when the order is placed. Nothing hears it yet. A flow at the end of this step will.
 - **`error` in context.** It is empty for now. The async upgrade below is what puts something in it.
 
 ## A page for the flow
 
-Create `routes/checkout.stator`. The page `match`es on the machine's state. There is no step counter and there are no flags, because the machine's states are the page's states.
+Create `routes/checkout.stator`. The page `match`es on the machine's state, so there is no step counter and there are no flags.
 
 ```astro title="routes/checkout.stator"
 ---
@@ -176,8 +176,8 @@ const [cart, checkout] = Stator.machines([CartMachine, CheckoutMachine])
 
 Four notes:
 
-- **`c.state` is built in.** Every instance exposes the name of its current state alongside your selectors, so matching on state takes one line.
-- **`checkout.submit('SUBMIT_SHIPPING')` binds the form to the event.** When the form is submitted, the page runtime reads its controls into the event: the input named `name` is the event's `name`. There is no island and no route. The editor and `stator check` compare the form with the event's schema, so a misspelled control name is an error before you run anything.
+- **`c.state` is built in.** Every instance exposes the name of its current state alongside your selectors.
+- **`checkout.submit('SUBMIT_SHIPPING')` binds the form to the event.** When the form is submitted, the page runtime reads its controls into the event: the input named `name` is the event's `name`. The editor and `stator check` compare the form with the event's schema, so a misspelled control name is an error before you run anything.
 - **`error:for` marks where a refusal goes.** The element renders hidden. When the schema refuses a field, its message is shown there, the input is marked invalid and focused, and what was typed stays put.
 - **The next state is the answer.** An accepted form is not emptied or replaced by the runtime. The machine moved to `payment`, so the `payment` arm is what the page shows. Going back shows the shipping form again, filled from what the session holds.
 
@@ -187,7 +187,7 @@ The finished example splits this markup into a `templates/checkout-page.stator` 
 
 ## The problem effects solve
 
-`SUBMIT_PAYMENT` stamps an order number synchronously, and no money moves. A real payment call takes hundreds of milliseconds against someone else's server. Actions, the `do` handlers you have written since [step 2](/tutorial/02-your-first-machine/), are **synchronous by contract**: they compute the next state and nothing else. A charge cannot live inside one, and you would not want the user's POST or the session lock held open while it runs.
+`SUBMIT_PAYMENT` stamps an order number synchronously, and no money moves. A real payment call takes hundreds of milliseconds against someone else's server. Actions, the `do` handlers you have written since [step 2](/tutorial/02-your-first-machine/), are **synchronous by contract**: they compute the next state and nothing else. A charge cannot live inside one, and you would not want the visitor's POST or the session lock held open while it runs.
 
 So a transition that needs I/O splits into three declared pieces: the state you enter immediately, the async work, and the events that resolve it.
 
@@ -271,7 +271,7 @@ placing: {
 },
 ```
 
-Two things moved. The order number and the `emit: 'ORDER_PLACED'` left `SUBMIT_PAYMENT` and live on `CHARGE_OK`, because **the announcement belongs where the fact becomes true**. Read the `payment → placing → complete` path aloud: it is the business process. That is why the pending state is required. Every state the user can see is a state you declared.
+Two things moved. The order number and the `emit: 'ORDER_PLACED'` left `SUBMIT_PAYMENT` and live on `CHARGE_OK`, because **the announcement belongs where the fact becomes true**. The path `payment → placing → complete` is the business process, and every state the visitor can see is a state you declared.
 
 ## What happens on SUBMIT_PAYMENT, step by step
 
@@ -279,7 +279,7 @@ Two things moved. The order number and the `emit: 'ORDER_PLACED'` left `SUBMIT_P
 2. The effect runs after the response, with snapshots of `ctx` and `ev` taken at commit. Nothing is blocked: the session lock is free, and other events go through.
 3. The returned event (`CHARGE_OK` or `CHARGE_FAILED`) dispatches like any other event. The state persists. A [live route](/tutorial/08-going-live-sse/) sees it over SSE, and a plain page shows it on the next request.
 
-Add the `// @stator live` pragma to the top of the frontmatter of `routes/checkout.stator`. Without it the user would have to refresh to see how the charge ended.
+Add the `// @stator live` pragma to the top of the frontmatter of `routes/checkout.stator`. Without it the visitor would have to refresh to see how the charge ended.
 
 Three details matter here:
 
@@ -308,12 +308,12 @@ There are two kinds of no here. A card of `12` is refused at the door, and the f
 
 ## When the completion never comes
 
-Try the silent card, `9999`. The processor never answers. Without help the machine would stay in `placing` forever. A pending state is a promise to the user, and a promise needs a deadline.
+Try the silent card, `9999`. The processor never answers. Without help the machine would stay in `placing` forever.
 
-That is what the `after` line at the top of `placing` is for. After eight seconds without a completion, the machine sends itself back to `payment` with an honest error. `after` bounds a wait on the outside world: it fires once, into a state you chose. Two properties come with it:
+That is what the `after` line at the top of `placing` is for. After eight seconds without a completion, the machine sends itself back to `payment` with an honest error. Two properties come with it:
 
 - **Only one outcome wins.** If `CHARGE_OK` lands first, the machine has left `placing`, the timer is cancelled on exit, and a late `CHARGE_TIMEOUT` finds no handler and is dropped. The rescue cannot resolve the charge a second time.
-- **The countdown survives restarts.** A timer is set again on restore, with credit for the time already elapsed, so a server that dies and returns in the middle of the wait still keeps the deadline. The charge is a **command-role** transition effect: it runs at most once and is never invoked again, which is what you want for money. The [effects guide](/guides/effects/) covers the load and command roles.
+- **The countdown survives restarts.** A timer is set again on restore, with credit for the time already elapsed, so a server that dies and returns in the middle of the wait still keeps the deadline. The charge itself runs at most once and is never invoked again, which is what you want for money. The [effects guide](/guides/effects/) covers both.
 
 ## Close the loop: the cart empties itself
 
@@ -340,16 +340,7 @@ A flow acts on a fact and decides nothing about who may cause it. That was settl
 
 ## What you built · where to go
 
-That completes Desksmith, and the tour. You built:
-
-- typed machines for the catalog, the cart and the checkout, and a flow between them
-- forms bound to machine events, with refusals shown beside their fields
-- server rendering with slot patches, and layouts through `<children>`
-- a theme toggle that runs only in the browser
-- Redis persistence, and live updates across sessions
-- async I/O, bounded by a rescue timer, that never leaks into your state logic
-
-From here:
+That completes Desksmith, and the tour: machines and a flow, forms, server rendering, an island, persistence, live updates and async effects. From here:
 
 - [Core Concepts](/concepts/state-machines/) explains why each piece works the way it does.
 - [Guides](/guides/templates/) are pages for one task each, including [effects](/guides/effects/) in more depth, [flows](/guides/flows/), [live lists](/guides/keyed-lists/), [shared machines](/guides/shared-machines/), and [shipping to production](/guides/production/).

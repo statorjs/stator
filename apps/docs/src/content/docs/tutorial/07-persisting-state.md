@@ -11,8 +11,6 @@ The cart already survives navigation: click around and it stays full. That is th
 
 A `lifecycle: 'session'` machine belongs to one visitor, identified by a session cookie that Stator sets. Between requests, the cart is not a live object in memory. It is a snapshot in the **store**, keyed by session. Each request restores the machines it needs, runs the event, and writes back the ones it touched. Shared machines like the catalog are the exception: they live in the process and do not belong to a session.
 
-This keeps the runtime cheap. There is no long-lived machine object per visitor, only snapshots that load and save around each request.
-
 ## The Store interface
 
 A store is anything implementing the `Store` interface. Four methods hold the snapshots, and four more let the framework move a session to a new id and expire it when its time comes:
@@ -31,7 +29,7 @@ interface Store {
 }
 ```
 
-Snapshots are opaque JSON. The store never needs to understand your machine, only to keep its serialized form. TTL is per session, not per machine, so everything a session holds expires together. The store holds a session until the framework deletes it, and the framework is what expires one: it disconnects the session's live pages and announces that it ended. The stores that ship with Stator provide all eight methods, so you only meet this interface when you write a store of your own. See [Persistence](/guides/persistence/).
+Snapshots are opaque JSON. The store never needs to understand your machine, only to keep its serialized form. TTL is per session, not per machine, so everything a session holds expires together. The stores that ship with Stator provide all eight methods, so you only meet this interface when you write a store of your own. See [Persistence](/guides/persistence/).
 
 ## In-memory default
 
@@ -56,14 +54,14 @@ export default defineConfig({
 })
 ```
 
-Nothing in your machines or templates changes, and there is no entry file to touch. Set `REDIS_URL` and carts survive restarts, and deploys that leave the cart machine's code untouched. A deploy that changes a machine's code resets that machine's sessions, so anything whose loss would be an incident belongs in your own database. See [What survives a deploy](/guides/persistence/#what-survives-a-deploy).
+Nothing in your machines or templates changes, and there is no entry file to touch. Set `REDIS_URL` and carts survive restarts, and deploys that leave the cart machine's code untouched. A deploy that changes a machine's code resets that machine's sessions, so anything whose loss would be an incident belongs in your own database. See [Persistence](/guides/persistence/).
 
-A deployed app needs one more thing besides a store: `STATOR_SECRET`, which signs the session cookie. The dev server makes its own, so nothing changes while you follow along, and an app does not start in production without one. See [Shipping to production](/guides/production/).
+A deployed app also needs `STATOR_SECRET`, which signs the session cookie. The dev server makes its own, and an app does not start in production without one. See [Shipping to production](/guides/production/).
 
 ### What persists vs not
 
 - **Session machines** (the cart) are persisted to the store. On Redis they survive restarts, until the session expires or the machine's code changes.
-- **Shared machines** (the catalog) live in process memory and are seeded again at start by default. A machine whose shared state must survive restarts opts in with `persist: true` and a `SharedStore`, as [Shared machines](/guides/shared-machines/#surviving-restarts-persist-true) describes. For a seeded catalog, seeding again is the right behavior.
+- **Shared machines** (the catalog) live in process memory and are seeded again at start by default. A machine whose shared state must survive restarts opts in with `persist: true` and a `SharedStore`, as [Shared machines](/guides/shared-machines/) describes. For a seeded catalog, seeding again is the right behavior.
 
 :::caution
 Persisted shared state assumes a single writer. Sharing across replicas is [deferred](/introduction/why-stator/#what-ships-and-whats-deferred).

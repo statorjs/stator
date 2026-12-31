@@ -19,7 +19,7 @@ Most bugs live in the glue. The page shows a stale value. The spinner never stop
 
 Stator is one program. The server owns the data and renders the page. When data changes, the browser doesn't ask the server again what's true. The server sends a small instruction: "change this bit." It names only the number that changed, or the one new row. Nothing else moves.
 
-There is no client-side copy of your data, so there is no copy to go stale, no cache to invalidate, and no loading state to manage. You don't have to be careful to get this. The work, and its bugs, are not there.
+There is no client-side copy of your data, so there is no copy to go stale, no cache to invalidate, and no loading state to manage.
 
 ## What writing it feels like
 

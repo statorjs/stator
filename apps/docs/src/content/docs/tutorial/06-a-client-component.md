@@ -62,11 +62,11 @@ Create `templates/theme-toggle.stator`. Unlike a server component, its root is a
 
 The `<script>` is what makes this a client component. Its contents run in the browser. A machine imported or defined here is a client machine, for the one reason that it lives in the `<script>` and not in the frontmatter. The exported class name (`ThemeToggle`) must match the root tag (`<theme-toggle>`).
 
-A client component can carry a scoped `<style>` as a server one does. It is the same four-region `.stator` file, scoped the same way.
+A client component can carry a scoped `<style>` as a server one does.
 
 ## machine(context, behavior)
 
-`machine(context, behavior)` is the short way to define a small client machine inside a `<script>`. The context, which is plain data, comes first. The behavior comes second: an `on` map of events, and `select` for derived values. They are separate arguments so TypeScript can infer the context and type every handler and selector against it. Here `Theme` holds a `mode`, toggles it, and derives a `label`. It is the same machine model as the server's `defineMachine`, sized for a component. Event names are typed from the `on` keys, so a typo in a `send` is a compile error. A machine that needs typed payloads can declare a full union with `events: {} as MyEvents`, as the [client components guide](/guides/client-components/) shows.
+`machine(context, behavior)` is the short way to define a small client machine inside a `<script>`. The context, which is plain data, comes first. The behavior comes second: an `on` map of events, and `select` for derived values. They are separate arguments so TypeScript can infer the context and type every handler and selector against it. Here `Theme` holds a `mode`, toggles it, and derives a `label`. Event names are typed from the `on` keys, so a typo in a `send` is a compile error. A machine that needs typed payloads can declare a full union with `events: {} as MyEvents`, as the [client components guide](/guides/client-components/) shows.
 
 ## extends StatorElement + use()
 
@@ -76,18 +76,18 @@ A client component can carry a scoped `<style>` as a server one does. It is the 
 theme = use(Theme, () => ({ mode: readStoredTheme() }))
 ```
 
-`this.theme` is a live instance: `this.theme.send('TOGGLE')` dispatches, and `this.theme.label` reads a selector. It is the same surface as a server machine, running in the browser.
+`this.theme` is a live instance: `this.theme.send('TOGGLE')` dispatches, and `this.theme.label` reads a selector.
 
 ### the seed
 
-The second argument to `use()` is the **seed**, the machine's initial context. Here it is a thunk (`() => ({ ... })`) and not a plain object, because it reads from `localStorage`. Neither that nor `this.attrs` is available when the class field is first constructed. A thunk seed waits until the element connects to the DOM, when the attributes and the browser environment are ready. **Use a thunk whenever the seed depends on `this.attrs` or the browser.**
+The second argument to `use()` is the **seed**, the machine's initial context. Here it is a thunk (`() => ({ ... })`) and not a plain object, because it reads from `localStorage`. Neither that nor `this.attrs` is available when the class field is first constructed, and a thunk seed waits until the element connects to the DOM. **Use a thunk whenever the seed depends on `this.attrs` or the browser.**
 
 ## read() and on: in a component
 
 Inside a client component, the directives mirror the server:
 
 - `on:click={toggle}` calls the component's `toggle()` method on click.
-- `{read(theme, (t) => t.label, '☀ Light')}` keeps the text of the `<span>` in sync with the `label` selector. It is the same `read()` you used on server machines, reading a client machine. When `mode` changes, `label` recomputes and the span updates, and the server is not involved. The third argument is what the server renders before the island connects, so the button is not empty on first paint.
+- `{read(theme, (t) => t.label, '☀ Light')}` keeps the text of the `<span>` in sync with the `label` selector. It is the same `read()` you used on server machines, reading a client machine, and the server is not involved. The third argument is what the server renders before the island connects, so the button is not empty on first paint.
 
 Put `<ThemeToggle />` in the layout header you built in [step 4](/tutorial/04-layouts/), so it appears on every page. Update `templates/customer-layout.stator`:
 
@@ -123,7 +123,7 @@ const { cart } = Stator.props<{ cart: InstanceOf<typeof CartMachine> }>()
 </style>
 ```
 
-This is the complete file. The only changes from step 4 are the `ThemeToggle` import and `<ThemeToggle />` in the header, and the `<style>` block stays. The toggle switches the theme at once, from any page, with no round trip to the server. The catalog and the header use the theme tokens from `app.css`, so the whole app changes palette.
+This is the complete file. The only changes from step 4 are the `ThemeToggle` import and `<ThemeToggle />` in the header, and the `<style>` block stays. The catalog and the header use the theme tokens from `app.css`, so the whole app changes palette at once.
 
 ## Avoiding a flash on load
 

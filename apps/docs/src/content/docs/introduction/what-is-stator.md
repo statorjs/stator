@@ -11,28 +11,22 @@ Stator is a **server-canonical** web framework. Your application's state lives i
 
 Machines hold the state your app decides. Two other homes sit beside them: a [keyed collection](/guides/collections/) holds records the app is told about and cannot refuse, such as a forecast or a device's status, and durable facts live in your own database. [Where data lives](/recipes/where-data-lives/) draws the lines.
 
-## Stator in one paragraph
+## The DOM renders where its state lives
 
-Most frameworks put state inside the component tree and reconcile a virtual DOM to keep the screen in sync. Stator inverts that. A machine is the single source of truth for a slice of state. A template declares, on each node, which piece of machine state that node displays. An event handler sends a typed event to a machine. There is no client-side re-render loop to reason about. The server already knows which reads depend on which machine, so it patches only the affected nodes.
+Most frameworks put state inside the component tree and reconcile a virtual DOM to keep the screen in sync. Stator inverts that. A node that shows `read(cart, c => c.total)` is bound to the cart's total. When the cart changes, that node updates and no other node does. The server already knows which reads depend on which machine, so there is no client-side re-render loop to reason about.
 
-## "DOM renders where its state lives"
+"Server-canonical" is the consequence, not a separate choice: if state is canonical in a machine and the DOM renders where that state lives, then the rendering authority lives on the server.
 
-Everything else follows from this one axiom. A node that shows `read(cart, c => c.total)` is bound to the cart's total. When the cart changes, that node updates and no other node does. "Server-canonical" is not a separate design choice you opt into. It is the consequence: if state is canonical in a machine and the DOM renders where that state lives, then the machine, and with it the rendering authority, lives on the server.
-
-Interactivity that belongs in the browser (a theme toggle, an open/closed menu) opts out into a [client island](#opt-in-client-islands), a small custom element whose machine runs in the browser. One thing decides the boundary between the two: where you import the machine.
+Interactivity that belongs in the browser (a theme toggle, an open/closed menu) goes in an island (a client component): a `.stator` file whose root is a custom element and whose machine runs in the browser. An island is a deliberate choice, not the default. One thing decides the boundary between the two: where you import the machine. See [Client components](/guides/client-components/).
 
 ## What you get
 
 - **`.stator` single-file components**: frontmatter for imports and props, a JSX-flavored body, scoped `<style>`, and an optional client `<script>`.
-- **Typed state machines**: `defineMachine` with a typed event union, transitions, guards, selectors, and cross-machine composition. A machine reads others through `peers`, and a [flow](/guides/flows/) says what one machine's fact sends to another.
+- **Typed state machines**: `defineMachine` with a typed event union, transitions, guards and selectors. A machine reads others through `peers`, and a [flow](/guides/flows/) says what one machine's fact sends to another.
 - **Session and shared machines**: a session machine is one visitor's own. A shared machine is one for everybody, or one per key, and is closed to browsers until its `access` rule says who may reach it.
 - **Machine-mediated dispatch**: you address a machine by its imported definition and send a typed event. No string names a machine or an event.
-- **Keyed collections**: `collection()` is a named, in-memory set of records that server code writes and pages and machines read with the same `read` and `each`. See [Keyed collections](/guides/collections/).
+- **[Keyed collections](/guides/collections/)**: a named, in-memory set of records that server code writes and pages and machines read with the same `read` and `each`.
 - **Slot-level server rendering**: `read(machine, selector)` registers a binding, and changes come back as targeted DOM patches over a small wire format, never a full re-render.
-
-### Opt-in client islands
-
-When a piece of state should never touch the server, a `.stator` file can be a custom element: its `<script>` exports a `StatorElement` subclass and its machine runs in the browser. An island is a deliberate choice, not the default. See [Client components](/guides/client-components/).
 
 ## How it differs
 
@@ -45,11 +39,10 @@ When a piece of state should never touch the server, a `.stator` file can be a c
 ## What Stator is not (today)
 
 :::caution[Scope]
-Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable delivery to another session's machines (the inbox), horizontal scaling across replicas, and nested/parallel statecharts are explicitly deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
+Stator targets a **single-replica** deployment today. It is not an offline or local-first framework, not a home for canvas-heavy client-state apps, and not a static site generator. Durable delivery to another session's machines, horizontal scaling across replicas, and nested or parallel statecharts are deferred. See [Why Stator](/introduction/why-stator/#when-not-to-yet) for the full list of limits.
 :::
 
 ## Where to go next
 
-- [Why Stator](/introduction/why-stator/): the problems it solves and the tradeoffs you accept.
 - [The mental model](/introduction/mental-model/): the whole model in one read.
 - [Quick start](/introduction/quick-start/): a running app in a few minutes.

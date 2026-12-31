@@ -66,7 +66,7 @@ The production entry point. It discovers machines and routes from the given dire
 - **`dispatch`** is [`app.dispatch`](#appdispatch), for server-originated events.
 - **`store`** is what the standalone `dispatchShared` takes.
 
-In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config: `headExtras`, `buildId`, and `machines` as `machineHashes`. A machine missing from the supplied hashes is a boot error. Omit `machineHashes` and machines are hashed live at boot. The dev server serves the wire inspector toolbar by default. `dev: { inspector: true }` opts a production app in, for a demo site that wants the wire visible.
+In production, pass [`loadProductionHead`](/reference/dev-and-build/#loadproductionhead)'s result into the config: `headExtras`, `buildId`, `machines` as `machineHashes` and `events` as `offeredEvents`. A machine missing from the supplied hashes is an error when the app starts. Omit `machineHashes` and machines are hashed live. The dev server serves the wire inspector toolbar by default, and `dev: { inspector: true }` opts a production app in.
 
 ## defineMachine
 
@@ -91,7 +91,7 @@ Defines a GET page. `machines` declares the machines the page renders from.
 `request` wraps the underlying `Request` (`raw`) with parsed `params`, `query` and body helpers (`formData()`, `json()`, `text()`, `arrayBuffer()`). It also carries:
 
 - `claims<T>()`, the session's claims.
-- `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/shared-machines/#asking-before-reading) and narrows its type so it can be read.
+- `canReach(machine)`, which says whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine) and narrows its type so it can be read.
 - `error`, in [`routes/500.stator`](/guides/routing/#a-page-for-any-other-status): what the page it stands in for threw.
 
 In a `.stator` page it is `Stator.request`, typed as this same object.
@@ -169,7 +169,14 @@ interface ApiRouteHelpers {
 }
 ```
 
-**`rotateSession(opts?: { clear?: boolean })`** is the session-fixation defense for privilege changes. Call it on login: state moves to a fresh session id, and a captured old id becomes worthless. Call it on logout with `{ clear: true }`: the old session's state is deleted and the browser starts anonymous. It applies after the handler returns, so state persists under the new id and the response carries the new cookie. It returns nothing, and no handler is handed a session's id. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. A request that changes its session's claims is announced to flows as [`Sessions`](#sessions) `claimsChanged`. See the [authentication recipe](/recipes/authentication/).
+**`rotateSession(opts?: { clear?: boolean })`** moves the session to a fresh id, which is the defense against session fixation. Call it on a privilege change such as a sign-in, so a captured old id becomes worthless. With `{ clear: true }` the old session's state is deleted and the browser starts anonymous, which is a sign-out.
+
+- It applies after the handler returns, so state persists under the new id and the response carries the new cookie.
+- It returns nothing, and no handler is handed a session's id.
+- A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called. Claims that change later leave the id alone.
+- A request that changes its session's claims is announced to flows as [`Sessions`](#sessions) `claimsChanged`.
+
+See [Middleware & security](/guides/middleware/) and the [authentication recipe](/recipes/authentication/).
 
 **Claims are the server's record of who a session is.** Set them only from what the server checked itself, such as a password it verified or a token it issued, and never from a field the request carried.
 
@@ -206,17 +213,7 @@ Defines a read-only **data route**, exported as `GET`. Exported under any other 
 - **`helpers.pass()`** says the request is not this route's to answer. It stops the handler and the next route that matches the path is tried.
 - **`machines`** takes the function form a page takes, for a machine with a key. A shared machine whose `access` rule reads the claims cannot be read until the handler has asked `request.canReach(machine)`, and reading one the visitor may not reach answers `403`.
 
-See the [API routes guide](/guides/api-routes/#data-get-routes).
-
-```ts title="routes/cart.json.ts"
-import { defineDataRoute } from '@statorjs/stator/server'
-import Cart from '../machines/cart.ts'
-
-export const GET = defineDataRoute({
-  machines: [Cart],
-  handler: (_request, { machines }) => ({ items: machines.CartMachine.items }),
-})
-```
+See the [API routes guide](/guides/api-routes/).
 
 Related exports: `DefineDataRouteConfig`, `QueryRouteDefinition`, `QueryRouteHelpers`, `QueryRouteResult`.
 
@@ -243,19 +240,7 @@ interface Who {
 }
 ```
 
-A flow is one rule between machines: when `from` announces `event`, decide whether to act and say what to send. It is the only way one machine's event leads to another's. Each flow is a named export of a file in `flows/`, beside `machines/`, and the framework finds it there.
-
-```ts title="flows/orders.ts"
-import { defineFlow, to } from '@statorjs/stator/server'
-import CartMachine from '../machines/cart.ts'
-import InventoryMachine from '../machines/inventory.ts'
-
-export const takeFromStock = defineFlow({
-  from: CartMachine,
-  event: 'orderPlaced',
-  send: (placed) => to(InventoryMachine, { type: 'ORDER_PLACED', items: placed.items }),
-})
-```
+A flow is one rule between machines: when `from` announces `event`, decide whether to act and say what to send. It is the only way one machine's event leads to another's. Each flow is a named export of a file in `flows/`, beside `machines/`, and the framework finds it there. The [flows guide](/guides/flows/) has the whole picture.
 
 - **`from` and `event`** name a fact a machine declares in its [`emits`](/reference/machine/#definemachine). The fact handed to `when` and `send` is what the emit's `payload` returned.
 - **`send`** returns `to(Machine, event)`, `to(Machine.at(key), event)`, an [`endSession` or `endSessions`](#ending-another-session), a list of them, or nothing. Nothing is delivered to a machine the flow did not name. A machine a flow sends to is loaded first.
@@ -270,7 +255,7 @@ export const takeFromStock = defineFlow({
 
 **A flow decides nothing about who may act.** It acts on a fact a machine announced, so the guard belongs on the transition that emits the fact. An event a flow sends to a shared machine with an `access` rule must be marked [`serverOnly`](/reference/machine/#declaring-events), or a browser the rule lets in could send it directly and skip that guard. `stator check` refuses one that is not.
 
-The [flows guide](/guides/flows/) has the whole picture. Related exports: `FlowDef`, `FlowPeer`, `Delivery`, `Who`, `CollectionFlowConfig`, `SessionEnd`, `SessionRef`, `ClaimsMatch`, `ClaimValue`.
+Related exports: `FlowDef`, `FlowPeer`, `Delivery`, `Who`, `CollectionFlowConfig`, `SessionEnd`, `SessionRef`, `ClaimsMatch`, `ClaimValue`.
 
 ### Sessions
 
@@ -284,18 +269,6 @@ What the framework does to a session, for a flow to hear. It is not a machine: n
 
 - **`claimsChanged`** is announced when a request changes its session's claims, before the request is answered. `who.claims()` gives the new ones. A flow that hears it is how a sign-in route's `setClaims` reaches the session's machines.
 - **`ended`** is announced when a session clears itself (`cleared`), a flow ends it (`ended`) or its time runs out (`expired`). The session's state is gone, so a session machine cannot be sent to. `who.session` still names it, for a shared machine that kept something under that reference.
-
-```ts title="flows/office.ts"
-import { defineFlow, Sessions, to } from '@statorjs/stator/server'
-import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
-
-export const signedIn = defineFlow({
-  from: Sessions,
-  event: 'claimsChanged',
-  when: (_changed, { who }) => who.claims<StaffClaims>(),
-  send: (_changed, _helpers, me) => to(StaffMachine, { type: 'SIGNED_IN', ...me }),
-})
-```
 
 ### A collection as a source
 

@@ -11,7 +11,7 @@ This page walks the smallest complete loop in Stator: a machine holds state, a r
 
 ## What we're building
 
-A counter. One session-scoped machine with a `count`, a page that displays it, and two buttons that send events. When you click, only the count updates. The server sends back a single DOM patch.
+A counter. One session machine with a `count`, a page that displays it, and two buttons that send events.
 
 ## Define a machine
 
@@ -65,7 +65,7 @@ const [counter] = Stator.machines([CounterMachine])
 
 ## Change state with an event
 
-The `on:click` handlers send a typed event with `counter.send(...)`. There is no fetch to write and no client store to update. The click POSTs the event, the machine transitions on the server, and the recompute pass diffs the `count` binding.
+The `on:click` handlers send a typed event with `counter.send(...)`. The click POSTs the event, the machine transitions on the server, and the server works out that the `count` binding changed.
 
 ## Run it
 
@@ -75,7 +75,7 @@ Start the dev server:
 
 `stator dev` generates the type declarations and keeps them current as you work. `stator check` runs the full typecheck.
 
-Open the page and click. In your browser's network panel, each click returns a small patch list that targets only the count's slot, not the whole page. That is "the DOM renders where its state lives" in practice.
+Open the page and click. In your browser's network panel, each click returns a small patch list that targets only the count's slot, not the whole page.
 
 ## Where to go next
 

@@ -114,7 +114,7 @@ A `defer` cannot sit in a part of the page that is rendered again: an arm of a `
 function raw(html: string): HtmlFragment
 ```
 
-The one documented unsafe seam. It wraps a trusted HTML string so it is emitted **verbatim**, bypassing auto-escaping. It is the server analog of React's `dangerouslySetInnerHTML`. Pass only markup you constructed or fully trust, never unsanitized user input. Typical use is an already-escaped serialized block. For JSON-LD, use [`JsonLd`](/reference/components/#jsonld) instead.
+The one documented unsafe seam. It wraps a trusted HTML string so it is emitted **verbatim**, bypassing auto-escaping. **Pass only markup you constructed or fully trust, never unsanitized user input.** For JSON-LD, use [`JsonLd`](/reference/components/#jsonld) instead.
 
 ## on
 
@@ -161,9 +161,16 @@ const [staff, customers] = Stator.machines((request) => [
 ---
 ```
 
-A route's machines, one binding per machine, in order. A list names machines that are the same for every request. A machine with a key is named by one of its instances, `Machine.at(key)`. Which instance is the request's to say, so the machines are then a function of the request. That function runs before the rest of the frontmatter, and it uses the request and nothing else the frontmatter declares. The page renders once every instance it names is ready. The compiler holds the function to an arrow that returns its array directly, with each key made of the request and what is on it, a constant and `??`. Naming a machine that has a key without one is a type error.
+A route's machines, one binding per machine, in order.
 
-A key that does not fit the machine's schema, and a key its `load` says names nothing, are a page that is not found. A binding for a shared machine whose `access` rule reads the claims cannot be read until the page has asked `Stator.request.canReach(machine)`.
+- A list names machines that are the same for every request.
+- A machine with a key is named by one of its instances, `Machine.at(key)`, and the machines are then a function of the request. Naming a machine that has a key without one is a type error.
+- The function runs before the rest of the frontmatter, and it uses the request and nothing else the frontmatter declares. The page renders once every instance it names is ready.
+- The compiler holds the function to an arrow that returns its array directly, with each key made of the request and what is on it, a constant and `??`.
+- A key that does not fit the machine's schema, and a key its `load` says names nothing, are a page that is not found.
+- A binding for a shared machine whose `access` rule reads the claims cannot be read until the page has asked `Stator.request.canReach(machine)`.
+
+See [Routing](/guides/routing/) and [Shared machines](/guides/shared-machines/).
 
 ### Stator.request
 
@@ -187,16 +194,7 @@ interface RouteRequest {
 }
 ```
 
-**`canReach(machine)`** says whether this visitor may reach a shared machine the route names, by the machine's `access` rule. A page that reads a machine its visitor may not reach answers `403`, so a page for guests and members alike asks first and reads the machine only where the answer is yes:
-
-```astro
----
-const [board] = Stator.machines([BoardMachine])
-if (!Stator.request.canReach(board)) return Stator.response.redirect('/login', 303)
----
-```
-
-Until the page has asked, a `read`, a `send` or a property of such a machine is a type error in the editor and in `stator check`. `canReach` asks the rule and decides nothing itself: **who may reach a shared machine is its `access` rule, and who may send it an event is its guards.** Hiding a button in a template protects nothing. See [Asking before reading](/guides/shared-machines/#asking-before-reading).
+**`canReach(machine)`** says whether this visitor may reach a shared machine the route names, by the machine's `access` rule. A page that reads a machine its visitor may not reach answers `403`. Until the page has asked, a `read`, a `send` or a property of such a machine is a type error in the editor and in `stator check`. `canReach` asks the rule and decides nothing itself: **who may reach a shared machine is its `access` rule, and who may send it an event is its guards.** Hiding a button in a template protects nothing. See [Shared machines](/guides/shared-machines/).
 
 ### Stator.response
 

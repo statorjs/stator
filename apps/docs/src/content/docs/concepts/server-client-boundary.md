@@ -11,7 +11,7 @@ The hardest question in a full-stack framework is where a piece of code runs. St
 
 Where a machine runs is decided by **where you import it**:
 
-- Imported in a `.stator` file's frontmatter (the `---` fences), it runs on the **server**.
+- Imported in a `.stator` file's frontmatter (the `---` region), it runs on the **server**.
 - Imported in a `.stator` file's `<script>`, it runs in the **browser**.
 
 ```astro
@@ -43,12 +43,10 @@ A `<script>` imports a machine for one of two reasons, and what you do with the 
 </script>
 ```
 
-- **`use(Machine)`** runs the machine in the island. Its code is bundled for the browser.
+- **`use(Machine)`** runs the machine in the island (the client component). Its code is bundled for the browser.
 - **`dispatch(Machine, event)`** addresses a machine that lives on the server. The import becomes its `{ name }` in the bundle, and the machine's code never ships.
 
-Nothing marks a file as client or server, and no pragma says which a machine is. The same definition can be registered on the server, run in an island, and tested in Node.
-
-The build reads this from the script, by following the import:
+Nothing marks a file as client or server. The build reads this from the script, by following the import:
 
 | The script… | The bundle gets |
 |---|---|
@@ -68,15 +66,17 @@ Stator deliberately avoids the alternatives:
 - No file coloring (a file isn't "a client file" or "a server file").
 - No viral transitivity, where one annotation forces annotations up the import graph.
 
-These are the things that make the React Server Components boundary hard to hold in your head. Import location is local, visible, and non-viral. You can tell where something runs by looking at one import, never the whole graph.
+Import location is local, visible, and non-viral. You can tell where something runs by looking at one import, never the whole graph.
 
 ## The definition is location-agnostic
 
-A machine definition has no inherent side. The same `defineMachine(...)` can run on the server in one place and in the browser in another, and nothing about the definition changes. Every machine imports `defineMachine` from the same place, `@statorjs/stator/machine`, which is the engine on its own. There is no client version and no server version to choose between. What a machine that an island runs can't do is import `@statorjs/stator/server`, which is server code. This makes a machine's selectors **isomorphic**: the `total` selector you `read()` on the server is the same function a client island `read()`s locally. You write the logic once and place it where each use needs it.
+A machine definition has no inherent side. The same `defineMachine(...)` can be registered on the server, run in an island, and tested in Node, and nothing about the definition changes. Every machine imports `defineMachine` from the same place, `@statorjs/stator/machine`, which is the engine on its own. What a machine that an island runs can't do is import `@statorjs/stator/server`, which is server code.
+
+This makes a machine's selectors **isomorphic**: the `total` selector you `read()` on the server is the same function an island `read()`s locally. `read(machine, selector)` is the same primitive on both sides, and only the transport differs. A server machine's binding updates by diff-and-patch, and a client machine's binding updates by a local subscription. See [Reactivity and reads](/concepts/reactivity-and-reads/).
 
 ## Portable vs server-pinned at the use site
 
-Placement is your decision, and legality is the compiler's. A [portable](/concepts/state-machines/#capabilities) machine (no cross-machine reads, no server-only capability) can go in a `<script>`. A server-pinned one cannot, because its work can't be done in the browser. You don't annotate which is which. The classification follows from the definition.
+Placement is your decision, and legality is the compiler's. A [portable](/concepts/state-machines/#capabilities) machine can go in a `<script>`. A server-pinned one cannot, because its work can't be done in the browser. You don't annotate which is which. The classification follows from the definition.
 
 ## The enforcing build errors
 
@@ -90,10 +90,6 @@ You see them in three places. `stator dev` shows the error in the browser overla
 
 There is a runtime backstop too. A machine running client-side that somehow dereferences a `peers` helper hits helpers that throw, so it cannot silently return wrong data. The compile error is the first line of defense, and the runtime guard is the second.
 
-## One reactivity model across the line
-
-The boundary does not fork the programming model. `read(machine, selector)` is the same primitive on both sides: declare on a node what state it shows. Only the transport differs. A server machine's binding updates by diff-and-patch, and a client machine's binding updates by a local subscription that writes the DOM. See [Reactivity and reads](/concepts/reactivity-and-reads/).
-
 ## No JSX on the client
 
-The browser never re-runs your template. There is no client-side rendering engine and no client recompute loop. The server renders HTML, and a client island mutates the already-rendered DOM through native APIs (and small binding helpers). Creating DOM in the browser is allowed, through `<template>` cloning, `createElement` or custom elements, but never by re-executing the component's JSX. See [Rendering and patches](/concepts/rendering-and-patches/).
+The browser never re-runs your template. There is no client-side rendering engine and no client recompute loop. The server renders HTML, and an island mutates the already-rendered DOM through native APIs and small binding helpers. Creating DOM in the browser is allowed, through `<template>` cloning, `createElement` or custom elements, but never by re-executing the component's JSX. See [Rendering and patches](/concepts/rendering-and-patches/).

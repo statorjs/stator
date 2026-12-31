@@ -5,15 +5,13 @@ sidebar:
   order: 3.5
 ---
 
-Stator has no bundler plugin surface. There is no `vite.config.ts` to fill in, no `plugins` key in `stator.config.ts`, and a bundler plugin you install does nothing. That is a decision, not a gap. This page says what to do instead.
+Stator has no bundler plugin surface. There is no `vite.config.ts` to fill in, no `plugins` key in `stator.config.ts`, and a bundler plugin you install does nothing. This page says what to do instead.
 
 ## Why there is no plugin surface
 
 Server templates never pass through a bundler. A `.stator` file compiles to a plain server module and runs as it is, in development and in production, with no module graph and no transform pipeline. The only code Stator bundles is the [client islands](/guides/client-components/), and islands are thin leaves by design.
 
-A bundler plugin would reach islands and nothing else. Tailwind as a bundler plugin scans the island module graph and misses every class in a server template. An image plugin rewrites imports in island code and never sees the `<img>` in a route. Each works in a demo and splits your app into a tier where the plugin applies and a tier where it does not. That is the divergence between server and client, and between dev and prod, that Stator exists to remove.
-
-So the needs that plugins usually meet are met outside the bundler, where they apply to the whole app.
+A bundler plugin would reach islands and nothing else. Tailwind as a bundler plugin scans the island module graph and misses every class in a server template. An image plugin rewrites imports in island code and never sees the `<img>` in a route. So the needs that plugins usually meet are met outside the bundler, where they apply to the whole app.
 
 ## Global CSS
 
@@ -29,7 +27,7 @@ Rules for one component live in that file's `<style>` block. See [Scoped styles]
 
 ## Tailwind
 
-Tailwind is a file scanner that emits one stylesheet. It wants source globs, not a module graph, which is why it works with Rails, Django, and PHP, and why it works here. Point it at every directory that carries classes, server templates and islands alike, and link the output:
+Tailwind is a file scanner that emits one stylesheet. It wants source globs, not a module graph. Point it at every directory that carries classes, server templates and islands alike, and link the output:
 
 ```bash
 pnpm add -D tailwindcss @tailwindcss/cli
@@ -56,11 +54,11 @@ pnpm add -D tailwindcss @tailwindcss/cli
 <link rel="stylesheet" href="/static/tailwind.css">
 ```
 
-Run `css` beside `stator dev`, in a second terminal or a `concurrently` script. The scan covers `routes/` and `templates/`, so a class used only in a server template is generated. A bundler plugin would miss it.
+Run `css` beside `stator dev`, in a second terminal or a `concurrently` script.
 
 ## Fonts
 
-A webfont is files plus CSS, and no bundler is involved. Font tooling in other frameworks automates four things: self-hosting, `@font-face` generation, preload tags, and fallback metrics. Here each is a few lines you own.
+A webfont is files plus CSS. Self-hosting, `@font-face` rules, preload tags and fallback metrics are each a few lines you own.
 
 Put the font files in `static/fonts/`. Variable-weight `woff2` is usually the only format you need, and a [Fontsource](https://fontsource.org) package is the standard place to get the files. A small copy script keeps the package as the source of truth. The `indie-blog` example's `scripts/sync-fonts.mjs` shows the pattern: resolve the package, copy the latin variable files, run it from `predev` and `prebuild`, and gitignore the output. Then declare the faces in your global stylesheet:
 
@@ -121,7 +119,7 @@ The endpoint works like this:
 - **Transformation uses sharp**, behind a swappable `ImageTransformer` adapter. It is loaded only when `images` is configured.
 - **GIF and SVG are served as originals only**, never resized or converted to or from another format. SVG responses carry security headers that neutralize scripts (`CSP: default-src 'none'` + `nosniff`), so uploaded vector art is safe to serve, and `<img>` and favicon uses still work.
 
-To render, use [`<Image>`/`<Picture>`](/reference/components/#image--picture). They always emit `width` and `height`, which prevents layout shift. They build a `srcset` over the endpoint. They load lazily by default, with a `priority` mode for the one image above the fold. `<Picture>` adds art direction, a different crop per media condition: the endpoint cover-crops with `?w=&h=`, with widths from the allowlist and heights derived from the aspect allowlist.
+To render, use [`<Image>` and `<Picture>`](/reference/components/). They always emit `width` and `height`, build a `srcset` over the endpoint and load lazily by default. `<Picture>` adds art direction, a different crop per media condition.
 
 Dimensions always come from you. Probe them **once at upload** with `probeImage()` and store them beside the file's path. Renders are synchronous and never do image IO, so intrinsic size is data you record at write time. Remote URLs render untouched, with no proxying and no transforms, and need dimensions like everything else.
 
@@ -136,7 +134,7 @@ const wasmUrl = new URL('./filter.wasm', import.meta.url)
 const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl))
 ```
 
-The island bundler emits the file beside the island's script with a hashed name and rewrites the URL, and it is served as `application/wasm`. There is no import syntax and no plugin. The same two lines work in any bundler and in none. A module hosted inside a Web Worker follows the same idiom with more wiring of your own. It is the one shape the framework's own tests do not exercise.
+The island bundler emits the file beside the island's script with a hashed name and rewrites the URL, and it is served as `application/wasm`. There is no import syntax and no plugin. A module hosted inside a Web Worker follows the same idiom with more wiring of your own. It is the one shape the framework's own tests do not exercise.
 
 ## What this is not
 

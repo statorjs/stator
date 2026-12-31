@@ -50,7 +50,7 @@ export default defineMachine({
 
 ### Shared vs session lifetime
 
-`lifecycle: 'shared'` means one instance for the whole server, which suits a catalog that is the same for every visitor. A shared machine says who may reach it from a browser, and `access: () => true` says anyone may. Without that line no page could show it. [Shared machines](/guides/shared-machines/#who-may-reach-it-access) has more on the rule.
+`lifecycle: 'shared'` means one instance for the whole server, which suits a catalog that is the same for every visitor. A shared machine says who may reach it from a browser, and `access: () => true` says anyone may. Without that line no page could show it. [Shared machines](/guides/shared-machines/) has more on the rule.
 
 The cart will be `lifecycle: 'session'`: each visitor gets their own, and nobody else reaches it.
 
@@ -152,7 +152,7 @@ Four parts of this file are new:
 
 ## Discovery
 
-Both files live in `machines/`, so Stator registers them when the server starts. There is no central registry to add them to. You import a machine only where you use it: in a route's frontmatter, or in another machine's `peers`.
+Both files live in `machines/`, so Stator registers them when the server starts. You import a machine only where you use it: in a route's frontmatter, or in another machine's `peers`.
 
 ## What you built · next
 

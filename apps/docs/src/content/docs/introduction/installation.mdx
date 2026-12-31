@@ -35,7 +35,7 @@ Stator publishes several entry points. Import from the one that matches the laye
 - `@statorjs/stator/server`: stores, `logger`, `createApp`, the route definers, and `defineFlow` with `to`, `Sessions`, `endSession` and `endSessions`.
 - `@statorjs/stator/config`: `defineConfig` for `stator.config.ts`.
 - `@statorjs/stator/template`: `read`, `each`, `when`, `raw`, …
-- `@statorjs/stator/client`: `StatorElement`, `use`, `machine` (client islands).
+- `@statorjs/stator/client`: `StatorElement`, `use`, `machine`, for islands (client components).
 - `@statorjs/stator/components`: shipped components like `<JsonLd>`.
 - `@statorjs/stator/dev` and `@statorjs/stator/build`: `createDevApp` / `buildApp` for hand-wiring a custom entry. Most apps use the CLI instead, described below.
 
@@ -72,12 +72,12 @@ The scaffold's `package.json` scripts are thin wrappers over the `stator` CLI, w
 ```
 
 - **`stator dev`** is the dev server: live reload, the wire inspector, and on-the-fly `.stator` compilation.
-- **`stator check`** typechecks the whole stack. It regenerates the per-component `.stator.d.ts` declarations and runs `tsc` over the server in one step, so a broken import or a bad prop fails `check`. It also refuses mistakes the types cannot see, such as a machine's value in markup outside a `read`, flows that set one another off without end, and an event a flow sends to a shared machine that a browser could send too.
+- **`stator check`** typechecks the whole stack, templates included, so a broken import or a bad prop fails `check`. It also refuses mistakes the types cannot see, such as a machine's value in markup outside a `read`.
 - **`stator build`** compiles the app to `dist/`, running `check` first so a broken build can't ship.
 - **`stator start`** serves a built `dist/` in production. It does not start without a secret.
 - **`stator secret`** prints a new secret for `STATOR_SECRET` and writes nothing.
 
-The compiler writes its declarations into a framework-managed `.stator/` directory. Add it to `.gitignore`.
+The compiler writes its declarations into a framework-managed `.stator/` directory. Add it to `.gitignore`. See the [CLI reference](/reference/cli/) for every command and flag.
 
 ## Configuration
 
@@ -94,9 +94,9 @@ export default defineConfig({
 })
 ```
 
-Config is grouped by concern (`persistence`, `sessions`, `realtime`, `dev`, `port`, …), and every field is optional. `.env` and `.env.local` are loaded automatically, so a `REDIS_URL` or a `secret` can come from the environment instead of source.
+Every field is optional, and `.env` and `.env.local` are loaded automatically, so a `REDIS_URL` or a `secret` can come from the environment instead of source. See the [config reference](/reference/config/).
 
-One setting is required where the app is deployed: a secret, which signs the session cookie. Set `STATOR_SECRET` in the environment, or `secret` in `stator.config.ts`. `stator dev` makes its own and keeps it in `.stator/dev-secret`, so development needs none. See [Production](/guides/production/).
+One setting is required where the app is deployed: a secret, which signs the session cookie. `stator dev` makes its own, so development needs none. See [Production](/guides/production/).
 
 ## Where to go next
 

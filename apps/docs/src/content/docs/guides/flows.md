@@ -98,7 +98,7 @@ The second argument to `when` and `send` carries `who`, which describes where th
 - **`who.key`** is the key of the instance that announced the fact, for a machine with a key.
 - **`who.session`** is a `SessionRef` for the session behind the fact, when there is one. It names a session without being its id, so a machine can keep it and hand it back later.
 
-`who.key` is what keeps one organisation's news inside that organisation:
+`who.key` is what keeps one organization's news inside that organization:
 
 ```ts
 export const noteWrite = defineFlow({
@@ -108,7 +108,7 @@ export const noteWrite = defineFlow({
 })
 ```
 
-The key is the announcing instance's own. No event carries it, so no browser can name another organisation.
+The key is the announcing instance's own. No event carries it, so no browser can name another organization.
 
 ## Reading other machines
 

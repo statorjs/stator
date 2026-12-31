@@ -60,7 +60,7 @@ export default defineMachine({
 })
 ```
 
-This machine is shared, so its `access` rule is the guard on the whole of it: a session it lets in reads every record and can send every event not marked `serverOnly`. The completions are marked, since only the save effect raises them. Where only some of the people who can see the table may save, `SAVE` takes a guard that reads `sender()`.
+This machine is [shared](/guides/shared-machines/), so **every session its `access` rule lets in reads every record and can send every event not marked `serverOnly`**. The completions are marked, since only the save effect raises them. Where only some of the people who can see the table may save, `SAVE` takes a guard that reads `sender()`.
 
 ## Why completions go in machine-level on:
 
@@ -91,7 +91,7 @@ The chart shows the freshness axis. The per-record workflow, the more interestin
 
 ## When each record gets its own machine
 
-A shared machine with a `key` has an instance per key, and each instance has its own chart, effects and timers. When a record's workflow is worth reading as a chart and the record has a page of its own (an order being fulfilled, a document under review), give it one:
+A [shared machine with a key](/guides/shared-machines/) has an instance per key, each with its own chart, effects and timers. When a record's workflow is worth reading as a chart and the record has a page of its own (an order being fulfilled, a document under review), give it one:
 
 ```ts
 // machines/order.ts
@@ -113,13 +113,7 @@ export default defineMachine({
 })
 ```
 
-```astro
----
-const [order] = Stator.machines((request) => [Order.at(request.params.id)])
----
-```
-
-A change to one order patches the pages that show that order and no others, and a completion cannot be stranded by another record, because no other record shares the chart. `load` is the guard on which keys exist, so it answers only for a record the server holds. [Shared machines](/guides/shared-machines/) covers keys in full.
+A page names its instance with `Order.at(request.params.id)`. A change to one order patches the pages that show that order and no others, and a completion cannot be stranded by another record, because no other record shares the chart. **`load` is the guard on which keys exist**, so it answers only for a record the server holds.
 
 The map is still the pattern for a table. A page names its machines from the request alone, before anything is read, so a list page cannot name an instance for each row it is about to show. Many rows on one page, each with a small phase, is one machine and a map.
 
