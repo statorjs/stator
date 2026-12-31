@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { browser, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { sendToShared } from '../src/server/shared-dispatch.ts'
 import type { SharedStore } from '../src/server/shared-store.ts'
@@ -35,7 +35,7 @@ describe('a flow between shared machines', () => {
       lifecycle: 'shared',
       access: () => true,
       persist: true,
-      events: events({ GO: browser() }),
+      events: events({ GO: browserAllowed() }),
       emits: { went: { payload: () => ({}) } },
       context: { sent: 0 },
       initial: 'idle',

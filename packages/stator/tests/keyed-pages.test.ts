@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { before, describe, it } from 'node:test'
 import {
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   type StandardSchemaV1,
@@ -43,7 +43,7 @@ const Orders = defineMachine({
   lifecycle: 'shared',
   key: OrgId,
   access: (claims: Claims, key: string) => claims?.org === key,
-  events: events({ ADD: browser(), RESET: serverOnly<Record<never, never>>() }),
+  events: events({ ADD: browserAllowed(), RESET: serverOnly<Record<never, never>>() }),
   context: { count: 0 },
   initial: 'open',
   states: {

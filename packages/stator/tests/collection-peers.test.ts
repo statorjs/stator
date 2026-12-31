@@ -5,7 +5,7 @@ import { type Collection, collection, resetCollections } from '../src/collection
 import { createActor } from '../src/engine/index.ts'
 import {
   type AnyMachineDef,
-  browser,
+  browserAllowed,
   defineMachine,
   events,
   serverOnly,
@@ -42,7 +42,10 @@ describe('a machine reads a collection through peers', () => {
       lifecycle: 'shared',
       access: () => true,
       peers: [robots],
-      events: events({ CHECK: browser(payload<{ id: string }>()), TAMPER: browser() }),
+      events: events({
+        CHECK: browserAllowed(payload<{ id: string }>()),
+        TAMPER: browserAllowed(),
+      }),
       context: { checked: [] as string[] },
       initial: 'on',
       states: {
@@ -110,7 +113,7 @@ describe('a machine reads a collection through peers', () => {
       lifecycle: 'shared',
       access: () => true,
       peers: [robots],
-      events: events({ LOOK: browser() }),
+      events: events({ LOOK: browserAllowed() }),
       context: {},
       initial: 'on',
       states: {
@@ -142,7 +145,7 @@ describe('a machine reads a collection through peers', () => {
       name: 'Loader',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ LOAD: browser(), LOADED: serverOnly() }),
+      events: events({ LOAD: browserAllowed(), LOADED: serverOnly() }),
       context: {},
       initial: 'idle',
       states: {

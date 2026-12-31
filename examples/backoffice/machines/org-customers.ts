@@ -1,4 +1,4 @@
-import { browser, defineMachine, events, type Sender, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, type Sender, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import {
   adjustSeats,
@@ -37,15 +37,15 @@ export type Write = { on: number; status: 'working' } | { on: number; status: Wr
 
 const CustomerEvents = events({
   /** Add or remove one seat. */
-  SEATS: browser(v.object({ id: CustomerId, by: v.picklist([1, -1]) })),
+  SEATS: browserAllowed(v.object({ id: CustomerId, by: v.picklist([1, -1]) })),
   /** Pause a customer that is active, or resume one that is paused. */
-  ACTIVE: browser(v.object({ id: CustomerId })),
+  ACTIVE: browserAllowed(v.object({ id: CustomerId })),
   // The three forms.
-  CREATE: browser(CustomerFields),
-  SAVE: browser(CustomerEdit),
-  DELETE: browser(v.object({ id: CustomerId })),
+  CREATE: browserAllowed(CustomerFields),
+  SAVE: browserAllowed(CustomerEdit),
+  DELETE: browserAllowed(v.object({ id: CustomerId })),
   /** The list page has shown this person's last write and is done with it. */
-  DISMISS: browser(),
+  DISMISS: browserAllowed(),
   // What the database said to a form, for the person who sent it.
   WROTE: serverOnly<{ by: number; did: Did; id: number; name: string; row?: Customer }>(),
   WRITE_REFUSED: serverOnly<{ by: number; on: number; problem: WriteProblem }>(),

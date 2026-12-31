@@ -1,11 +1,11 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 export default defineMachine({
   name: 'OrdersMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ ADD: browser(payload<{ note: string }>()) }),
+  events: events({ ADD: browserAllowed(payload<{ note: string }>()) }),
   context: { notes: ['order 1001: Ada Lovelace, 12 Analytical Row'] },
   initial: 'ready',
   states: {

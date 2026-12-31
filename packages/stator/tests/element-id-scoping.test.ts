@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { browser, defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -26,7 +26,7 @@ function makeM() {
     name: 'M',
     lifecycle: 'shared',
     access: () => true,
-    events: events({ X: browser() }),
+    events: events({ X: browserAllowed() }),
     context: { v: 'a' },
     initial: 'r',
     states: {

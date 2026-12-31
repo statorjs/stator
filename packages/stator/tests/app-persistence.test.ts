@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { browser, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -258,7 +258,7 @@ describe('dispatch reports committed', () => {
       name: 'GateAppMachine',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ OPEN: browser(payload<{ key: string }>()) }),
+      events: events({ OPEN: browserAllowed(payload<{ key: string }>()) }),
       context: { open: false },
       initial: 'ready',
       states: {
