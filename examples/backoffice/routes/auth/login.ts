@@ -1,7 +1,7 @@
 import { defineApiRoute } from '@statorjs/stator/server'
 import * as v from 'valibot'
 import { authenticate } from '../../lib/staff.ts'
-import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
+import type { StaffClaims } from '../../machines/staff.ts'
 
 /**
  * Sign in. The password is checked here, because the check reads the
@@ -10,14 +10,13 @@ import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
  * answered with a refusal, which the sign-in form shows. The refusal names no
  * field: which of the two was wrong is not the visitor's to know.
  *
- * On success the machine is told who signed in, the same facts go into the
- * session's claims for the middleware, and the session id is rotated so a
- * cookie captured before sign-in is worth nothing.
+ * On success the claims are set, and the session id is rotated so a cookie
+ * captured before sign-in is worth nothing. The session's machine is told
+ * who signed in by a rule that hears the claims change.
  */
 export const POST = defineApiRoute({
-  machines: [StaffMachine],
   body: v.object({ email: v.string(), password: v.string() }),
-  handler: async (request, { dispatch, rotateSession, setClaims }) => {
+  handler: async (request, { rotateSession, setClaims }) => {
     const person = await authenticate(request.body.email, request.body.password)
     if (!person) {
       return {
@@ -31,7 +30,9 @@ export const POST = defineApiRoute({
       org: person.org,
       role: person.role,
     }
-    await dispatch(StaffMachine, { type: 'SIGNED_IN', ...claims })
+    // The claims are the whole of it. A rule in flows/office.ts hears them
+    // change and tells the session's machine, so nothing here has an order
+    // to get wrong.
     setClaims(claims)
     rotateSession()
     return { directives: [{ type: 'navigate', to: '/' }] }

@@ -1017,7 +1017,6 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       try {
         const named = machinesFor(route, request)
         await runtime.loadGraph([...named.map((machine) => machine.def), originDef])
-        runtime.wireSubscriptions()
 
         // Baseline render for the diff runs UNDER the session lock — never
         // resolve defer slots here (that would kick their I/O under the lock).
@@ -1058,8 +1057,11 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           body.machine,
           event,
           { system: false, claims: claimsNow(c)() },
-          clientId ? { sessionId, clientId } : undefined,
+          { sessionId, clientId: clientId ?? '' },
         )
+        // The flows the event set off run before the page is answered, so the
+        // answer carries what they changed.
+        await runtime.settleFlows(touched, { sessionId, clientId: clientId ?? '' })
 
         // Reads-aware selectors: bindings of machines whose selectors READ a
         // touched machine must re-diff too. Persistence stays direct-only —

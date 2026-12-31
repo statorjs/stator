@@ -84,7 +84,6 @@ describe('meta.session on effects', () => {
     const store = new MachineStore([Cart], persistence)
     const runtime = new SessionRuntime('s1', store)
     await runtime.loadGraph([Cart])
-    runtime.wireSubscriptions()
     await runtime.persistTouched(new Set(['CartMachine']))
     scheduleSessionEffects(runtime, store, 's1')
     runtime.dispose()

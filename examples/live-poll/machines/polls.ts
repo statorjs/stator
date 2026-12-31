@@ -1,5 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
-import VoterMachine from './voter.ts'
+import { defineMachine, events, type SessionRef, serverOnly } from '@statorjs/stator/machine'
 
 export type PollOption = {
   id: string
@@ -12,21 +11,23 @@ export type Poll = {
   question: string
   options: PollOption[]
   createdAt: number
-  /** Session ids that have already voted in this poll. Strict one-per-session. */
+  /** The sessions that have already voted in this poll, each by its
+   *  reference. Strict one-per-session. */
   voterSessions: Record<string, true>
 }
 
 type PollsContext = { polls: Record<string, Poll> }
 
-// A browser reads the polls and sends them nothing. Both events arrive through
-// the subscriptions below, from the session's VoterMachine, and the framework adds
-// `sourceSessionId`: the session that emitted. That id is how a vote is
-// attributed, and it is never something the browser supplied. The payloads
-// were checked against VoterMachine's schemas on the way in, so both events
-// are `serverOnly` here: typed, with no validator to run.
+// A browser reads the polls and sends them nothing. Both events are sent by
+// the flows in `flows/polls.ts`, from the session's VoterMachine. A vote
+// carries the reference of the session that cast it, which the framework
+// supplied: that is how a vote is attributed, and it is never something the
+// browser sent. The payloads were checked against VoterMachine's schemas on
+// the way in, so both events are `serverOnly` here: typed, with no validator
+// to run.
 const PollsEvents = events({
-  CREATE_POLL: serverOnly<{ question: string; options: string[]; sourceSessionId: string }>(),
-  RECORD_VOTE: serverOnly<{ pollId: string; optionId: string; sourceSessionId: string }>(),
+  CREATE_POLL: serverOnly<{ question: string; options: string[] }>(),
+  RECORD_VOTE: serverOnly<{ pollId: string; optionId: string; session: SessionRef }>(),
 })
 
 const genId = (length: number): string =>
@@ -53,10 +54,6 @@ export default defineMachine({
   // (stator.config.ts); without one this is in memory, like everything else.
   persist: true,
   events: PollsEvents,
-  subscribes: [
-    { from: VoterMachine, event: 'POLL_CREATED', dispatch: 'CREATE_POLL' },
-    { from: VoterMachine, event: 'VOTED', dispatch: 'RECORD_VOTE' },
-  ],
   context: { polls: {} } as PollsContext,
   initial: 'ready',
   states: {
@@ -84,15 +81,14 @@ export default defineMachine({
             const poll = ctx.polls[ev.pollId]
             return (
               !!poll &&
-              !!ev.sourceSessionId &&
-              !poll.voterSessions[ev.sourceSessionId] &&
+              !poll.voterSessions[ev.session] &&
               poll.options.some((o) => o.id === ev.optionId)
             )
           },
           do: (ctx, ev) => {
             const poll = ctx.polls[ev.pollId]!
             poll.options.find((o) => o.id === ev.optionId)!.count += 1
-            poll.voterSessions[ev.sourceSessionId] = true
+            poll.voterSessions[ev.session] = true
           },
         },
       },

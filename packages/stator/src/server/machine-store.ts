@@ -1,4 +1,5 @@
-import type { Collection, CollectionChange } from '../collection/collection.ts'
+import type { Collection } from '../collection/collection.ts'
+import { Sessions } from '../engine/flow.ts'
 import {
   checkKey,
   createActor,
@@ -9,15 +10,11 @@ import {
   machineNameOf,
   type Snapshot,
 } from '../engine/index.ts'
-import { announceExisting, type MachineDelivery, setMachineHandler } from './collection-delivery.ts'
-import type { AnyMachineDef, CollectionSubscribeEntry, SubscribeEvent } from './define-machine.ts'
-import {
-  recordNavigate,
-  recordTouch,
-  stampOrigin,
-  withDispatchContext,
-} from './dispatch-context.ts'
+import { announceExisting, setMachineHandler } from './collection-delivery.ts'
+import type { AnyMachineDef } from './define-machine.ts'
+import { recordNavigate, stampOrigin } from './dispatch-context.ts'
 import { abortEntryEffects, hasEffectInFlight, isEffectInFlight } from './effects.ts'
+import { announceCollectionChange, hearFlows, type NamedFlow } from './flows.ts'
 import { createInstanceProxy, type InstanceHandle } from './instance-proxy.ts'
 import { scopedLogger } from './logger.ts'
 import { serverReadsResolver } from './reads-helpers.ts'
@@ -30,38 +27,10 @@ import { APP_SCOPE, armAfterTimers, cancelAfterTimers } from './timers.ts'
 
 const storeLog = scopedLogger('machine-store')
 
-/** Hard backstop for synchronous emit→subscribe cascades. Deep enough for
- *  any legitimate finite ping-pong; shallow enough to abort a cycle long
- *  before the call stack does, with a diagnosable trail. */
-export const MAX_CASCADE_DEPTH = 32
-
 /** The most instances one machine with a key holds. A request that would
  *  start one more is refused, so a client that walks keys it is allowed to
  *  reach cannot fill the process. */
 export const MAX_INSTANCES_PER_MACHINE = 10_000
-
-/**
- * Compose the event a subscriber actually receives. Order of precedence:
- *   1. Payload from the source's emit selector (fields like `productId`, `items`).
- *   2. Subscriber's `dispatch` declaration (`type` and any static fields it adds).
- *   3. `sourceSessionId` when injected — set by the caller for cross-lifecycle
- *      subscriptions only.
- * Subscriber-side fields override source payload fields on collision; the
- * subscriber owns the shape of its own inbox.
- */
-export function buildDispatchEvent(
-  emitted: { type?: string; [k: string]: unknown } | undefined,
-  dispatch: SubscribeEvent,
-  sourceSessionId?: string,
-): { type: string; [k: string]: unknown } {
-  const { type: _emitType, ...payload } = emitted ?? {}
-  const dispatchBase = typeof dispatch === 'string' ? { type: dispatch } : dispatch
-  return {
-    ...payload,
-    ...dispatchBase,
-    ...(sourceSessionId !== undefined ? { sourceSessionId } : {}),
-  }
-}
 
 /** How long an instance with a key is kept once nobody needs it, when its
  *  machine does not say. Long enough to cover a reload and a move from one
@@ -102,18 +71,6 @@ export class MachineStore {
   /** How many instances each machine with a key holds. */
   private instanceCounts = new Map<string, number>()
   private defs = new Map<string, AnyMachineDef>()
-  /** Reverse index over `subscribes`: for each emit source, the list of
-   *  subscribing machines + which event they care about + what to dispatch.
-   *  Computed once at construction so SessionRuntime.wireSubscriptions is
-   *  a single Map lookup per session-machine. */
-  private subscribersBySource = new Map<
-    string,
-    Array<{
-      targetName: string
-      event: string
-      dispatch: { type: string; [k: string]: unknown }
-    }>
-  >()
 
   /** Default per-session TTL in seconds. Applied on every persistTouched
    *  so a session stays alive as long as the user keeps interacting; idle
@@ -133,9 +90,10 @@ export class MachineStore {
   constructor(
     defs: AnyMachineDef[],
     readonly persistence: Store,
-    opts?: { sessionTtlSeconds?: number; sharedStore?: SharedStore },
+    opts?: { sessionTtlSeconds?: number; sharedStore?: SharedStore; flows?: NamedFlow[] },
   ) {
     this.sessionTtlSeconds = opts?.sessionTtlSeconds ?? 86400
+    this.flows = opts?.flows ?? []
     this.sharedStore = opts?.sharedStore ?? new InMemorySharedStore()
     for (const def of defs) {
       if (def.name.startsWith(RESERVED_KEY_PREFIX)) {
@@ -149,10 +107,9 @@ export class MachineStore {
       }
       this.defs.set(def.name, def)
     }
-    this.validateSubscriptions()
-    this.buildSubscriberIndex()
+    this.indexFlows()
+    this.validatePeers()
     this.buildReaderIndex()
-    this.warnOnSubscriptionCycles()
   }
 
   /** Reverse index over `reads:`: for each machine, which machines' SELECTORS
@@ -202,133 +159,17 @@ export class MachineStore {
     return { all, derived }
   }
 
-  /**
-   * Machine-level cycles in the `subscribes:` graph, one representative path
-   * per cycle (`['A', 'B', 'A']`). A machine-level cycle is a *potential*
-   * runtime loop, not a certain one — guards or state targeting may break it
-   * — so construction warns rather than rejects; the runtime cascade depth
-   * cap (SessionRuntime.wireSubscriptions, and wireAppSubscriptions here) is
-   * the hard backstop.
-   */
-  findSubscriptionCycles(): string[][] {
-    const cycles: string[][] = []
-    const visiting = new Set<string>()
-    const done = new Set<string>()
-    const path: string[] = []
-
-    const visit = (name: string): void => {
-      if (done.has(name)) return
-      if (visiting.has(name)) {
-        cycles.push([...path.slice(path.indexOf(name)), name])
-        return
-      }
-      visiting.add(name)
-      path.push(name)
-      for (const sub of this.subscribersOf(name)) visit(sub.targetName)
-      path.pop()
-      visiting.delete(name)
-      done.add(name)
-    }
-
-    for (const name of this.defs.keys()) visit(name)
-    return cycles
-  }
-
-  private warnOnSubscriptionCycles(): void {
-    for (const cycle of this.findSubscriptionCycles()) {
-      storeLog.warn(
-        { cycle: cycle.join(' → ') },
-        'stator: subscription cycle — emits between these machines can cascade in a loop. ' +
-          'Ensure a guard breaks the chain; the runtime aborts cascades deeper than ' +
-          `${MAX_CASCADE_DEPTH} hops.`,
-      )
-    }
-  }
-
-  private validateSubscriptions(): void {
+  /** A machine with a key is read one instance at a time, so a peer has to
+   *  say which. */
+  private validatePeers(): void {
     for (const def of this.defs.values()) {
-      for (const sub of def.collectionSubscribes) {
-        if (def.lifecycle !== 'shared') {
-          throw new Error(
-            `stator: session machine "${def.name}" subscribes to collection "${sub.from.name}". ` +
-              'A collection is the same for every visitor, so its changes are delivered to app ' +
-              'machines. Read the collection on the page, or subscribe from a shared machine.',
-          )
-        }
-      }
-      if (def.key && (def.subscribes.length > 0 || def.collectionSubscribes.length > 0)) {
-        throw new Error(
-          `stator: machine "${def.name}" has a key and subscribes. A subscription has no way ` +
-            'yet to say which instance it is for. Send to the instance from where the ' +
-            'event is raised: dispatch(Machine.at(key), event).',
-        )
-      }
       for (const peer of def.peers) {
         if (peer?.key) {
           throw new Error(
             `stator: machine "${def.name}" names "${peer.name}" in peers, and "${peer.name}" ` +
-              'has a key. A peer has no way yet to say which instance it reads.',
+              `has a key. Say which instance it reads: peers: (who) => [${peer.name}.at(…)].`,
           )
         }
-      }
-      for (const sub of def.subscribes) {
-        if (sub.from == null) {
-          // The classic cause: a circular import between machine modules.
-          // Bundler/loader interop resolves the mid-cycle
-          // binding to `undefined` SILENTLY — no TDZ error — so this check
-          // is where the mistake first becomes visible. Name it properly.
-          throw new Error(
-            `stator: machine "${def.name}" declares a subscription whose \`from\` is undefined. ` +
-              `This is almost always a circular import between machine modules — the module ` +
-              `defining "${def.name}" and the module defining its subscription source import ` +
-              `each other, and the loader resolved the mid-cycle binding to undefined. ` +
-              `Break the module cycle: move the DISPLAY selectors into a third machine ` +
-              `that declares both sides in \`peers:\` (the read/write split — see the weather example's ` +
-              `PanelsMachine), or move one machine or the subscription. Note that defining ` +
-              `both machines in one module does NOT work with directory discovery, which ` +
-              `registers default exports only.`,
-          )
-        }
-        if (sub.from.key) {
-          throw new Error(
-            `stator: machine "${def.name}" subscribes to "${sub.from.name}", which has a key. ` +
-              'A subscription has no way yet to say which instance it listens to.',
-          )
-        }
-        if (!this.defs.has(sub.from.name)) {
-          throw new Error(
-            `stator: machine "${def.name}" subscribes to unknown machine "${sub.from.name}"`,
-          )
-        }
-        if (sub.from.lifecycle === 'shared' && def.lifecycle === 'session') {
-          throw new Error(
-            `stator: shared-lifecycle source "${sub.from.name}" cannot deliver to ` +
-              `session-lifecycle target "${def.name}" yet — app→session needs the ` +
-              `inbox model (see .chisel/specs/active/app-to-session-subscriptions-via-inbox.md). ` +
-              `Use session→app or same-lifecycle subscriptions for now.`,
-          )
-        }
-        const emitNames = Object.keys(sub.from.emits)
-        if (emitNames.length > 0 && !(sub.event in sub.from.emits)) {
-          throw new Error(
-            `stator: machine "${def.name}" subscribes to "${sub.from.name}.${sub.event}", ` +
-              `but "${sub.from.name}" does not declare "${sub.event}" in its emits.`,
-          )
-        }
-      }
-    }
-  }
-
-  private buildSubscriberIndex(): void {
-    for (const def of this.defs.values()) {
-      for (const sub of def.subscribes) {
-        const dispatch = typeof sub.dispatch === 'string' ? { type: sub.dispatch } : sub.dispatch
-        let list = this.subscribersBySource.get(sub.from.name)
-        if (!list) {
-          list = []
-          this.subscribersBySource.set(sub.from.name, list)
-        }
-        list.push({ targetName: def.name, event: sub.event, dispatch })
       }
     }
   }
@@ -346,8 +187,7 @@ export class MachineStore {
           : undefined
       this.startShared(def, def.name, undefined, snapshot, loaded ?? undefined)
     }
-    this.wireAppSubscriptions()
-    await this.wireCollectionSubscriptions()
+    await this.wireCollections()
   }
 
   /** Start one instance of a shared machine and hold it under its id. */
@@ -409,6 +249,7 @@ export class MachineStore {
     })
     if (loaded && snapshot === undefined) actor.seed(loaded.context ?? {}, loaded.state)
     actor.start()
+    hearFlows(this, def, actor, id)
     const handle = createInstanceProxy(
       def,
       actor,
@@ -674,110 +515,41 @@ export class MachineStore {
   }
 
   /**
-   * Hand each subscribed collection the machines that listen to it, then tell
-   * those machines what the collection already holds. A machine built after
-   * the records arrived, as every machine is when dev rebuilds the store,
-   * would otherwise wait for the next change to learn of any of them.
+   * Hand each collection the flows that hear it and the machines that read
+   * it, then tell those flows what the collection already holds. A store
+   * built after the records arrived, as every store is when dev rebuilds
+   * one, would otherwise wait for the next change to learn of any of them.
    */
-  private async wireCollectionSubscriptions(): Promise<void> {
-    const bySource = new Map<
-      Collection<unknown>,
-      Array<{ targetName: string; sub: CollectionSubscribeEntry }>
-    >()
-    for (const handle of this.sharedInstances.values()) {
-      for (const sub of handle.def.collectionSubscribes) {
-        const source = sub.from as Collection<unknown>
-        let list = bySource.get(source)
-        if (!list) {
-          list = []
-          bySource.set(source, list)
-        }
-        list.push({ targetName: handle.def.name, sub })
+  private async wireCollections(): Promise<void> {
+    const sources = new Map<Collection<unknown>, { hears: boolean; readers: string[] }>()
+    const entry = (source: Collection<unknown>) => {
+      let found = sources.get(source)
+      if (!found) {
+        found = { hears: false, readers: [] }
+        sources.set(source, found)
       }
+      return found
+    }
+    for (const { flow } of this.flows) {
+      if (flow.collection) entry(flow.collection as Collection<unknown>).hears = true
     }
     // A machine that names the collection in `peers` is not sent anything.
     // Its selectors derive from the collection, so its bindings are re-run.
-    const readers = new Map<Collection<unknown>, string[]>()
     for (const def of this.defs.values()) {
-      for (const peer of def.collectionPeers) {
-        const source = peer as Collection<unknown>
-        readers.set(source, [...(readers.get(source) ?? []), def.name])
-      }
+      for (const peer of def.collectionPeers)
+        entry(peer as Collection<unknown>).readers.push(def.name)
     }
-    for (const source of new Set([...bySource.keys(), ...readers.keys()])) {
-      const subscribers = bySource.get(source) ?? []
-      const reading = readers.get(source) ?? []
-      setMachineHandler(source, (change) => ({
-        ...this.deliverCollectionChange(source, subscribers, change),
-        readers: reading,
-      }))
-      if (subscribers.length > 0 && source.ready) await announceExisting(source)
+    for (const [source, { hears, readers }] of sources) {
+      setMachineHandler(source, (change) => {
+        // Filled as the flows run. It is read once `settled` has.
+        const touched = new Set<string>()
+        const settled = hears
+          ? announceCollectionChange(this, source.name, change, touched)
+          : Promise.resolve()
+        return { touched, settled, readers }
+      })
+      if (hears && source.ready) await announceExisting(source)
     }
-  }
-
-  /** Send one announced change to every machine subscribed to the collection.
-   *  The sends are synchronous. What they touched is persisted after. */
-  private deliverCollectionChange(
-    source: Collection<unknown>,
-    subscribers: ReadonlyArray<{ targetName: string; sub: CollectionSubscribeEntry }>,
-    change: CollectionChange,
-  ): Omit<MachineDelivery, 'readers'> {
-    const touched = new Set<string>()
-    // No session is behind a collection's change: peers resolve among app
-    // machines, and a session machine named as one is not found.
-    const runtime = { proxyFor: (name: string) => this.sharedInstances.get(name)?.proxy }
-    withDispatchContext({ runtime, touched }, () => {
-      for (const { targetName, sub } of subscribers) {
-        const target = this.sharedInstances.get(targetName)
-        if (!target) continue
-        try {
-          const delivered =
-            typeof sub.dispatch === 'function'
-              ? sub.dispatch(change)
-              : { type: sub.dispatch, changed: [...change.changed], removed: [...change.removed] }
-          if (delivered === null) continue
-          if (typeof delivered !== 'object' || typeof delivered.type !== 'string') {
-            throw new Error(
-              `stator: machine "${targetName}" subscribes to collection "${source.name}" with a ` +
-                'dispatch function that returned neither an event nor null.',
-            )
-          }
-          this.appCascadeDepth += 1
-          this.appCascadeTrail.push(`${source.name} (collection) → ${targetName}`)
-          try {
-            if (this.appCascadeDepth > MAX_CASCADE_DEPTH) {
-              throw new Error(
-                `stator: emit cascade exceeded ${MAX_CASCADE_DEPTH} hops — ` +
-                  `subscription cycle? Last hops:\n  ${this.appCascadeTrail.slice(-6).join('\n  ')}`,
-              )
-            }
-            const before = target.actor.getCommitCount()
-            // A collection is written by server code, with no person behind it.
-            const result = target.actor.send(delivered as never, { system: true })
-            if (target.actor.getCommitCount() !== before) recordTouch(targetName)
-            else if (result?.refusal) {
-              storeLog.debug(
-                { machine: targetName, event: delivered.type, code: result.refusal.code },
-                'subscriber refused a delivered event',
-              )
-            }
-          } finally {
-            this.appCascadeDepth -= 1
-            this.appCascadeTrail.pop()
-          }
-        } catch (err) {
-          // One subscriber's failure is its own: the others are still told.
-          storeLog.error(
-            { machine: targetName, collection: source.name, err: String(err) },
-            'delivering a collection change to a machine failed',
-          )
-        }
-      }
-    })
-    const settled = (async () => {
-      for (const name of touched) await this.persistSharedMachine(name)
-    })()
-    return { touched, settled }
   }
 
   /** Load + validate a persisted app snapshot. Corrupt or unloadable state
@@ -830,53 +602,44 @@ export class MachineStore {
     )
   }
 
-  /** Synchronous app→app emit→subscribe cascade depth + trail. App instances
-   *  live for the process, so one counter serves every cascade: sends are
-   *  synchronous and each listener unwinds what it pushed. */
-  private appCascadeDepth = 0
-  private appCascadeTrail: string[] = []
+  /** The app's flows, and each machine's by the machine's name. */
+  private readonly flows: NamedFlow[]
+  private readonly flowsBySource = new Map<string, NamedFlow[]>()
 
-  /** Wire app→app subscription listeners. Session-involved subscriptions
-   *  (session→session, session→app) are wired per-request inside
-   *  SessionRuntime. Same-lifecycle so no sourceSessionId injection. */
-  private wireAppSubscriptions(): void {
-    for (const targetHandle of this.sharedInstances.values()) {
-      const targetName = targetHandle.def.name
-      for (const sub of targetHandle.def.subscribes) {
-        const sourceName = sub.from.name
-        const sourceHandle = this.sharedInstances.get(sourceName)
-        if (!sourceHandle) continue
-        sourceHandle.actor.on(sub.event as never, (emitted, sender) => {
-          this.appCascadeDepth += 1
-          this.appCascadeTrail.push(`${sourceName} —${sub.event}→ ${targetName}`)
-          try {
-            if (this.appCascadeDepth > MAX_CASCADE_DEPTH) {
-              throw new Error(
-                `stator: emit cascade exceeded ${MAX_CASCADE_DEPTH} hops — ` +
-                  `subscription cycle? Last hops:\n  ${this.appCascadeTrail.slice(-6).join('\n  ')}`,
-              )
-            }
-            const before = targetHandle.actor.getCommitCount()
-            const delivered = buildDispatchEvent(emitted, sub.dispatch)
-            const result = targetHandle.actor.send(delivered as never, sender)
-            // A subscriber that refused did not change: marking it touched
-            // would persist and fan out a snapshot nobody altered.
-            if (targetHandle.actor.getCommitCount() !== before) recordTouch(targetName)
-            // The code only: the origin committed, and the reason belongs to
-            // the subscriber, not to whoever sent the origin its event.
-            else if (result?.refusal) {
-              storeLog.debug(
-                { machine: targetName, event: delivered.type, code: result.refusal.code },
-                'subscriber refused a delivered event',
-              )
-            }
-          } finally {
-            this.appCascadeDepth -= 1
-            this.appCascadeTrail.pop()
-          }
-        })
+  /** A flow hears a machine the app has, announcing something it declares. */
+  private indexFlows(): void {
+    for (const named of this.flows) {
+      const from = named.flow.from
+      const ours = from === Sessions || named.flow.collection !== undefined
+      if (!ours && (from == null || this.defs.get(from.name) !== from)) {
+        throw new Error(
+          `stator: flow "${named.name}" hears ${from?.name ? `"${from.name}"` : 'a machine'} ` +
+            "that is not one of the app's machines. Is it in the machines directory?",
+        )
       }
+      for (const event of named.flow.events) {
+        if (named.flow.collection && event !== 'changed') {
+          throw new Error(
+            `stator: flow "${named.name}" hears "${event}" from the collection ` +
+              `"${named.flow.collection.name}", which announces only "changed".`,
+          )
+        }
+        if (!(event in from.emits)) {
+          throw new Error(
+            `stator: flow "${named.name}" hears "${event}" from "${from.name}", which does ` +
+              `not announce it. Declare it in the machine's emits.`,
+          )
+        }
+      }
+      const list = this.flowsBySource.get(from.name) ?? []
+      list.push(named)
+      this.flowsBySource.set(from.name, list)
     }
+  }
+
+  /** The flows that hear a machine. */
+  flowsFrom(machineName: string): readonly NamedFlow[] {
+    return this.flowsBySource.get(machineName) ?? []
   }
 
   sharedInstance(name: string): InstanceHandle | undefined {
@@ -890,15 +653,6 @@ export class MachineStore {
 
   allDefs(): AnyMachineDef[] {
     return [...this.defs.values()]
-  }
-
-  /** Subscribers (target machine + dispatch info) for a given source machine. */
-  subscribersOf(sourceName: string): ReadonlyArray<{
-    targetName: string
-    event: string
-    dispatch: { type: string; [k: string]: unknown }
-  }> {
-    return this.subscribersBySource.get(sourceName) ?? []
   }
 
   hasMachine(name: string): boolean {

@@ -159,9 +159,10 @@ describe('events(): what a def carries', () => {
       () => define({ states: { a: { after: [{ delay: 1, send: { type: 'TICK' } }] } } }),
       /names "TICK"/,
     )
+    // A machine no longer subscribes, and says where that is written now.
     assert.throws(
       () => define({ subscribes: [{ from: Counter, event: 'x', dispatch: 'HEARD' }] }),
-      /names "HEARD"/,
+      /declares `subscribes`, which a machine no longer has.*written in a flow/,
     )
     // The list 3.x named server-only events in is gone, and says so.
     assert.throws(

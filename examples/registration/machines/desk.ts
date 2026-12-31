@@ -19,8 +19,8 @@ const DUPLICATE_EMAIL = 'That email is already on the roster.'
 const NOT_ENOUGH_SEATS = 'Not enough seats are left for a party that size.'
 
 /**
- * The front desk — per-session. Client events land here; the shared roster
- * picks them up through its subscriptions. An event commits ONLY when every
+ * The front desk — per-session. Client events land here; the flows in
+ * `flows/roster.ts` carry what it announces to the shared roster. An event commits ONLY when every
  * rule passes, and the rules come in two tiers. The shape rules are the
  * schemas in the `events()` map:
  * Stator runs them before a guard sees the event, so a guard reads a payload
@@ -31,7 +31,7 @@ const NOT_ENOUGH_SEATS = 'Not enough seats are left for a party that size.'
  * it, and keeps the visitor's typing. The reason is the answer to one
  * dispatch; the desk stores nothing.
  */
-const DeskMachine = defineMachine({
+export default defineMachine({
   name: 'DeskMachine',
   lifecycle: 'session',
   events: events({
@@ -142,15 +142,3 @@ const DeskMachine = defineMachine({
 
   selectors: {},
 })
-
-/** The roster's side of the relationship, wired from here — this file
- *  already imports roster.ts for `peers:`, and the reverse import would be a
- *  module cycle (see the note in roster.ts). */
-RosterMachine.subscribes.push(
-  { from: DeskMachine, event: 'REGISTERED', dispatch: 'RECORD' },
-  { from: DeskMachine, event: 'SEATS_CHANGED', dispatch: 'RESIZE' },
-  { from: DeskMachine, event: 'REMOVED', dispatch: 'DROP' },
-  { from: DeskMachine, event: 'UPDATED', dispatch: 'AMEND' },
-)
-
-export default DeskMachine

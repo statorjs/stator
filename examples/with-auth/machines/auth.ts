@@ -53,7 +53,7 @@ export default defineMachine({
         authorName: ctx.name,
         title: ev.title,
         body: ev.body,
-        visibility: ev.membersOnly ? 'members' : 'public',
+        visibility: ev.membersOnly ? ('members' as const) : ('public' as const),
       }),
     },
     withdrawRequested: {
@@ -63,7 +63,7 @@ export default defineMachine({
       }),
     },
     moderationRequested: {
-      payload: (_ctx, ev: { noticeId: string; action: string }) => ({
+      payload: (_ctx, ev: { noticeId: string; action: 'pin' | 'remove' }) => ({
         noticeId: ev.noticeId,
         action: ev.action,
       }),

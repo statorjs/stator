@@ -333,7 +333,7 @@ export interface ApiRouteHelpers {
    *  (not a magic string). The target name is read from `machine.name`; the
    *  event is type-checked against that machine's declared event union.
    *  Processes the event under the dispatch context, persists touched machines,
-   *  fires cross-machine subscriptions. The machine must be in the route's
+   *  runs the flows the event sets off. The machine must be in the route's
    *  loaded graph (its `reads`, transitively). Answers `{ committed }`, plus
    *  `refusal` when the machine's guard refused with a reason. Returning
    *  `{ refusal }` answers 422 with it, which a form posted with

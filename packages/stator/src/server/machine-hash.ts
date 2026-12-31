@@ -52,7 +52,7 @@ import type { AnyMachineDef } from '../engine/index.ts'
  * takes values from it (`weather.ts` mirrors `DEFAULT_CLOCK` from
  * `settings.ts` into its own context), and a default changed in the sibling
  * must reset the importer too. The cost is over-reset — a machine imported only
- * for identity (`subscribes: [{ from: Sibling }]`) still resets its importers
+ * for identity (`peers: [Sibling]`) still resets its importers
  * when it changes — which the principle permits; a missed reset it does not.
  *
  * Event schemas. A schema is code that decides what gets into a session, so
@@ -157,7 +157,7 @@ const ENGINE_HOST = new Set([
 
 /** Under `engine/` but not execution: `describeMachine` is the inspector's
  *  def→data walk. Cut, so an inspection change does not reset sessions. */
-const ENGINE_CUT = new Set(['engine/describe.ts'])
+const ENGINE_CUT = new Set(['engine/describe.ts', 'engine/flow.ts'])
 
 export interface EngineHash {
   hash: string

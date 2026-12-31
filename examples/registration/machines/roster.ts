@@ -45,10 +45,7 @@ export default defineMachine({
     DROP: serverOnly<{ id: string }>(),
   }),
 
-  // The desk→roster subscriptions live in desk.ts: declaring them here would
-  // import desk.ts while desk.ts imports this file for `peers:`, a module
-  // cycle. The importing end owns both halves of the relationship (the app
-  // machines guide, "Mutual machine relationships").
+  // Each of these is sent by a flow in `flows/roster.ts`, from the desk.
 
   context: { attendees: [], capacity: CAPACITY } as RosterContext,
   initial: 'open',

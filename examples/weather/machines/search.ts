@@ -9,7 +9,7 @@ import { geocode, type Place } from '../lib/open-meteo.ts'
  *
  * Picking a result is `PICK` with the result's position. The machine looks
  * the place up in its own results, clears the search, and emits `PICKED`
- * carrying it; `WeatherMachine` subscribes and adds it. The browser names a
+ * carrying it, and a flow has `WeatherMachine` add it. The browser names a
  * row, and the server supplies what the row means.
  */
 

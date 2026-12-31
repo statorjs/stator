@@ -312,6 +312,7 @@ export async function rotateSessionNow(
       )
     }
     await store.persistence.renameSession(sessionId, newSessionId)
+    sessionMoved(sessionId, newSessionId)
   }
   closeSessionConnections(sessionId)
   setSessionCookie(c, newSessionId)
@@ -324,4 +325,31 @@ export async function rotateSessionNow(
     }
   }
   return newSessionId
+}
+
+/** Where a session's state went when its id was changed, by the id it had. */
+const moved = new Map<string, { to: string; at: number }>()
+const MOVED_KEPT_MS = 24 * 60 * 60 * 1000
+
+/** Note that a session's state now lives under another id. */
+export function sessionMoved(from: string, to: string): void {
+  const now = Date.now()
+  for (const [id, entry] of moved) if (now - entry.at > MOVED_KEPT_MS) moved.delete(id)
+  moved.set(from, { to, at: now })
+}
+
+/**
+ * The id a session has now, given one it had. Work that was started for a
+ * session and ends later, an effect or a flow's answer, remembers the id of
+ * the time. Signing in changes the id and keeps the session, and this is how
+ * that work still finds it.
+ */
+export function currentSessionId(sessionId: string): string {
+  let id = sessionId
+  for (let hops = 0; hops < 16; hops++) {
+    const next = moved.get(id)
+    if (!next) break
+    id = next.to
+  }
+  return id
 }

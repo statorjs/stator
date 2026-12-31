@@ -3,11 +3,13 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { flowLoopErrors } from '../../build/flow-loops.ts'
 import { syncTypes } from '../../build/index.ts'
 import { walkFiles } from '../../build/islands.ts'
 import { contractErrors, reachIslands } from '../../build/library-islands.ts'
 import { islandMachineErrors } from '../../build/machines.ts'
 import { routeOfferedEvents } from '../../build/offered-events.ts'
+import { flowOpenEventErrors, timerOpenEventErrors } from '../../build/open-events.ts'
 import { sourceId } from '../../build/source-id.ts'
 import type { VirtualSource } from '../../build/sync.ts'
 import {
@@ -71,6 +73,18 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   const machineErrors = await islandMachineErrors(root, files, join(root, 'machines'))
   if (machineErrors.length > 0) process.stderr.write(`${machineErrors.join('\n\n')}\n\n`)
 
+  // Flows that would set one another off without end, as far as the source says.
+  const loopErrors = await flowLoopErrors(root)
+  if (loopErrors.length > 0) process.stderr.write(`${loopErrors.join('\n\n')}\n\n`)
+
+  // Events a flow or a timer sends to a shared machine that a browser may
+  // send as well.
+  const openEventErrors = [
+    ...(await flowOpenEventErrors(root)),
+    ...(await timerOpenEventErrors(root, join(root, 'machines'))),
+  ]
+  if (openEventErrors.length > 0) process.stderr.write(`${openEventErrors.join('\n\n')}\n\n`)
+
   const routesDir = opts.routesDir ? resolve(root, opts.routesDir) : join(dir, 'routes')
   let stampErrors: string[] = []
   if (existsSync(routesDir)) {
@@ -133,6 +147,8 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   const n =
     compileErrors.length +
     machineErrors.length +
+    loopErrors.length +
+    openEventErrors.length +
     stampErrors.length +
     plainErrors.length +
     diagnostics.length

@@ -1,6 +1,5 @@
 import { defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
-import CheckoutMachine from './checkout.ts'
 import ProductsMachine from './products.ts'
 
 export type CartItem = {
@@ -15,10 +14,7 @@ type CartContext = {
 
 const ByProduct = v.object({ productId: v.string() })
 
-/** Shared payload selector: every cart emit carries the post-transition
- *  snapshot. Subscribers that denormalize (e.g. AdminMachine) re-set their
- *  view from this; subscribers that care about the specific event semantic
- *  read the event `type` to discriminate. */
+/** What every cart announcement carries: the cart as the transition left it. */
 const cartSnapshot = (ctx: CartContext) => ({
   items: ctx.items,
   itemCount: ctx.items.reduce((s, i) => s + i.quantity, 0),
@@ -46,7 +42,6 @@ export default defineMachine({
     ITEM_QUANTITY_CHANGED: { payload: cartSnapshot },
     CART_CLEARED: { payload: cartSnapshot },
   },
-  subscribes: [{ from: CheckoutMachine, event: 'ORDER_PLACED', dispatch: 'CLEAR' }],
 
   context: { items: [] } as CartContext,
 

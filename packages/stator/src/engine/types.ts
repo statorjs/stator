@@ -51,8 +51,8 @@ export interface ActionHelpers<R = Record<string, any>> extends PeerHelpers<R> {
    *  system is the app's own code acting with no person asking. A
    *  browser's event and a route's `dispatch` are a person's. A timer, an
    *  effect's completion, `boot`, `app.dispatch` and a route that passes
-   *  `{ as: system }` are the system's. What a machine emits reaches its
-   *  subscribers with the sender of the event that caused it. */
+   *  `{ as: system }` are the system's. What a machine emits reaches the
+   *  flows that hear it with the sender of the event that caused it. */
   sender<T = unknown>(): Sender<T>
 }
 
@@ -396,6 +396,24 @@ export interface EmitDeclaration<C, _E extends EventObject = EventObject> {
   payload?: (ctx: C, ev: any) => Record<string, unknown>
 }
 
+/** The names a definition announces under. Every string when it kept none. */
+export type EmitNameOf<D> = D extends { readonly __emits?: { names: infer N; facts: infer P } }
+  ? [N | keyof P] extends [never]
+    ? string
+    : (N | keyof P) & string
+  : string
+
+/** What one announcement carries. */
+export type FactOf<D, Name extends string> = D extends {
+  readonly __emits?: { names: unknown; facts: infer P }
+}
+  ? Name extends keyof P
+    ? unknown extends P[Name]
+      ? Record<never, never>
+      : P[Name]
+    : Record<never, never>
+  : Record<string, unknown>
+
 export type EmitsConfig<C, E extends EventObject> =
   | readonly string[]
   | Record<string, EmitDeclaration<C, E> | null>
@@ -435,14 +453,6 @@ export interface Snapshot<C> {
 
 export type Lifecycle = 'shared' | 'session'
 
-/** Cross-machine subscription entry (carried through unchanged from the POC
- *  model; the glue layer consumes it). */
-export interface SubscribeEntry {
-  from: AnyMachineDef
-  event: string
-  dispatch: string | { type: string; [k: string]: unknown }
-}
-
 /** What a keyed collection announces: the keys written and the keys removed
  *  since it last announced, and whether its `ready` or `stale` changed. */
 export interface CollectionKeys {
@@ -451,7 +461,7 @@ export interface CollectionKeys {
   readonly status: boolean
 }
 
-/** A keyed collection as a machine's subscription source or peer. The engine
+/** A keyed collection as a flow's source or a machine's peer. The engine
  *  knows it by shape and imports nothing: a `collection()` is one. */
 export interface CollectionSource<V = any, Name extends string = string> {
   readonly name: Name
@@ -473,19 +483,6 @@ export interface CollectionPeer<V> {
 
 /** What `peers:` takes: a machine, or a keyed collection. */
 export type Peer = AnyMachineDef | CollectionSource
-
-/**
- * A subscription to a keyed collection: `{ from: robots, dispatch: 'ROBOTS_CHANGED' }`.
- * A collection has no emits, so there is no `event` to name. A string
- * `dispatch` delivers `{ type, changed, removed }`, each a list of keys. A
- * function maps what was announced to the event to deliver, or to `null` to
- * deliver nothing. It is pure.
- */
-export interface CollectionSubscribeEntry {
-  from: CollectionSource
-  dispatch: string | ((change: CollectionKeys) => EventObject | null)
-  event?: never
-}
 
 export interface MachineDef<
   C = any,
@@ -516,10 +513,6 @@ export interface MachineDef<
   /** The keyed collections declared in `peers:`, kept apart so `peers` stays
    *  machines only. Normalized to `[]`. */
   collectionPeers: CollectionSource[]
-  subscribes: SubscribeEntry[]
-  /** The entries of `subscribes:` whose source is a keyed collection, kept
-   *  apart so `subscribes` stays machine to machine. Normalized to `[]`. */
-  collectionSubscribes: CollectionSubscribeEntry[]
   /** Event types no client may dispatch to `/__events` (server-generated only:
    *  effect completions, timers, cross-machine internals). Normalized to `[]`.
    *  Enforced with a 403 in production; the chart handles them normally. */

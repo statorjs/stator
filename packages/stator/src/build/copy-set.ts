@@ -41,7 +41,7 @@ import { subpathImportTarget } from './reachability.ts'
  */
 
 /** Directories whose files are entry points, by framework convention. */
-const ENTRY_DIRS = ['routes', 'machines']
+const ENTRY_DIRS = ['routes', 'machines', 'flows']
 /** Root-level single-file entry points. Each is optional. */
 const ENTRY_FILES = [
   'middleware.ts',

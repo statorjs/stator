@@ -1,9 +1,8 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { LOW_WATER, REFILL_LEVEL, RESTOCK_ETA_MS, seedStock } from '../lib/stock.ts'
-import AdminMachine from './admin.ts'
 
-// Orders and restock requests arrive through subscriptions, and the rest are
-// this machine's own effect and timer. No browser sends any of them, so each
+// Orders and restock requests are sent by flows (`flows/orders.ts`), and the
+// rest are this machine's own effect and timer. No browser sends any of them, so each
 // is `serverOnly`: typed, with no validator to run.
 const InventoryEvents = events({
   ORDER_PLACED: serverOnly<{ items: Array<{ sku: string; qty: number }> }>(),
@@ -83,13 +82,6 @@ export default defineMachine({
       },
     },
   },
-  // NOTE: the orderPlaced subscription is attached in cart.ts. Declaring it
-  // here would need `from: CartMachine` while cart.ts needs `peers:
-  // [InventoryMachine]` — a module cycle the loader resolves to undefined
-  // (and the store now diagnoses). Mutual machine relationships wire the
-  // second half post-definition at the importing end. AdminMachine imports
-  // nothing of ours, so ITS subscription declares normally:
-  subscribes: [{ from: AdminMachine, event: 'restockRequested', dispatch: 'RESTOCK_ORDERED' }],
   selectors: {
     stock: (ctx) => ctx.stock,
     lowSkus: (ctx) => Object.keys(ctx.stock).filter((sku) => ctx.stock[sku]! <= LOW_WATER),

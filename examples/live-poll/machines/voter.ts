@@ -10,7 +10,7 @@ type VoterContext = {
 /**
  * The session's side of the polls: the gateway a browser's events pass
  * through on their way to the shared PollsMachine. Each handler emits, and
- * PollsMachine subscribes. The schemas in `events()` are checked before a
+ * a flow carries what was announced to PollsMachine. The schemas in `events()` are checked before a
  * guard runs, so a handler reads a payload of the declared shape.
  */
 export default defineMachine({

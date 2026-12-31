@@ -115,6 +115,18 @@ export default defineMachine({
   access: (claims: StaffClaims | undefined, key: string) => claims?.org === key,
   events: CustomerEvents,
   refusals: {} as 'forbidden',
+  // What the database took, for whatever else in the app cares to know.
+  emits: {
+    CUSTOMER_WRITTEN: {
+      // Who wrote it is this machine's to say: it took the form from them.
+      payload: (_ctx, ev: Wrote & { by: number }) => ({
+        by: ev.by,
+        did: ev.did,
+        id: ev.id,
+        name: ev.name,
+      }),
+    },
+  },
   // The key is the organisation.
   load: async (org) => ({ state: 'ready', context: { rows: await orgCustomers(org) } }),
   context: {
@@ -140,6 +152,7 @@ export default defineMachine({
       // The page that sent the form goes back to the list. Nobody else who
       // is reading this organisation's customers moves.
       navigate: '/',
+      emit: 'CUSTOMER_WRITTEN',
     },
     WRITE_REFUSED: (ctx, ev) => {
       ctx.writes[ev.by] = { on: ev.on, status: ev.problem }

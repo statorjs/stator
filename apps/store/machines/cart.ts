@@ -129,7 +129,7 @@ const clearLines = (ctx: CartContext) => {
  *  and the never-guard drops the dispatch — `committed: false` on the wire. */
 const frozen = { when: () => false }
 
-const CartMachineDef = defineMachine({
+export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: CartEvents,
@@ -348,18 +348,3 @@ const CartMachineDef = defineMachine({
       }),
   },
 })
-
-/**
- * The other half of the cart↔inventory relationship. Inventory subscribes to
- * the cart's `orderPlaced`, but declaring that in inventory.ts would import
- * cart.ts while cart.ts imports inventory.ts for `peers:` — a module cycle
- * the loader silently resolves to `undefined`. The importing end owns the
- * wiring instead; the store still validates the emit name at construction.
- */
-InventoryMachine.subscribes.push({
-  from: CartMachineDef,
-  event: 'orderPlaced',
-  dispatch: 'ORDER_PLACED',
-})
-
-export default CartMachineDef

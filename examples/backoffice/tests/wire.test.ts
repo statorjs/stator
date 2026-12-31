@@ -485,3 +485,38 @@ describe('a form', () => {
     }
   })
 })
+
+describe('the log', () => {
+  const settled = () => new Promise((r) => setTimeout(r, 60))
+  const fields = { plan: 'team', seats: 3, active: true }
+  const create = (cookie: string, name: string, email: string) =>
+    send(cookie, 'OrgCustomers["northwind"]', { type: 'CREATE', ...fields, name, email }, '/customers/new')
+  /** The log as a reader sees it, without its markup. */
+  const log = async (cookie: string) => {
+    const html = await (await page(cookie, '/log')).text()
+    return html.slice(html.indexOf('<h1')).replace(/<[^>]+>/g, '')
+  }
+
+  it('is written by a rule between machines, for the organisation the write was in', async () => {
+    const ada = await signIn('admin@example.test')
+    const uma = await signIn('admin@umbra.test')
+    assert.match(await log(ada), /Ada Admin signed in/)
+    assert.match(await log(uma), /Uma Admin signed in/)
+    assert.doesNotMatch(await log(uma), /Ada Admin/, "another organisation's sign-in is not here")
+
+    assert.equal((await create(ada, 'Logged Customer', 'logged@test.example')).committed, true)
+    await settled()
+
+    // The database answered the write some time after the request ended, and
+    // the log still knows whose it was and how the row stands.
+    assert.match(await log(ada), /Ada Admin created Logged Customer \(3 seats\)/)
+    assert.doesNotMatch(await log(uma), /Logged Customer/)
+  })
+
+  it('is not written for a write that was refused', async () => {
+    const viewer = await signIn('viewer@example.test')
+    assert.equal((await create(viewer, 'Never Logged', 'never@test.example')).committed, false)
+    await settled()
+    assert.doesNotMatch(await log(viewer), /Never Logged/)
+  })
+})

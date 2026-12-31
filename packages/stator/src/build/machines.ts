@@ -679,6 +679,9 @@ export async function assertRunsInBrowser(
 
 const SERVER_ENTRY = '@statorjs/stator/server'
 
+/** What a flow is written with. None of it runs in a browser. */
+const FLOW_VALUES = new Set(['defineFlow', 'to', 'Sessions'])
+
 let serverValues: Promise<Set<string>> | undefined
 
 /**
@@ -716,10 +719,13 @@ export function serverImportError(
   const shown = root ? relative(root, importer).replace(/\\/g, '/') : importer
   const what =
     names.length === 0 || names.includes('*') ? 'it' : names.map((n) => `"${n}"`).join(', ')
+  const hint = names.some((n) => FLOW_VALUES.has(n))
+    ? 'A flow runs on the server only. Define it in flows/, and have the island send its ' +
+      'machine an event the flow hears.'
+    : 'A machine is defined with defineMachine from "@statorjs/stator/machine", which runs anywhere.'
   return (
     `stator: ${shown} is bundled for the browser and imports ${what} from ` +
-    `"${SERVER_ENTRY}", which is server code. A machine is defined with defineMachine from ` +
-    '"@statorjs/stator/machine", which runs anywhere.'
+    `"${SERVER_ENTRY}", which is server code. ${hint}`
   )
 }
 

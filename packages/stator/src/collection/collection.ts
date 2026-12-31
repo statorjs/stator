@@ -284,7 +284,7 @@ export function collection<V, const Name extends string = string>(options: {
       throw new Error(
         `stator: collection "${name}" was written while a machine was handling an event. A ` +
           'guard, an action and a selector only read. Write from an effect, and let the machine ' +
-          'react to the change through `subscribes`.',
+          'react to the change in a flow that hears the collection.',
       )
     }
   }

@@ -282,6 +282,19 @@ describe('an island the build refuses', () => {
     )
   })
 
+  it('defines a flow in its own script, which only the server runs', async () => {
+    await assert.rejects(
+      bundle({
+        'machines/prices.ts': machine('Prices', 'prices-body'),
+        'templates/x-panel.stator': island(
+          "  import { defineFlow, to } from '@statorjs/stator/server'\n  import Prices from '../machines/prices.ts'",
+          "    go() { void defineFlow({ from: Prices, event: 'x', send: () => to(Prices, { type: 'x' }) }) }",
+        ),
+      }),
+      /templates\/x-panel\.stator is bundled for the browser and imports "defineFlow", "to" from "@statorjs\/stator\/server".*A flow runs on the server only/,
+    )
+  })
+
   it('runs a server-pinned machine, naming what pins it', async () => {
     await assert.rejects(
       bundle({

@@ -45,8 +45,7 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   events: events({ NOTE: null }),
-  subscribes: [{ from: Cart, event: 'ADDED', dispatch: 'NOTE' }],
-  context: { marker: '${marker}' },
+  context: { marker: '${marker}', watches: Cart.name },
   initial: 'ready',
   states: { ready: {} },
 })

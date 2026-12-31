@@ -1,6 +1,5 @@
 import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
-import Gate from './gate.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
 type Ctx = { name: string; swept: number }
@@ -15,7 +14,6 @@ export default defineMachine({
     BY_CLAIMS: payload<{ name: string }>(),
     SWEEP: null,
   }),
-  subscribes: [{ from: Gate, event: 'asked', dispatch: 'RENAME' }],
   emits: { renamed: { payload: (ctx: Ctx) => ({ name: ctx.name }) } },
   context: { name: 'hall', swept: 0 } as Ctx,
   initial: 'open',

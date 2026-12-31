@@ -9,6 +9,7 @@ import type {
 } from '../engine/index.ts'
 import { instanceId, isMachineAt, keyOf, type NamedMachine } from '../engine/index.ts'
 import { askedFrom, type Origin, withDispatchContext } from './dispatch-context.ts'
+import { settleFlows } from './flows.ts'
 import { idForProxy } from './instance-proxy.ts'
 import type { MachineStore } from './machine-store.ts'
 import { SessionRuntime } from './session-runtime.ts'
@@ -130,11 +131,21 @@ export async function sendToShared<D extends AnyMachineDef>(
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
     const { navigate } = askedFrom(origin, () =>
-      withDispatchContext({ runtime, touched }, () => {
+      withDispatchContext({ runtime, touched, flowJobs: runtime.flowJobs }, () => {
         refusal = handle.actor.send(event as never, sender)?.refusal
       }),
     )
     if (handle.actor.getCommitCount() === before) touched.delete(name)
+    const committed = touched.has(name)
+    // What the event announced is acted on before anything is saved, so a
+    // flow's sends are saved and told to pages with the rest. A session is
+    // behind the event only when it came from a page.
+    await settleFlows(store, {
+      jobs: runtime.flowJobs,
+      touched,
+      runtime,
+      ...(origin ? { session: { id: origin.sessionId, held: false }, origin } : {}),
+    })
     for (const touchedName of touched) {
       await store.persistSharedMachine(touchedName)
     }
@@ -143,7 +154,6 @@ export async function sendToShared<D extends AnyMachineDef>(
     // actually commit a transition? Webhook receivers use this to tell a
     // processed event from a guard-dropped duplicate.
     // A webhook can also answer a duplicate by the guard's code.
-    const committed = touched.has(name)
     // The vocabulary that narrows the code is type-level only (`refusals:`).
     return (
       !committed && refusal

@@ -48,7 +48,7 @@ describe('dispatch result', () => {
   it('carries the refusal beside committed: false when the guard gave a reason', async () => {
     const app = await bootRefusals()
     const { default: Inbox } = await import('./fixtures/refusals/machines/inbox.ts')
-    // MirrorMachine subscribes to `delivered` and refuses it with a reason:
+    // A flow sends MirrorMachine what the inbox announced, and it refuses with a reason:
     // the origin committed, so the caller sees no refusal.
     assert.deepStrictEqual(await app.dispatch(Inbox, { type: 'DELIVER', id: 'd1' }), {
       committed: true,

@@ -16,6 +16,7 @@ import { type BootTeardown, discoverBoot, runBoot } from './boot.ts'
 import { discoverMachines } from './discovery.ts'
 import { wireAppEffects } from './effects.ts'
 import { loadDotenv } from './env.ts'
+import { discoverFlows } from './flows.ts'
 import { buildHonoApp } from './http.ts'
 import { type ImageTransformer, resolveImagesConfig } from './images.ts'
 import { logger, setLogLevel } from './logger.ts'
@@ -243,9 +244,13 @@ export async function createApp(config: CreateAppConfig): Promise<StatorApp> {
     ...(config.machineHashes ? { hashes: config.machineHashes } : {}),
   })
   const sessionStore = resolved.session ?? new InMemoryStore()
+  // What is between the machines: every flow exported from `flows/`, beside
+  // the machines directory.
+  const flows = await discoverFlows(resolve(machinesDir, '..', 'flows'))
   const store = new MachineStore(defs, sessionStore, {
     sessionTtlSeconds: resolved.sessionTtlSeconds,
     sharedStore: resolved.shared,
+    flows,
   })
   const sessions: Sessions = { revoke: (sessionId) => revokeSession(store, sessionId) }
   // Wire the effect scheduler BEFORE booting: a fresh shared machine fires its

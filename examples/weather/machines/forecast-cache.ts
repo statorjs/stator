@@ -1,7 +1,6 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import { forecasts } from '../collections/forecasts.ts'
 import { fetchAirQuality, fetchForecast } from '../lib/open-meteo.ts'
-import WeatherMachine from './weather.ts'
 
 /**
  * The fetch POLICY for the shared forecasts: which places are being fetched,
@@ -34,10 +33,10 @@ interface Ctx {
   fetching: string[]
 }
 
-// REFRESH arrives through the subscription below and LOADED is the fetch
+// REFRESH is sent by a flow (`flows/weather.ts`) and LOADED is the fetch
 // effect's completion. Neither is sent by a browser.
 const CacheEvents = events({
-  REFRESH: serverOnly<{ places: PlaceReq[]; sourceSessionId?: string }>(),
+  REFRESH: serverOnly<{ places: PlaceReq[] }>(),
   LOADED: serverOnly<{ ids: string[] }>(),
 })
 // Named so the fetch effect's return type can say it.
@@ -67,9 +66,8 @@ export default defineMachine({
   // The guard consults the records through a view that cannot write.
   peers: [forecasts],
   // A browser sends this machine nothing: every event is `serverOnly`. The
-  // refresh path is client → session machine → emit → this subscription
-  // (sourceSessionId injected).
-  subscribes: [{ from: WeatherMachine, event: 'REFRESH_REQUESTED', dispatch: 'REFRESH' }],
+  // refresh path is client → session machine → emit → the flow that sends
+  // REFRESH here.
   context: { fetching: [] } as Ctx,
   initial: 'watching',
   states: {

@@ -1,7 +1,6 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { type Place, placeId } from '../lib/open-meteo.ts'
-import SearchMachine from './search.ts'
 
 /**
  * The DOMAIN machine: which places this session tracks and which is active.
@@ -9,8 +8,8 @@ import SearchMachine from './search.ts'
  * `forecasts` collection (one copy per process), and refresh cadence
  * lives on the CLIENT (`refresh-clock` island). What this machine contributes
  * to the refresh path is the EMIT: `REVALIDATE` (from the app bar or the tick
- * island) re-emits the session's places as `REFRESH_REQUESTED`, which the
- * cache subscribes to, the only road a client has to the cache.
+ * island) re-emits the session's places as `REFRESH_REQUESTED`, which a
+ * flow carries to the cache, the only road a client has to the cache.
  *
  * Coordinates never come from the wire. A browser picks a search result by
  * its position (`SearchMachine`'s `PICK`); the place itself, with the
@@ -48,13 +47,12 @@ export default defineMachine({
   name: 'WeatherMachine',
   lifecycle: 'session',
   events: events({
-    // Only the subscription below delivers this; a browser may not send it.
+    // Only a flow sends this (`flows/weather.ts`); a browser may not.
     ADD_PLACE: serverOnly<{ place: Place }>(),
     REMOVE_PLACE: ById,
     SET_ACTIVE: ById,
     REVALIDATE: null,
   }),
-  subscribes: [{ from: SearchMachine, event: 'PICKED', dispatch: 'ADD_PLACE' }],
   emits: {
     // Ask the shared cache for fresh data on this session's places. The cache
     // applies the policy (staleness guard) — emitting is always safe.

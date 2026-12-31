@@ -14,6 +14,7 @@ import { isNotReachable, mayReach, NOT_REACHABLE, NotReachable } from './access.
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
 import { scheduleSessionEffects } from './effects.ts'
+import { announceClaimsChanged, announceSessionEnded, beforeSessionEnds } from './flows.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import type { RenderedResponseEffects } from './render.ts'
@@ -83,7 +84,6 @@ export async function runApiRoute(
     const runtime = new SessionRuntime(sessionId, store, claimsNow(c))
     try {
       await runtime.loadGraph(route.machines)
-      runtime.wireSubscriptions()
 
       // Track which machines got touched so we can persist + fan-out.
       const touched = new Set<string>()
@@ -131,7 +131,12 @@ export async function runApiRoute(
           if (checked.refusal) {
             return { committed: false, refusal: checked.refusal } as never
           }
-          const dispatched = runtime.dispatchEvent(id, checked.event, sender)
+          // No page sent this, and a session did: what the event starts can
+          // still answer the session, if no page of it.
+          const from = { sessionId, clientId: '' }
+          const dispatched = runtime.dispatchEvent(id, checked.event, sender, from)
+          // The flows the event set off run before the handler is answered.
+          await runtime.settleFlows(dispatched.touched, from)
           for (const name of dispatched.touched) touched.add(name)
           // Same honesty as client dispatch: a guard-dropped event commits
           // nothing, and handlers (login flows especially) need to know.
@@ -205,6 +210,16 @@ export async function runApiRoute(
         return c.text('Internal Server Error', 500)
       }
 
+      // The handler changed who the session is: the flows that hear that run
+      // now, as the new claims, before anything is saved or the id is moved.
+      const state = getSessionState(c)
+      if (state?.claimsDirty && JSON.stringify(state.claims) !== state.claimsSaved) {
+        await announceClaimsChanged(store, runtime, touched, state.claims, {
+          sessionId,
+          clientId: '',
+        })
+      }
+
       // Persist committed machines plus any fresh machine that fired its initial
       // entry effect (not in `touched` — an entry commits no transition), so it
       // isn't re-created and re-fired next request. Fan-out stays on `touched`.
@@ -227,7 +242,9 @@ export async function runApiRoute(
         // moves (or, on clear, deletes) the session, sets the new cookie, and
         // updates the shared session state so the bridge persists claims to the
         // new id. Effect completions must chase the NEW id.
+        const was = rotation.clear ? await beforeSessionEnds(store, sessionId) : undefined
         effectsSessionId = await rotateSessionNow(c, store, rotation)
+        if (was) await announceSessionEnded(store, was, 'cleared')
       }
       // Effects queued by dispatched events run after this callback returns
       // (never under the session lock); see server/effects.ts.

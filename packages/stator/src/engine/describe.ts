@@ -59,10 +59,6 @@ export interface MachineDescription {
   peers: string[]
   /** Names of the keyed collections declared in `peers:`. */
   collectionPeers: string[]
-  subscribes: Array<{ from: string; event: string; dispatch: string }>
-  /** Subscriptions to keyed collections. `dispatch` is `null` when a function
-   *  decides the event. */
-  collectionSubscribes: Array<{ from: string; dispatch: string | null }>
   /** The def's initial context (the shape a fresh instance starts from). */
   context: unknown
 }
@@ -129,16 +125,7 @@ export function describeMachine(def: AnyMachineDef): MachineDescription {
     emits: Object.keys(def.emits),
     selectors: Object.keys(def.selectors),
     peers: def.peers.map((d) => d.name),
-    subscribes: def.subscribes.map((s) => ({
-      from: s.from.name,
-      event: s.event,
-      dispatch: typeof s.dispatch === 'string' ? s.dispatch : s.dispatch.type,
-    })),
     collectionPeers: def.collectionPeers.map((c) => c.name),
-    collectionSubscribes: def.collectionSubscribes.map((s) => ({
-      from: s.from.name,
-      dispatch: typeof s.dispatch === 'string' ? s.dispatch : null,
-    })),
     context: def.context,
   }
 }
