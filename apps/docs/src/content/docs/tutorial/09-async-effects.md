@@ -345,3 +345,4 @@ That completes Desksmith, and the tour: machines and a flow, forms, server rende
 - [Core Concepts](/concepts/state-machines/) explains why each piece works the way it does.
 - [Guides](/guides/templates/) are pages for one task each, including [effects](/guides/effects/) in more depth, [flows](/guides/flows/), [live lists](/guides/keyed-lists/), [shared machines](/guides/shared-machines/), and [shipping to production](/guides/production/).
 - [API Reference](/reference/overview/) lists every stable export.
+- [A room, and who is in it](/recipes/a-room-with-who-is-here/) is the next app most people build: a link to share, a machine for each room, and a list of who is here.

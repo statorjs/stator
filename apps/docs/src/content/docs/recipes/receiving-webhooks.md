@@ -7,6 +7,8 @@ sidebar:
 
 A webhook is a server-to-server `POST`: Stripe telling you a payment cleared, GitHub telling you a branch was pushed. It arrives with **no browser and no session cookie**, and providers deliver at least once, so the same event can land twice. That leaves two jobs: prove the request is real, then process it exactly once.
 
+For a payment a processor confirms later, [Payments confirmed by a webhook](/recipes/payments-with-a-webhook/) builds on this page.
+
 ## Where a webhook lands: a shared machine
 
 A webhook has no session, so it has no session machine to route into. Its home is a [shared machine](/guides/shared-machines/) that holds cross-cutting state such as billing, inventory or audit.
