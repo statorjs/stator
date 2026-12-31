@@ -108,6 +108,7 @@ A machine an island imports only to dispatch to collapses to an identity stub (`
 What the rule excludes is what no UI sends. An effect's completion (`CHARGE_OK`), an `after:` timer's event, an event only a flow sends: none appears in a template, so a browser that posts one gets a **403**. That holds without any declaration from you, and marking such an event [`serverOnly`](/recipes/server-only-events/) refuses it on every page.
 
 - **Write event types as literals.** The list is built from `{ type: 'ADD' }` in `machine.send(…)` and `dispatch(Machine, …)`. A type computed at runtime can't be listed, so a page that has one stays open, accepting every event its machines handle. `stator check` warns and names the line. Branch to one send per type to close it.
+- **It is per machine.** The event's machine has to be one of the page's own: one the route names in its `machines`, or one its code imports, as an island that dispatches does. A page that sends `CLEAR` to its cart does not let a browser post `CLEAR` to another machine.
 - **It is per page.** An event the product page sends is refused when posted under the cart page's route. A test that posts to `/__events` has to name a page that offers the event.
 - **It is not authorization.** The list is by event type and the same for every visitor: an admin-only button puts its event on the page's list for everyone. Whether this visitor may commit it is still the machine guard's decision.
 

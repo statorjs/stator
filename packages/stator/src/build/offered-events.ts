@@ -26,14 +26,55 @@ import { isIslandShell, reachFrom } from './reachability.ts'
  * route OPEN: every event its machines handle is accepted, as before, and
  * `stator check` reports where.
  *
- * The list is by event type, not by machine: a template's `cart` is a
- * variable, and tying it to a machine statically needs type information.
+ * The types are not tied to a machine one by one: a template's `cart` is a
+ * variable, and saying which machine it is needs type information. What is
+ * known without types is which machines the route's code can reach at all,
+ * by the modules it imports. An event is taken when its machine is one of
+ * those and its type is one the route sends.
  */
 export interface OfferedEvents {
   /** Event types the route's UI sends. */
   types: ReadonlySet<string>
   /** Sends whose type could not be read, as `file:line`. Non-empty ⇒ open. */
   open: readonly string[]
+  /** The names of the machines the route's code imports, however far down.
+   *  Undefined when one of them has a name that could not be read from its
+   *  source, which leaves the route ungated by machine. */
+  machines?: ReadonlySet<string>
+}
+
+/** The names of the machines a module defines, read from source: the `name`
+ *  of each `defineMachine({ … })`. Undefined when one is not a literal. */
+function machineNames(file: string): string[] | undefined {
+  let sf: ts.SourceFile
+  try {
+    sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+  } catch {
+    return undefined
+  }
+  const names: string[] = []
+  let unread = false
+  const visit = (n: ts.Node): void => {
+    if (
+      ts.isCallExpression(n) &&
+      ts.isIdentifier(n.expression) &&
+      n.expression.text === 'defineMachine'
+    ) {
+      const arg = n.arguments[0]
+      const name =
+        arg && ts.isObjectLiteralExpression(arg)
+          ? arg.properties.find(
+              (p): p is ts.PropertyAssignment =>
+                ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'name',
+            )
+          : undefined
+      if (name && ts.isStringLiteralLike(name.initializer)) names.push(name.initializer.text)
+      else unread = true
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return unread ? undefined : names
 }
 
 type Side = 'server' | 'client' | 'module'
@@ -196,13 +237,19 @@ export async function routeOfferedEvents(
   }
   const types = new Set<string>()
   const open: string[] = []
+  let machines: Set<string> | undefined = new Set<string>()
   for (const mod of modules.values()) {
     // The framework's own modules send events of every kind; none is UI.
     if (mod.pkg?.name === '@statorjs/stator') continue
     if (!/\.(stator|[cm]?[jt]sx?)$/.test(mod.file)) continue
+    if (isMachineModule(mod.file)) {
+      const names = machineNames(mod.file)
+      if (!names) machines = undefined
+      else for (const name of names) machines?.add(name)
+    }
     const scan = scanFile(mod.file)
     for (const t of scan.types) types.add(t)
     for (const l of scan.open) open.push(`${relative(root, mod.file).replace(/\\/g, '/')}:${l}`)
   }
-  return { types, open }
+  return machines ? { types, open, machines } : { types, open }
 }

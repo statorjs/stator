@@ -102,7 +102,10 @@ export interface HttpConfig {
    *  Undefined (the lookup, or its answer) leaves that route ungated. */
   offeredEvents?: (
     routeFile: string,
-  ) => Promise<{ types: ReadonlySet<string>; open: readonly string[] } | undefined>
+  ) => Promise<
+    | { types: ReadonlySet<string>; open: readonly string[]; machines?: ReadonlySet<string> }
+    | undefined
+  >
   /** See `StatorConfig.events.gate`. Default `enforce`. */
   eventGate?: 'enforce' | 'warn' | 'off'
   /** See `StatorConfig.events.maxBytes`. Default 64 KiB. */
@@ -982,10 +985,13 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     // A route with a send the build could not read is open, and so is one
     // with no list at all.
     const gate = config.eventGate ?? 'enforce'
+    // The machines the page's code imports, when they could all be read.
+    let imported: ReadonlySet<string> | undefined
     if (gate !== 'off' && config.offeredEvents) {
       const offered = await config.offeredEvents(
         matched.route.getFilePath ?? matched.route.filePath,
       )
+      imported = offered?.machines
       if (offered && offered.open.length === 0 && !offered.types.has(body.event.type)) {
         const error = `route "${routeKey}" offers no event "${body.event.type}"`
         if (gate === 'enforce') return c.json({ error }, 403)
@@ -1026,6 +1032,19 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       const runtime = new SessionRuntime(sessionId, config.store, claimsNow(c))
       try {
         const named = machinesFor(route, request)
+        // The machine must be one of the page's own: one the route names, or
+        // one its code imports, as an island that dispatches does. This holds
+        // for an open route too, so a send the build could not read opens the
+        // route's own machines and no others.
+        if (
+          imported &&
+          !imported.has(originDef.name) &&
+          !named.some((machine) => machine.def === originDef)
+        ) {
+          const error = `route "${routeKey}" sends nothing to machine "${originDef.name}"`
+          if (gate === 'enforce') return c.json({ error }, 403)
+          httpLog.warn({ machine: body.machine }, `${error} (events.gate is "warn": accepted)`)
+        }
         await runtime.loadGraph([...named.map((machine) => machine.def), originDef])
 
         // Baseline render for the diff runs UNDER the session lock — never
