@@ -41,6 +41,7 @@ interface StatorConfig {
 
   realtime?: {
     pingMs?: number   // SSE heartbeat interval. Default: 25000
+    offlineAfterMs?: number   // how long after a session's last connection to a page closes it is announced offline. Default: 30000
   }
 
   dev?: {

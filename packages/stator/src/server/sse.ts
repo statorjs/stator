@@ -38,6 +38,11 @@ export interface Connection {
    *  delivers those patches. With a backlog they ride the queue instead, so
    *  the two channels cannot reorder a positional list op. */
   clientId?: string
+  /** True once the browser has said it is letting the connection go because
+   *  its tab is hidden. */
+  away?: boolean
+  /** The app's `realtime.offlineAfterMs`, when it set one. */
+  offlineAfterMs?: number
   routeKey: string
   /** The route's pattern, as discovery names it (`/r/:id`): what presence
    *  reports. Absent in tests that register a bare connection, where the
@@ -118,6 +123,155 @@ export function navigateOrigin(origin: Origin, to: string): boolean {
   return false
 }
 
+/**
+ * A session's presence on one page: how many connections it holds there, and
+ * the timer that will say it left once the last one has gone.
+ */
+interface Present {
+  sessionId: string
+  route: string
+  params: Record<string, string>
+  count: number
+  store: SessionRuntime['store']
+  leaving?: ReturnType<typeof setTimeout>
+  /** The connection that went last, for a browser that says why afterwards. */
+  last?: { clientId: string | undefined; routeKey: string }
+}
+
+const present = new Map<string, Present>()
+
+/** How long after a session's last connection to a page closes it is said to
+ *  have gone offline, when the app sets nothing. A browser waits a few seconds
+ *  before it reconnects and a poor network takes longer, so this is long
+ *  enough that a reload, a dropped connection and a move to a new session id
+ *  are not a departure. It matches how long a hidden tab keeps its
+ *  connection, so "here" means the same either way. */
+const OFFLINE_AFTER_MS = 30_000
+
+function pageOf(conn: Connection): { route: string; params: Record<string, string> } {
+  return {
+    route: conn.pattern ?? conn.routeKey.slice(conn.routeKey.indexOf(' ') + 1).split('?')[0]!,
+    params: { ...(conn.request?.params ?? {}) },
+  }
+}
+
+function presentKey(sessionId: string, route: string, params: Record<string, string>): string {
+  // Params in a stable order, so the key does not depend on how the router
+  // listed them.
+  const names = Object.keys(params).sort()
+  return JSON.stringify([sessionId, route, names.map((n) => params[n])])
+}
+
+/** The id a session goes by now, when it has been given a new one. Set once
+ *  the session module has loaded: it imports this one. */
+let follow: (sessionId: string) => string = (sessionId) => sessionId
+void import('./session.ts').then((m) => {
+  follow = m.currentSessionId
+})
+
+function announce(entry: Present, event: 'connected' | 'disconnected', reason?: string): void {
+  const fact = { route: entry.route, params: { ...entry.params }, ...(reason ? { reason } : {}) }
+  void import('./flows.ts')
+    .then((m) => m.announcePresence(entry.store, entry.sessionId, event, fact))
+    .catch((err) => {
+      sseLog.error({ err: String(err), event }, 'a page presence fact could not be announced')
+    })
+}
+
+/** A connection opened: the session is on this page, if it was not already. */
+function arrive(conn: Connection): void {
+  const { route, params } = pageOf(conn)
+  const key = presentKey(conn.sessionId, route, params)
+  const entry = present.get(key)
+  if (entry) {
+    // Back before it was said to have left: it never did.
+    if (entry.leaving) clearTimeout(entry.leaving)
+    entry.leaving = undefined
+    entry.count += 1
+    return
+  }
+  // The same session under the id it had before, on its way out of the same
+  // page: this is that session coming back, not a new arrival.
+  for (const [was, old] of present) {
+    if (!old.leaving || old.route !== route || follow(old.sessionId) !== conn.sessionId) continue
+    if (presentKey(conn.sessionId, old.route, old.params) !== key) continue
+    clearTimeout(old.leaving)
+    present.delete(was)
+    present.set(key, { ...old, sessionId: conn.sessionId, count: 1, leaving: undefined })
+    return
+  }
+  const fresh: Present = {
+    sessionId: conn.sessionId,
+    route,
+    params,
+    count: 1,
+    store: conn.runtime.store,
+  }
+  present.set(key, fresh)
+  announce(fresh, 'connected')
+}
+
+/** A connection closed. When it was the session's last on this page, the
+ *  session has left: at once when the browser said the tab went to sleep,
+ *  and after a moment otherwise, in case the page is only reconnecting. */
+function depart(conn: Connection): void {
+  const { route, params } = pageOf(conn)
+  const key = presentKey(conn.sessionId, route, params)
+  const entry = present.get(key)
+  if (!entry) return
+  entry.count -= 1
+  if (entry.count > 0) return
+  if (conn.away) {
+    present.delete(key)
+    announce(entry, 'disconnected', 'asleep')
+    return
+  }
+  entry.last = { clientId: conn.clientId, routeKey: conn.routeKey }
+  entry.leaving = setTimeout(() => {
+    if (present.get(key) !== entry) return
+    present.delete(key)
+    announce(entry, 'disconnected', 'offline')
+  }, conn.offlineAfterMs ?? OFFLINE_AFTER_MS)
+  ;(entry.leaving as unknown as { unref?: () => void }).unref?.()
+}
+
+/**
+ * The browser said it is letting this page's connection go because the tab
+ * is hidden. The connection closes a moment later, and is then announced as
+ * asleep and not as gone.
+ */
+export function markAway(sessionId: string, clientId: string, routeKey: string): void {
+  for (const conn of connections.values()) {
+    if (conn.sessionId === sessionId && conn.clientId === clientId && conn.routeKey === routeKey) {
+      conn.away = true
+    }
+  }
+  // The connection may have closed before the browser's word arrived. It is
+  // then waiting to be called gone, and is asleep instead.
+  for (const [key, entry] of present) {
+    if (
+      entry.leaving &&
+      entry.sessionId === sessionId &&
+      entry.last?.clientId === clientId &&
+      entry.last.routeKey === routeKey
+    ) {
+      clearTimeout(entry.leaving)
+      present.delete(key)
+      announce(entry, 'disconnected', 'asleep')
+    }
+  }
+}
+
+/** Forget what is known of who is on which page for a store that is being
+ *  shut down or replaced, so nothing is announced into it afterwards. */
+export function forgetPresenceOf(store: SessionRuntime['store']): void {
+  for (const [key, entry] of present) {
+    if (entry.store !== store) continue
+    if (entry.leaving) clearTimeout(entry.leaving)
+    present.delete(key)
+  }
+}
+
 export function registerConnection(init: ConnectionInit): Connection {
   const id = `sse${nextId++}`
   const conn: Connection = {
@@ -152,6 +306,7 @@ export function registerConnection(init: ConnectionInit): Connection {
     }
   }
   connections.set(id, conn)
+  arrive(conn)
   sseLog.debug(
     { id, sid: logSid(conn.sessionId), route: conn.routeKey, total: connections.size },
     'connection opened',
@@ -260,6 +415,7 @@ export function unregisterConnection(id: string): void {
   conn.queuedBytes = 0
   conn.runtime.dispose()
   connections.delete(id)
+  depart(conn)
   sseLog.debug(
     { id, sid: logSid(conn.sessionId), route: conn.routeKey, total: connections.size },
     'connection closed',

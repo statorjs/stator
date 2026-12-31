@@ -146,6 +146,40 @@ export const left = defineFlow({
 })
 ```
 
+### Who is on a page
+
+`Sessions` also says when a session opens a live page and when it leaves one. That is how a machine keeps a list of who is here.
+
+- **`connected`** when a session opens a [live page](/guides/realtime-sse/) it did not already have open. The fact carries the page's `route` pattern and its `params`.
+- **`disconnected`** when the session's last connection to that page goes. It carries the same, and a `reason`: `'asleep'` when the browser let the connection go because the tab was hidden, and `'offline'` for anything else, such as a closed tab or a lost network.
+
+```ts
+export const joined = defineFlow({
+  from: Sessions,
+  event: 'connected',
+  when: (_page, { who }) => who.session,
+  send: (page, _helpers, session) =>
+    to(Room.at(page.params.id), { type: 'JOINED', session }),
+})
+
+export const left = defineFlow({
+  from: Sessions,
+  event: 'disconnected',
+  when: (_page, { who }) => who.session,
+  send: (page, _helpers, session) =>
+    to(Room.at(page.params.id), { type: 'LEFT', session, asleep: page.reason === 'asleep' }),
+})
+```
+
+What to know before you build on it:
+
+- **Two tabs on one page are one arrival and one departure.**
+- **A page that reconnects within 30 seconds never left.** A reload or a dropped network sends nothing, so someone on a poor connection is not announced as gone each time it falters. The cost is that a closed tab is announced as `offline` 30 seconds late. `realtime.offlineAfterMs` in `stator.config.ts` sets the wait: shorten it where knowing sooner matters more.
+- **A hidden tab goes to sleep after 30 seconds**, which is when a live page lets its connection go. It is announced as `connected` again when the visitor comes back.
+- **Do not persist the list.** A restart drops every connection and announces nothing for them. Each page reconnects and is announced again, so a list held in memory refills, and a persisted one would keep names that never left.
+- **It is this process's alone**, like everything live.
+- **A session that ends is not also announced as disconnected.** Hear `ended` for that.
+
 ## A collection as a source
 
 A [keyed collection](/guides/collections/) announces one thing, `changed`, with the keys written and the keys removed since it last did. One fact covers a batch of writes.

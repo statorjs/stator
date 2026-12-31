@@ -48,6 +48,14 @@ export type FlowPeers<T extends readonly FlowPeer[]> = {
       : never
 }
 
+/** The page a session has open, as presence names it. */
+export interface PagePresence {
+  /** The route's pattern, as discovery names it: `/r/:id`. */
+  route: string
+  /** The page's path params. */
+  params: Record<string, string>
+}
+
 /** The name the session source goes by where sources are indexed. An app's
  *  machine cannot take it: names that start `__` are the framework's. */
 export const SESSION_SOURCE = '__session'
@@ -57,7 +65,11 @@ type SessionSource = AnyMachineDef & {
   readonly key: undefined
   readonly __emits?: {
     names: 'claimsChanged'
-    facts: { ended: { reason: 'cleared' | 'ended' | 'expired' } }
+    facts: {
+      ended: { reason: 'cleared' | 'ended' | 'expired' }
+      connected: PagePresence
+      disconnected: PagePresence & { reason: 'asleep' | 'offline' }
+    }
   }
 }
 
@@ -68,11 +80,21 @@ type SessionSource = AnyMachineDef & {
  * the new ones, before the request is answered. `ended` is announced when a
  * session clears itself (`cleared`), a flow ends it (`ended`) or its time
  * comes (`expired`), and `who.session` still names it.
+ *
+ * `connected` is announced when a session opens a live page it did not have
+ * open, and `disconnected` when its last connection to that page goes. Two
+ * tabs on one page are one arrival and one departure. `disconnected` says
+ * why: `asleep` when the browser let the connection go because the tab was
+ * hidden, and `offline` for anything else, such as a closed tab or a lost
+ * network. A page that reconnects within 30 seconds never left, or within
+ * the app's `realtime.offlineAfterMs`. Both are
+ * this process's alone, and a restart announces nothing for the connections
+ * it dropped, so a list kept from these facts is not one to persist.
  */
 export const Sessions = {
   name: SESSION_SOURCE,
   lifecycle: 'session',
-  emits: { claimsChanged: {}, ended: {} },
+  emits: { claimsChanged: {}, ended: {}, connected: {}, disconnected: {} },
 } as unknown as SessionSource
 
 /** The name a collection goes by where sources are indexed, which no

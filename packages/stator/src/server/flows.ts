@@ -478,6 +478,57 @@ export async function announceClaimsChangedAlone(
   }
 }
 
+/**
+ * Announce that a session opened a live page, or that its last connection to
+ * one went, to the flows that hear the session. Nothing is done, and no lock
+ * is taken, in an app with no flow that hears it.
+ */
+export async function announcePresence(
+  store: MachineStore,
+  startedAs: string,
+  event: 'connected' | 'disconnected',
+  fact: Record<string, unknown>,
+): Promise<void> {
+  const hearing = store.flowsFrom(SESSION_SOURCE).filter((n) => n.flow.events.includes(event))
+  if (hearing.length === 0) return
+  // The session may have been given a new id since the page connected.
+  const sessionId = currentSessionId(startedAs)
+  const { fanOut } = await import('./sse.ts')
+  const { scheduleSessionEffects } = await import('./effects.ts')
+  await withSessionLock(sessionId, async () => {
+    // A session that has ended has nothing stored, and `ended` said so.
+    if (
+      event === 'disconnected' &&
+      (await store.persistence.get(sessionId, SESSION_REF_KEY)) === null
+    ) {
+      return
+    }
+    const claims = (await store.persistence.get(sessionId, CLAIMS_KEY)) ?? undefined
+    const runtime = new SessionRuntime(sessionId, store)
+    try {
+      const touched = new Set<string>()
+      for (const named of hearing) {
+        runtime.flowJobs.push({
+          named,
+          fact,
+          sender: { system: false, claims },
+          source: SESSION_SOURCE,
+          chain: [],
+        })
+      }
+      await runtime.settleFlows(touched)
+      const toPersist = new Set([...touched, ...runtime.entryFiredMachines()])
+      // A page opening or closing is not the person doing something, and does
+      // not keep a session alive.
+      if (toPersist.size > 0) await runtime.persistTouched(toPersist, { refreshTtl: false })
+      if (touched.size > 0) await fanOut(touched, { sessionId })
+      scheduleSessionEffects(runtime, store, sessionId)
+    } finally {
+      runtime.dispose()
+    }
+  })
+}
+
 /** What is known of a session before it is cleared, to announce it by after. */
 export async function beforeSessionEnds(
   store: MachineStore,

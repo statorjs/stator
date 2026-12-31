@@ -65,7 +65,18 @@ beforeEach(() => {
   document.head.innerHTML = '<meta name="stator-live" content="true">'
   mock.method(console, 'warn', () => {})
   mock.method(console, 'error', () => {})
+  beacons.length = 0
+  Object.defineProperty(navigator, 'sendBeacon', {
+    configurable: true,
+    value: (url: string) => {
+      beacons.push(url)
+      return true
+    },
+  })
 })
+
+/** What the page told the server as it let its connection go. */
+const beacons: string[] = []
 
 afterEach(() => {
   handle?.close()
@@ -193,6 +204,9 @@ describe('live channel — proactive release', () => {
 
     mock.timers.tick(2_000)
     assert.equal(first.readyState, FakeEventSource.CLOSED)
+    // It said it was going to sleep, naming its own connection, before it closed.
+    assert.equal(beacons.length, 1)
+    assert.match(beacons[0]!, /^\/__away\?route=GET%20%2F&client=[\w-]+$/)
     assert.equal(connectionAttr(), 'idle')
     assert.equal(FakeEventSource.instances.length, 1) // released, not rebuilt
 
@@ -267,6 +281,8 @@ describe('live channel — proactive release', () => {
     window.dispatchEvent(new Event('pagehide'))
     assert.equal(first.readyState, FakeEventSource.CLOSED)
     assert.equal(connectionAttr(), 'idle')
+    // A page that is being left does not say it is asleep.
+    assert.deepEqual(beacons, [])
 
     firePageShow(true)
     assert.equal(FakeEventSource.instances.length, 2)
@@ -290,6 +306,7 @@ describe('live channel — proactive release', () => {
     document.dispatchEvent(new Event('freeze'))
     assert.equal(first.readyState, FakeEventSource.CLOSED)
     assert.equal(connectionAttr(), 'idle')
+    assert.equal(beacons.length, 1)
 
     setHidden(false)
     document.dispatchEvent(new Event('resume'))

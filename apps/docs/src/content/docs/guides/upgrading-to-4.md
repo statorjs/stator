@@ -236,7 +236,7 @@ if (!member) return Stator.response.redirect('/login', 303)
 Nothing here needs a change, and each is worth a look once the app is running.
 
 - [Machines with a key](/guides/shared-machines/): an instance for each organization, document or place, with `load`, `persist` and `idle`.
-- [Flows](/guides/flows/): rules between machines, with `Sessions` and collections as sources.
+- [Flows](/guides/flows/): rules between machines, with `Sessions` and collections as sources. `Sessions` says when a session [opens a live page and when it leaves](/guides/flows/#who-is-on-a-page), asleep or offline.
 - `navigate` on a transition sends the page that asked somewhere when it commits.
 - `final` states finish an instance of a machine with a key.
 - `sender()` in actions and effects says who sent the event.
