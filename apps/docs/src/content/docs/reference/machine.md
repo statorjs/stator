@@ -103,10 +103,10 @@ The function form is given who the machine is, and names one instance of a machi
 
 ```ts
 peers: (who) => [Plan.at(who.key)]                          // on a machine with a key
-peers: (who) => [Plan.at(who.claims<Staff>()?.org)]         // on a session machine
+peers: (who) => [Plan.at(who.claims()?.org)]         // on a session machine
 ```
 
-`who.key` is the machine's own key, and `who.claims<T>()` is its session's claims. Nothing is written on the parameter. A keyed peer is typed `T | undefined`, since its key may name nothing or the claims it is read from may not be there. The instance read is held in memory while its reader is. Machines that read one another in a circle are refused where they are defined, by name.
+`who.key` is the machine's own key, and `who.claims()` is its session's claims. Nothing is written on the parameter. A keyed peer is typed `T | undefined`, since its key may name nothing or the claims it is read from may not be there. The instance read is held in memory while its reader is. Machines that read one another in a circle are refused where they are defined, by name.
 
 **A keyed collection as a peer.** `peers: [robots]` puts a read-only view under `helpers.peers.robots` with `get`, `keys`, `ready` and `stale`. It needs the collection's name as a type, `collection<Robot, 'robots'>({ name: 'robots' })`. `describeMachine()` lists these apart from machine peers, as `collectionPeers`. A machine that acts when a [collection](/reference/collection/) changes is sent an event by a [flow](/guides/flows/) whose `from` is the collection.
 
@@ -190,13 +190,13 @@ For most schemas the two are the same type.
 ```ts
 interface GuardHelpers extends ActionHelpers {
   refuse(code: string, detail?: { message?: string; issues?: RefusalIssue[] }): false
-  claims<T = unknown>(): T | undefined   // the session's claims, as they stand at this send.
+  claims<T = Claims>(): T | undefined   // the session's claims, as they stand at this send.
                                          // A type error in a shared machine's guard
 }
 
 interface ActionHelpers {
   peers: { … }                           // the machines named in peers:
-  sender<T = unknown>(): Sender<T>       // who sent this event (see below)
+  sender<T = Claims>(): Sender<T>       // who sent this event (see below)
 }
 
 type Sender<T = unknown> = { system: true } | { system: false; claims: T | undefined }
@@ -239,12 +239,12 @@ defineMachine({
 
 ### Reading the session's claims in a guard
 
-A guard on a session machine reads its session's claims with `claims<T>()` from its helpers. They are the claims [`stator(c).claims<T>()`](/guides/middleware/) reads:
+A guard on a session machine reads its session's claims with `claims()` from its helpers. They are the claims [`stator(c).claims()`](/guides/middleware/) reads:
 
 ```ts
 ARCHIVE: {
   when: (_ctx, _ev, { claims, refuse }) =>
-    claims<Staff>()?.role === 'admin' || refuse('forbidden'),
+    claims()?.role === 'admin' || refuse('forbidden'),
   do: (ctx) => { /* … */ },
 }
 ```
@@ -262,13 +262,13 @@ ARCHIVE: {
 
 ```ts
 SAVE: {
-  when: (_ctx, _ev, { sender }) => !sender<Staff>().system,
+  when: (_ctx, _ev, { sender }) => !sender().system,
   do: (ctx, ev, { sender }) => {
-    const who = sender<Staff>()
+    const who = sender()
     if (!who.system && who.claims) ctx.saving[who.claims.staffId] = ev.id
   },
   effect: async (_ctx, ev, meta): Promise<Events> => {
-    const who = meta.sender<Staff>()
+    const who = meta.sender()
     return { type: 'SAVED', by: who.system ? 0 : (who.claims?.staffId ?? 0), row: await save(ev) }
   },
 },
@@ -374,7 +374,7 @@ interface EffectMeta {
   signal?: AbortSignal          // aborts on state exit — entry effects only
   key: Key                      // a machine with a key only: the key of this instance
   session?: EffectSession       // session machines only (see below)
-  sender<T = unknown>(): Sender<T>  // a transition's effect only: who sent its event
+  sender<T = Claims>(): Sender<T>  // a transition's effect only: who sent its event
 }
 
 interface EffectInvocation {
@@ -397,7 +397,7 @@ Two rules:
 
 ```ts
 interface EffectSession {
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
 }
 ```
 
@@ -406,7 +406,7 @@ For session machines the server host sets `meta.session` on every effect: the se
 ### seed
 
 ```ts
-seed?: (session: { claims<T>(): T | undefined }) =>
+seed?: (session: { claims(): T | undefined }) =>
   { state?: S; context?: Partial<C> } | undefined
 ```
 
@@ -476,6 +476,15 @@ Serializes a machine def to plain JSON-able data. The def is the statechart, and
 Closures stay opaque: a guard or effect reports presence, never its body. It is pure and never invokes app code.
 
 The dev inspector's [Machines tab](/reference/dev-and-build/#createdevapp) is built on it, and it is the walk to use when you build your own tooling over a machine's shape. `MachineDescription`, `StateDescription` and `TransitionDescription` are exported alongside it.
+
+## Register
+
+```ts
+interface Register {}   // an app adds `claims` to it by declaration merging
+type Claims             // the registered claims, or `unknown` when there are none
+```
+
+An app says its claims type once by adding to `Register` from a module of its own: `declare module '@statorjs/stator/machine' { interface Register { claims: MyClaims } }`. `sender()`, a flow's `who.claims()`, `request.claims()`, `session.claims()`, `setClaims` and `endSessions` are then typed by it. [Saying your claims type once](/guides/middleware/#saying-your-claims-type-once) has the rules.
 
 ## Lower-level exports
 

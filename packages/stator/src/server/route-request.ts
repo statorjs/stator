@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import type { AskCanReachFirst } from '../engine/index.ts'
+import type { Claims } from '../engine/register.ts'
 import { isClosed } from './closed.ts'
 import type { RouteRequest } from './routing.ts'
 import { readClaims, sessionUse } from './session.ts'
@@ -46,7 +47,7 @@ export function buildRouteRequest(c: Context, paramNames: string[]): RouteReques
     get headers() {
       return headers
     },
-    claims: <T = unknown>() => readClaims<T>(c),
+    claims: <T = Claims>() => readClaims<T>(c),
     canReach: <T>(machine: T): machine is Exclude<T, AskCanReachFirst> => !isClosed(machine),
     formData: () => raw.formData(),
     json: <T = unknown>() => raw.json() as Promise<T>,

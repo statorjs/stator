@@ -1,4 +1,5 @@
 import type { KeySchema, MachineAt, MachineAtKey } from './instance.ts'
+import type { Claims, RegisteredClaims } from './register.ts'
 import type {
   AnyMachineDef,
   CollectionKeys,
@@ -22,7 +23,7 @@ type KeyIn<D> = D extends { key: infer K extends KeySchema } ? KeyOf<K> : undefi
 export interface Who<Source extends AnyMachineDef = AnyMachineDef> {
   /** The claims of the session behind the fact: `undefined` when a timer or
    *  `boot` raised it, and for a visitor with none. */
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
   /** The key of the instance that announced the fact. */
   readonly key: KeyIn<Source>
   /** The session behind the fact, when there is one. */
@@ -191,7 +192,7 @@ export function endSession(session: SessionRef): SessionEnd {
  * afterwards is not cut off. Like `endSession`, it takes effect only as
  * something a flow's `send` returns.
  */
-export function endSessions<T = never>(
+export function endSessions<T = RegisteredClaims>(
   match: [T] extends [never] ? 'name the claims type: endSessions<Claims>({ … })' : ClaimsMatch<T>,
 ): SessionEnd {
   return { __statorSessionEnd: true, where: checkedMatch(match) }

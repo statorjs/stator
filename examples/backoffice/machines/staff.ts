@@ -4,6 +4,14 @@ import type { Role } from '../lib/staff.ts'
 /** The session's claims: who signed in, as the sign-in route recorded it. */
 export type StaffClaims = { staffId: number; name: string; org: string; role: Role }
 
+// The app's claims, said once. Every read of a session's claims is typed by
+// it: `sender()`, a flow's `who.claims()`, `request.claims()`, `setClaims`.
+declare module '@statorjs/stator/machine' {
+  interface Register {
+    claims: StaffClaims
+  }
+}
+
 type StaffContext = { staffId: number; name: string; org: string; role: Role | '' }
 
 const signedOut: StaffContext = { staffId: 0, name: '', org: '', role: '' }
@@ -32,7 +40,7 @@ export default defineMachine({
   // where it was. `seed` is synchronous, so it cannot read the staff row
   // again, and the claims are trusted as they stand.
   seed: (session) => {
-    const me = session.claims<StaffClaims>()
+    const me = session.claims()
     return me ? { state: 'signedIn', context: { ...me } } : undefined
   },
   states: {

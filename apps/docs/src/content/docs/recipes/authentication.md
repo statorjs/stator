@@ -163,7 +163,7 @@ A deploy that changes `machines/auth.ts` discards its stored state, and the clai
 ```ts
 // machines/auth.ts
 seed: (session) => {
-  const me = session.claims<{ userId: string }>()
+  const me = session.claims()
   const user = me && findUserById(me.userId)
   return user
     ? { state: 'authenticated', context: { userId: user.id, name: user.name, role: user.role } }
@@ -310,7 +310,7 @@ interface Claims {
 export const signOutEverywhere = defineFlow({
   from: AuthMachine,
   event: 'signedOutEverywhere',
-  send: (who) => endSessions<Claims>({ userId: who.userId }),
+  send: (who) => endSessions({ userId: who.userId }),
 })
 ```
 
@@ -328,7 +328,7 @@ export const POST = defineApiRoute({
 })
 ```
 
-`endSessions<Claims>({ userId })` ends every session whose claims hold that value. Each is refused from that moment and its live pages are disconnected at once. `endSession(ref)` ends one session. [Ending another session](/reference/server/#ending-another-session) has the rules for both.
+`endSessions({ userId })` ends every session whose claims hold that value. Each is refused from that moment and its live pages are disconnected at once. `endSession(ref)` ends one session. [Ending another session](/reference/server/#ending-another-session) has the rules for both.
 
 :::danger[The machine's guard is the only thing deciding who may end sessions]
 Ending somebody's sessions is the most dangerous thing in this app, and **nothing in the flow or the route decides who may do it**. The route names no user. The flow acts on whatever fact it hears. The decision is made where the fact is announced: `AuthMachine` announces `signedOutEverywhere` only from `authenticated`, with a `userId` that is its own, so a member can end their own sessions and nobody else's.
@@ -360,7 +360,7 @@ The example leaves these out. A real app wants them:
 - **Rate limiting** on login. Without per-IP limits in front, `/__events` is a brute-force channel for the `LOGIN` guard.
 - **Account enumeration.** Login is constant-time above, but registration still reveals whether an email is taken (the `exists` refusal). Swap it for an email-verification step if enumeration matters.
 - **Durable "remember me"** if logins should outlive the session TTL: store hashed tokens per user, re-authenticate on a fresh session, and revoke server-side. A first-class token cookie is not built. It is a roadmap candidate.
-- **Role revocation.** Context and claims copy the role at login, so demoting a user in the database does not reach their live session. End that person's sessions so they sign in again. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions<Claims>({ userId })`.
+- **Role revocation.** Context and claims copy the role at login, so demoting a user in the database does not reach their live session. End that person's sessions so they sign in again. It is the shape of [sign out everywhere](#sign-out-everywhere): the machine that records the demotion announces it, behind a guard that lets only an admin through, and a flow returns `endSessions({ userId })`.
 - **A login CSRF token.** The framework rejects cross-site writes and needs no per-form token for them, as [Middleware](/guides/middleware/) explains. Login CSRF, which makes a victim's browser sign in as the attacker, is not fully covered by `SameSite` alone. Add a per-form token on the login route if it is in scope for you.
 - **Password reset** via your mailer, and HTTPS. The session cookie is `Secure` under `NODE_ENV=production`.
 - **`STATOR_SECRET`** on every deployment. The session cookie is signed with it, and an app does not start in production without one. `stator secret` prints a new one.

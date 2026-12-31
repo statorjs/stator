@@ -184,7 +184,7 @@ interface RouteRequest {
   readonly method: string
   readonly url: string
   readonly headers: Headers
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
   canReach<T>(machine: T): boolean             // narrows the machine so it can be read
   readonly error?: unknown                     // in routes/500.stator: what the page threw
   formData(): Promise<FormData>

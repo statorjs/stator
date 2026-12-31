@@ -75,7 +75,7 @@ A gate that reads something else, such as a raw cookie or a request header, is i
 
 Claims are a **projection**, not a second source of truth. Your machine still owns identity, and claims carry only what the machine-unaware edge needs to gate. Keep them minimal and they can't meaningfully drift.
 
-A session machine's guard reads the same claims, with [`claims<T>()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
+A session machine's guard reads the same claims, with [`claims()` from its helpers](/reference/machine/#reading-the-sessions-claims-in-a-guard), so a transition can ask who is signed in without the role being copied into a machine.
 
 **Lifecycle.** `rotateSession()` moves the session to a fresh id. This is the fixation defense: call it on any privilege change, so an id captured while anonymous is worthless after login. A session that arrives with a cookie and gains claims is moved to a fresh id by the framework itself, whether or not `rotateSession()` is called, so a sign-in that forgets it is still safe. Claims that change later leave the id alone. Whenever a request changes a session's claims, in a route or in middleware, the session's live connections close and reconnect, and the `Sessions` source announces `claimsChanged` for a [flow](/guides/flows/#sessions-as-a-source) to hear. `clearClaims()` drops the claims and keeps the session. `clearSession()` deletes the session outright (logout on a shared computer). In a **handler** both are deferred: they are applied after the handler returns, so state persists before the id changes, and claims set in the same request follow to the new id. In **middleware** both are immediate (`await`), because there is no "after the handler" upstream:
 
@@ -111,6 +111,38 @@ const to = safeLocalPath(returnTo) // from '@statorjs/stator/server'
 **Signed cookies.** The jar also has `cookies.setSigned` / `getSigned`, which add a tamper-evident signature over the value using an app **secret** (`secret` in `stator.config.ts`, or `STATOR_SECRET` in the environment). This is the sealed short-lived-state primitive for auth handshakes (OAuth `state`/PKCE, magic-link, WebAuthn). `getSigned` returns `undefined` for a missing or invalid signature. An app always has a secret: production does not start without one, and the dev server makes its own. The full pattern (seal before the redirect, verify on the callback) is the [Signed cookies & sealed state](/recipes/sealed-state/) recipe.
 
 Two things are reserved. Machine names may not start with `__`, the prefix that namespaces per-session framework keys like claims. The session cookie is framework-managed, so use the lifecycle operations, not the cookie jar, to touch it.
+
+### Saying your claims type once
+
+Claims are yours to shape, so the framework does not know their type until you say it. Say it once, in the file where the type lives, and every read of a session's claims is typed by it:
+
+```ts title="lib/claims.ts"
+export interface Claims {
+  userId: string
+  role: 'admin' | 'member'
+}
+
+declare module '@statorjs/stator/machine' {
+  interface Register {
+    claims: Claims
+  }
+}
+```
+
+With that in the project, these need no type written at the call:
+
+- `sender()` in a guard, an action and an effect
+- `who.claims()` in a [flow](/guides/flows/)
+- `request.claims()` in a route, and `stator(c).claims()` in middleware
+- `session.claims()` in a machine's `seed`
+- `setClaims(…)`, which is checked against the type
+- `endSessions({ … })`, whose fields are checked against it
+
+Three things to know:
+
+- **An `access` rule still writes the type on its parameter**: `access: (claims: Claims | undefined) => …`. A rule written for some other type is a type error.
+- **An app registers, and a library does not.** There is one registration in a project. A package that ships machines reads claims with the type named at the call, `sender<Their>()`.
+- **Without a registration nothing changes.** Claims are `unknown` until you name a type at the call, `sender<Staff>()`.
 
 ## The cross-site guard (a default, always on)
 

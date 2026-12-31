@@ -11,7 +11,7 @@ import Layout from '../templates/layout.stator'
 // the page's machines are a function of it, run before anything else here.
 const [staff, customers] = Stator.machines((request) => [
   StaffMachine,
-  OrgCustomers.at(request.claims<StaffClaims>()?.org),
+  OrgCustomers.at(request.claims()?.org),
 ])
 
 // The page asks before it reads: a session that may not reach this
@@ -22,7 +22,7 @@ if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login
 // search form changes the URL and the page is rendered again. The rows are
 // the machine's, so they stay current while the page is open.
 const query = parseListQuery(Stator.request.query)
-const staffId = Stator.request.claims<StaffClaims>()?.staffId ?? 0
+const staffId = Stator.request.claims()?.staffId ?? 0
 
 const COLUMNS: { sort: Sort; label: string }[] = [
   { sort: 'name', label: 'Name' },

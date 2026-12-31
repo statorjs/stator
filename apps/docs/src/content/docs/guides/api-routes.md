@@ -40,7 +40,7 @@ export const DELETE = defineApiRoute({
 
 ## The request
 
-`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims<T>()` reads the session's [claims](/guides/middleware/), and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine).
+`request` carries `params`, `query`, `headers`, the raw `Request`, and body helpers `formData()` / `json()` / `text()`. `request.claims()` reads the session's [claims](/guides/middleware/), and in a data route `request.canReach(machine)` asks whether this visitor may reach a [shared machine](/guides/routing/#asking-before-reading-a-shared-machine).
 
 ## Checking the body
 
@@ -143,7 +143,7 @@ await dispatch(OrdersMachine, { type: 'PAID', id }, { as: system })
 
 A command handler's helpers carry the session beside `dispatch`:
 
-- **`claims<T>()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them.
+- **`claims()`** reads the session's claims, and **`setClaims(claims)`** and **`clearClaims()`** write them.
 - **`rotateSession()`** moves the session to a new id, and **`clearSession()`** deletes it. Both are applied after the handler returns.
 - **`cookies`** reads and writes the app's own cookies.
 

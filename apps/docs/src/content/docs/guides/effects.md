@@ -56,13 +56,13 @@ The completion re-enters through the normal event path: state persists, and [liv
 An effect often writes on somebody's behalf. `meta` says whose, from the server's own state, so the event never has to carry an id:
 
 - **`meta.sender()`** in a transition's effect is who sent the event the effect follows: the system, or a person with their claims. It is the same answer the guard and the action were given. A state's entry effect follows no event and has none.
-- **`meta.session`** on a session machine carries the session's claims, as `meta.session.claims<T>()`. A shared machine has no session.
+- **`meta.session`** on a session machine carries the session's claims, as `meta.session.claims()`. A shared machine has no session.
 - **`meta.key`** on a [machine with a key](/guides/shared-machines/#an-instance-per-key) is the key of the instance the effect runs for.
 
 ```ts
 SAVE: {
   effect: async (ctx, _ev, meta): Promise<Events | null> => {
-    const who = meta.sender<Member>()
+    const who = meta.sender()
     if (who.system || !who.claims) return null
     await saveNote(meta.key, who.claims.userId, ctx.draft)
     return { type: 'SAVED' }

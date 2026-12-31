@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import type { Claims } from '../engine/register.ts'
 import { type CookieJar, cookieJar } from './cookies.ts'
 import {
   gainsClaims,
@@ -42,9 +43,9 @@ export interface StatorContext {
   readonly cors?: { readonly origins: readonly string[]; readonly credentials: boolean }
 
   /** Read this session's app-defined claims (identity/data). `undefined` if none. */
-  claims<T = unknown>(): T | undefined
+  claims<T = Claims>(): T | undefined
   /** Replace this session's claims — persisted at request end. */
-  setClaims(claims: unknown): void
+  setClaims(claims: Claims): void
   /** Drop this session's claims (keeps the session) — persisted at request end. */
   clearClaims(): void
   /** Rotate the session id *now* (fixation defense on privilege change): state
@@ -73,10 +74,10 @@ export function stator(c: Context): StatorContext {
     trustedOrigins: cfg.trustedOrigins,
     sameSite: cfg.sameSite,
     cors: cfg.cors,
-    claims<T = unknown>(): T | undefined {
+    claims<T = Claims>(): T | undefined {
       return readClaims<T>(c)
     },
-    setClaims(claims: unknown): void {
+    setClaims(claims: Claims): void {
       // Writing claims is an explicit session op — an establishment trigger.
       getOrCreateSessionId(c)
       const session = getSessionState(c)

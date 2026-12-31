@@ -188,7 +188,7 @@ export default defineMachine({
       on: {
         SEATS: {
           when: (ctx, ev, { sender, refuse }) => {
-            if (!mayWrite(sender<StaffClaims>())) return refuse('forbidden', { message: NOT_ALLOWED })
+            if (!mayWrite(sender())) return refuse('forbidden', { message: NOT_ALLOWED })
             const row = ctx.rows.find((r) => r.id === ev.id)
             return row !== undefined && row.seats + ev.by >= 1 && row.seats + ev.by <= MAX_SEATS
           },
@@ -200,7 +200,7 @@ export default defineMachine({
         },
         ACTIVE: {
           when: (ctx, ev, { sender, refuse }) => {
-            if (!mayWrite(sender<StaffClaims>())) return refuse('forbidden', { message: NOT_ALLOWED })
+            if (!mayWrite(sender())) return refuse('forbidden', { message: NOT_ALLOWED })
             return ctx.rows.some((r) => r.id === ev.id)
           },
           do: (ctx, ev) => {
@@ -217,35 +217,35 @@ export default defineMachine({
         CREATE: {
           when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
           do: (ctx, _ev, { sender }) => {
-            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: 0, status: 'working' }
+            ctx.writes[staffIdOf(sender())] = { on: 0, status: 'working' }
           },
           effect: (_ctx, fields, meta) =>
-            answered(staffIdOf(meta.sender<StaffClaims>()), 0, 'created', () =>
+            answered(staffIdOf(meta.sender()), 0, 'created', () =>
               insertCustomer(meta.key, fields),
             ),
         },
         SAVE: {
           when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
           do: (ctx, ev, { sender }) => {
-            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: ev.id, status: 'working' }
+            ctx.writes[staffIdOf(sender())] = { on: ev.id, status: 'working' }
           },
           effect: (_ctx, { id, ...fields }, meta) =>
-            answered(staffIdOf(meta.sender<StaffClaims>()), id, 'updated', () =>
+            answered(staffIdOf(meta.sender()), id, 'updated', () =>
               updateCustomer(meta.key, id, fields),
             ),
         },
         DELETE: {
           when: (ctx, _ev, helpers) => mayStart(ctx.writes, helpers),
           do: (ctx, ev, { sender }) => {
-            ctx.writes[staffIdOf(sender<StaffClaims>())] = { on: ev.id, status: 'working' }
+            ctx.writes[staffIdOf(sender())] = { on: ev.id, status: 'working' }
           },
           effect: (_ctx, { id }, meta) =>
-            answered(staffIdOf(meta.sender<StaffClaims>()), id, 'deleted', () =>
+            answered(staffIdOf(meta.sender()), id, 'deleted', () =>
               deleteCustomer(meta.key, id),
             ),
         },
         DISMISS: (ctx, _ev, { sender }) => {
-          delete ctx.last[staffIdOf(sender<StaffClaims>())]
+          delete ctx.last[staffIdOf(sender())]
         },
         WRITE_FAILED: { to: 'loading' },
       },
@@ -282,11 +282,11 @@ function mayStart(
     sender,
     refuse,
   }: {
-    sender: <T>() => Sender<T>
+    sender: () => Sender<StaffClaims>
     refuse: (code: 'forbidden', detail?: { message?: string }) => false
   },
 ): boolean {
-  const who = sender<StaffClaims>()
+  const who = sender()
   if (who.system || who.claims?.role !== 'admin') {
     return refuse('forbidden', { message: NOT_ALLOWED })
   }

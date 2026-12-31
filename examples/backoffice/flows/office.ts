@@ -14,7 +14,7 @@ import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
 export const signedIn = defineFlow({
   from: Sessions,
   event: 'claimsChanged',
-  when: (_changed, { who }) => who.claims<StaffClaims>(),
+  when: (_changed, { who }) => who.claims(),
   send: (_changed, _helpers, me) => [
     to(StaffMachine, { type: 'SIGNED_IN', ...me }),
     to(OrgAudit.at(me.org), { type: 'NOTED', who: me.name, what: 'signed in' }),
@@ -36,7 +36,7 @@ export const noteCustomerWrite = defineFlow({
   send: (wrote, { peers, who }) => {
     const row = peers.OrgCustomers?.customer(wrote.id)
     const seats = row ? ` (${row.seats} seats)` : ''
-    const me = who.claims<StaffClaims>()
+    const me = who.claims()
     return to(OrgAudit.at(who.key), {
       type: 'NOTED',
       who: me?.staffId === wrote.by ? me.name : `staff ${wrote.by}`,

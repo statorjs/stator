@@ -83,7 +83,7 @@ A target is made ready before it is handed the event. An instance with a `load` 
 export const signedIn = defineFlow({
   from: Sessions,
   event: 'claimsChanged',
-  when: (_changed, { who }) => who.claims<StaffClaims>(),
+  when: (_changed, { who }) => who.claims(),
   send: (_changed, _helpers, me) => to(StaffMachine, { type: 'SIGNED_IN', ...me }),
 })
 ```
@@ -94,7 +94,7 @@ Here `me` is the claims, already known to be there. A session left with no claim
 
 The second argument to `when` and `send` carries `who`, which describes where the fact came from.
 
-- **`who.claims<T>()`** is the claims of the session behind the fact. It is `undefined` when a timer or `boot` raised it, and for a visitor with none.
+- **`who.claims()`** is the claims of the session behind the fact. It is `undefined` when a timer or `boot` raised it, and for a visitor with none.
 - **`who.key`** is the key of the instance that announced the fact, for a machine with a key.
 - **`who.session`** is a `SessionRef` for the session behind the fact, when there is one. It names a session without being its id, so a machine can keep it and hand it back later.
 
@@ -162,7 +162,7 @@ Nobody is behind a collection's change, so `who` names no session and a session 
 
 ## Ending sessions
 
-A flow is also how one session ends another: `send` can return `endSession(session)` or `endSessions<Claims>({ field: value })`. See [Ending another session](/reference/server/#ending-another-session) and the [authentication recipe](/recipes/authentication/).
+A flow is also how one session ends another: `send` can return `endSession(session)` or `endSessions({ field: value })`. See [Ending another session](/reference/server/#ending-another-session) and the [authentication recipe](/recipes/authentication/).
 
 ## Flows and security
 
