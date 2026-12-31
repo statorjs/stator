@@ -1,12 +1,11 @@
 ---
-import type { Entry } from '@statorjs/stator/collection'
-import type { PlaceData } from '../collections/forecasts.ts'
+import type Forecast from '../machines/forecast.ts'
 import { panelVM } from '../lib/panels.ts'
 import SettingsMachine from '../machines/settings.ts'
 import type { InstanceOf } from '@statorjs/stator/template'
 
 const { forecast, settings } = Stator.props<{
-  forecast: Entry<PlaceData | undefined>
+  forecast: InstanceOf<typeof Forecast>
   settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---
@@ -17,22 +16,22 @@ const { forecast, settings } = Stator.props<{
         <span class="t-label">Wind</span>
         <svg class="compass" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,0.4)" stroke-width="1.4" />
-          <g transform={read([forecast, settings], (f, s) => panelVM(f, s).windTransform)}>
+          <g transform={read([forecast, settings], (f, s) => panelVM(f.data, s).windTransform)}>
             <path d="M12 5 L9.5 12 L12 10.5 L14.5 12 Z" fill="#fff" />
           </g>
         </svg>
       </div>
       <div>
-        <div class="t-big num">{read([forecast, settings], (f, s) => panelVM(f, s).wind)}<span class="u">{read([forecast, settings], (f, s) => panelVM(f, s).windUnit)}</span></div>
-        <div class="t-sub">from {read([forecast, settings], (f, s) => panelVM(f, s).cardinal)}</div>
+        <div class="t-big num">{read([forecast, settings], (f, s) => panelVM(f.data, s).wind)}<span class="u">{read([forecast, settings], (f, s) => panelVM(f.data, s).windUnit)}</span></div>
+        <div class="t-sub">from {read([forecast, settings], (f, s) => panelVM(f.data, s).cardinal)}</div>
       </div>
     </div>
     <div class="flip-face back">
       <svg class="t-bg-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 8h9.5a2.3 2.3 0 1 0-2.3-2.3" /><path d="M3 13h13.5a2.7 2.7 0 1 1-2.7 2.7" /><path d="M3 18h7" /></svg>
       <div class="t-label">Gusts</div>
       <div>
-        <div class="t-big num">{read([forecast, settings], (f, s) => panelVM(f, s).gust)}<span class="u">{read([forecast, settings], (f, s) => panelVM(f, s).windUnit)}</span></div>
-        <div class="t-sub">from {read([forecast, settings], (f, s) => panelVM(f, s).cardinal)}</div>
+        <div class="t-big num">{read([forecast, settings], (f, s) => panelVM(f.data, s).gust)}<span class="u">{read([forecast, settings], (f, s) => panelVM(f.data, s).windUnit)}</span></div>
+        <div class="t-sub">from {read([forecast, settings], (f, s) => panelVM(f.data, s).cardinal)}</div>
       </div>
     </div>
   </div>

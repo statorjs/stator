@@ -1,12 +1,11 @@
 ---
-import type { Entry } from '@statorjs/stator/collection'
-import type { PlaceData } from '../collections/forecasts.ts'
+import type Forecast from '../machines/forecast.ts'
 import SettingsMachine from '../machines/settings.ts'
 import HourlySlide from './hourly-slide.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
 const { forecast, settings } = Stator.props<{
-  forecast: Entry<PlaceData | undefined>
+  forecast: InstanceOf<typeof Forecast>
   settings: InstanceOf<typeof SettingsMachine>
 }>()
 ---

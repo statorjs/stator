@@ -1,0 +1,97 @@
+---
+// @stator live
+import Forecast from '../../machines/forecast.ts'
+import SearchMachine from '../../machines/search.ts'
+import SettingsMachine from '../../machines/settings.ts'
+import WeatherMachine from '../../machines/weather.ts'
+import AppBar from '../../templates/app-bar.stator'
+import AppBarCtl from '../../templates/app-bar-ctl.stator'
+import Layout from '../../templates/layout.stator'
+import Panel from '../../templates/panel.stator'
+import Pivot from '../../templates/pivot.stator'
+import SearchBar from '../../templates/search-bar.stator'
+
+// One page for one place. Naming the place's forecast here is what keeps it
+// fetched: the instance is held while this page is open, and let go a minute
+// after the last page on this place closes. An id the server does not know
+// is a page that is not found, before any of this runs.
+const [weather, settings, search, forecast] = Stator.machines((request) => [
+  WeatherMachine,
+  SettingsMachine,
+  SearchMachine,
+  Forecast.at(request.params.id),
+])
+// The route has an `id`, or it would not have matched.
+const placeId = Stator.request.params.id ?? ''
+// A place that is known but is not on this visitor's list has no name to
+// show here. They are sent to their own list.
+if (!weather.has(placeId)) return Stator.response.redirect('/', 302)
+---
+<Layout>
+  <section class="wx">
+    <header>
+      <div class="eyebrow"><span class="eb-rest">weather</span><span class="eb-edit">edit locations</span></div>
+      <h1>{read(weather, (w) => w.place(placeId)?.name ?? '—')}</h1>
+      <div class="sub">
+        {read(weather, (w) => {
+          const place = w.place(placeId)
+          return place ? (place.admin ? `${place.admin}, ${place.country}` : place.country) : ''
+        })}
+      </div>
+
+      <SearchBar search={search} />
+    </header>
+
+    {/* Pivot headers: a link for each saved place. Each place is its own
+        page, and the view transition between two of them is the slide. */}
+    <Pivot weather={weather} placeId={placeId} />
+
+    <div class="panorama" aria-label="Forecast">
+      <Panel settings={settings} forecast={forecast} />
+    </div>
+
+    {/* WP ApplicationBar: settings drawer, edit mode, refresh. Its chrome
+        state lives in AppBarCtl's client machine. */}
+    <AppBar weather={weather} settings={settings} forecast={forecast} placeId={placeId} />
+    <AppBarCtl />
+  </section>
+</Layout>
+
+<style>
+  /* The page header. `.panorama` and `.panel` stay global, shared with the
+     tile grid. */
+  header {
+    margin-bottom: 24px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    color: var(--fg-2);
+    font-weight: 600;
+  }
+  h1 {
+    margin: 2px 0 0;
+    font-size: clamp(40px, 8vw, 72px);
+    font-weight: 200;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .sub {
+    margin-top: 8px;
+    color: var(--fg-2);
+    font-size: 14px;
+  }
+  /* The eyebrow names the mode: "weather" → "edit locations". `data-view` lives
+     on this route's own .wx section (set by the app-bar's client machine); the
+     ancestor selector stays unscoped, so the reveal works from here. */
+  .eb-edit {
+    display: none;
+  }
+  .wx[data-view="editing"] .eb-rest {
+    display: none;
+  }
+  .wx[data-view="editing"] .eb-edit {
+    display: inline;
+  }
+</style>

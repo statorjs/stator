@@ -1,5 +1,5 @@
 ---
-import { forecasts } from '../collections/forecasts.ts'
+import Forecast from '../machines/forecast.ts'
 import SettingsMachine from '../machines/settings.ts'
 import Hero from './hero.stator'
 import TileMotion from './tile-motion.stator'
@@ -11,16 +11,15 @@ import HourlyTile from './hourly-tile.stator'
 import DailyTile from './daily-tile.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-// One full location panel: hero + the tile grid. It takes the place's record
-// as an entry of the forecasts collection, once, and threads that handle and
-// the settings down. Each tile reads the two together.
-const { settings, placeId } = Stator.props<{
+// One location's panel: hero + the tile grid. It is handed the place's
+// forecast machine and the settings, and threads both down. Each tile reads
+// the two together.
+const { settings, forecast } = Stator.props<{
   settings: InstanceOf<typeof SettingsMachine>
-  placeId: string
+  forecast: InstanceOf<typeof Forecast>
 }>()
-const forecast = forecasts.entry(placeId)
 ---
-<section class="panel" data-id={placeId}>
+<section class="panel">
   <div class="grid">
     <TileMotion />
     <Hero forecast={forecast} settings={settings} />

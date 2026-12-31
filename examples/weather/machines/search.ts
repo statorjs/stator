@@ -1,5 +1,6 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
+import { remember } from '../lib/known-places.ts'
 import { geocode, type Place } from '../lib/open-meteo.ts'
 
 /**
@@ -54,7 +55,10 @@ export default defineMachine({
             const query = ev.query.trim()
             if (!query) return { type: 'RESULTS', query: ev.query, results: [] }
             try {
-              return { type: 'RESULTS', query: ev.query, results: await geocode(query) }
+              const results = await geocode(query)
+              // These are the places a forecast may be fetched for.
+              remember(results)
+              return { type: 'RESULTS', query: ev.query, results }
             } catch {
               return { type: 'RESULTS', query: ev.query, results: [] }
             }

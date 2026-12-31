@@ -1,47 +1,39 @@
 import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
+import { DEFAULT_PLACES as KNOWN_DEFAULTS } from '../lib/known-places.ts'
 import { type Place, placeId } from '../lib/open-meteo.ts'
 
 /**
- * The DOMAIN machine: which places this session tracks and which is active.
- * It owns no forecast data and no clock — data lives in the shared
- * `forecasts` collection (one copy per process), and refresh cadence
- * lives on the CLIENT (`refresh-clock` island). What this machine contributes
- * to the refresh path is the EMIT: `REVALIDATE` (from the app bar or the tick
- * island) re-emits the session's places as `REFRESH_REQUESTED`, which a
- * flow carries to the cache, the only road a client has to the cache.
+ * The DOMAIN machine: which places this session keeps. It owns no forecast
+ * and no clock. A forecast is the `Forecast` machine's, one instance for a
+ * place, and which place a visitor is looking at is the URL's to say.
  *
  * Coordinates never come from the wire. A browser picks a search result by
  * its position (`SearchMachine`'s `PICK`); the place itself, with the
  * coordinates the server will fetch, comes from the geocoder's results held
  * in that machine and arrives here as `ADD_PLACE`, which is `serverOnly`.
  *
- * Forecasts are records in the `forecasts` collection, and the tile
- * view-models are plain functions in `lib/panels.ts`. This machine knows
- * neither.
+ * Two transitions send the page somewhere. A place that was added is shown,
+ * and a visitor who removes the place they are looking at is shown another.
  */
 
 export interface SavedPlace extends Place {
   id: string
 }
 
-export const DEFAULT_PLACES: SavedPlace[] = (
-  [
-    { name: 'London', admin: 'England', country: 'United Kingdom', countryCode: 'GB', lat: 51.5074, lon: -0.1278, timezone: 'Europe/London' },
-    { name: 'Tokyo', country: 'Japan', countryCode: 'JP', lat: 35.6762, lon: 139.6503, timezone: 'Asia/Tokyo' },
-    { name: 'New York', admin: 'New York', country: 'United States', countryCode: 'US', lat: 40.7128, lon: -74.006, timezone: 'America/New_York' },
-  ] as Place[]
-).map((p) => ({ ...p, id: placeId(p) }))
+export const DEFAULT_PLACES: SavedPlace[] = KNOWN_DEFAULTS.map((p) => ({ ...p, id: placeId(p) }))
 
 /** A session's list is bounded, so the cache it feeds is too. */
 export const MAX_PLACES = 12
 
 interface Ctx {
   places: SavedPlace[]
-  activeId: string
 }
 
 const ById = v.object({ id: v.string() })
+
+/** The page for one place. */
+export const placePath = (id: string): `/${string}` => `/place/${id}`
 
 export default defineMachine({
   name: 'WeatherMachine',
@@ -49,59 +41,53 @@ export default defineMachine({
   events: events({
     // Only a flow sends this (`flows/weather.ts`); a browser may not.
     ADD_PLACE: serverOnly<{ place: Place }>(),
-    REMOVE_PLACE: ById,
-    SET_ACTIVE: ById,
-    REVALIDATE: null,
+    // `viewing` is the place whose page the visitor is on.
+    REMOVE_PLACE: v.object({ id: v.string(), viewing: v.string() }),
+    REVALIDATE: ById,
   }),
   emits: {
-    // Ask the shared cache for fresh data on this session's places. The cache
-    // applies the policy (staleness guard) — emitting is always safe.
-    REFRESH_REQUESTED: {
-      payload: (ctx: Ctx) => ({
-        places: ctx.places.map((p) => ({ id: p.id, lat: p.lat, lon: p.lon })),
-      }),
-    },
+    // Ask for one of this session's places to be fetched again. The forecast
+    // machine decides whether it is stale enough, so asking is always safe.
+    REFRESH_REQUESTED: { payload: (_ctx: Ctx, ev: { id: string }) => ({ id: ev.id }) },
   },
-  context: {
-    places: DEFAULT_PLACES,
-    activeId: DEFAULT_PLACES[0]!.id,
-  } as Ctx,
+  context: { places: DEFAULT_PLACES } as Ctx,
   initial: 'ready',
   states: {
     ready: {
       on: {
-        REVALIDATE: { emit: 'REFRESH_REQUESTED' },
-        SET_ACTIVE: {
-          do: (ctx, ev) => {
-            if (ctx.places.some((p) => p.id === ev.id)) ctx.activeId = ev.id
-          },
+        REVALIDATE: {
+          // A visitor may ask about their own places and no others.
+          when: (ctx, ev) => ctx.places.some((p) => p.id === ev.id),
+          emit: 'REFRESH_REQUESTED',
         },
         ADD_PLACE: {
           do: (ctx, ev) => {
             const id = placeId(ev.place)
-            if (!ctx.places.some((p) => p.id === id)) {
-              if (ctx.places.length >= MAX_PLACES) return
-              ctx.places.push({ ...ev.place, id })
-            }
-            ctx.activeId = id
+            if (ctx.places.some((p) => p.id === id)) return
+            if (ctx.places.length >= MAX_PLACES) return
+            ctx.places.push({ ...ev.place, id })
           },
-          // The refresh emit covers the newcomer: every other place is fresh,
-          // so the cache's guard reduces this to exactly one fetch.
-          emit: 'REFRESH_REQUESTED',
+          // Show the place that was picked, if the list has it.
+          navigate: (ctx, ev) => {
+            const id = placeId(ev.place)
+            return ctx.places.some((p) => p.id === id) ? placePath(id) : undefined
+          },
         },
         REMOVE_PLACE: {
+          // Always keep at least one.
+          when: (ctx, ev) => ctx.places.length > 1 && ctx.places.some((p) => p.id === ev.id),
           do: (ctx, ev) => {
-            if (ctx.places.length <= 1) return // always keep at least one
             ctx.places = ctx.places.filter((p) => p.id !== ev.id)
-            if (ctx.activeId === ev.id) ctx.activeId = ctx.places[0]!.id
           },
+          // The place on screen is gone: show the first that is left.
+          navigate: (ctx, ev) => (ev.viewing === ev.id ? placePath(ctx.places[0]!.id) : undefined),
         },
       },
     },
   },
   selectors: {
     places: (ctx) => ctx.places,
-    activeId: (ctx) => ctx.activeId,
-    active: (ctx) => ctx.places.find((p) => p.id === ctx.activeId) ?? ctx.places[0] ?? null,
+    has: (ctx) => (id: string) => ctx.places.some((p) => p.id === id),
+    place: (ctx) => (id: string) => ctx.places.find((p) => p.id === id) ?? null,
   },
 })
