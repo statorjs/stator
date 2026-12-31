@@ -441,6 +441,33 @@ export async function announceClaimsChanged(
   await runtime.settleFlows(touched, origin)
 }
 
+/**
+ * Announce a change of claims that no route's own work is there to carry: a
+ * middleware made it. The caller holds the session's lock. What the flows
+ * send is saved and fanned out here.
+ */
+export async function announceClaimsChangedAlone(
+  store: MachineStore,
+  sessionId: string,
+  claims: unknown,
+): Promise<void> {
+  if (!store.flowsFrom(SESSION_SOURCE).some((named) => named.flow.events.includes('claimsChanged')))
+    return
+  const { fanOut } = await import('./sse.ts')
+  const { scheduleSessionEffects } = await import('./effects.ts')
+  const runtime = new SessionRuntime(sessionId, store)
+  try {
+    const touched = new Set<string>()
+    await announceClaimsChanged(store, runtime, touched, claims, { sessionId, clientId: '' })
+    const toPersist = new Set([...touched, ...runtime.entryFiredMachines()])
+    if (toPersist.size > 0) await runtime.persistTouched(toPersist)
+    if (touched.size > 0) await fanOut(touched, { sessionId })
+    scheduleSessionEffects(runtime, store, sessionId)
+  } finally {
+    runtime.dispose()
+  }
+}
+
 /** What is known of a session before it is cleared, to announce it by after. */
 export async function beforeSessionEnds(
   store: MachineStore,
