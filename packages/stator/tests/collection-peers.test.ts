@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
 import { createActor } from '../src/engine/index.ts'
-import { type AnyMachineDef, browser, defineMachine, events } from '../src/server/define-machine.ts'
+import {
+  type AnyMachineDef,
+  browser,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -136,7 +142,7 @@ describe('a machine reads a collection through peers', () => {
       name: 'Loader',
       lifecycle: 'shared',
       access: () => true,
-      events: events({ LOAD: browser(), LOADED: browser() }),
+      events: events({ LOAD: browser(), LOADED: serverOnly() }),
       context: {},
       initial: 'idle',
       states: {

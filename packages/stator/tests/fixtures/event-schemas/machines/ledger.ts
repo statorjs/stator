@@ -12,8 +12,8 @@ const LedgerEvents = events({
   LOAD: browser(),
   // An effect's completion. Its schema takes a string and gives a Date, so
   // running it again on the Date the effect returns would refuse it.
-  LOADED: browser(object<{ at: Date }, { at: string }>({ at: isoDate })),
-  TICKED: browser(object<{ at: Date }, { at: string }>({ at: isoDate })),
+  LOADED: serverOnly(object<{ at: Date }, { at: string }>({ at: isoDate })),
+  TICKED: serverOnly(object<{ at: Date }, { at: string }>({ at: isoDate })),
 })
 type LedgerEvent = typeof LedgerEvents
 

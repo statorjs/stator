@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { defineFlow, to } from '../src/engine/flow.ts'
-import { browser, defineMachine, events } from '../src/server/define-machine.ts'
+import { browser, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
@@ -20,8 +20,8 @@ function makeTally(opts?: { persist?: boolean }) {
     access: () => true,
     persist: opts?.persist ?? true,
     events: events({
-      BUMP: browser(payload<{ by: number }>()),
-      SETTLED: browser(payload<{ total: number }>()),
+      BUMP: serverOnly<{ by: number }>(),
+      SETTLED: serverOnly<{ total: number }>(),
     }),
     context: { count: 0, settled: 0 },
     initial: 'ready',
@@ -131,8 +131,8 @@ describe('shared-machine persistence', () => {
       access: () => true,
       persist: true,
       events: events({
-        BUMP: browser(payload<{ by: number }>()),
-        SETTLED: browser(payload<{ total: number }>()),
+        BUMP: serverOnly<{ by: number }>(),
+        SETTLED: serverOnly<{ total: number }>(),
       }),
       context: { count: 0, settled: 0 },
       initial: 'ready',
@@ -186,8 +186,8 @@ describe('app-plane effects (stage 2)', () => {
       access: () => true,
       persist: true,
       events: events({
-        BUMP: browser(payload<{ by: number }>()),
-        SETTLED: browser(payload<{ total: number }>()),
+        BUMP: serverOnly<{ by: number }>(),
+        SETTLED: serverOnly<{ total: number }>(),
       }),
       context: { count: 0, settled: 0 },
       initial: 'ready',

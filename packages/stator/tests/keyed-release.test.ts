@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { browser, defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { MAX_INSTANCES_PER_MACHINE, MachineStore } from '../src/server/machine-store.ts'
@@ -47,7 +53,7 @@ function fixture() {
       loads.push(key)
       return table[key] === undefined ? undefined : { context: { count: table[key] } }
     },
-    events: events({ ADD: browser(), SLOW: browser(), DONE: browser(), NOTE: browser() }),
+    events: events({ ADD: browser(), SLOW: browser(), DONE: serverOnly(), NOTE: browser() }),
     context: { count: 0, note: '' },
     initial: 'open',
     states: {
@@ -87,7 +93,7 @@ function fixture() {
     access: (claims: unknown) => claims !== undefined,
     persist: true,
     idle: IDLE,
-    events: events({ ADD: browser(), WAIT: browser(), RANG: browser() }),
+    events: events({ ADD: browser(), WAIT: browser(), RANG: serverOnly() }),
     context: { count: 0, rang: 0 },
     initial: 'open',
     states: {
@@ -121,7 +127,7 @@ function fixture() {
     access: () => true,
     idle: IDLE,
     load: async () => ({ context: { polled: 0 } }),
-    events: events({ NOTE: browser(), POLL: browser(), POLLED: browser() }),
+    events: events({ NOTE: browser(), POLL: serverOnly(), POLLED: serverOnly() }),
     context: { polled: 0 },
     initial: 'waiting',
     states: {

@@ -3,7 +3,13 @@
  */
 import { dispatch as clientDispatch } from '../src/client/dispatch.ts'
 import type { NameAnInstance, StatorMacros } from '../src/editor.ts'
-import { browser, defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 import type { StatorApp } from '../src/server/index.ts'
 import { defineApiRoute } from '../src/server/routing.ts'
 import type { InstanceOf } from '../src/template/index.ts'
@@ -60,7 +66,7 @@ defineMachine({
   key: Branded,
   // The rule's `key` is written out, and must be what the schema gives.
   access: (claims: { org: OrgIdOut } | undefined, key: OrgIdOut) => claims?.org === key,
-  events: events({ LOADED: browser(), SAVE: browser() }),
+  events: events({ LOADED: serverOnly(), SAVE: browser() }),
   context: { n: 0 },
   initial: 'loading',
   states: {

@@ -1,5 +1,9 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
-import { payload } from '../../../helpers/payload.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 
 type Events =
   | { type: 'LOADED'; data: string }
@@ -17,9 +21,9 @@ export default defineMachine({
   lifecycle: 'shared',
   access: () => true,
   events: events({
-    LOADED: browser(payload<{ data: string }>()),
+    LOADED: serverOnly<{ data: string }>(),
     WATCH: browser(),
-    TICK: browser(),
+    TICK: serverOnly(),
     PIN: browser(),
   }),
   context: { data: '', loads: 0 },

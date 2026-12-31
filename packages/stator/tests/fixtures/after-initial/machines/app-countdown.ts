@@ -1,4 +1,4 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
 
 // The `after` timer sits on the INITIAL state and nothing else moves the
 // machine: no entry effect, and no page sends it an event.
@@ -6,7 +6,7 @@ export default defineMachine({
   name: 'AppCountdownMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ ELAPSED: browser() }),
+  events: events({ ELAPSED: serverOnly() }),
   context: { status: 'waiting' },
   initial: 'waiting',
   states: {

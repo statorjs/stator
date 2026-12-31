@@ -1,4 +1,9 @@
-import { browser, defineMachine, events } from '../../../../src/server/define-machine.ts'
+import {
+  browser,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
@@ -12,7 +17,7 @@ export default defineMachine({
   events: events({
     RENAME: browser(payload<{ name: string }>()),
     BY_CLAIMS: browser(payload<{ name: string }>()),
-    SWEEP: browser(),
+    SWEEP: serverOnly(),
   }),
   emits: { renamed: { payload: (ctx: Ctx) => ({ name: ctx.name }) } },
   context: { name: 'hall', swept: 0 } as Ctx,
