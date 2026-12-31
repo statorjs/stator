@@ -225,9 +225,21 @@ function initLiveChannel(): { close(): void } | undefined {
 
   /** Hand the socket back. `es.close()` also stops EventSource's own
    *  auto-reconnect, so a released channel stays released until we say
-   *  otherwise. */
-  const release = (): void => {
+   *  otherwise. `asleep` is for a tab that is hidden and still open: the
+   *  server is told so first, and calls the session asleep on this page,
+   *  where a bare close reads as gone. A page that is being left says
+   *  nothing. */
+  const release = (asleep: boolean): void => {
     if (!sse) return
+    if (asleep) {
+      try {
+        navigator.sendBeacon?.(
+          `/__away?route=${encodeURIComponent(routeKey)}&client=${encodeURIComponent(clientId)}`,
+        )
+      } catch {
+        // Without it the server says the page went offline, which is the default.
+      }
+    }
     sse.close()
     sse = null
     setConnectionState('idle')
@@ -280,7 +292,7 @@ function initLiveChannel(): { close(): void } | undefined {
       // side. Hidden-tab timer throttling is 1/s, so this fires ~on time; the
       // 1/min intensive throttling only starts at 5 minutes, long after.
       cancelRelease()
-      releaseTimer = setTimeout(release, HIDDEN_GRACE_MS)
+      releaseTimer = setTimeout(() => release(true), HIDDEN_GRACE_MS)
     } else {
       cancelRelease()
       if (!sse) connect()
@@ -293,7 +305,7 @@ function initLiveChannel(): { close(): void } | undefined {
   // browser thaws the page without a navigation.
   const onFreeze = (): void => {
     cancelRelease()
-    release()
+    release(true)
   }
   const onResume = (): void => {
     if (!document.hidden && !sse) connect()
@@ -306,7 +318,9 @@ function initLiveChannel(): { close(): void } | undefined {
   // bfcache restore — reconnect and resync.
   const onPageHide = (): void => {
     cancelRelease()
-    release()
+    // The page is being left, or put in the back-forward cache. Either way
+    // nobody has it in front of them, and it is not a tab waiting to be seen.
+    release(false)
   }
   const onPageShow = (e: PageTransitionEvent): void => {
     if (e.persisted && !document.hidden && !sse) connect()

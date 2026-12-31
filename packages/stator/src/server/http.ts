@@ -66,6 +66,7 @@ import {
   enqueue,
   enqueueOrdered,
   fanOut,
+  markAway,
   registerConnection,
   sessionDueAt,
   unregisterConnection,
@@ -848,6 +849,17 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         unregisterConnection(conn.id)
       }
     })
+  })
+
+  // A page says it is letting its live connection go because its tab is
+  // hidden, so that the session is announced as asleep and not as gone. It
+  // names a connection of the caller's own session and changes nothing else.
+  app.post('/__away', (c) => {
+    const routeKey = c.req.query('route')
+    const client = c.req.query('client')
+    const session = getSessionState(c)
+    if (routeKey && client && session?.sid) markAway(session.sid, client, routeKey)
+    return c.body(null, 204)
   })
 
   app.post('/__events', async (c) => {

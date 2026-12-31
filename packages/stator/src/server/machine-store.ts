@@ -25,7 +25,7 @@ import { ExpiringStore } from './session-expiry.ts'
 import { expireSession } from './sessions.ts'
 import { InMemorySharedStore, type SharedStore } from './shared-store.ts'
 import { reconcileSnapshot, stampSnapshot } from './snapshot-policy.ts'
-import { closeSessionConnections, isInstanceWatched } from './sse.ts'
+import { closeSessionConnections, forgetPresenceOf, isInstanceWatched } from './sse.ts'
 import type { Store } from './store.ts'
 import { APP_SCOPE, armAfterTimers, cancelAfterTimers, cancelTimersOf } from './timers.ts'
 
@@ -642,6 +642,7 @@ export class MachineStore {
     for (const timer of this.idleTimers.values()) clearTimeout(timer)
     this.idleTimers.clear()
     cancelTimersOf(this)
+    forgetPresenceOf(this)
     this.persistence.stop()
   }
 
