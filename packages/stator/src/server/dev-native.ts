@@ -704,6 +704,9 @@ export async function createNativeDevApp(config: DevAppConfig): Promise<NativeDe
       listening = undefined
       unhook?.()
       unhook = undefined
+      // Its timers, its watch on sessions falling due and what it knows of
+      // who is on which page stop with it.
+      store?.stopReleasing()
       // The listening server and its open connections (a live page's SSE
       // stream, a keep-alive socket) would otherwise hold the process open.
       const teardown = async (): Promise<void> => {

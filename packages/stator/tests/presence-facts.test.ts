@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
+import { expireSession } from '../src/server/sessions.ts'
 
 /**
  * The session source says when a session opens a live page and when its last
@@ -161,6 +162,24 @@ describe('a session whose last connection to a page goes', () => {
       'left a asleep',
       'joined /r/:id a anonymous',
     ])
+  })
+
+  it('is announced as offline at once when the session itself ends with the page open', async () => {
+    await start()
+    await connect('a', 'c1')
+    await sleep(30)
+    const sids: string[] = []
+    for await (const sid of app!.store.persistence.sessionIds()) sids.push(sid)
+    assert.equal(sids.length, 1)
+    // As a session whose time has come is found: past due, and then expired.
+    const inner = app!.store.persistence.inner
+    await inner.set(sids[0]!, '__ref', await inner.get(sids[0]!, '__ref'), { ttlSeconds: -1 })
+    await expireSession(app!.store, sids[0]!)
+
+    assert.deepEqual(log(), ['joined /r/:id a anonymous', 'left a offline'])
+    // Its connection closed with it, and is not announced a second time.
+    await sleep(GRACE * 3)
+    assert.equal(log().length, 2)
   })
 
   it('cannot be put to sleep by another session', async () => {

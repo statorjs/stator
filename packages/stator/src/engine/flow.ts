@@ -87,7 +87,8 @@ type SessionSource = AnyMachineDef & {
  * why: `asleep` when the browser let the connection go because the tab was
  * hidden, and `offline` for anything else, such as a closed tab or a lost
  * network. A page that reconnects within 30 seconds never left, or within
- * the app's `realtime.offlineAfterMs`. Both are
+ * the app's `realtime.offlineAfterMs`. A session that ends with a page open
+ * is announced as `disconnected` from it, `offline`, before `ended`. Both are
  * this process's alone, and a restart announces nothing for the connections
  * it dropped, so a list kept from these facts is not one to persist.
  */

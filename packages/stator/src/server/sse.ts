@@ -182,7 +182,14 @@ function announce(entry: Present, event: 'connected' | 'disconnected', reason?: 
 function arrive(conn: Connection): void {
   const { route, params } = pageOf(conn)
   const key = presentKey(conn.sessionId, route, params)
-  const entry = present.get(key)
+  let entry = present.get(key)
+  // What another store knew of this page is not this one's to go on: an app
+  // that was closed and started again in the same process.
+  if (entry && entry.store !== conn.runtime.store) {
+    if (entry.leaving) clearTimeout(entry.leaving)
+    present.delete(key)
+    entry = undefined
+  }
   if (entry) {
     // Back before it was said to have left: it never did.
     if (entry.leaving) clearTimeout(entry.leaving)
@@ -194,6 +201,7 @@ function arrive(conn: Connection): void {
   // page: this is that session coming back, not a new arrival.
   for (const [was, old] of present) {
     if (!old.leaving || old.route !== route || follow(old.sessionId) !== conn.sessionId) continue
+    if (old.store !== conn.runtime.store) continue
     if (presentKey(conn.sessionId, old.route, old.params) !== key) continue
     clearTimeout(old.leaving)
     present.delete(was)
@@ -260,6 +268,26 @@ export function markAway(sessionId: string, clientId: string, routeKey: string):
       announce(entry, 'disconnected', 'asleep')
     }
   }
+}
+
+/**
+ * The pages a session has open, taken off the books: for a session that is
+ * about to end. Its connections close with it, and are then nobody's to
+ * announce, so whoever ends the session says it left each page.
+ */
+export function takePagesOf(
+  store: SessionRuntime['store'],
+  sessionId: string,
+): Array<{ route: string; params: Record<string, string> }> {
+  const pages: Array<{ route: string; params: Record<string, string> }> = []
+  for (const [key, entry] of present) {
+    if (entry.store !== store) continue
+    if (entry.sessionId !== sessionId && follow(entry.sessionId) !== sessionId) continue
+    if (entry.leaving) clearTimeout(entry.leaving)
+    present.delete(key)
+    pages.push({ route: entry.route, params: { ...entry.params } })
+  }
+  return pages
 }
 
 /** Forget what is known of who is on which page for a store that is being

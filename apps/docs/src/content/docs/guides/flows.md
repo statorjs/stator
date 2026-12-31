@@ -157,17 +157,19 @@ export const left = defineFlow({
 export const joined = defineFlow({
   from: Sessions,
   event: 'connected',
-  when: (_page, { who }) => who.session,
-  send: (page, _helpers, session) =>
-    to(Room.at(page.params.id), { type: 'JOINED', session }),
+  // A page's params may be missing, and so may the session. Narrow both here.
+  when: (page, { who }) =>
+    who.session && page.params.id ? { session: who.session, room: page.params.id } : null,
+  send: (_page, _helpers, at) => to(Room.at(at.room), { type: 'JOINED', session: at.session }),
 })
 
 export const left = defineFlow({
   from: Sessions,
   event: 'disconnected',
-  when: (_page, { who }) => who.session,
-  send: (page, _helpers, session) =>
-    to(Room.at(page.params.id), { type: 'LEFT', session, asleep: page.reason === 'asleep' }),
+  when: (page, { who }) =>
+    who.session && page.params.id ? { session: who.session, room: page.params.id } : null,
+  send: (page, _helpers, at) =>
+    to(Room.at(at.room), { type: 'LEFT', session: at.session, asleep: page.reason === 'asleep' }),
 })
 ```
 
@@ -178,7 +180,7 @@ What to know before you build on it:
 - **A hidden tab goes to sleep after 30 seconds**, which is when a live page lets its connection go. It is announced as `connected` again when the visitor comes back.
 - **Do not persist the list.** A restart drops every connection and announces nothing for them. Each page reconnects and is announced again, so a list held in memory refills, and a persisted one would keep names that never left.
 - **It is this process's alone**, like everything live.
-- **A session that ends is not also announced as disconnected.** Hear `ended` for that.
+- **A session that ends with a page open is announced as `disconnected` from it first**, with the reason `offline`, and then as `ended`. A list kept by page hears the departure without waiting.
 
 ## A collection as a source
 
