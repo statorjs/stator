@@ -174,7 +174,7 @@ export const left = defineFlow({
 What to know before you build on it:
 
 - **Two tabs on one page are one arrival and one departure.**
-- **A page that reconnects within a few seconds never left.** A reload or a dropped network sends nothing.
+- **A page that reconnects within 30 seconds never left.** A reload or a dropped network sends nothing, so someone on a poor connection is not announced as gone each time it falters. The cost is that a closed tab is announced as `offline` 30 seconds late. `realtime.offlineAfterMs` in `stator.config.ts` sets the wait: shorten it where knowing sooner matters more.
 - **A hidden tab goes to sleep after 30 seconds**, which is when a live page lets its connection go. It is announced as `connected` again when the visitor comes back.
 - **Do not persist the list.** A restart drops every connection and announces nothing for them. Each page reconnects and is announced again, so a list held in memory refills, and a persisted one would keep names that never left.
 - **It is this process's alone**, like everything live.

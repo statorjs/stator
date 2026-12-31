@@ -29,7 +29,7 @@ interface CreateAppConfig {
     ttlSeconds?: number                 // per-session TTL; default 86400 (24h)
     cookie?: { sameSite?: 'Lax' | 'Strict' }  // 'Strict' = allowlist-only CSRF posture
   }
-  realtime?: { pingMs?: number }        // SSE heartbeat interval; default 25s
+  realtime?: { pingMs?: number; offlineAfterMs?: number }  // SSE heartbeat, default 25s; wait before `offline`, default 30s
   dev?: { inspector?: boolean }         // serve + inject the wire inspector toolbar
   logging?: { level?: LogLevel }        // default warn in prod, info in dev; LOG_LEVEL wins
   events?: { gate?: 'enforce' | 'warn' | 'off'; maxBytes?: number }  // the /__events gate and body cap
@@ -271,7 +271,7 @@ What the framework does to a session, for a flow to hear. It is not a machine: n
 
 - **`claimsChanged`** is announced when a request changes its session's claims, before the request is answered. `who.claims()` gives the new ones. A flow that hears it is how a sign-in route's `setClaims` reaches the session's machines.
 - **`ended`** is announced when a session clears itself (`cleared`), a flow ends it (`ended`) or its time runs out (`expired`). The session's state is gone, so a session machine cannot be sent to. `who.session` still names it, for a shared machine that kept something under that reference.
-- **`connected`** is announced when a session opens a live page it did not have open, and **`disconnected`** when its last connection to that page goes. Two tabs on one page are one of each. `disconnected` is `asleep` when the browser let the connection go because the tab was hidden, and `offline` otherwise, after a grace of three seconds in which a reconnect cancels it. Both are this process's alone and are not announced for connections a restart dropped. See [Who is on a page](/guides/flows/#who-is-on-a-page).
+- **`connected`** is announced when a session opens a live page it did not have open, and **`disconnected`** when its last connection to that page goes. Two tabs on one page are one of each. `disconnected` is `asleep` when the browser let the connection go because the tab was hidden, and `offline` otherwise, after a wait of 30 seconds in which a reconnect cancels it. `realtime.offlineAfterMs` sets the wait. Both are this process's alone and are not announced for connections a restart dropped. See [Who is on a page](/guides/flows/#who-is-on-a-page).
 
 ### A collection as a source
 

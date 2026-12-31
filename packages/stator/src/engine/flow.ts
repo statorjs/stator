@@ -86,7 +86,8 @@ type SessionSource = AnyMachineDef & {
  * tabs on one page are one arrival and one departure. `disconnected` says
  * why: `asleep` when the browser let the connection go because the tab was
  * hidden, and `offline` for anything else, such as a closed tab or a lost
- * network. A page that reconnects within a few seconds never left. Both are
+ * network. A page that reconnects within 30 seconds never left, or within
+ * the app's `realtime.offlineAfterMs`. Both are
  * this process's alone, and a restart announces nothing for the connections
  * it dropped, so a list kept from these facts is not one to persist.
  */

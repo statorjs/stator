@@ -19,15 +19,14 @@ afterEach(async () => {
   for (const conn of open.splice(0)) conn.close()
   await app?.close()
   app = undefined
-  delete process.env.STATOR_PRESENCE_GRACE_MS
 })
 
-async function start(): Promise<void> {
-  process.env.STATOR_PRESENCE_GRACE_MS = String(GRACE)
+/** `wait` is the app's `realtime.offlineAfterMs`, or `'default'` to set none. */
+async function start(wait: number | 'default' = GRACE): Promise<void> {
   app = await createApp({
     machinesDir: resolve(root, 'machines'),
     routesDir: resolve(root, 'routes'),
-    realtime: { pingMs: 1000 },
+    realtime: { pingMs: 1000, ...(wait === 'default' ? {} : { offlineAfterMs: wait }) },
   })
 }
 
@@ -105,6 +104,15 @@ describe('a session whose last connection to a page goes', () => {
     second.close()
     await sleep(GRACE * 3)
     assert.deepEqual(log(), ['joined /r/:id a anonymous', 'left a offline'])
+  })
+
+  it('is given half a minute to come back when the app sets no wait of its own', async () => {
+    await start('default')
+    const first = await connect('a', 'c1')
+    first.close()
+    // Long past the wait these tests set, and far short of the default.
+    await sleep(GRACE * 5)
+    assert.deepEqual(log(), ['joined /r/:id a anonymous'])
   })
 
   it('never left when its page reconnects within that moment', async () => {
