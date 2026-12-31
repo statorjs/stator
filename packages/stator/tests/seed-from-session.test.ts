@@ -187,7 +187,7 @@ describe('server: seed on a fresh start', () => {
     const runtime = new SessionRuntime('s1', store)
     await runtime.loadGraph([def])
     runtime.dispose()
-    assert.equal(seen?.id, 's1')
+    assert.equal('id' in (seen ?? {}), false)
     assert.deepStrictEqual(seen?.claims<Me>(), { userId: 'u9', role: 'member' })
   })
 

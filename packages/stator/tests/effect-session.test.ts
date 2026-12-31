@@ -46,9 +46,10 @@ describe('meta.session on effects', () => {
     createActor(def, { onEffect: (inv) => invocations.push(inv) }).start()
     assert.equal(invocations.length, 1)
     await invocations[0]!.run(undefined)
-    await invocations[0]!.run(undefined, { id: 's1', claims: <T>() => ({ userId: 'u1' }) as T })
+    await invocations[0]!.run(undefined, { claims: <T>() => ({ userId: 'u1' }) as T })
     assert.equal(seen[0], undefined)
-    assert.equal(seen[1]?.id, 's1')
+    // The session's id is its credential, and an effect is not handed it.
+    assert.equal('id' in (seen[1] ?? {}), false)
     assert.deepStrictEqual(seen[1]?.claims<Me>(), { userId: 'u1' })
   })
 
@@ -88,7 +89,7 @@ describe('meta.session on effects', () => {
     scheduleSessionEffects(runtime, store, 's1')
     runtime.dispose()
     await sleep(50)
-    assert.equal(session?.id, 's1')
+    assert.equal('id' in (session ?? {}), false)
     assert.deepStrictEqual(session?.claims<Me>(), { userId: 'u1' })
     // The completion re-entered the session: the durable fact was reloaded by identity.
     const snap = (await persistence.get('s1', 'CartMachine')) as {

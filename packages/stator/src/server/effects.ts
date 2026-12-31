@@ -214,7 +214,6 @@ async function runSessionEffect(
       // start or a snapshot reset, with no client round trip.
       const claims = (await store.persistence.get(sessionId, CLAIMS_KEY)) ?? undefined
       completion = await invocation.run(controller.signal, {
-        id: sessionId,
         claims: <T>() => claims as T | undefined,
       })
     } catch (err) {

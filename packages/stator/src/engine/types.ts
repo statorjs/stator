@@ -191,9 +191,10 @@ export interface LoadContext {
 export type KeyOf<K> = K extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<K> : undefined
 
 /** The session an effect runs for. `claims` mirrors `stator(c).claims<T>()`:
- *  the app-defined claims as of the moment the effect started, or `undefined`. */
+ *  the app-defined claims as of the moment the effect started, or `undefined`.
+ *  The session's id is not here: it is the session's credential and stays
+ *  inside the framework. */
 export interface EffectSession {
-  readonly id: string
   claims<T = unknown>(): T | undefined
 }
 
