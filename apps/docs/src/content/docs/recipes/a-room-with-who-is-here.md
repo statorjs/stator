@@ -18,7 +18,7 @@ The shape of the answer:
 
 ## The table
 
-The room's record is everything worth keeping. In the app this recipe was run from, `lib/rooms.ts` is a JSON file standing in for a database table:
+The room's record is everything worth keeping. The code is the [`rooms` example](https://github.com/statorjs/stator/tree/main/examples/rooms), where `lib/rooms.ts` is a JSON file standing in for a database table:
 
 ```ts title="lib/rooms.ts"
 /** What a room must still hold after a deploy. */

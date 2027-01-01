@@ -1,0 +1,18 @@
+---
+import Layout from '../templates/layout.stator'
+---
+<Layout>
+  <header class="page-header">
+    <h1>What are we doing on Friday?</h1>
+    <p class="page-lede">Make a room, share the link, and vote.</p>
+  </header>
+  <form action="/rooms" method="POST" class="form" data-stator-enhance>
+    <label class="field">
+      <span class="field-label">The question</span>
+      <input type="text" name="title" maxlength="80" required autocomplete="off" />
+    </label>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Make a room</button>
+    </div>
+  </form>
+</Layout>

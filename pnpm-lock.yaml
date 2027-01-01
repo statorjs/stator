@@ -257,6 +257,25 @@ importers:
         specifier: ^5.6.0
         version: 5.9.3
 
+  examples/rooms:
+    dependencies:
+      '@statorjs/stator':
+        specifier: workspace:*
+        version: link:../../packages/stator
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      pino-pretty:
+        specifier: ^13.2.0
+        version: 13.2.0
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+
   examples/stockroom:
     dependencies:
       '@statorjs/stator':

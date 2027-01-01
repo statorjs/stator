@@ -1,0 +1,99 @@
+---
+// @stator live
+import Room from '../../machines/room.ts'
+import Visitor from '../../machines/visitor.ts'
+import Layout from '../../templates/layout.stator'
+
+const [room, visitor] = Stator.machines((request) => [Room.at(request.params.id), Visitor])
+const id = Stator.request.params.id ?? ''
+---
+<Layout>
+  <header class="page-header">
+    <h1>{read(room, (r) => r.title)}</h1>
+  </header>
+
+  <h2>Here now</h2>
+  <ul class="here">
+    {each(
+      read(room, (r) => r.present),
+      (person) => (
+        <li class={read(person, (p) => (p.asleep ? 'asleep' : ''))}>{read(person, (p) => p.name)}</li>
+      ),
+      { key: (person) => person.seat },
+    )}
+  </ul>
+  <p class="page-lede">{read(room, (r) => (r.unnamed > 0 ? `and ${r.unnamed} more looking` : ''))}</p>
+
+  {when(read(visitor, (v) => v.seat(id).name === null), () => (
+    <form class="form" on:submit={room.submit('GIVE_NAME')}>
+      <label class="field">
+        <span class="field-label">Your name</span>
+        <input type="text" name="name" maxlength="40" required autocomplete="off" />
+      </label>
+      <button type="submit" class="btn btn-primary">Join</button>
+    </form>
+  ))}
+
+  <h2>Options</h2>
+  <ul class="options">
+    {each(
+      read(room, (r) => r.tally),
+      (option) => (
+        <li>
+          <span>{read(option, (o) => o.text)}</span>
+          <span class="votes">{read(option, (o) => o.votes)}</span>
+          {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).name !== null && v.seat(id).vote === null), () => (
+            <button class="btn btn-secondary" on:click={() => room.send({ type: 'VOTE', option: option.key })}>Vote</button>
+          ))}
+        </li>
+      ),
+      { key: (option) => option.text },
+    )}
+  </ul>
+
+  {match(read(room, (r) => (r.closed ? 'closed' : 'open')), {
+    open: () => (
+      <div>
+        {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+          <form class="form" on:submit={room.submit('PROPOSE')}>
+            <label class="field">
+              <span class="field-label">Propose something</span>
+              <input type="text" name="text" maxlength="80" required autocomplete="off" />
+            </label>
+            <button type="submit" class="btn btn-secondary">Add</button>
+          </form>
+        ))}
+        {when(read(visitor, (v) => v.seat(id).host), () => (
+          <button class="btn btn-primary" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
+        ))}
+      </div>
+    ),
+    closed: () => (
+      <p class="winner">The vote is over. We are doing: <strong>{read(room, (r) => r.winner?.text ?? 'nothing')}</strong></p>
+    ),
+  })}
+</Layout>
+
+<style>
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+  .here li {
+    display: inline-block;
+    margin-right: 0.75rem;
+  }
+  /* Someone whose tab is hidden. */
+  .here li.asleep {
+    opacity: 0.4;
+  }
+  .options li {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.4rem 0;
+  }
+  .votes {
+    color: var(--muted);
+  }
+</style>

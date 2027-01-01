@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.stator/
+.env.local
+.env*.local
+.data
