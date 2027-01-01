@@ -25,6 +25,17 @@ const GRACE = 60
 // An id of the right shape that no room has.
 const NOBODYS = 'a'.repeat(32)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** The room's row once a write the test is waiting for has landed. The row
+ *  is written by an effect, after the event is answered, so it is asked for
+ *  until it shows what is expected and not after a fixed wait. */
+async function rowWhen(id: string, landed: (row: NonNullable<Awaited<ReturnType<typeof findRoom>>>) => boolean) {
+  const deadline = Date.now() + 3000
+  for (;;) {
+    const row = await findRoom(id)
+    if (row && (landed(row) || Date.now() > deadline)) return row
+    await sleep(10)
+  }
+}
 
 /** A session store that can be told to lose every Visitor machine it holds,
  *  as a deploy that changed that machine's code does. */
@@ -205,9 +216,7 @@ describe('a room', () => {
     assert.equal(again.status, 422)
     assert.equal(((await again.json()) as { refusal: { code: string } }).refusal.code, 'voted')
     await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
-    await sleep(20)
-
-    const room = (await findRoom(id))!
+    const room = await rowWhen(id, (row) => Object.keys(row.votes).length > 0)
     assert.deepEqual(Object.values(room.votes), ['Bowling'])
     // The visitor's own page stops offering a vote. Another visitor's does not.
     assert.ok(!(await html(id, ada.cookie)).includes('>Vote</button>'))
@@ -244,7 +253,7 @@ describe('a room', () => {
     await sleep(20)
     assert.match(ben.received(), /Karaoke/)
     assert.match(await html(id), /The vote is over\. We are doing <strong[^>]*><span[^>]*>Karaoke/)
-    const record = (await findRoom(id))!
+    const record = await rowWhen(id, (row) => row.closed)
     assert.equal(record.closed, true)
     // No page is handed a session's reference.
     assert.ok(record.host && !(await html(id, ada.cookie)).includes(record.host))
@@ -285,7 +294,7 @@ describe('a room', () => {
     await send(id, ada.cookie, { type: 'GIVE_NAME', room: id, name: 'Ada' })
     await send(id, ada.cookie, { type: 'PROPOSE', room: id, text: 'Bowling' })
     await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
-    await sleep(20)
+    await rowWhen(id, (row) => Object.keys(row.votes).length > 0)
 
     // The process stops. Every connection drops and nothing is announced.
     for (const conn of open.splice(0)) conn.close()
@@ -314,8 +323,7 @@ describe('a room', () => {
     // Her reference is the same, so she has voted and she is still the host.
     await send(id, back.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
     await send(id, back.cookie, { type: 'END_VOTE', room: id })
-    await sleep(20)
-    const room = (await findRoom(id))!
+    const room = await rowWhen(id, (row) => row.closed)
     assert.equal(Object.keys(room.votes).length, 1)
     assert.equal(room.closed, true)
   })
