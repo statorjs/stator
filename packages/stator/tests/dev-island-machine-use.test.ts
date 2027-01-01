@@ -19,12 +19,12 @@ const bin = resolve(here, '../src/cli/stator.js')
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const MACHINE = `import { defineMachine, events } from '@statorjs/stator/machine'
+const MACHINE = `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: events({ INCREMENT: null }),
+  events: events({ INCREMENT: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: { idle: { on: { INCREMENT: (ctx) => { ctx.count += 1 } } } },

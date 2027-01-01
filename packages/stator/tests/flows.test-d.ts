@@ -19,7 +19,7 @@ declare const Org: StandardSchemaV1<string, string>
 const Cart = defineMachine({
   name: 'Cart',
   lifecycle: 'session',
-  events: events({ CLEAR: null }),
+  events: events({ CLEAR: serverOnly() }),
   emits: { CHANGED: { payload: (ctx) => ({ count: ctx.count }) }, EMPTIED: null },
   context: { count: 0 },
   initial: 'open',

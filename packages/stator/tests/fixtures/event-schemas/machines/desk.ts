@@ -1,14 +1,16 @@
-import { events, serverOnly } from '../../../../src/engine/index.ts'
+import { browserAllowed, events, serverOnly } from '../../../../src/engine/index.ts'
 import { defineMachine } from '../../../../src/server/define-machine.ts'
 import { alwaysFails, isoDate, notAnObject, number, object, string } from '../lib/schema.ts'
 
 const DeskEvents = events({
-  REGISTER: object<{ name: string; seats: number }>({ name: string, seats: number }),
-  SCHEDULE: object<{ at: Date }, { at: string }>({ at: isoDate }),
-  LOOKUP: object<{ id: string }>({ id: string }, { async: true }),
-  CLOSE: null,
-  FLOOD: alwaysFails(40),
-  BROKEN: notAnObject,
+  REGISTER: browserAllowed(
+    object<{ name: string; seats: number }>({ name: string, seats: number }),
+  ),
+  SCHEDULE: browserAllowed(object<{ at: Date }, { at: string }>({ at: isoDate })),
+  LOOKUP: browserAllowed(object<{ id: string }>({ id: string }, { async: true })),
+  CLOSE: browserAllowed(),
+  FLOOD: browserAllowed(alwaysFails(40)),
+  BROKEN: browserAllowed(notAnObject),
   SETTLED: serverOnly<{ receipt: string }>(),
 })
 

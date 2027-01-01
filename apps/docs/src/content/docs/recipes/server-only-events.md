@@ -25,12 +25,12 @@ Mark the event in the machine's [`events()`](/reference/machine/#declaring-event
 
 ```ts
 // machines/cart.ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 const CartEvents = events({
-  BEGIN_CHECKOUT: null,
-  SUBMIT: v.object({ token: v.string() }),
+  BEGIN_CHECKOUT: browserAllowed(),
+  SUBMIT: browserAllowed(v.object({ token: v.string() })),
   // The settlement events come only from the charge effect — the amount is
   // computed from context, never supplied by the client. A forged POST of one
   // is a paid order without a charge.
@@ -55,7 +55,7 @@ The completion still reaches the machine. When the charge effect returns `{ type
 
 ## On a shared machine, mark every event the server sends
 
-A session machine is reached only by its own browser. A [shared machine](/guides/shared-machines/) with an `access` rule is reached by every session the rule lets in, so each of its events has to say who sends it: `browserAllowed(…)` for one a page sends, `serverOnly(…)` for one only the server sends. **An event a flow, a timer or an effect sends is the server speaking, so it is `serverOnly`.** Marked `browserAllowed`, a visitor could send it too and be taken for the server.
+Every event says who sends it: `browserAllowed(…)` for one a page sends, `serverOnly(…)` for one only the server sends. A machine with an event that says neither is a type error, and the app does not start. **An event a flow, a timer or an effect sends is the server speaking, so it is `serverOnly`.** Marked `browserAllowed`, a visitor could send it too and be taken for the server. That holds on a session machine as much as a shared one: the session's own browser can post an effect's answer before the effect has one.
 
 So on a shared machine an event is either one a visitor may send, with a guard that reads `sender()` where not every visitor may, or it is `serverOnly`.
 

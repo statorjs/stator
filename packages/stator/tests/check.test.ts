@@ -35,9 +35,9 @@ after(() => rm(root, { recursive: true, force: true }))
 
 describe('stator check: how island scripts use machine modules', () => {
   const MACHINE = (name: string, extra = '', reads = '') =>
-    `import { defineMachine, events } from '@statorjs/stator/machine'\n${extra}\n` +
+    `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n${extra}\n` +
     `export default defineMachine({\n  name: '${name}',\n  lifecycle: 'session',\n${reads}` +
-    "  events: events({ ADD: null }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
+    "  events: events({ ADD: browserAllowed() }),\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n  selectors: {},\n})\n'
   const ISLAND = (script: string, body: string) =>
     '<cart-panel><button type="button" on:click={go}>go</button></cart-panel>\n\n' +
@@ -289,9 +289,9 @@ describe('stator check: the compiler runs over every .stator file', () => {
     await mkdir(join(root, 'machines'), { recursive: true })
     await writeFile(
       join(root, 'machines/door.ts'),
-      "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
+      "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n" +
         "export default defineMachine({\n  name: 'Door',\n  lifecycle: 'session',\n" +
-        "  events: events({ SHUT: null }),\n  context: { open: true },\n  initial: 'idle',\n" +
+        "  events: events({ SHUT: browserAllowed() }),\n  context: { open: true },\n  initial: 'idle',\n" +
         '  states: { idle: { on: { SHUT: (ctx) => { ctx.open = false } } } },\n' +
         '  selectors: { isOpen: (ctx) => ctx.open },\n})\n',
     )
@@ -463,7 +463,7 @@ describe('stator check: events sent to shared machines', () => {
 
 describe('stator check: uses of deprecated Stator API', () => {
   const PRICES =
-    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
+    "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Prices',\n  lifecycle: 'shared',\n  access: () => true,\n" +
     "  context: { cents: 1 },\n  initial: 'ready',\n  states: { ready: {} },\n" +
     '  selectors: { cents: (ctx) => ctx.cents },\n})\n'
@@ -545,13 +545,13 @@ describe('stator check: a machine’s events are declared', () => {
     "  events: {} as { type: 'ADD' } | { type: 'RESET' },\n  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 } } } },\n})\n'
   const MAPPED =
-    "import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'\n" +
+    "import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Mapped',\n  lifecycle: 'session',\n" +
-    '  events: events({ ADD: null, DONE: serverOnly<{ n: number }>() }),\n' +
+    '  events: events({ ADD: browserAllowed(), DONE: serverOnly<{ n: number }>() }),\n' +
     "  context: { n: 0 },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { ADD: (ctx) => { ctx.n += 1 }, DONE: (ctx, ev) => { ctx.n = ev.n } } } },\n})\n'
   const BARE =
-    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
+    "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({ name: 'Bare', lifecycle: 'shared', access: () => true, context: {}, initial: 'a', states: { a: {} } })\n"
 
   async function app(machines: Record<string, string>): Promise<void> {
@@ -600,9 +600,9 @@ describe('stator check: a machine’s events are declared', () => {
 
 describe('stator check: a read of a row', () => {
   const MACHINE =
-    "import { defineMachine, events } from '@statorjs/stator/machine'\n" +
+    "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'\n" +
     "export default defineMachine({\n  name: 'Rows',\n  lifecycle: 'session',\n" +
-    '  events: events({ BUMP: null }),\n' +
+    '  events: events({ BUMP: browserAllowed() }),\n' +
     "  context: { rows: [{ id: 1, seats: 2 }] },\n  initial: 'idle',\n" +
     '  states: { idle: { on: { BUMP: (ctx) => { ctx.rows[0]!.seats += 1 } } } },\n' +
     '  selectors: { rows: (ctx) => ctx.rows },\n})\n'

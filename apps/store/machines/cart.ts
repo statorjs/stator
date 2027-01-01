@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { COLORWAYS_ORDER, type ColorwayKey, type Product } from '../lib/catalog-data.ts'
 import { chargeCard } from '../lib/payments.ts'
@@ -14,15 +14,15 @@ import InventoryMachine from './inventory.ts'
 const BySku = v.object({ sku: v.string() })
 
 const CartEvents = events({
-  ADD: BySku,
-  INCREMENT: BySku,
-  DECREMENT: BySku,
-  REMOVE: BySku,
-  CLEAR: null,
-  BEGIN_CHECKOUT: null,
-  SET_CONTACT: v.object({ name: v.string(), email: v.string() }),
-  SET_SHIPPING: v.object({ address: v.string(), port: v.string() }),
-  SUBMIT: v.object({ token: v.string() }),
+  ADD: browserAllowed(BySku),
+  INCREMENT: browserAllowed(BySku),
+  DECREMENT: browserAllowed(BySku),
+  REMOVE: browserAllowed(BySku),
+  CLEAR: browserAllowed(),
+  BEGIN_CHECKOUT: browserAllowed(),
+  SET_CONTACT: browserAllowed(v.object({ name: v.string(), email: v.string() })),
+  SET_SHIPPING: browserAllowed(v.object({ address: v.string(), port: v.string() })),
+  SUBMIT: browserAllowed(v.object({ token: v.string() })),
   // The settlement events come only from the charge effect (server-authoritative
   // — the amount is computed from context, never the client). Marking them
   // `serverOnly` means a forged POST /__events `CHARGE_APPROVED` — a paid order
@@ -40,7 +40,7 @@ const CartEvents = events({
   // The inventory's answer to a reservation, carried back by a flow.
   RESERVED: serverOnly(),
   RESERVE_REFUSED: serverOnly<{ short: string[] }>(),
-  BACK: null,
+  BACK: browserAllowed(),
 })
 // Named so the charge effect's return type can say it.
 type CartEvent = typeof CartEvents

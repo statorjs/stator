@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -20,7 +20,10 @@ type Post = { id: string; body: string }
 const Posts = defineMachine({
   name: 'PostsMachine',
   lifecycle: 'session',
-  events: events({ SET: payload<{ posts: Post[] }>(), NOTE: payload<{ note: string }>() }),
+  events: events({
+    SET: browserAllowed(payload<{ posts: Post[] }>()),
+    NOTE: browserAllowed(payload<{ note: string }>()),
+  }),
   context: { posts: [] as Post[], note: '' },
   initial: 'idle',
   states: {

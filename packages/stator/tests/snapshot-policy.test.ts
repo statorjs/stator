@@ -20,7 +20,10 @@ const makeCounter = () =>
   defineMachine({
     name: 'CounterMachine',
     lifecycle: 'session',
-    events: events({ INCREMENT: null, BUMP: payload<{ by: number }>() }),
+    events: events({
+      INCREMENT: browserAllowed(),
+      BUMP: browserAllowed(payload<{ by: number }>()),
+    }),
     context: { count: 0 },
     initial: 'idle',
     states: {

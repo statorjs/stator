@@ -3,7 +3,12 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as v from 'valibot'
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+} from '../src/engine/index.ts'
 import { createApp } from '../src/server/create-app.ts'
 import { issuesWithAbsentFields, validateEvent } from '../src/server/validate-event.ts'
 
@@ -81,7 +86,7 @@ describe('an event with a field left empty', () => {
   const Desk = defineMachine({
     name: 'AbsentDesk',
     lifecycle: 'session',
-    events: events({ REGISTER: Party }),
+    events: events({ REGISTER: browserAllowed(Party) }),
     context: {},
     initial: 'open',
     states: { open: {} },

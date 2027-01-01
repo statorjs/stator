@@ -10,6 +10,7 @@ import {
 } from '../src/engine/flow.ts'
 import {
   type AnyMachineDef,
+  browserAllowed,
   defineMachine,
   events,
   type SessionRef,
@@ -63,7 +64,7 @@ function machines() {
   const Cart = defineMachine({
     name: 'Cart',
     lifecycle: 'session',
-    events: events({ ADD: null, CLEAR: null }),
+    events: events({ ADD: browserAllowed(), CLEAR: serverOnly() }),
     emits: { CHANGED: { payload: (ctx) => ({ count: ctx.count }) } },
     context: { count: 0 },
     initial: 'open',
@@ -688,7 +689,7 @@ describe('a flow that ends a session', () => {
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: events({ ADD: null }),
+      events: events({ ADD: browserAllowed() }),
       emits: ['ADDED'],
       context: { count: 0 },
       initial: 'open',
@@ -905,12 +906,14 @@ describe('a flow that ends a session', () => {
   })
 
   it('still refuses the sessions after the server starts again', async () => {
+    // Only the session store is kept from one start to the next. What is
+    // still to be ended is saved with the sessions, and so is as durable as
+    // they are, whatever holds the shared machines.
     const store = new SlowToList()
-    const sharedStore = new InMemorySharedStore()
     const m = accounts()
     const started = () =>
       new MachineStore([m.Cart, m.Accounts, m.Admin] as AnyMachineDef[], store, {
-        sharedStore,
+        sharedStore: new InMemorySharedStore(),
         flows: Object.entries(cutOffOrg(m)).map(([name, flow]) => ({ name: `test.${name}`, flow })),
       })
     const first = started()

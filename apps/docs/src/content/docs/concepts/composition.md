@@ -13,7 +13,7 @@ Machines relate to each other in exactly two ways. A machine **reads** another t
 
 ### peers
 
-`peers` is a synchronous read. A machine declares the machines it depends on, and its guards, actions and selectors read their current state:
+`peers` is a synchronous read. A machine declares the machines it depends on, and its guards, actions and selectors read their state:
 
 ```ts
 peers: [ProductsMachine],
@@ -27,6 +27,8 @@ do: (ctx, ev, { peers }) => {
 `peers.ProductsMachine` is typed from the declared list, with the peer machine's selectors preserved. Peers resolve on the server, which is why a machine that reads another is [server-pinned](/concepts/state-machines/#capabilities).
 
 A peer is read-only. There is no way to send to one, so a machine's state changes only through its own events and its own guards.
+
+**A peer read is a recent read, not a lock.** It tells the reader what the peer held a moment ago, which is enough to show a value or to turn away a request early. It does not hold the peer still. A decision that has to be right is made by the machine that owns the data, in the guard on its own event: a cart may read the stock to refuse an obvious oversell, and the inventory's guard on the event that takes stock is what refuses the last one twice.
 
 When the peer is a machine with a key, `peers` is a function that names the one instance to read. Machines that read one another in a circle are refused where they are defined. See [Shared machines](/guides/shared-machines/).
 

@@ -1,5 +1,4 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
-import { payload } from '../../../helpers/payload.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
 
 // Module-level counter so the HTTP test can assert the entry effect fired
 // exactly once across two requests (once on the fresh GET, never on hydration).
@@ -14,7 +13,7 @@ type Events = { type: 'LOADED'; items: string[] }
 export default defineMachine({
   name: 'LoaderMachine',
   lifecycle: 'session',
-  events: events({ LOADED: payload<{ items: string[] }>() }),
+  events: events({ LOADED: serverOnly<{ items: string[] }>() }),
   context: { items: [] as string[] },
   initial: 'loading',
   states: {

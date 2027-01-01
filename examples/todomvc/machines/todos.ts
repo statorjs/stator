@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 /**
@@ -21,14 +21,14 @@ export default defineMachine({
   name: 'TodosMachine',
   lifecycle: 'session',
   events: events({
-    ADD: v.object({ title: v.string() }),
-    TOGGLE: ById,
-    TOGGLE_ALL: null,
-    DESTROY: ById,
-    EDIT_START: ById,
-    EDIT_SAVE: v.object({ id: v.string(), title: v.string() }),
-    EDIT_CANCEL: null,
-    CLEAR_COMPLETED: null,
+    ADD: browserAllowed(v.object({ title: v.string() })),
+    TOGGLE: browserAllowed(ById),
+    TOGGLE_ALL: browserAllowed(),
+    DESTROY: browserAllowed(ById),
+    EDIT_START: browserAllowed(ById),
+    EDIT_SAVE: browserAllowed(v.object({ id: v.string(), title: v.string() })),
+    EDIT_CANCEL: browserAllowed(),
+    CLEAR_COMPLETED: browserAllowed(),
   }),
   context: {
     todos: [] as Todo[],

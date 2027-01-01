@@ -2,7 +2,13 @@
 // name comes from the machine's own events, and the fixed fields are a
 // partial of that event's payload as a sender writes it. Checked by
 // `tsc --noEmit`.
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 
 declare function schema<Out extends object, In = Out>(): StandardSchemaV1<In, Out>
@@ -11,10 +17,10 @@ const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
   events: events({
-    REGISTER: schema<{ name: string; seats: number }>(),
+    REGISTER: browserAllowed(schema<{ name: string; seats: number }>()),
     // A transform: the sender writes a string, the handler gets a Date.
-    SCHEDULE: schema<{ at: Date }, { at: string }>(),
-    CLOSE: null,
+    SCHEDULE: browserAllowed(schema<{ at: Date }, { at: string }>()),
+    CLOSE: browserAllowed(),
   }),
   context: {},
   initial: 'open',
@@ -24,7 +30,7 @@ const Desk = defineMachine({
 const Board = defineMachine({
   name: 'Board',
   lifecycle: 'shared',
-  events: events({ POST: schema<{ text: string }>() }),
+  events: events({ POST: serverOnly(schema<{ text: string }>()) }),
   context: {},
   initial: 'open',
   states: { open: { on: { POST: {} } } },

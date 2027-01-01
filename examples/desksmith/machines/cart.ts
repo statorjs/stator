@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import ProductsMachine from './products.ts'
 
@@ -25,11 +25,11 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: events({
-    ADD_ITEM: ByProduct,
-    REMOVE_ITEM: ByProduct,
-    INCREMENT: ByProduct,
-    DECREMENT: ByProduct,
-    CLEAR: null,
+    ADD_ITEM: browserAllowed(ByProduct),
+    REMOVE_ITEM: browserAllowed(ByProduct),
+    INCREMENT: browserAllowed(ByProduct),
+    DECREMENT: browserAllowed(ByProduct),
+    CLEAR: browserAllowed(),
   }),
   peers: [ProductsMachine],
   // Four domain-fact emits — each names a thing that happened in the cart,

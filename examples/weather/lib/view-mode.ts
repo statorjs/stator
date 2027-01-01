@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 /**
  * The app bar's view: three mutually exclusive modes with rules for moving
@@ -11,7 +11,7 @@ import { defineMachine, events } from '@statorjs/stator/machine'
 export default defineMachine({
   name: 'ViewMode',
   lifecycle: 'session',
-  events: events({ TOGGLE_SETTINGS: null, TOGGLE_EDIT: null, DISMISS: null }),
+  events: events({ TOGGLE_SETTINGS: browserAllowed(), TOGGLE_EDIT: browserAllowed(), DISMISS: browserAllowed() }),
   context: {},
   initial: 'idle',
   states: {

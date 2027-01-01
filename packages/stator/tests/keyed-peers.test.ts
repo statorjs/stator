@@ -6,6 +6,7 @@ import { describe, it } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import {
   type AnyMachineDef,
+  browserAllowed,
   defineMachine,
   events,
   type StandardSchemaV1,
@@ -74,7 +75,7 @@ function machines() {
     name: 'Invites',
     lifecycle: 'session',
     peers: (who) => [Plan.at(who.claims<Claims>()?.org)],
-    events: events({ INVITE: null }),
+    events: events({ INVITE: browserAllowed() }),
     context: { sent: 0 },
     initial: 'open',
     states: {

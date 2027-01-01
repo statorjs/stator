@@ -4,7 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createActor, type Sender } from '../src/engine/index.ts'
 import { createApp, type StatorApp } from '../src/server/create-app.ts'
-import { defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import Hall from './fixtures/guard-sender/machines/hall.ts'
 
 /** A guard reads who sent the event: the system, or a person. */
@@ -70,7 +70,7 @@ describe('the sender in a guard: the engine', () => {
   const Door = defineMachine({
     name: 'DoorMachine',
     lifecycle: 'session',
-    events: events({ KNOCK: null, RING: null, RUNG: null }),
+    events: events({ KNOCK: browserAllowed(), RING: browserAllowed(), RUNG: serverOnly() }),
     emits: { knocked: {} },
     context: { seen: [] as string[] },
     initial: 'shut',
@@ -268,7 +268,11 @@ describe('the sender in a guard: a shared machine sent to by the system', () => 
 describe('the sender in an action and in an effect', () => {
   type Who = { name: string }
   const nameOf = (who: Sender<Who>) => (who.system ? 'system' : (who.claims?.name ?? 'nobody'))
-  const LogEvents = events({ NOTE: null, FILE: null, FILED: serverOnly<{ by: string }>() })
+  const LogEvents = events({
+    NOTE: browserAllowed(),
+    FILE: browserAllowed(),
+    FILED: serverOnly<{ by: string }>(),
+  })
   const Log = defineMachine({
     name: 'LogMachine',
     lifecycle: 'session',

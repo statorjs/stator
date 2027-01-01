@@ -25,26 +25,26 @@ export function within(n: number): boolean { return n < MAX }
 export function unused(): string { return 'nobody imports me' }
 `
 const CART = (guard = 'within(ctx.items.length)', defaultItems = '[]') => `
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { within } from '../lib/rules.ts'
 // A comment the hash must ignore.
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: events({ ADD: null }),
+  events: events({ ADD: browserAllowed() }),
   context: { items: ${defaultItems} as string[] },
   initial: 'idle',
   states: { idle: { on: { ADD: { when: (ctx) => ${guard}, do: (ctx) => { ctx.items.push('x') } } } } },
 })
 `
 const AUDIT = (marker = 'a') => `
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import Cart from './cart.ts'
 export default defineMachine({
   name: 'AuditMachine',
   lifecycle: 'shared',
   access: () => true,
-  events: events({ NOTE: null }),
+  events: events({ NOTE: browserAllowed() }),
   context: { marker: '${marker}', watches: Cart.name },
   initial: 'ready',
   states: { ready: {} },
@@ -142,7 +142,7 @@ describe('machine code hash', () => {
     await write('lib/step.ts', 'export const STEP = 1\n')
     await write(
       'machines/stepper.ts',
-      `import { defineMachine, events } from '@statorjs/stator/machine'
+      `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { STEP } from '../lib/step.ts'
 export default defineMachine({ name: 'Stepper', context: { n: 0 }, initial: 'idle', states: { idle: { on: { ADD: (ctx: { n: number }) => { ctx.n += STEP } } } } })
 `,
@@ -190,7 +190,7 @@ describe('machine code hash: packages', () => {
     await write(`node_modules/${name}/index.js`, body)
   }
   const PKG_MACHINE = `
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { LIMIT } from '@acme/rules'
 export default defineMachine({ name: 'Pkg', context: { n: 0 }, initial: 'idle', states: { idle: { on: { ADD: { when: (ctx: { n: number }) => ctx.n < LIMIT, do: (ctx: { n: number }) => { ctx.n++ } } } } } })
 `
@@ -254,7 +254,7 @@ export default defineMachine({ name: 'Pkg', context: { n: 0 }, initial: 'idle', 
     )
     await write(
       'machines/aliased.ts',
-      `import { defineMachine, events } from '@statorjs/stator/machine'
+      `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { within } from '#rules'
 export default defineMachine({ name: 'Aliased', context: { n: 0 }, initial: 'idle', states: { idle: { on: { ADD: { when: (ctx: { n: number }) => within(ctx.n) } } } } })
 `,
@@ -275,7 +275,7 @@ export default defineMachine({ name: 'Aliased', context: { n: 0 }, initial: 'idl
   it('externalizes a package that is not installed without failing the hash', async () => {
     await write(
       'machines/missing-pkg.ts',
-      `import { defineMachine, events } from '@statorjs/stator/machine'
+      `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { x } from 'not-installed-anywhere'
 export default defineMachine({ name: 'Missing', context: { x }, initial: 'idle', states: { idle: {} } })
 `,
@@ -292,7 +292,7 @@ export default defineMachine({ name: 'Missing', context: { x }, initial: 'idle',
     // these two machines hashed the same. At `node24` the attribute is kept.
     const machine = (
       attr: string,
-    ) => `import { defineMachine, events } from '@statorjs/stator/machine'
+    ) => `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import data from 'not-installed-json'${attr}
 export default defineMachine({ name: 'Attr', context: { data }, initial: 'idle', states: { idle: {} } })
 `
@@ -323,7 +323,7 @@ describe('machine code hash: event schemas', () => {
     )
   }
   const MACHINE = (events: string, opts: { head?: string; guard?: string } = {}) => `
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'vali'
 ${opts.head ?? ''}
 export default defineMachine({
@@ -394,7 +394,7 @@ export default defineMachine({
     await vali('1.0.0')
     const variants = [
       `
-import { defineMachine, events as declare } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events as declare } from '@statorjs/stator/machine'
 import * as v from 'vali'
 export default defineMachine({ name: 'A', lifecycle: 'session', events: declare({ ADD: v.object({ by: v.number() }) }), context: {}, initial: 'a', states: { a: {} } })
 `,

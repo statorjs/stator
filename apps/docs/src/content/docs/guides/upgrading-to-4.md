@@ -21,6 +21,7 @@ Before you cut over:
 2. Run `stator build --previous <the deployed stator-manifest.json>` to see the reset reported for each machine.
 3. Stop every 3.x process before you start 4.0. The two versions cannot share a store: each resets the other's snapshots, and a shared store assumes one writer. For a blue and green deploy, give 4.0 its own Redis key prefix.
 4. Treat a rollback as a second reset. Going back to 3.x discards what 4.0 saved.
+5. With Redis, delete the `stator:app*` keys once 4.0 is running. The shared store's default prefix is now `stator:shared`, so 4.0 never reads or clears what 3.x saved under `stator:app`. A 3.x process started again would find those old snapshots and take them for current.
 
 ## Before you deploy: set a secret
 
@@ -30,7 +31,7 @@ An app does not start in production without a secret. The session cookie is alwa
 stator secret   # prints a new one and writes nothing
 ```
 
-Set it as `STATOR_SECRET` wherever the app runs, or as `secret` in `stator.config.ts`. Do this on every deployment before upgrading. The dev server makes its own and keeps it in `.stator/dev-secret`.
+**If the app already sets `STATOR_SECRET`, keep it.** A new secret makes every session cookie unreadable, which signs everyone out on top of the reset. Otherwise set it as `STATOR_SECRET` wherever the app runs, or as `secret` in `stator.config.ts`. Do this on every deployment before upgrading. The dev server makes its own and keeps it in `.stator/dev-secret`.
 
 A visitor whose cookie was never signed starts a new session. A test that names its own session id must take the cookie from a first response instead.
 
@@ -64,7 +65,7 @@ export default defineMachine({
 })
 ```
 
-`access` gates the pages that read the machine, their live connections, and the events a browser sends. **A machine with an `access` rule must say who sends each of its events.** Go through each one: an event a page, a form or an island sends becomes `browserAllowed(schema)`, or `browserAllowed()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
+`access` gates the pages that read the machine, their live connections, and the events a browser sends. **Every machine must say who sends each of its events**, session machines included. Go through each one: an event a page, a form or an island sends becomes `browserAllowed(schema)`, or `browserAllowed()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
 
 A page that reads a machine whose rule looks at the claims must ask first, with `Stator.request.canReach(machine)`. Reading before asking is a type error.
 
@@ -73,11 +74,11 @@ A page that reads a machine whose rule looks at the claims must ask first, with 
 `events: {} as MyEvents` is gone. Declare the map, so every event the server takes has something to check it against.
 
 ```ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 
 const CartEvents = events({
-  ADD: v.object({ sku: v.string() }), // a schema checks the payload
-  CLEAR: null, // no payload
+  ADD: browserAllowed(v.object({ sku: v.string() })), // a schema checks the payload
+  CLEAR: browserAllowed(), // no payload
   PRICED: serverOnly<{ total: number }>(), // only server code sends it
 })
 ```
