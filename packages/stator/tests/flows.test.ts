@@ -905,12 +905,14 @@ describe('a flow that ends a session', () => {
   })
 
   it('still refuses the sessions after the server starts again', async () => {
+    // Only the session store is kept from one start to the next. What is
+    // still to be ended is saved with the sessions, and so is as durable as
+    // they are, whatever holds the shared machines.
     const store = new SlowToList()
-    const sharedStore = new InMemorySharedStore()
     const m = accounts()
     const started = () =>
       new MachineStore([m.Cart, m.Accounts, m.Admin] as AnyMachineDef[], store, {
-        sharedStore,
+        sharedStore: new InMemorySharedStore(),
         flows: Object.entries(cutOffOrg(m)).map(([name, flow]) => ({ name: `test.${name}`, flow })),
       })
     const first = started()

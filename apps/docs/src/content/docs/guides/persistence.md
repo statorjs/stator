@@ -39,7 +39,7 @@ A session expires when it has gone unused for `sessions.ttlSeconds`. The framewo
 
 The store's part is to keep its sessions in the order they fall due and to say which are due. The server keeps one timer, set for the next session, and nothing for each session.
 
-- **Keeping the order is cheap.** Every session is given the same life, so a session that is extended is due after all the others. The in-memory store moves it to the end of a list. The Redis store updates one entry in a sorted set, in the same round trip as the write. Neither sorts anything.
+- **Keeping the order is cheap.** The order is by due time. Sessions are mostly given the same life, so a session that is extended is due after all the others, and the in-memory store moves it to the end of a list. It sorts once if a session is ever given a shorter life. The Redis store updates one entry in a sorted set, in the same round trip as the write.
 - **A session that is due is still held.** The framework reads it once more to say whose it was, then deletes it. A store may drop a session on its own a day after it was due, in case nothing came to delete it.
 - A session that fell due while the server was stopped is expired when the server starts, and announced like any other.
 - An open page does not keep a session alive. Only a request that uses the session does.
