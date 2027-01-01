@@ -1,6 +1,7 @@
-import { defineApiRoute } from '@statorjs/stator/server'
+import { defineApiRoute, system } from '@statorjs/stator/server'
 import * as v from 'valibot'
-import { authenticate } from '../../lib/staff.ts'
+import { authenticate, noteSignIn } from '../../lib/staff.ts'
+import OrgAudit from '../../machines/org-audit.ts'
 import type { StaffClaims } from '../../machines/staff.ts'
 
 /**
@@ -16,7 +17,7 @@ import type { StaffClaims } from '../../machines/staff.ts'
  */
 export const POST = defineApiRoute({
   body: v.object({ email: v.string(), password: v.string() }),
-  handler: async (request, { rotateSession, setClaims }) => {
+  handler: async (request, { dispatch, rotateSession, setClaims }) => {
     const person = await authenticate(request.body.email, request.body.password)
     if (!person) {
       return {
@@ -35,6 +36,10 @@ export const POST = defineApiRoute({
     // to get wrong.
     setClaims(claims)
     rotateSession()
+    // The sign-in is written to the audit table here, where the database can
+    // be awaited, and the organisation's log is shown the row.
+    const entry = await noteSignIn(person)
+    await dispatch(OrgAudit.at(person.org), { type: 'NOTED', entry }, { as: system })
     return { directives: [{ type: 'navigate', to: '/' }] }
   },
 })

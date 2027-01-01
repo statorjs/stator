@@ -1,46 +1,50 @@
-import { defineFlow, Sessions, to } from '@statorjs/stator/server'
+import { defineFlow, endSessions, Sessions, to } from '@statorjs/stator/server'
 import OrgAudit from '../machines/org-audit.ts'
 import OrgCustomers from '../machines/org-customers.ts'
-import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
+import OrgStaff from '../machines/org-staff.ts'
+import StaffMachine from '../machines/staff.ts'
 
 // What happens between the back office's machines.
 
 /**
- * Signing in. The sign-in route sets the session's claims and does nothing
- * else. The session's machine is told here, as the person the claims name,
- * and so is their organisation's log. The key is read from the claims, and a
- * session left with no claims is refused by `when`.
+ * Signing in. The sign-in route sets the session's claims. The session's
+ * machine is told here, as the person the claims name. A session left with
+ * no claims is refused by `when`.
  */
 export const signedIn = defineFlow({
   from: Sessions,
   event: 'claimsChanged',
   when: (_changed, { who }) => who.claims(),
-  send: (_changed, _helpers, me) => [
-    to(StaffMachine, { type: 'SIGNED_IN', ...me }),
-    to(OrgAudit.at(me.org), { type: 'NOTED', who: me.name, what: 'signed in' }),
-  ],
+  send: (_changed, _helpers, me) => to(StaffMachine, { type: 'SIGNED_IN', ...me }),
 })
 
 /**
- * One organisation's customers to the same organisation's log. The key is the
- * announcing instance's own, so no other organisation can be named.
- *
- * The database answers a write some time after the form was sent, so who
- * wrote it comes from the machine that took the form. The session's claims
- * are as they stand now, and are used only to put a name to that person.
+ * One organisation's customers to the same organisation's log. The row was
+ * written to the audit table with the change, and this shows it to whoever
+ * has the log open. The key is the announcing instance's own, so no other
+ * organisation can be named.
  */
 export const noteCustomerWrite = defineFlow({
   from: OrgCustomers,
   event: 'CUSTOMER_WRITTEN',
-  peers: (who) => [OrgCustomers.at(who.key)],
-  send: (wrote, { peers, who }) => {
-    const row = peers.OrgCustomers?.customer(wrote.id)
-    const seats = row ? ` (${row.seats} seats)` : ''
-    const me = who.claims()
-    return to(OrgAudit.at(who.key), {
-      type: 'NOTED',
-      who: me?.staffId === wrote.by ? me.name : `staff ${wrote.by}`,
-      what: `${wrote.did} ${wrote.name}${seats}`,
-    })
-  },
+  when: (wrote) => wrote.entry,
+  send: (_wrote, { who }, entry) => to(OrgAudit.at(who.key), { type: 'NOTED', entry }),
+})
+
+/**
+ * A suspended person's sessions carry claims that are no longer true, so
+ * they are ended. The id is the one the database took, and the organisation
+ * is the announcing instance's own key.
+ */
+export const endSuspended = defineFlow({
+  from: OrgStaff,
+  event: 'MEMBER_SUSPENDED',
+  send: (gone, { who }) => endSessions({ staffId: gone.staffId, org: who.key }),
+})
+
+/** And the suspension is shown in the organisation's log. */
+export const noteSuspension = defineFlow({
+  from: OrgStaff,
+  event: 'MEMBER_SUSPENDED',
+  send: (gone, { who }) => to(OrgAudit.at(who.key), { type: 'NOTED', entry: gone.entry }),
 })

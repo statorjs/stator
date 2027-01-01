@@ -4,8 +4,11 @@ import { LOW_WATER, REFILL_LEVEL, RESTOCK_ETA_MS, seedStock } from '../lib/stock
 // Orders and restock requests are sent by flows (`flows/orders.ts`), and the
 // rest are this machine's own effect and timer. No browser sends any of them, so each
 // is `serverOnly`: typed, with no validator to run.
+type Items = Array<{ sku: string; qty: number }>
+
 const InventoryEvents = events({
-  ORDER_PLACED: serverOnly<{ items: Array<{ sku: string; qty: number }> }>(),
+  RESERVE: serverOnly<{ items: Items }>(),
+  RELEASE: serverOnly<{ items: Items }>(),
   RESTOCK_ORDERED: serverOnly<{ sku: string }>(),
   RESTOCK_ARRIVED: serverOnly<{ skus: string[] }>(),
   TIDE_RESET: serverOnly(),
@@ -13,11 +16,20 @@ const InventoryEvents = events({
 // Named so an effect's return type can say it.
 type InventoryEvent = typeof InventoryEvents
 
+/** The items there is not enough of, by SKU. */
+const shortOf = (stock: Record<string, number>, items: Items): string[] =>
+  items.filter((item) => item.qty > (stock[item.sku] ?? 0)).map((item) => item.sku)
+
 /**
  * Shared, persisted stock — one instance for every session, hydrated from
- * the SharedStore across restarts. Input is an explicit list: orders arrive via
- * the cart's `orderPlaced` emit; replenishment via this machine's own
- * restock effect (the supplier simulation).
+ * the SharedStore across restarts. The count is this machine's to give: a
+ * cart asks for its items to be held, and the guard on `RESERVE` decides.
+ * Replenishment is this machine's own restock effect (the supplier
+ * simulation).
+ *
+ * The stock lives here, in a persisted machine, because this is a demo that
+ * is reset every night. A shop that must not lose its stock keeps it in a
+ * table. See the README.
  */
 export default defineMachine({
   name: 'InventoryMachine',
@@ -26,27 +38,47 @@ export default defineMachine({
   access: () => true,
   persist: true,
   events: InventoryEvents,
+  emits: {
+    reserved: null,
+    reserveRefused: {
+      payload: (ctx, ev: { items: Items }) => ({ short: shortOf(ctx.stock, ev.items) }),
+    },
+  },
   context: { stock: seedStock(), pending: [] as string[] },
   initial: 'tracking',
   states: {
     tracking: {
       on: {
-        ORDER_PLACED: {
+        // A cart asks for its items to be held before it charges. This
+        // guard is the decision: the stock is this machine's, and two carts
+        // after the last one are answered here, one after the other. What a
+        // cart read of the stock a moment ago decides nothing.
+        RESERVE: [
+          {
+            when: (ctx, ev) => shortOf(ctx.stock, ev.items).length === 0,
+            do: (ctx, ev) => {
+              for (const item of ev.items) ctx.stock[item.sku]! -= item.qty
+            },
+            emit: 'reserved',
+            // The supplier sim: anything at/below low water gets a restock
+            // order with a delivery delay. Refill SETS the level, so racing
+            // chains converge harmlessly.
+            effect: async (ctx, _ev, _meta): Promise<InventoryEvent | null> => {
+              const lows = Object.keys(ctx.stock).filter((sku) => ctx.stock[sku]! <= LOW_WATER)
+              if (lows.length === 0) return null
+              await new Promise((r) => setTimeout(r, RESTOCK_ETA_MS))
+              return { type: 'RESTOCK_ARRIVED', skus: lows }
+            },
+          },
+          // Not enough of something. Nothing is held, and the cart is told what.
+          { emit: 'reserveRefused' },
+        ],
+        // A charge was declined, so what was held for it goes back.
+        RELEASE: {
           do: (ctx, ev) => {
             for (const item of ev.items) {
-              if (ctx.stock[item.sku] !== undefined) {
-                ctx.stock[item.sku] = Math.max(0, ctx.stock[item.sku]! - item.qty)
-              }
+              if (ctx.stock[item.sku] !== undefined) ctx.stock[item.sku]! += item.qty
             }
-          },
-          // The supplier sim: anything at/below low water gets a restock
-          // order with a delivery delay. Refill SETS the level, so racing
-          // chains converge harmlessly.
-          effect: async (ctx, _ev, _meta): Promise<InventoryEvent | null> => {
-            const lows = Object.keys(ctx.stock).filter((sku) => ctx.stock[sku]! <= LOW_WATER)
-            if (lows.length === 0) return null
-            await new Promise((r) => setTimeout(r, RESTOCK_ETA_MS))
-            return { type: 'RESTOCK_ARRIVED', skus: lows }
           },
         },
         RESTOCK_ORDERED: {

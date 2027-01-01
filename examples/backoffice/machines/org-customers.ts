@@ -12,6 +12,7 @@ import {
   updateCustomer,
   type WriteResult,
 } from '../lib/customers.ts'
+import type { Entry } from '../lib/audit.ts'
 import { CustomerEdit, CustomerFields, CustomerId, MAX_SEATS } from '../lib/schemas.ts'
 import type { StaffClaims } from './staff.ts'
 
@@ -21,7 +22,7 @@ export const OrgId = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]*$/))
 const NOT_ALLOWED = 'Your account can view customers but not change them.'
 
 /** Why the database did not take a form. */
-export type WriteProblem = 'email-taken' | 'gone' | 'unreachable'
+export type WriteProblem = 'email-taken' | 'gone' | 'forbidden' | 'unreachable'
 
 /** What a form did, for the list to say so. */
 export type Did = 'created' | 'updated' | 'deleted'
@@ -47,7 +48,14 @@ const CustomerEvents = events({
   /** The list page has shown this person's last write and is done with it. */
   DISMISS: browserAllowed(),
   // What the database said to a form, for the person who sent it.
-  WROTE: serverOnly<{ by: number; did: Did; id: number; name: string; row?: Customer }>(),
+  WROTE: serverOnly<{
+    by: number
+    did: Did
+    id: number
+    name: string
+    row?: Customer
+    entry?: Entry
+  }>(),
   WRITE_REFUSED: serverOnly<{ by: number; on: number; problem: WriteProblem }>(),
   LOADED: serverOnly<{ rows: Customer[] }>(),
   LOAD_FAILED: serverOnly<Record<never, never>>(),
@@ -78,7 +86,7 @@ const answered = async (
   try {
     const result = await write()
     return result.ok
-      ? { type: 'WROTE', by, did, id: result.id, name: result.name, row: result.row }
+      ? { type: 'WROTE', by, did, id: result.id, name: result.name, row: result.row, entry: result.entry }
       : { type: 'WRITE_REFUSED', by, on, problem: result.reason }
   } catch {
     return { type: 'WRITE_REFUSED', by, on, problem: 'unreachable' }
@@ -96,7 +104,9 @@ const answered = async (
  *
  * Every change to a customer is an event here, and this machine is the only
  * thing that writes the table. A guard reads who sent the event, so a
- * viewer's is refused where the data is. A row action changes the row at
+ * viewer's is refused where the data is. The role it reads is the session's
+ * copy, made at sign-in, so the write asks the staff table again in its own
+ * transaction, and writes the audit row there too. A row action changes the row at
  * once and writes it after. A form is different, because only the database
  * knows whether an email is taken: the form is answered with `working`, the
  * write runs, and what the database said arrives as a second event. A form
@@ -119,11 +129,13 @@ export default defineMachine({
   emits: {
     CUSTOMER_WRITTEN: {
       // Who wrote it is this machine's to say: it took the form from them.
-      payload: (_ctx, ev: Wrote & { by: number }) => ({
+      // The audit row is the one the database wrote with the change.
+      payload: (_ctx, ev: Wrote & { by: number; entry?: Entry }) => ({
         by: ev.by,
         did: ev.did,
         id: ev.id,
         name: ev.name,
+        entry: ev.entry,
       }),
     },
   },
@@ -196,7 +208,8 @@ export default defineMachine({
             const row = ctx.rows.find((r) => r.id === ev.id)
             if (row) row.seats += ev.by
           },
-          effect: (_ctx, ev, meta) => written(() => adjustSeats(meta.key, ev.id, ev.by, MAX_SEATS)),
+          effect: (_ctx, ev, meta) =>
+            written(() => adjustSeats(meta.key, staffIdOf(meta.sender()), ev.id, ev.by, MAX_SEATS)),
         },
         ACTIVE: {
           when: (ctx, ev, { sender, refuse }) => {
@@ -211,7 +224,12 @@ export default defineMachine({
           // new value.
           effect: (ctx, ev, meta) =>
             written(() =>
-              setActive(meta.key, ev.id, ctx.rows.find((r) => r.id === ev.id)?.active ?? true),
+              setActive(
+                meta.key,
+                staffIdOf(meta.sender()),
+                ev.id,
+                ctx.rows.find((r) => r.id === ev.id)?.active ?? true,
+              ),
             ),
         },
         CREATE: {
@@ -221,7 +239,7 @@ export default defineMachine({
           },
           effect: (_ctx, fields, meta) =>
             answered(staffIdOf(meta.sender()), 0, 'created', () =>
-              insertCustomer(meta.key, fields),
+              insertCustomer(meta.key, staffIdOf(meta.sender()), fields),
             ),
         },
         SAVE: {
@@ -231,7 +249,7 @@ export default defineMachine({
           },
           effect: (_ctx, { id, ...fields }, meta) =>
             answered(staffIdOf(meta.sender()), id, 'updated', () =>
-              updateCustomer(meta.key, id, fields),
+              updateCustomer(meta.key, staffIdOf(meta.sender()), id, fields),
             ),
         },
         DELETE: {
@@ -241,7 +259,7 @@ export default defineMachine({
           },
           effect: (_ctx, { id }, meta) =>
             answered(staffIdOf(meta.sender()), id, 'deleted', () =>
-              deleteCustomer(meta.key, id),
+              deleteCustomer(meta.key, staffIdOf(meta.sender()), id),
             ),
         },
         DISMISS: (ctx, _ev, { sender }) => {
@@ -270,9 +288,11 @@ export default defineMachine({
   },
 })
 
-/** An admin, or the app's own code. `access` has already said which organisation. */
+/** An admin. `access` has already said which organisation. A write is made
+ *  by a person, whose id goes into the audit row, so the app's own code is
+ *  not let through here. */
 function mayWrite(who: Sender<StaffClaims>): boolean {
-  return who.system || who.claims?.role === 'admin'
+  return !who.system && who.claims?.role === 'admin'
 }
 
 /** A form may start when an admin sent it and has no other form under way. */

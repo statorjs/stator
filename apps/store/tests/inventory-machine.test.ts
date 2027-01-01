@@ -18,21 +18,58 @@ function boot(stock: Record<string, number>) {
 }
 
 describe('inventory', () => {
-  it('orders decrement per line qty and clamp at zero', () => {
-    const { actor } = boot({ a: 5, b: 1 })
+  it('holds every item of a reservation, and says so', () => {
+    const { actor } = boot({ a: 5, b: 3 })
+    const said: string[] = []
+    actor.on('reserved', () => said.push('reserved'))
+    actor.on('reserveRefused', () => said.push('refused'))
     actor.send({
-      type: 'ORDER_PLACED',
+      type: 'RESERVE',
       items: [
         { sku: 'a', qty: 2 },
         { sku: 'b', qty: 3 },
       ],
     })
     assert.deepStrictEqual(actor.getSnapshot().context.stock, { a: 3, b: 0 })
+    assert.deepStrictEqual(said, ['reserved'])
   })
 
-  it('an order that leaves stock at/below low water schedules a restock', () => {
+  it('refuses a reservation it cannot fill whole, holds nothing, and names what is short', () => {
+    const { actor } = boot({ a: 5, b: 1 })
+    const short: unknown[] = []
+    actor.on('reserveRefused', (fact) => short.push(fact))
+    actor.send({
+      type: 'RESERVE',
+      items: [
+        { sku: 'a', qty: 2 },
+        { sku: 'b', qty: 3 },
+      ],
+    })
+    assert.deepStrictEqual(actor.getSnapshot().context.stock, { a: 5, b: 1 })
+    assert.deepStrictEqual(short, [{ type: 'reserveRefused', short: ['b'] }])
+  })
+
+  it('gives the last one to the first cart that asks, and refuses the second', () => {
+    const { actor } = boot({ a: 1 })
+    const said: string[] = []
+    actor.on('reserved', () => said.push('reserved'))
+    actor.on('reserveRefused', () => said.push('refused'))
+    actor.send({ type: 'RESERVE', items: [{ sku: 'a', qty: 1 }] })
+    actor.send({ type: 'RESERVE', items: [{ sku: 'a', qty: 1 }] })
+    assert.deepStrictEqual(said, ['reserved', 'refused'])
+    assert.equal(actor.getSnapshot().context.stock.a, 0)
+  })
+
+  it('puts back what was held when it is released', () => {
+    const { actor } = boot({ a: 5 })
+    actor.send({ type: 'RESERVE', items: [{ sku: 'a', qty: 2 }] })
+    actor.send({ type: 'RELEASE', items: [{ sku: 'a', qty: 2 }] })
+    assert.equal(actor.getSnapshot().context.stock.a, 5)
+  })
+
+  it('a reservation that leaves stock at/below low water schedules a restock', () => {
     const { actor, invocations } = boot({ a: LOW_WATER + 1, b: 20 })
-    actor.send({ type: 'ORDER_PLACED', items: [{ sku: 'a', qty: 1 }] })
+    actor.send({ type: 'RESERVE', items: [{ sku: 'a', qty: 1 }] })
     assert.equal(invocations.length, 1)
     // A comfortable order schedules nothing... (the effect runs regardless;
     // its RETURN decides) — assert via the arrival path instead:

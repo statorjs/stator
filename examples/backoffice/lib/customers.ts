@@ -1,4 +1,5 @@
-import { isUniqueViolation, sql } from './db.ts'
+import { type Entry, note } from './audit.ts'
+import { isUniqueViolation, sql, type Transaction, transaction } from './db.ts'
 import type { CustomerFields, Plan } from './schemas.ts'
 
 /**
@@ -59,7 +60,15 @@ export type CustomerPage = {
   pages: number
 }
 
-/** Every customer of one organisation, which is what its machine holds. */
+/**
+ * Every customer of one organisation, which is what its machine holds.
+ *
+ * The whole of one organisation is read into memory, and the list page
+ * filters, sorts and pages that copy. It is what lets every open list follow
+ * every change with no query. It is sized for an organisation with hundreds
+ * of customers, or a few thousand. Past that the search belongs in SQL, with
+ * the machine holding the page a person is looking at and not the table.
+ */
 export function orgCustomers(org: string): Promise<Customer[]> {
   return sql<Customer>`
     select id, name, email, plan, seats, active, created_at
@@ -106,71 +115,120 @@ export async function getCustomer(org: string, id: number): Promise<Customer | u
 }
 
 /** What a write came to. `email-taken` is the unique index on `email`
- *  refusing the row, and `gone` is an id that no longer has one. A write that
- *  worked carries the row as it now stands, for the organisation's machine. */
+ *  refusing the row, `gone` is an id that no longer has one, and `forbidden`
+ *  is the database finding that the person is not an admin of this
+ *  organisation today. A form's write that worked carries the row as it now
+ *  stands, for the organisation's machine, and the audit row written with it. */
 export type WriteResult =
-  | { ok: true; id: number; name: string; row?: Customer }
-  | { ok: false; reason: 'email-taken' | 'gone' }
+  | { ok: true; id: number; name: string; row?: Customer; entry?: Entry }
+  | { ok: false; reason: 'email-taken' | 'gone' | 'forbidden' }
 
+/**
+ * Whether `by` may change this organisation's customers, asked of the staff
+ * table inside the write's own transaction. The machine's guard has already
+ * read the role from the session's claims. Claims are a copy made at
+ * sign-in, so a person demoted or suspended since still holds the old ones,
+ * and this is the check that cannot be stale.
+ */
+async function isAdmin(tx: Transaction, org: string, by: number): Promise<boolean> {
+  const { rows } = await tx.sql`
+    select 1 from staff
+    where id = ${by} and org = ${org} and role = 'admin' and not suspended`
+  return rows.length > 0
+}
 
-// Every write names the organisation, so an id from another one finds no row.
-
-export async function insertCustomer(org: string, fields: CustomerFields): Promise<WriteResult> {
+/** Run one write as `by`: refused unless they are an admin today, and kept
+ *  or dropped whole with whatever audit row it writes. */
+async function asAdmin(
+  org: string,
+  by: number,
+  write: (tx: Transaction) => Promise<WriteResult>,
+): Promise<WriteResult> {
   try {
-    const [row] = await sql<Customer>`
-      insert into customers (org, name, email, plan, seats, active)
-      values (${org}, ${fields.name}, ${fields.email}, ${fields.plan}, ${fields.seats}, ${fields.active})
-      returning id, name, email, plan, seats, active, created_at`
-    return { ok: true, id: row!.id, name: fields.name, row: row! }
+    return await transaction(async (tx) =>
+      (await isAdmin(tx, org, by)) ? write(tx) : { ok: false, reason: 'forbidden' },
+    )
   } catch (error) {
     if (isUniqueViolation(error)) return { ok: false, reason: 'email-taken' }
     throw error
   }
 }
 
-export async function updateCustomer(
+// Every write names the organisation, so an id from another one finds no row.
+
+export function insertCustomer(
   org: string,
+  by: number,
+  fields: CustomerFields,
+): Promise<WriteResult> {
+  return asAdmin(org, by, async (tx) => {
+    const { rows } = await tx.sql<Customer>`
+      insert into customers (org, name, email, plan, seats, active)
+      values (${org}, ${fields.name}, ${fields.email}, ${fields.plan}, ${fields.seats}, ${fields.active})
+      returning id, name, email, plan, seats, active, created_at`
+    const row = rows[0]!
+    const entry = await note(tx, org, by, `created ${row.name} (${row.seats} seats)`)
+    return { ok: true, id: row.id, name: row.name, row, entry }
+  })
+}
+
+export function updateCustomer(
+  org: string,
+  by: number,
   id: number,
   fields: CustomerFields,
 ): Promise<WriteResult> {
-  try {
-    const rows = await sql<Customer>`
+  return asAdmin(org, by, async (tx) => {
+    const { rows } = await tx.sql<Customer>`
       update customers
       set name = ${fields.name}, email = ${fields.email}, plan = ${fields.plan},
           seats = ${fields.seats}, active = ${fields.active}
       where id = ${id} and org = ${org}
       returning id, name, email, plan, seats, active, created_at`
-    return rows[0]
-      ? { ok: true, id, name: fields.name, row: rows[0] }
-      : { ok: false, reason: 'gone' }
-  } catch (error) {
-    if (isUniqueViolation(error)) return { ok: false, reason: 'email-taken' }
-    throw error
-  }
+    const row = rows[0]
+    if (!row) return { ok: false, reason: 'gone' }
+    const entry = await note(tx, org, by, `updated ${row.name} (${row.seats} seats)`)
+    return { ok: true, id, name: row.name, row, entry }
+  })
 }
 
-export async function deleteCustomer(org: string, id: number): Promise<WriteResult> {
-  const rows = await sql<{ name: string }>`
-    delete from customers where id = ${id} and org = ${org} returning name`
-  return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+export function deleteCustomer(org: string, by: number, id: number): Promise<WriteResult> {
+  return asAdmin(org, by, async (tx) => {
+    const { rows } = await tx.sql<{ name: string }>`
+      delete from customers where id = ${id} and org = ${org} returning name`
+    const row = rows[0]
+    if (!row) return { ok: false, reason: 'gone' }
+    const entry = await note(tx, org, by, `deleted ${row.name}`)
+    return { ok: true, id, name: row.name, entry }
+  })
 }
 
 /** Pause or resume one customer. */
-export async function setActive(org: string, id: number, active: boolean): Promise<WriteResult> {
-  const rows = await sql<{ name: string }>`
-    update customers set active = ${active} where id = ${id} and org = ${org} returning name`
-  return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+export function setActive(
+  org: string,
+  by: number,
+  id: number,
+  active: boolean,
+): Promise<WriteResult> {
+  return asAdmin(org, by, async (tx) => {
+    const { rows } = await tx.sql<{ name: string }>`
+      update customers set active = ${active} where id = ${id} and org = ${org} returning name`
+    return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+  })
 }
 
 /** Add or remove seats, kept within what a customer may hold. */
-export async function adjustSeats(
+export function adjustSeats(
   org: string,
-  id: number,
   by: number,
+  id: number,
+  change: number,
   max: number,
 ): Promise<WriteResult> {
-  const rows = await sql<{ name: string }>`
-    update customers set seats = greatest(1, least(${max}, seats + ${by}))
-    where id = ${id} and org = ${org} returning name`
-  return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+  return asAdmin(org, by, async (tx) => {
+    const { rows } = await tx.sql<{ name: string }>`
+      update customers set seats = greatest(1, least(${max}, seats + ${change}))
+      where id = ${id} and org = ${org} returning name`
+    return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+  })
 }

@@ -15,6 +15,8 @@ Three tools answer it, and one small app uses all of them:
 
 The app is a back office where an admin suspends a staff member. That action takes the target's id from the event, which looks like it breaks the rule that identity never comes from a payload. It does not, and the guard below shows why. The blocks leave out imports and some comments.
 
+
+The [`backoffice` example](https://github.com/statorjs/stator/tree/main/examples/backoffice) runs all three against Postgres, for suspending a staff member and for every change to a customer.
 ## Sign in: await the database, write the claims
 
 The route is where the waiting happens. `authenticate` reads the staff row and answers the claims that row earns:

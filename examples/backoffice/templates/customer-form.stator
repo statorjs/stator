@@ -78,6 +78,7 @@ const id = customer?.id ?? 0
       working: () => <p role="status">Saving…</p>,
       'email-taken': () => <></>,
       gone: () => <p role="alert">That customer no longer exists. Someone else may have deleted it.</p>,
+      forbidden: () => <p role="alert">Your account may no longer change customers. Sign in again.</p>,
       unreachable: () => (
         <p role="alert">The database could not be reached, so nothing was saved. Try again.</p>
       ),
