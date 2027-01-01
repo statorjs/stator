@@ -421,14 +421,19 @@ interface Descriptor {
   event: { type: string; [k: string]: unknown }
   /** Set by `machine.submit(...)`: the form's controls are the event's fields. */
   form?: true
+  /** `false` when the form asked to be left as typed after a commit. */
+  reset?: false
 }
 
 /**
  * Send a form's controls as the fields of its event. The fields the page
  * fixed at render win over a control of the same name. A submit while one is
- * in flight is ignored. The form is left as the visitor typed it either way:
- * a committed event shows in the patches its machine's new state produced,
- * and a refused one in the form's error elements.
+ * in flight is ignored.
+ *
+ * A committed event shows in the patches its machine's new state produced,
+ * and the form is then reset, so that what was sent is not sitting in it to
+ * be sent again. A refused event shows in the form's error elements, and the
+ * form is left as the visitor typed it, to be corrected.
  */
 async function submitFields(
   descriptor: Descriptor,
@@ -439,7 +444,19 @@ async function submitFields(
   clearErrors(form)
   const event = { ...readFields(form, submitter), ...descriptor.event }
   const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
-  if (answer && !answer.committed) showRefusal(form, answer.refusal)
+  if (!answer) return
+  if (!answer.committed) showRefusal(form, answer.refusal)
+  else if (descriptor.reset !== false) resetForm(form)
+}
+
+/**
+ * Put a form back to what it was rendered with, once what was typed in it
+ * has been taken. It is the browser's own reset: a control returns to its
+ * `value` attribute, which a patch has by now set to the saved value where
+ * the page renders one. A form the answer replaced or removed is left alone.
+ */
+function resetForm(form: HTMLFormElement): void {
+  if (form.isConnected) form.reset()
 }
 
 /** Resolves with the machine's answer, or `undefined` when none arrived. */
@@ -475,8 +492,8 @@ async function dispatchEvent(
  *
  * A route that refuses the body (its `body` schema, or a handler that answers
  * with a refusal) is shown in the form's error elements, as a refused machine
- * event is. The form is left as the visitor typed it: what happens to it once
- * the route has answered is the route's to say, in the envelope it returns.
+ * event is, and the form is left as the visitor typed it. A route that takes
+ * the form resets it, unless the form says `data-stator-reset="false"`.
  */
 async function submitForm(form: HTMLFormElement, submitter: HTMLElement | null): Promise<void> {
   if (pendingCounts.has(form)) return
@@ -517,6 +534,7 @@ async function submitForm(form: HTMLFormElement, submitter: HTMLElement | null):
       return
     }
     await applyEnvelopeFromResponse(res, startedAt, 'post')
+    if (form.getAttribute('data-stator-reset') !== 'false') resetForm(form)
   } finally {
     endPending(form)
     if (refused) showRefusal(form, refused.refusal)

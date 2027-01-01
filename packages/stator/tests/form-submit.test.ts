@@ -53,6 +53,20 @@ describe('machine.submit', () => {
     assert.partialDeepStrictEqual(attr(out), { event: { type: 'REGISTER' }, form: true })
   })
 
+  it('says so when the form asked not to be reset, and says nothing otherwise', () => {
+    const kept = render(
+      () =>
+        html`<form ${on('submit', () => desk.submit('REGISTER', {}, { reset: false }))}></form>`,
+    )
+    assert.equal(attr(kept).reset, false)
+    const plain = render(() => html`<form ${on('submit', () => desk.submit('REGISTER'))}></form>`)
+    assert.equal('reset' in attr(plain), false)
+    const asked = render(
+      () => html`<form ${on('submit', () => desk.submit('REGISTER', {}, { reset: true }))}></form>`,
+    )
+    assert.equal('reset' in attr(asked), false)
+  })
+
   it('carries the fields the page fixed', () => {
     const out = render(
       () => html`<form ${on('submit', () => desk.submit('RENAME', { id: 'r1' }))}></form>`,

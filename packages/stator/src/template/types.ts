@@ -31,9 +31,13 @@ export interface InstanceCommon<
   /**
    * Describe a form for `on:submit`: the form's controls become the fields of
    * the named event when the visitor submits it. `fixed` holds the fields the
-   * page already knows, and a control cannot override one. What the form
-   * does once the event commits is the machine's to say: the page shows the
-   * state it moved to.
+   * page already knows, and a control cannot override one.
+   *
+   * When the event commits, the page shows the state the machine moved to
+   * and the form is reset: each control goes back to the value it was
+   * rendered with, as the browser's own reset does. A refused event leaves
+   * the form as it was typed, to be corrected. `{ reset: false }` leaves it
+   * as typed after a commit as well.
    */
   submit<
     K extends TypeOf<TEvent>,
@@ -42,9 +46,16 @@ export interface InstanceCommon<
   >(
     type: K,
     fixed?: F & { [X in Exclude<keyof F, keyof PayloadOf<TEvent, K>>]: never },
+    options?: SubmitOptions,
   ): FormDescriptor<Omit<PayloadOf<TEvent, K>, keyof F>>
   readonly state: TStateKey
   readonly snapshot: unknown
+}
+
+/** How a form behaves once its event has been answered. */
+export interface SubmitOptions {
+  /** Whether the form is reset when its event commits. Default: true. */
+  reset?: boolean
 }
 
 type TypeOf<TEvent> = TEvent extends { type: infer K extends string } ? K : never

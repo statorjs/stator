@@ -168,7 +168,11 @@ states: {
 })}
 ```
 
-Going back to `open` renders the form again, so it comes back empty. A form whose event leaves the machine in the same state stays as the visitor typed it. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it. [The tutorial's last step](/tutorial/09-async-effects/) builds it.
+Going back to `open` renders the form again, so it comes back empty.
+
+**A form is reset when its event commits.** What was sent is not left in the form to be sent again, so a form that adds something is ready for the next one. The reset is the browser's own: each control goes back to the value it was rendered with. For a form that edits a record and stays on the page, render the saved value in the control's `value`. The patch for it lands before the reset, so the form shows what a reload would. A refused event leaves the form as the visitor typed it, to be corrected.
+
+A form that should keep what was typed after a commit says so: `on:submit={desk.submit('REGISTER', {}, { reset: false })}`. **Do that for a form whose event only starts the work.** Where the event commits to a "saving" state and a database may still refuse what was sent, a reset at the commit would throw away what the visitor has to correct. A form posted to a route with `data-stator-enhance` is reset the same way when the route takes it, and opts out with `data-stator-reset="false"`. The `desksmith` starter's checkout is the multi-step version: a form per state, each bound to the event that leaves it. [The tutorial's last step](/tutorial/09-async-effects/) builds it.
 
 When the next thing to show is another page, the transition says so with `navigate`, and the page that submitted the form goes there. See [Dispatching events](/guides/dispatching-events/).
 
