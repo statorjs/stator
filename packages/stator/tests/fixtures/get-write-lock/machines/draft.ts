@@ -1,4 +1,9 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 
 // The `after` timer on the initial state is what makes a GET save this machine
 // the first time a session reads it. The delay is long enough never to fire in
@@ -6,7 +11,7 @@ import { defineMachine, events } from '../../../../src/server/define-machine.ts'
 export default defineMachine({
   name: 'DraftMachine',
   lifecycle: 'session',
-  events: events({ ADD: null, EXPIRE: null }),
+  events: events({ ADD: browserAllowed(), EXPIRE: serverOnly() }),
   context: { count: 0 },
   initial: 'open',
   states: {

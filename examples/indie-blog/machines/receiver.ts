@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { postBySlug } from '../lib/db.ts'
 import { SITE_ORIGIN, slugOfTarget } from '../lib/site.ts'
@@ -17,7 +17,9 @@ const ReceiverMachine = defineMachine({
   name: 'ReceiverMachine',
   lifecycle: 'session',
   events: events({
-    RECEIVE: v.object({ id: v.string(), source: v.string(), target: v.string() }),
+    // Only the endpoint sends it, with an id the server made. A browser that
+    // posted it to /__events could name its own.
+    RECEIVE: serverOnly(v.object({ id: v.string(), source: v.string(), target: v.string() })),
   }),
 
   emits: {

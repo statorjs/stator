@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation, EffectSession } from '../src/engine/types.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { setCodeHash } from '../src/server/machine-hash.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { CLAIMS_KEY } from '../src/server/session.ts'
@@ -26,7 +26,10 @@ const Auth = (hash = 'auth-v1') => {
   const def = defineMachine({
     name: 'AuthMachine',
     lifecycle: 'session',
-    events: events({ LOGIN: payload<{ userId: string }>(), LOGOUT: null }),
+    events: events({
+      LOGIN: browserAllowed(payload<{ userId: string }>()),
+      LOGOUT: browserAllowed(),
+    }),
     context: { userId: '', role: '', entered: [] as string[] },
     initial: 'anonymous',
     seed: (s) => {
@@ -173,7 +176,10 @@ describe('server: seed on a fresh start', () => {
     const def = defineMachine({
       name: 'AuthMachine',
       lifecycle: 'session',
-      events: events({ LOGIN: payload<{ userId: string }>(), LOGOUT: null }),
+      events: events({
+        LOGIN: browserAllowed(payload<{ userId: string }>()),
+        LOGOUT: browserAllowed(),
+      }),
       context: { userId: '' },
       initial: 'anonymous',
       seed: (s) => {

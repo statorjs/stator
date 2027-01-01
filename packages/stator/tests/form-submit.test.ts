@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import * as v from 'valibot'
-import { createActor, defineMachine, events, serverOnly } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  createActor,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../src/engine/index.ts'
 import { createInstanceProxy } from '../src/server/instance-proxy.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { on } from '../src/template/directives/on.ts'
@@ -11,8 +17,8 @@ const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
   events: events({
-    REGISTER: v.object({ name: v.string(), seats: v.number() }),
-    RENAME: v.object({ id: v.string(), name: v.string() }),
+    REGISTER: browserAllowed(v.object({ name: v.string(), seats: v.number() })),
+    RENAME: browserAllowed(v.object({ id: v.string(), name: v.string() })),
     SAVED: serverOnly<{ id: string }>(),
   }),
   context: {},

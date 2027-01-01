@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { verifyOwnerPassword } from '../lib/site.ts'
 
@@ -31,12 +31,12 @@ const OwnerMachine = defineMachine({
   name: 'OwnerMachine',
   lifecycle: 'session',
   events: events({
-    LOGIN: v.object({ password: v.string() }),
-    LOGOUT: null,
-    APPROVE_MENTION: ById,
-    REJECT_MENTION: ById,
-    RETRY_TARGET: v.object({ key: v.string() }),
-    PUBLISH_TARGET: v.object({ postSlug: v.string(), sourceUrl: v.string(), target: v.string() }),
+    LOGIN: browserAllowed(v.object({ password: v.string() })),
+    LOGOUT: browserAllowed(),
+    APPROVE_MENTION: browserAllowed(ById),
+    REJECT_MENTION: browserAllowed(ById),
+    RETRY_TARGET: browserAllowed(v.object({ key: v.string() })),
+    PUBLISH_TARGET: browserAllowed(v.object({ postSlug: v.string(), sourceUrl: v.string(), target: v.string() })),
   }),
 
   emits: {

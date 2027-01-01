@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, events } from '../src/engine/index.ts'
+import { browserAllowed, createActor, defineMachine, events } from '../src/engine/index.ts'
 
 // Handler and state lookups read own properties only. An event whose type names
 // an `Object.prototype` member is not handled unless the machine declares it.
@@ -17,7 +17,12 @@ const ev = (type: string): Events => ({ type }) as unknown as Events
 const Plain = defineMachine({
   name: 'Plain',
   lifecycle: 'session',
-  events: events({ GO: null, RESET: null, toString: null, valueOf: null }),
+  events: events({
+    GO: browserAllowed(),
+    RESET: browserAllowed(),
+    toString: browserAllowed(),
+    valueOf: browserAllowed(),
+  }),
   context: { n: 0 },
   initial: 'idle',
   states: {
@@ -69,7 +74,12 @@ describe('engine: lookups ignore Object.prototype', () => {
     const Declared = defineMachine({
       name: 'Declared',
       lifecycle: 'session',
-      events: events({ GO: null, RESET: null, toString: null, valueOf: null }),
+      events: events({
+        GO: browserAllowed(),
+        RESET: browserAllowed(),
+        toString: browserAllowed(),
+        valueOf: browserAllowed(),
+      }),
       context: { n: 0 },
       initial: 'idle',
       states: {

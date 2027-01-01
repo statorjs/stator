@@ -4,6 +4,7 @@ import { describeMachine } from '../src/engine/describe.ts'
 import { unlistedEvents } from '../src/engine/events.ts'
 import {
   type AnyMachineDef,
+  browserAllowed,
   createActor,
   defineMachine,
   events,
@@ -34,7 +35,7 @@ describe('events(): what a def carries', () => {
     name: 'Counter',
     lifecycle: 'session',
     events: events({
-      ADD: add,
+      ADD: browserAllowed(add),
       RESET: serverOnly(),
       LOADED: serverOnly<{ n: number }>(),
       HOOK: serverOnly(hook),
@@ -60,7 +61,12 @@ describe('events(): what a def carries', () => {
 
   it('holds the schema of each declared event', () => {
     assert.deepEqual(Object.keys(Counter.events ?? {}), ['ADD', 'RESET', 'LOADED', 'HOOK'])
-    assert.deepEqual(Counter.events?.ADD, { schema: add, payload: true, trust: 'client' })
+    assert.deepEqual(Counter.events?.ADD, {
+      schema: add,
+      payload: true,
+      trust: 'client',
+      said: true,
+    })
     assert.equal(Counter.events?.ADD?.schema, add)
     // `serverOnly()`: typed with no payload, and nothing to check it against.
     assert.deepEqual(Counter.events?.RESET, { schema: null, payload: true, trust: 'server' })
@@ -142,7 +148,7 @@ describe('events(): what a def carries', () => {
       defineMachine({
         name: 'Gappy',
         lifecycle: 'session',
-        events: events({ GO: null }),
+        events: events({ GO: browserAllowed() }),
         context: {},
         initial: 'a',
         states: { a: { on: { GO: () => {} } } },

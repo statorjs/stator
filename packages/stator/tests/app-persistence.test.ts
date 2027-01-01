@@ -107,7 +107,7 @@ describe('shared-machine persistence', () => {
     const Clicker = defineMachine({
       name: 'ClickerMachine',
       lifecycle: 'session',
-      events: events({ CLICK: null }),
+      events: events({ CLICK: browserAllowed() }),
       emits: { clicked: null },
       context: { n: 0 },
       initial: 'idle',
@@ -233,7 +233,7 @@ describe('app-plane effects (stage 2)', () => {
     const Sess = defineMachine({
       name: 'SessMachine',
       lifecycle: 'session',
-      events: events({ X: null }),
+      events: events({ X: browserAllowed() }),
       context: { n: 0 },
       initial: 'idle',
       states: { idle: {} },

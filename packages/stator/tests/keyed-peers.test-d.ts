@@ -1,7 +1,13 @@
 // A machine's peers written as a function of who it is. Checked by `tsc`,
 // never run.
 
-import { defineMachine, events, type StandardSchemaV1 } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  type StandardSchemaV1,
+  serverOnly,
+} from '../src/engine/index.ts'
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -43,7 +49,7 @@ defineMachine({
     who.key
     return [Plan.at(who.claims<Claims>()?.org), Rates]
   },
-  events: events({ INVITE: null }),
+  events: events({ INVITE: browserAllowed() }),
   context: { sent: 0 },
   initial: 'open',
   states: {
@@ -78,7 +84,7 @@ defineMachine({
     is<typeof who.key, string>()
     return [Plan.at(who.key)]
   },
-  events: events({ JOIN: null }),
+  events: events({ JOIN: serverOnly() }),
   context: { members: 0 },
   initial: 'open',
   states: {
@@ -96,7 +102,7 @@ defineMachine({
   name: 'Till',
   lifecycle: 'session',
   peers: [Rates],
-  events: events({ RING: null }),
+  events: events({ RING: browserAllowed() }),
   context: { total: 0 },
   initial: 'open',
   states: {

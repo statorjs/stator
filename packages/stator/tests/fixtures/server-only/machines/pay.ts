@@ -1,4 +1,9 @@
-import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 
 // A checkout-shaped machine: the client sends CHARGE (intent); the charge
 // EFFECT is the only legitimate source of the CHARGE_APPROVED completion. A
@@ -13,7 +18,7 @@ export default defineMachine({
   name: 'PayMachine',
   lifecycle: 'session',
   events: events({
-    CHARGE: null,
+    CHARGE: browserAllowed(),
     CHARGE_APPROVED: serverOnly<{ receiptId: string }>(),
     CHARGE_DECLINED: serverOnly(),
   }),

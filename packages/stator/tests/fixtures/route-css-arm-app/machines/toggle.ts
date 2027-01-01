@@ -1,9 +1,9 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'ToggleMachine',
   lifecycle: 'session',
-  events: events({ FLIP: null }),
+  events: events({ FLIP: browserAllowed() }),
   context: { status: 'loading' as 'loading' | 'ready' },
   initial: 'idle',
   states: {

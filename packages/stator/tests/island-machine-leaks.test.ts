@@ -20,10 +20,12 @@ after(() => rmSync(base, { recursive: true, force: true }))
 
 const SECRET =
   "export const KEY = 'sk_live_SECRETMARKER'\nexport const charge = async () => KEY.length\n"
-const machine = (dir: string) => `import { defineMachine, events } from '@statorjs/stator/machine'
+const machine = (
+  dir: string,
+) => `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { charge } from '${dir}/lib/secret.ts'
 
-const Events = events({ ADD: null, PAID: null })
+const Events = events({ ADD: browserAllowed(), PAID: browserAllowed() })
 export type CartEvents = typeof Events
 export default defineMachine({
   name: 'CartMachine',

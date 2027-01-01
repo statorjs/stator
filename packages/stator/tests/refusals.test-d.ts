@@ -34,7 +34,7 @@ const oldStyle = (_ctx: { n: number }, ev: { type: 'GO'; n: number }, _h: Action
 const M = defineMachine({
   name: 'Typed',
   lifecycle: 'session',
-  events: events({ GO: payload<{ n: number }>(), STOP: null }),
+  events: events({ GO: browserAllowed(payload<{ n: number }>()), STOP: browserAllowed() }),
   context: { n: 0 },
   initial: 'a',
   states: {
@@ -107,7 +107,10 @@ const Peer = defineMachine({
 const Plain = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
-  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
+  events: events({
+    REGISTER: browserAllowed(payload<{ email: string; seats: number }>()),
+    RESET: browserAllowed(),
+  }),
   peers: [Peer],
   context: { count: 0, last: '' },
   initial: 'open',
@@ -135,7 +138,10 @@ const Plain = defineMachine({
 const Typed = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
-  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
+  events: events({
+    REGISTER: browserAllowed(payload<{ email: string; seats: number }>()),
+    RESET: browserAllowed(),
+  }),
   refusals: {} as DeskCodes,
   peers: [Peer],
   context: { count: 0, last: '' },
@@ -213,7 +219,10 @@ void Downstream
 defineMachine({
   name: 'Typos',
   lifecycle: 'session',
-  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
+  events: events({
+    REGISTER: browserAllowed(payload<{ email: string; seats: number }>()),
+    RESET: browserAllowed(),
+  }),
   refusals: {} as DeskCodes,
   context: {},
   initial: 'open',
@@ -250,7 +259,10 @@ function oldStyleDesk(_c: object, _e: DeskEvents, h: GuardHelpers): boolean {
 defineMachine({
   name: 'Untyped',
   lifecycle: 'session',
-  events: events({ REGISTER: payload<{ email: string; seats: number }>(), RESET: null }),
+  events: events({
+    REGISTER: browserAllowed(payload<{ email: string; seats: number }>()),
+    RESET: browserAllowed(),
+  }),
   context: {},
   initial: 'open',
   states: {

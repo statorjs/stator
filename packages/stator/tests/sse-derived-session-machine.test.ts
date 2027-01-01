@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -15,7 +15,7 @@ import { payload } from './helpers/payload.ts'
 const Units = defineMachine({
   name: 'UnitsMachine',
   lifecycle: 'session',
-  events: events({ USE: payload<{ unit: 'C' | 'F' }>() }),
+  events: events({ USE: browserAllowed(payload<{ unit: 'C' | 'F' }>()) }),
   context: { unit: 'C' as 'C' | 'F' },
   initial: 'ready',
   states: {
@@ -34,7 +34,7 @@ const Units = defineMachine({
 const Label = defineMachine({
   name: 'LabelMachine',
   lifecycle: 'session',
-  events: events({ NOOP: null }),
+  events: events({ NOOP: browserAllowed() }),
   peers: [Units],
   context: { degrees: 20 },
   initial: 'ready',

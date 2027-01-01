@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, events } from '../src/engine/index.ts'
+import { browserAllowed, createActor, defineMachine, events } from '../src/engine/index.ts'
 import { payload } from './helpers/payload.ts'
 
 describe('engine: defineMachine + createActor', () => {
@@ -8,7 +8,10 @@ describe('engine: defineMachine + createActor', () => {
     const M = defineMachine({
       name: 'Form',
       lifecycle: 'session',
-      events: events({ SET: payload<{ field: 'name' | 'city'; value: string }>(), CLEAR: null }),
+      events: events({
+        SET: browserAllowed(payload<{ field: 'name' | 'city'; value: string }>()),
+        CLEAR: browserAllowed(),
+      }),
       context: { name: '', city: '' },
       initial: 'editing',
       states: {
@@ -47,9 +50,9 @@ describe('engine: defineMachine + createActor', () => {
       name: 'Checkout',
       lifecycle: 'session',
       events: events({
-        SET_FIELD: payload<{ field: 'name' | 'card'; value: string }>(),
-        SUBMIT_SHIPPING: null,
-        SUBMIT_PAYMENT: null,
+        SET_FIELD: browserAllowed(payload<{ field: 'name' | 'card'; value: string }>()),
+        SUBMIT_SHIPPING: browserAllowed(),
+        SUBMIT_PAYMENT: browserAllowed(),
       }),
       context: { name: '', card: '' },
       initial: 'shipping',
@@ -103,7 +106,7 @@ describe('engine: defineMachine + createActor', () => {
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: events({ ADD: payload<{ id: string }>() }),
+      events: events({ ADD: browserAllowed(payload<{ id: string }>()) }),
       emits: { ITEM_ADDED: null, QTY_CHANGED: null },
       context: { items: [] as Array<{ id: string; qty: number }> },
       initial: 'idle',
@@ -152,7 +155,7 @@ describe('engine: defineMachine + createActor', () => {
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: events({ ADD: payload<{ item: string }>() }),
+      events: events({ ADD: browserAllowed(payload<{ item: string }>()) }),
       emits: {
         ITEM_ADDED: { payload: (ctx) => ({ count: ctx.items.length }) },
       },
@@ -190,7 +193,7 @@ describe('engine: defineMachine + createActor', () => {
     const M = defineMachine({
       name: 'Counter',
       lifecycle: 'session',
-      events: events({ INC: null }),
+      events: events({ INC: browserAllowed() }),
       context: { n: 0 },
       initial: 'go',
       states: {
@@ -218,7 +221,7 @@ describe('engine: defineMachine + createActor', () => {
     const M = defineMachine({
       name: 'Counter',
       lifecycle: 'session',
-      events: events({ INC: null }),
+      events: events({ INC: browserAllowed() }),
       context: { n: 0 },
       initial: 'go',
       states: {
@@ -266,7 +269,7 @@ describe('engine: defineMachine + createActor', () => {
       name: 'CartMachine',
       lifecycle: 'session',
       peers: [Products],
-      events: events({ ADD: payload<{ productId: string }>() }),
+      events: events({ ADD: browserAllowed(payload<{ productId: string }>()) }),
       context: { lines: [] as Array<{ id: string; price: number }> },
       initial: 'idle',
       states: {

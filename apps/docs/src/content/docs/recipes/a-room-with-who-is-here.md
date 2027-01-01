@@ -90,10 +90,10 @@ export default defineMachine({
   name: 'Visitor',
   lifecycle: 'session',
   events: events({
-    GIVE_NAME: v.object({ room, name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)) }),
-    PROPOSE: v.object({ room, text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)) }),
-    VOTE: v.object({ room, option: v.string() }),
-    END_VOTE: v.object({ room }),
+    GIVE_NAME: browserAllowed(v.object({ room, name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)) })),
+    PROPOSE: browserAllowed(v.object({ room, text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)) })),
+    VOTE: browserAllowed(v.object({ room, option: v.string() })),
+    END_VOTE: browserAllowed(v.object({ room })),
     // Sent by the route that made the room, and by nothing else.
     OPENED: serverOnly<{ room: string }>(),
     // Sent by a flow: what the room holds about this visitor.

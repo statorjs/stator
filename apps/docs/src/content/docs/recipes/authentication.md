@@ -67,7 +67,7 @@ Credentials travel as a form, and the `LOGIN` guard verifies them. A wrong passw
 
 ```ts
 // machines/auth.ts
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { findUserByEmail } from '../lib/db.ts'
 import { verifyPasswordConstantTime } from '../lib/passwords.ts'
@@ -76,8 +76,8 @@ export default defineMachine({
   name: 'AuthMachine',
   lifecycle: 'session',
   events: events({
-    LOGIN: v.object({ email: v.string(), password: v.string() }),
-    LOGOUT: null,
+    LOGIN: browserAllowed(v.object({ email: v.string(), password: v.string() })),
+    LOGOUT: browserAllowed(),
   }),
   context: { userId: '', name: '', role: '' },
   initial: 'anonymous',
@@ -279,7 +279,7 @@ The member's own `AuthMachine` announces it. The event carries nothing, and the 
 // machines/auth.ts
 events: events({
   // ...
-  SIGN_OUT_EVERYWHERE: null,
+  SIGN_OUT_EVERYWHERE: browserAllowed(),
 }),
 emits: {
   // The member whose sessions end is THIS session's member. There is no id

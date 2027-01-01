@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 /**
@@ -11,9 +11,9 @@ export default defineMachine({
   name: 'AdminMachine',
   lifecycle: 'session',
   events: events({
-    BECOME_ADMIN: null,
-    LEAVE_ADMIN: null,
-    REQUEST_RESTOCK: v.object({ sku: v.string() }),
+    BECOME_ADMIN: browserAllowed(),
+    LEAVE_ADMIN: browserAllowed(),
+    REQUEST_RESTOCK: browserAllowed(v.object({ sku: v.string() })),
   }),
   emits: {
     restockRequested: {

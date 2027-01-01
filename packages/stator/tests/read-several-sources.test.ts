@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { type Collection, collection, resetCollections } from '../src/collection/collection.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender, sourceId } from '../src/server/render-context.ts'
@@ -30,7 +30,10 @@ function makeSettings() {
   return defineMachine({
     name: 'Settings',
     lifecycle: 'session',
-    events: events({ TOGGLE_UNITS: null, SET_MIN: payload<{ min: number }>() }),
+    events: events({
+      TOGGLE_UNITS: browserAllowed(),
+      SET_MIN: browserAllowed(payload<{ min: number }>()),
+    }),
     context: { units: 'c' as 'c' | 'f', min: 0 },
     initial: 'idle',
     states: {

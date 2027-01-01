@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { findPollLoops } from '../src/server/dev-lint.ts'
 
 /**
@@ -13,7 +13,7 @@ const pollShaped = () =>
   defineMachine({
     name: 'Poll',
     lifecycle: 'session',
-    events: events({ REVALIDATE: null, LOADED: null }),
+    events: events({ REVALIDATE: serverOnly(), LOADED: serverOnly() }),
     context: {},
     initial: 'ready',
     states: {
@@ -33,7 +33,7 @@ const rescueShaped = () =>
   defineMachine({
     name: 'Rescue',
     lifecycle: 'session',
-    events: events({ LOADED: null, TIMEOUT: null }),
+    events: events({ LOADED: serverOnly(), TIMEOUT: serverOnly() }),
     context: {},
     initial: 'loading',
     states: {
@@ -68,7 +68,7 @@ describe('findPollLoops', () => {
     const M = defineMachine({
       name: 'NoLoad',
       lifecycle: 'session',
-      events: events({ TICK: null, BACK: null }),
+      events: events({ TICK: serverOnly(), BACK: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {

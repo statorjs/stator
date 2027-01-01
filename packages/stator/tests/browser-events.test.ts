@@ -10,8 +10,8 @@ import {
 import { payload } from './helpers/payload.ts'
 
 /**
- * A shared machine with an `access` rule lets browsers in, so each of its
- * events says who sends it: `browserAllowed(…)` or `serverOnly(…)`.
+ * Each of a machine's events says who sends it: `browserAllowed(…)` or
+ * `serverOnly(…)`.
  */
 
 const chart = {
@@ -30,46 +30,52 @@ const chart = {
 }
 
 describe('an event that does not say who sends it', () => {
-  it('is refused on a shared machine with an access rule, by name, with both ways to say', () => {
+  const refusedFor = (config: { lifecycle: 'session' | 'shared'; access?: () => boolean }) =>
     assert.throws(
       () =>
         defineMachine({
           ...chart,
           name: 'Board',
-          lifecycle: 'shared',
-          access: () => true,
+          ...config,
           // @ts-expect-error — the same refusal, in the editor
           events: events({ ADD: null, DONE: serverOnly() }),
         }),
       (err: Error) => {
-        assert.match(err.message, /machine "Board" has an access rule/)
-        assert.match(err.message, /one of its events does not say who sends it: ADD\./)
+        assert.match(
+          err.message,
+          /machine "Board" has an event that does not say who sends it: ADD\./,
+        )
         assert.match(err.message, /ADD: browserAllowed\(schema\)/)
         assert.match(err.message, /ADD: serverOnly<Payload>\(\)/)
         assert.doesNotMatch(err.message, /DONE/)
         return true
       },
     )
+
+  it('is refused on a shared machine with an access rule, by name, with both ways to say', () => {
+    refusedFor({ lifecycle: 'shared', access: () => true })
   })
 
-  it('is fine on a shared machine no browser reaches', () => {
-    const Closed = defineMachine({
-      ...chart,
-      name: 'Closed',
-      lifecycle: 'shared',
-      events: events({ ADD: null }),
-    })
-    assert.equal(Closed.events.ADD?.trust, 'client')
+  it('is refused on a shared machine no browser reaches', () => {
+    refusedFor({ lifecycle: 'shared' })
   })
 
-  it('is fine on a session machine, which only its own session reaches', () => {
-    const Mine = defineMachine({
-      ...chart,
-      name: 'Mine',
-      lifecycle: 'session',
-      events: events({ ADD: null }),
-    })
-    assert.equal(Mine.events.ADD?.trust, 'client')
+  it('is refused on a session machine, where an effect’s answer is as open as a click', () => {
+    refusedFor({ lifecycle: 'session' })
+  })
+
+  it('names every one of them', () => {
+    assert.throws(
+      () =>
+        defineMachine({
+          ...chart,
+          name: 'Two',
+          lifecycle: 'session',
+          // @ts-expect-error — neither says
+          events: events({ ADD: null, DONE: payload<{ n: number }>() }),
+        }),
+      /machine "Two" has 2 events that do not say who sends them: ADD, DONE\./,
+    )
   })
 })
 
@@ -119,7 +125,7 @@ describe('browserAllowed()', () => {
     assert.equal(actor.getSnapshot().context.n, 0)
   })
 
-  it('may be written on a session machine, where it changes nothing', () => {
+  it('marks a session machine’s event the same way', () => {
     const Mine = defineMachine({
       ...chart,
       name: 'Mine',

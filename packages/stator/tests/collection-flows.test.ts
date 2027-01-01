@@ -20,7 +20,6 @@ import { html } from '../src/template/html.ts'
 import { read } from '../src/template/read.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import type { Patch } from '../src/wire/index.ts'
-import { payload } from './helpers/payload.ts'
 
 /**
  * A collection as a flow's source. The flow is told the keys that changed,
@@ -278,7 +277,7 @@ describe('a flow that hears a collection', () => {
     const Mine = defineMachine({
       name: 'Mine',
       lifecycle: 'session',
-      events: events({ ROBOTS_CHANGED: payload<Keys>() }),
+      events: events({ ROBOTS_CHANGED: serverOnly<Keys>() }),
       context: { told: 0 },
       initial: 'on',
       states: { on: { on: { ROBOTS_CHANGED: { do: (c) => void c.told++ } } } },

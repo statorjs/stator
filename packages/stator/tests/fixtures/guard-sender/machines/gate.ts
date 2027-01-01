@@ -1,5 +1,10 @@
 import type { Sender } from '../../../../src/engine/index.ts'
-import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  serverOnly,
+} from '../../../../src/server/define-machine.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 type Staff = { role: 'admin' | 'viewer' }
@@ -21,9 +26,9 @@ export default defineMachine({
   name: 'GateMachine',
   lifecycle: 'session',
   events: events({
-    ASK: payload<{ name: string }>(),
-    TOUCH: null,
-    FETCH: null,
+    ASK: browserAllowed(payload<{ name: string }>()),
+    TOUCH: browserAllowed(),
+    FETCH: browserAllowed(),
     FETCHED: serverOnly(),
   }),
   emits: { asked: { payload: (_ctx: Ctx, ev: { name: string }) => ({ name: ev.name }) } },

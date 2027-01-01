@@ -122,12 +122,12 @@ const Checks = machine(
 
 ```ts
 // lib/wizard.ts
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'Wizard',
   lifecycle: 'session',
-  events: events({ NEXT: null, BACK: null }),
+  events: events({ NEXT: browserAllowed(), BACK: browserAllowed() }),
   context: { answers: [] as string[] },
   initial: 'intro',
   states: {
@@ -161,7 +161,7 @@ export const makeToggle = (name: string) =>
   defineMachine({
     name,
     lifecycle: 'session',
-    events: events({ TOGGLE: null }),
+    events: events({ TOGGLE: browserAllowed() }),
     context: { on: false },
     initial: 'idle',
     states: { idle: { on: { TOGGLE: (ctx) => { ctx.on = !ctx.on } } } },

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Entry } from '../src/collection/collection.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -24,7 +24,10 @@ let selectorRuns = 0
 const Orders = defineMachine({
   name: 'OrdersMachine',
   lifecycle: 'session',
-  events: events({ SET: payload<{ orders: Order[] }>(), UNITS: payload<{ units: string }>() }),
+  events: events({
+    SET: browserAllowed(payload<{ orders: Order[] }>()),
+    UNITS: browserAllowed(payload<{ units: string }>()),
+  }),
   context: { orders: [] as Order[], units: 'ea' },
   initial: 'idle',
   states: {
@@ -51,7 +54,7 @@ const Orders = defineMachine({
 const Other = defineMachine({
   name: 'OtherMachine',
   lifecycle: 'session',
-  events: events({ FLIP: null }),
+  events: events({ FLIP: browserAllowed() }),
   context: { on: false },
   initial: 'idle',
   states: {

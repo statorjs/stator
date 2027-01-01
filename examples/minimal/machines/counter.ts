@@ -1,10 +1,10 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
   // Neither event carries a payload, so this app needs no validator.
-  events: events({ INCREMENT: null, RESET: null }),
+  events: events({ INCREMENT: browserAllowed(), RESET: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

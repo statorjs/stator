@@ -1,11 +1,11 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { defineMachine, events, serverOnly } from '../../../../src/server/define-machine.ts'
 
 /** A shared machine that refuses, with a reason, every registration the desk
  *  delivers. The desk's caller must never see that reason. */
 export default defineMachine({
   name: 'RosterMachine',
   lifecycle: 'shared',
-  events: events({ NOTE: null }),
+  events: events({ NOTE: serverOnly() }),
   context: { noted: 0 },
   initial: 'ready',
   states: {
