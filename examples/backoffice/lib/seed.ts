@@ -15,6 +15,7 @@ export const DEMO_PASSWORD = 'backoffice'
 const STAFF = [
   { email: 'admin@example.test', name: 'Ada Admin', org: 'northwind', role: 'admin' },
   { email: 'viewer@example.test', name: 'Vic Viewer', org: 'northwind', role: 'viewer' },
+  { email: 'mia@example.test', name: 'Mia Viewer', org: 'northwind', role: 'viewer' },
   { email: 'admin@umbra.test', name: 'Uma Admin', org: 'umbra', role: 'admin' },
 ] as const
 

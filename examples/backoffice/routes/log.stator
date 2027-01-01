@@ -18,14 +18,14 @@ if (!Stator.request.canReach(audit)) return Stator.response.redirect('/login', 3
     <h1>Log</h1>
   </header>
 
-  {/* Nothing on this page writes the log. A rule between machines does, for
-      every customer that is written and every sign-in, and the page shows
-      each as it lands. */}
+  {/* Nothing on this page writes the log. Each row is written to the audit
+      table with the change it records, and the page is shown it as it
+      lands. */}
   <ul>
     {each(
       read(audit, (a) => a.entries),
       (entry) => <li><strong>{read(entry, (e) => e.who)}</strong> {read(entry, (e) => e.what)}</li>,
-      { key: (entry) => entry.at },
+      { key: (entry) => entry.id },
     )}
   </ul>
   {when(read(audit, (a) => a.entries.length === 0), () => (

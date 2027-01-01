@@ -1,0 +1,33 @@
+---
+// @stator live
+import OrgStaff from '../machines/org-staff.ts'
+import StaffMachine from '../machines/staff.ts'
+import Layout from '../templates/layout.stator'
+import MemberRow from '../templates/member-row.stator'
+
+// The organisation is the one the session signed in to.
+const [staff, members] = Stator.machines((request) => [
+  StaffMachine,
+  OrgStaff.at(request.claims()?.org),
+])
+if (!Stator.request.canReach(members)) return Stator.response.redirect('/login', 303)
+
+const me = Stator.request.claims()
+---
+<Layout title="Staff" staff={staff}>
+  <h1>Staff</h1>
+  <ul>
+    {each(
+      read(members, (s) => s.members),
+      (row) => <MemberRow row={row} staff={members} me={me?.staffId ?? 0} isAdmin={me?.role === 'admin'} />,
+      { key: (member) => member.id },
+    )}
+  </ul>
+</Layout>
+
+<style>
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+</style>

@@ -415,8 +415,8 @@ describe('a form', () => {
     const cookie = await signIn('admin@example.test')
     // The row leaves the table behind the machine's back, as a deploy's
     // script or another service would take it.
-    const { deleteCustomer } = await import('../lib/customers.ts')
-    await deleteCustomer('northwind', 12)
+    const { sql } = await import('../lib/db.ts')
+    await sql`delete from customers where id = 12 and org = 'northwind'`
     const answer = await submit(cookie, { type: 'SAVE', id: 12, ...fields, email: 'gone@test.example' }, '/customers/12')
     assert.equal(answer.committed, true)
     await settled()
@@ -497,7 +497,7 @@ describe('the log', () => {
     return html.slice(html.indexOf('<h1')).replace(/<[^>]+>/g, '')
   }
 
-  it('is written by a rule between machines, for the organisation the write was in', async () => {
+  it('is the audit table, shown as each row is written, for the organisation the write was in', async () => {
     const ada = await signIn('admin@example.test')
     const uma = await signIn('admin@umbra.test')
     assert.match(await log(ada), /Ada Admin signed in/)
@@ -518,5 +518,96 @@ describe('the log', () => {
     assert.equal((await create(viewer, 'Never Logged', 'never@test.example')).committed, false)
     await settled()
     assert.doesNotMatch(await log(viewer), /Never Logged/)
+  })
+})
+
+describe('suspending a staff member', () => {
+  const settled = () => new Promise((r) => setTimeout(r, 80))
+  const STAFF = 'OrgStaff["northwind"]'
+  const idOf = async (email: string) => {
+    const { sql } = await import('../lib/db.ts')
+    return (await sql<{ id: number }>`select id from staff where email = ${email}`)[0]!.id
+  }
+  const suspend = (cookie: string, id: number) => send(cookie, STAFF, { type: 'SUSPEND', id }, '/staff')
+
+  it('is refused by the guard for a viewer, and for an admin who names themself', async () => {
+    const vic = await signIn('viewer@example.test')
+    const ada = await signIn('admin@example.test')
+    const refused = await suspend(vic, await idOf('mia@example.test'))
+    assert.equal(refused.committed, false)
+    assert.equal(refused.refusal?.code, 'forbidden')
+    assert.equal((await suspend(ada, await idOf('admin@example.test'))).refusal?.code, 'forbidden')
+  })
+
+  it('is refused when it names someone outside the organisation', async () => {
+    const ada = await signIn('admin@example.test')
+    const answer = await suspend(ada, await idOf('admin@umbra.test'))
+    assert.equal(answer.committed, false)
+    assert.equal(answer.refusal?.code, 'not-a-member')
+  })
+
+  it('cannot be told by a browser what the database said', async () => {
+    const ada = await signIn('admin@example.test')
+    const forged = await send(
+      ada,
+      STAFF,
+      { type: 'SUSPENDED', by: 1, id: await idOf('mia@example.test'), entry: { id: 1, at: 0, who: 'x', what: 'y' } },
+      '/staff',
+    )
+    assert.equal(forged.status, 403)
+  })
+
+  it('ends the person’s sessions once the database has answered, and is in the log', async () => {
+    const ada = await signIn('admin@example.test')
+    const vic = await signIn('viewer@example.test')
+    const mia = await signIn('mia@example.test')
+    const miaAgain = await signIn('mia@example.test')
+    assert.equal((await page(mia, '/')).status, 200)
+
+    const answer = await suspend(ada, await idOf('mia@example.test'))
+    assert.equal(answer.committed, true)
+    await settled()
+
+    // Both of her sessions are ended. The admin's and another viewer's are not.
+    for (const cookie of [mia, miaAgain]) {
+      const res = await page(cookie, '/')
+      assert.equal(res.status, 302)
+      assert.match(res.headers.get('location') ?? '', /^\/login/)
+    }
+    assert.equal((await page(ada, '/')).status, 200)
+    assert.equal((await page(vic, '/')).status, 200)
+
+    // She cannot sign in again, and the log says who did it.
+    const again = await app.fetch(
+      new Request('http://test/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ email: 'mia@example.test', password: 'backoffice' }),
+      }),
+    )
+    assert.equal(again.status, 422)
+    const log = (await (await page(ada, '/log')).text()).replace(/<[^>]+>/g, '')
+    assert.match(log, /Ada Admin suspended Mia Viewer/)
+    const staff = (await (await page(ada, '/staff')).text()).replace(/<[^>]+>/g, ' ')
+    assert.match(staff, /Mia Viewer\s+suspended/)
+  })
+
+  it('is refused by the write when the admin’s claims are stale, and ends nobody’s session', async () => {
+    const { sql } = await import('../lib/db.ts')
+    const ada = await signIn('admin@example.test')
+    const vic = await signIn('viewer@example.test')
+    const adaId = await idOf('admin@example.test')
+    // Demoted behind the session: the guard still reads `admin` from the claims.
+    await sql`update staff set role = 'viewer' where id = ${adaId}`
+    try {
+      const answer = await suspend(ada, await idOf('viewer@example.test'))
+      assert.equal(answer.committed, true, 'the guard let it through')
+      await settled()
+      assert.equal((await page(vic, '/')).status, 200)
+      const staff = (await (await page(ada, '/staff')).text()).replace(/<[^>]+>/g, ' ')
+      assert.match(staff, /The database refused/)
+    } finally {
+      await sql`update staff set role = 'admin' where id = ${adaId}`
+    }
   })
 })

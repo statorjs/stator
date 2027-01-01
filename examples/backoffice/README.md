@@ -9,7 +9,7 @@ pnpm test       # the data modules, the machines and the app over HTTP, no brows
 pnpm check      # compile every .stator file and typecheck the app
 ```
 
-Sign in as `admin@example.test` or `viewer@example.test`, who work at Northwind, or as `admin@umbra.test`, who works at Umbra. Every account uses the password `backoffice`. An admin can change their organisation's customers and a viewer can only look. Open the list as two people from Northwind to see one's change arrive on the other's page.
+Sign in as `admin@example.test`, `viewer@example.test` or `mia@example.test`, who work at Northwind, or as `admin@umbra.test`, who works at Umbra. Every account uses the password `backoffice`. An admin can change their organisation's customers and a viewer can only look. Open the list as two people from Northwind to see one's change arrive on the other's page. Suspend Mia from the Staff page while she is signed in elsewhere, and her page goes to the sign-in form.
 
 ## No database to install
 
@@ -22,6 +22,8 @@ To use a Postgres server instead, change `lib/db.ts` and nothing else. The [`pos
 - `lib/db.ts` opens the database and exports `sql`. `lib/customers.ts` and `lib/staff.ts` hold every query against their table, so pages and machines never write SQL. Every customer query names an organisation.
 - `machines/org-customers.ts` is one organisation's customers, with an instance per organisation. It says who may reach it, loads its rows, and takes every change to a customer as an event. Nothing else writes the table.
 - `machines/staff.ts` is who the session is.
+- `machines/org-staff.ts` is the people in one organisation, and how an admin suspends one of them. `flows/office.ts` ends the suspended person's sessions once the database has answered.
+- `lib/audit.ts` is the audit table, and `machines/org-audit.ts` is the copy of its newest rows that the Log page reads.
 - `routes/index.stator` is the list. The search, the order and the page are in the URL, and the rows are read from the organisation's machine.
 - `templates/customer-row.stator` is one row of the list, with its actions.
 - `routes/customers/new.stator` and `routes/customers/[id].stator` are the form pages, around `templates/customer-form.stator`.
@@ -77,11 +79,23 @@ on:click={() => customers.send({ type: 'SEATS', id, by: 1 })}
 - **The write follows the change.** The machine changes its copy of the row and an effect writes the table. A write that fails reads the rows again.
 - **Another organisation cannot be named.** A page's events go only to the instance that page rendered, so an event that names another organisation's list is refused.
 
+## Who may write, asked three times
+
+A guard is synchronous and the database is not, so a permission that lives in the staff table is checked in three places:
+
+- **The guard reads the role from the session's claims.** Sign-in copied it there. This is fast, and it refuses a viewer before anything runs.
+- **The write asks the staff table again**, in its own transaction. Claims are a copy, so a person demoted or suspended since sign-in still holds the old ones. `isAdmin` in `lib/customers.ts` and the `exists` clause in `suspendMember` are the checks that cannot be stale.
+- **A suspended person's sessions are ended** when the database has taken the suspension, by a flow that hears the fact.
+
+The audit row is written in the same transaction as the change it records. There is never a change with no record of who made it, and never a record of a change the database did not keep.
+
 ## Where data lives
 
 The table is the record. `OrgCustomers` holds a copy of one organisation's rows while anyone is looking at them, because a list that several people watch and change is state they share. The search, the order and the page number are applied to that copy for each page, so a page of results costs no query.
 
 The machine is the only thing that writes the table, so the copy and the table change together. A row action changes the copy at once and writes after. A form writes first and changes the copy when the database has taken it.
+
+The log is the same shape. The `audit` table is the record, and `OrgAudit` holds its newest rows for the Log page. Nothing about the log is kept only in a machine, so a restart or a deploy loses none of it.
 
 An instance nobody is looking at is let go after a minute, and `load` reads the rows again for the next person. What the machine keeps that is not in the table, a form in progress and a person's last write, does not outlive that.
 
@@ -91,7 +105,7 @@ This suits a list small enough to hold: a few thousand rows is comfortable. A ta
 
 It is a working admin, and its tests cover the data modules, the machines and the whole flow over HTTP. It is also an app Stator's features are tested against, so some of what it does by hand is expected to get shorter. The place to watch is the organisation's machine, which keeps each person's form in progress by hand.
 
-For a real deployment you would add rate limiting on sign-in, a way to manage staff accounts, and a database with backups.
+For a real deployment you would add rate limiting on sign-in, the rest of staff management (inviting, changing a role, lifting a suspension), and a database with backups. A change of role would follow the suspension's path: the write in a transaction with its audit row, then a fact, then a flow that ends the person's sessions so they sign in again with the new role.
 
 ## Learn more
 

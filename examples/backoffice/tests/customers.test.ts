@@ -6,6 +6,8 @@ process.env.BACKOFFICE_DB = 'memory://'
 const { closeDatabase } = await import('../lib/db.ts')
 const customers = await import('../lib/customers.ts')
 const { authenticate } = await import('../lib/staff.ts')
+const { recentAudit } = await import('../lib/audit.ts')
+const { sql } = await import('../lib/db.ts')
 const { DEMO_PASSWORD } = await import('../lib/seed.ts')
 
 const fields = { name: 'New Customer', email: 'new@customer.example', plan: 'team', seats: 4, active: true } as const
@@ -18,6 +20,9 @@ after(async () => {
 })
 
 const ORG = 'northwind'
+/** The id of a seeded person. Every write is made by someone. */
+const idOf = async (email: string) =>
+  (await sql<{ id: number }>`select id from staff where email = ${email}`)[0]!.id
 const list = async (query: Record<string, string>, org = ORG) =>
   customers.pageOf(await customers.orgCustomers(org), customers.parseListQuery(query))
 
@@ -55,29 +60,30 @@ describe('the customers table', () => {
   })
 
   it('inserts, updates and deletes a row, and reports what the database refused', async () => {
-    const made = await customers.insertCustomer(ORG, fields)
+    const ADA = await idOf('admin@example.test')
+    const made = await customers.insertCustomer(ORG, ADA, fields)
     assert.ok(made.ok)
     assert.equal(made.row?.email, fields.email)
-    assert.deepStrictEqual(await customers.insertCustomer(ORG, fields), {
+    assert.deepStrictEqual(await customers.insertCustomer(ORG, ADA, fields), {
       ok: false,
       reason: 'email-taken',
     })
 
-    const changed = await customers.updateCustomer(ORG, made.id, { ...fields, seats: 9 })
+    const changed = await customers.updateCustomer(ORG, ADA, made.id, { ...fields, seats: 9 })
     assert.ok(changed.ok)
     assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 9)
 
     const other = await list({})
     assert.deepStrictEqual(
-      await customers.updateCustomer(ORG, made.id, { ...fields, email: other.rows[0]!.email }),
+      await customers.updateCustomer(ORG, ADA, made.id, { ...fields, email: other.rows[0]!.email }),
       { ok: false, reason: 'email-taken' },
     )
 
-    assert.ok((await customers.setActive(ORG, made.id, false)).ok)
+    assert.ok((await customers.setActive(ORG, ADA, made.id, false)).ok)
     assert.equal((await customers.getCustomer(ORG, made.id))?.active, false)
-    assert.ok((await customers.adjustSeats(ORG, made.id, 1, 10)).ok)
+    assert.ok((await customers.adjustSeats(ORG, ADA, made.id, 1, 10)).ok)
     assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 10)
-    assert.ok((await customers.adjustSeats(ORG, made.id, 1, 10)).ok)
+    assert.ok((await customers.adjustSeats(ORG, ADA, made.id, 1, 10)).ok)
     assert.equal(
       (await customers.getCustomer(ORG, made.id))?.seats,
       10,
@@ -86,24 +92,65 @@ describe('the customers table', () => {
 
     // Another organisation's id finds no row, to read or to write.
     assert.equal(await customers.getCustomer('umbra', made.id), undefined)
-    assert.deepStrictEqual(await customers.setActive('umbra', made.id, true), {
+    const UMA = await idOf('admin@umbra.test')
+    assert.deepStrictEqual(await customers.setActive('umbra', UMA, made.id, true), {
       ok: false,
       reason: 'gone',
     })
-    assert.deepStrictEqual(await customers.deleteCustomer('umbra', made.id), {
+    assert.deepStrictEqual(await customers.deleteCustomer('umbra', UMA, made.id), {
       ok: false,
       reason: 'gone',
     })
 
-    assert.ok((await customers.deleteCustomer(ORG, made.id)).ok)
-    assert.deepStrictEqual(await customers.deleteCustomer(ORG, made.id), {
+    assert.ok((await customers.deleteCustomer(ORG, ADA, made.id)).ok)
+    assert.deepStrictEqual(await customers.deleteCustomer(ORG, ADA, made.id), {
       ok: false,
       reason: 'gone',
     })
-    assert.deepStrictEqual(await customers.updateCustomer(ORG, made.id, fields), {
+    assert.deepStrictEqual(await customers.updateCustomer(ORG, ADA, made.id, fields), {
       ok: false,
       reason: 'gone',
     })
+  })
+
+  it('asks the staff table who may write, whatever a session believes', async () => {
+    const ADA = await idOf('admin@example.test')
+    const VIC = await idOf('viewer@example.test')
+    const UMA = await idOf('admin@umbra.test')
+    const forbidden = { ok: false, reason: 'forbidden' }
+    const mine = { ...fields, email: 'asked@customer.example' }
+
+    // A viewer, an admin of another organisation, and nobody at all.
+    assert.deepStrictEqual(await customers.insertCustomer(ORG, VIC, mine), forbidden)
+    assert.deepStrictEqual(await customers.insertCustomer(ORG, UMA, mine), forbidden)
+    assert.deepStrictEqual(await customers.insertCustomer(ORG, 0, mine), forbidden)
+    assert.equal((await list({ q: 'asked@' })).total, 0)
+
+    // An admin who has been demoted since signing in still holds the old
+    // claims. The write does not go by them.
+    await sql`update staff set role = 'viewer' where id = ${ADA}`
+    try {
+      assert.deepStrictEqual(await customers.insertCustomer(ORG, ADA, mine), forbidden)
+      assert.deepStrictEqual(await customers.adjustSeats(ORG, ADA, 1, 1, 10), forbidden)
+    } finally {
+      await sql`update staff set role = 'admin' where id = ${ADA}`
+    }
+  })
+
+  it('writes the audit row with the change, and none for a change that was refused', async () => {
+    const ADA = await idOf('admin@example.test')
+    const mine = { ...fields, email: 'audited@customer.example', name: 'Audited Customer' }
+    const made = await customers.insertCustomer(ORG, ADA, mine)
+    assert.ok(made.ok)
+    assert.equal(made.entry?.what, 'created Audited Customer (4 seats)')
+    assert.equal(made.entry?.who, 'Ada Admin')
+    assert.equal((await recentAudit(ORG))[0]?.id, made.entry?.id)
+
+    // The email is taken, so the insert fails and the transaction keeps nothing.
+    const before = (await recentAudit(ORG)).length
+    assert.equal((await customers.insertCustomer(ORG, ADA, mine)).ok, false)
+    assert.equal((await recentAudit(ORG)).length, before)
+    assert.equal((await recentAudit('umbra')).some((e) => /Audited/.test(e.what)), false)
   })
 })
 

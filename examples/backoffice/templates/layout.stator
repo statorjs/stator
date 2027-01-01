@@ -21,6 +21,9 @@ const { title, staff } = Stator.props<{
       <a href="/"><strong>Back office</strong></a>
       {staff ? (
         <nav>
+          <a href="/">Customers</a>
+          <a href="/staff">Staff</a>
+          <a href="/log">Log</a>
           <span>
             {read(staff, (s) => s.name)} · <small>{read(staff, (s) => s.role)}</small>
           </span>
