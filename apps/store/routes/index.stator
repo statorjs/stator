@@ -1,13 +1,21 @@
 ---
+// @stator live
 import { CATEGORIES } from '../lib/catalog-data.ts'
 import CartMachine from '../machines/cart.ts'
+import FloorMachine from '../machines/floor.ts'
+import OrdersMachine from '../machines/orders.ts'
 import CatalogMachine from '../machines/catalog.ts'
 import Layout from '../templates/layout.stator'
 import ProductCard from '../templates/product-card.stator'
 
-const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
+const [catalog, cart, floor, orders] = Stator.machines([
+  CatalogMachine,
+  CartMachine,
+  FloorMachine,
+  OrdersMachine,
+])
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   <section class="hero">
     <p class="eyebrow">HARBOR-GRADE FOOTWEAR</p>
     <h1>Canvas, cork, and nothing to hide.</h1>
@@ -16,6 +24,15 @@ const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
       down to the percent. Every pair ships with its ledger.
     </p>
   </section>
+
+  {/* The newest order in the shop, whoever placed it. It names what was
+      bought and nobody. */}
+  {when(read(orders, (o) => o.total > 0), () => (
+    <p class="just-sold">
+      <span class="just-sold-label">JUST SOLD</span>
+      {read(orders, (o) => o.recent[0]?.summary ?? '')}
+    </p>
+  ))}
 
   <section class="band">
     <h2 class="band-title">The standing four</h2>
@@ -37,6 +54,22 @@ const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
 </Layout>
 
 <style>
+  .just-sold {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 0 0 28px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    font-size: 14px;
+    color: var(--body);
+  }
+  .just-sold-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--harbor);
+  }
   .hero {
     padding: 64px 0 44px;
     max-width: 62ch;

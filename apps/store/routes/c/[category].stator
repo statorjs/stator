@@ -1,4 +1,5 @@
 ---
+// @stator live
 import { CATEGORIES, type CategoryKey, type Product } from '../../lib/catalog-data.ts'
 import {
   catalogHref,
@@ -8,12 +9,13 @@ import {
   parseCatalogQuery,
 } from '../../lib/filter.ts'
 import CartMachine from '../../machines/cart.ts'
+import FloorMachine from '../../machines/floor.ts'
 import CatalogMachine from '../../machines/catalog.ts'
 import Layout from '../../templates/layout.stator'
 import ProductCard from '../../templates/product-card.stator'
 import type { InstanceOf } from '@statorjs/stator/template'
 
-const [catalog, cart] = Stator.machines([CatalogMachine, CartMachine])
+const [catalog, cart, floor] = Stator.machines([CatalogMachine, CartMachine, FloorMachine])
 const { params, query } = Stator.request
 
 const isAll = params.category === 'all'
@@ -36,7 +38,7 @@ const countOf = (c: Catalog) => {
 }
 const pagerStatus = (c: Catalog) => `Page ${pageOf(c).page} of ${pageOf(c).pages}`
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   {when(!cat, () => (
     <section class="page-pad">
       <h1>No such aisle.</h1>

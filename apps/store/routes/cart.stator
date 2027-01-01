@@ -1,13 +1,14 @@
 ---
 import { formatPrice } from '../lib/catalog-data.ts'
 import CartMachine from '../machines/cart.ts'
+import FloorMachine from '../machines/floor.ts'
 import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 import Plate from '../templates/plate.stator'
 
-const [cart] = Stator.machines([CartMachine])
+const [cart, floor] = Stator.machines([CartMachine, FloorMachine])
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   <section>
     <header class="browse-head">
       <p class="eyebrow">CART</p>

@@ -3,16 +3,17 @@
 import { formatPrice } from '../lib/catalog-data.ts'
 import { CARD_TOKENS } from '../lib/payments.ts'
 import CartMachine from '../machines/cart.ts'
+import FloorMachine from '../machines/floor.ts'
 import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 
-const [cart] = Stator.machines([CartMachine])
+const [cart, floor] = Stator.machines([CartMachine, FloorMachine])
 // A refused dispatch carries no reason — the command routes name the step
 // that bounced in the query, and the matching arm says so at render.
 const { query } = Stator.request
 const refused = query.refused ?? ''
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   <section>
     <header class="browse-head">
       <p class="eyebrow">CHECKOUT</p>

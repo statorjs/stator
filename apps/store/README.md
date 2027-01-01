@@ -10,6 +10,10 @@ pnpm create stator my-store --template github:statorjs/stator/apps/store
 
 (Any repo path works as a template — this one just happens to be deployed.)
 
+## Who is here
+
+The header counts the visitors with a page open right now, and the home page shows the newest order. `flows/floor.ts` hears `Sessions` announce each live page opening and closing and tells `machines/floor.ts`, which keeps a count by session in memory. A visitor with two pages open is counted once, and a hidden tab is not counted. Nothing about a visitor is shown but that they are one of the number.
+
 ## Who decides the stock
 
 Placing an order asks the inventory first. The cart announces what it wants held, a flow carries that to the inventory, and the inventory's own guard decides. The cart charges the card only when the answer comes back, and a declined charge gives the items back. Two shoppers after the last pair are answered one after the other, by the machine that owns the count.

@@ -5,13 +5,19 @@ import { CATEGORIES, formatPrice, MATERIALS, type Product, skuOf } from '../../l
 import { stockLabel } from '../../lib/stock.ts'
 import { COLORWAYS } from '../../lib/colorways.ts'
 import CartMachine from '../../machines/cart.ts'
+import FloorMachine from '../../machines/floor.ts'
 import CatalogMachine from '../../machines/catalog.ts'
 import InventoryMachine from '../../machines/inventory.ts'
 import Layout from '../../templates/layout.stator'
 import Plate from '../../templates/plate.stator'
 import VariantPicker from '../../templates/variant-picker.stator'
 
-const [catalog, cart, inventory] = Stator.machines([CatalogMachine, CartMachine, InventoryMachine])
+const [catalog, cart, inventory, floor] = Stator.machines([
+  CatalogMachine,
+  CartMachine,
+  InventoryMachine,
+  FloorMachine,
+])
 const { params } = Stator.request
 
 const slug = String(params.slug)
@@ -22,7 +28,7 @@ const product = read(catalog, (c) => c.bySlug(slug) as Product)
 const skusOf = (p: Product) => p.colorways.flatMap((c) => p.sizes.map((sz) => skuOf(p.slug, c, sz)))
 const defaultSkuOf = (p: Product) => skuOf(p.slug, p.colorways[0]!, p.sizes[0]!)
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   {when(read(product, (p) => !p), () => (
     <section class="page-pad">
       <h1>Never stocked that.</h1>
