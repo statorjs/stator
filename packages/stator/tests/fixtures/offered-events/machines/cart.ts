@@ -1,4 +1,4 @@
-import { defineMachine, events } from '../../../../src/engine/index.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/engine/index.ts'
 import { payload } from '../../../helpers/payload.ts'
 
 /** `CHARGE_OK` and `CHARGE_TIMEOUT` are what an effect and a timer would
@@ -7,13 +7,13 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: events({
-    ADD: payload<{ id: string }>(),
-    REMOVE: payload<{ id: string }>(),
-    CLEAR: null,
-    CHECKOUT: null,
-    CHARGE_OK: null,
-    CHARGE_TIMEOUT: null,
-    PING: null,
+    ADD: browserAllowed(payload<{ id: string }>()),
+    REMOVE: browserAllowed(payload<{ id: string }>()),
+    CLEAR: browserAllowed(),
+    CHECKOUT: browserAllowed(),
+    CHARGE_OK: browserAllowed(),
+    CHARGE_TIMEOUT: browserAllowed(),
+    PING: browserAllowed(),
   }),
   context: { ids: [] as string[], paid: false },
   initial: 'idle',

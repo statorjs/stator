@@ -81,7 +81,7 @@ const Docs = defineMachine({
   name: 'Docs',
   lifecycle: 'shared',
   key: DocId,
-  events: events({ TOUCH: null }),
+  events: events({ TOUCH: serverOnly() }),
   context: { touches: 0 },
   initial: 'idle',
   states: {
@@ -98,7 +98,7 @@ const Docs = defineMachine({
 const Single = defineMachine({
   name: 'Single',
   lifecycle: 'shared',
-  events: events({ PING: null }),
+  events: events({ PING: serverOnly() }),
   context: { pings: 0 },
   initial: 'idle',
   states: {

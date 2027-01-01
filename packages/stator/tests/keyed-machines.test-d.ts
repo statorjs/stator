@@ -104,7 +104,7 @@ defineMachine({
 defineMachine({
   name: 'NoKey',
   lifecycle: 'shared',
-  events: events({ DONE: null }),
+  events: events({ DONE: serverOnly() }),
   context: {},
   initial: 'a',
   states: {

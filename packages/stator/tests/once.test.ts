@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { lowerTemplate } from '../src/compiler/lower.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -82,8 +82,8 @@ const Todos = defineMachine({
   name: 'OnceTodos',
   lifecycle: 'session',
   events: events({
-    RENAME: payload<{ id: string; title: string }>(),
-    EDIT: payload<{ id: string | null }>(),
+    RENAME: browserAllowed(payload<{ id: string; title: string }>()),
+    EDIT: browserAllowed(payload<{ id: string | null }>()),
   }),
   context: { rows: [{ id: 'a', title: 'first' }] as Row[], editing: null as string | null },
   initial: 'idle',

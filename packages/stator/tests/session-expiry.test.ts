@@ -4,6 +4,7 @@ import { defineFlow, type FlowDef, Sessions, to } from '../src/engine/flow.ts'
 import type { SessionRef } from '../src/engine/index.ts'
 import {
   type AnyMachineDef,
+  browserAllowed,
   defineMachine,
   events,
   serverOnly,
@@ -26,7 +27,7 @@ import { InMemoryStore, STORE_GRACE_SECONDS, type Store } from '../src/server/st
 const Cart = defineMachine({
   name: 'Cart',
   lifecycle: 'session',
-  events: events({ ADD: null }),
+  events: events({ ADD: browserAllowed() }),
   emits: ['ADDED'],
   context: { count: 0 },
   initial: 'open',

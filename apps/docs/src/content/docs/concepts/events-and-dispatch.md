@@ -13,8 +13,8 @@ A machine declares its events up front, each with the schema of its payload. Eve
 
 ```ts
 events: events({
-  ADD_ITEM: v.object({ productId: v.string() }),
-  CLEAR: null,
+  ADD_ITEM: browserAllowed(v.object({ productId: v.string() })),
+  CLEAR: browserAllowed(),
 })
 ```
 

@@ -253,7 +253,7 @@ A flow is one rule between machines: when `from` announces `event`, decide wheth
 - A chain of flows 16 deep is taken for a loop and stopped, with an error that names the chain. [`stator check`](/reference/cli/) refuses a loop it can read from the source.
 - Flows run on the server only. An island that imports `defineFlow` is refused by the build.
 
-**A flow decides nothing about who may act.** It acts on a fact a machine announced, so the guard belongs on the transition that emits the fact. An event a flow sends to a shared machine with an `access` rule must be marked [`serverOnly`](/reference/machine/#declaring-events), or a browser the rule lets in could send it directly and skip that guard. `stator check` refuses one that is not.
+**A flow decides nothing about who may act.** It acts on a fact a machine announced, so the guard belongs on the transition that emits the fact. An event a flow sends must be marked [`serverOnly`](/reference/machine/#declaring-events), or a browser the rule lets in could send it directly and skip that guard. `stator check` refuses one that is not.
 
 Related exports: `FlowDef`, `FlowPeer`, `Delivery`, `Who`, `CollectionFlowConfig`, `SessionEnd`, `SessionRef`, `ClaimsMatch`, `ClaimValue`.
 

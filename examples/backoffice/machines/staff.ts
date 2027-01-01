@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import type { Role } from '../lib/staff.ts'
 
 /** The session's claims: who signed in, as the sign-in route recorded it. */
@@ -31,7 +31,7 @@ export default defineMachine({
   lifecycle: 'session',
   events: events({
     SIGNED_IN: serverOnly<StaffClaims>(),
-    SIGN_OUT: null,
+    SIGN_OUT: browserAllowed(),
   }),
   context: signedOut,
   initial: 'anonymous',

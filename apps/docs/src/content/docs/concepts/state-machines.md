@@ -61,8 +61,8 @@ You declare a machine's events as a map, keyed by event type, with [`events()`](
 
 ```ts
 const CartEvents = events({
-  ADD_ITEM: v.object({ productId: v.string() }),   // a payload, with its schema
-  CLEAR: null,                                     // no payload
+  ADD_ITEM: browserAllowed(v.object({ productId: v.string() })),   // a payload, with its schema
+  CLEAR: browserAllowed(),                                     // no payload
   PRICED: serverOnly<{ total: number }>(),         // raised by server code, never by a browser
 })
 

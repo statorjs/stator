@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -22,7 +22,10 @@ import { payload } from './helpers/payload.ts'
 const Gate = defineMachine({
   name: 'GateMachine',
   lifecycle: 'session',
-  events: events({ SET: payload<{ open: boolean }>(), LABEL: payload<{ text: string }>() }),
+  events: events({
+    SET: browserAllowed(payload<{ open: boolean }>()),
+    LABEL: browserAllowed(payload<{ text: string }>()),
+  }),
   context: { open: false, label: '' },
   initial: 'idle',
   states: {

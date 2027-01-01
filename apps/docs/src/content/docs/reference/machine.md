@@ -62,7 +62,7 @@ Defines a machine: flat states, typed events and inline transitions. `events` ta
 - Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`.
 - Declaring it on a session machine is an error.
 
-**`access` is not the guard on what a session may do.** A machine with an `access` rule must mark each event [`browserAllowed` or `serverOnly`](#declaring-events). A session the rule lets in may send any event marked `browserAllowed`. Write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
+**`access` is not the guard on what a session may do.** Every event is marked [`browserAllowed` or `serverOnly`](#declaring-events). A session the rule lets in may send any event marked `browserAllowed`. Write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
 
 **`key` gives a shared machine an instance per key.** `Machine.at(key)` names one in `Stator.machines`, in a route's `dispatch` and in `app.dispatch`.
 
@@ -133,12 +133,12 @@ A bare function is sugar for `{ do: fn }`.
 ### Declaring events
 
 ```ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 const CheckoutEvents = events({
-  SET_FIELD: v.object({ field: v.picklist(['name', 'address']), value: v.string() }),
-  SUBMIT: null,                                   // no payload
+  SET_FIELD: browserAllowed(v.object({ field: v.picklist(['name', 'address']), value: v.string() })),
+  SUBMIT: browserAllowed(),                                   // no payload
   CHARGE_OK: serverOnly<{ receipt: string }>(),   // raised by an effect: typed, no validator
   PAYMENT_WEBHOOK: serverOnly(v.object({ id: v.string() })),  // server code, from outside data
 })
@@ -147,18 +147,16 @@ type CheckoutEvent = typeof CheckoutEvents
 defineMachine({ name: 'CheckoutMachine', lifecycle: 'session', events: CheckoutEvents, /* … */ })
 ```
 
-`events()` takes a map keyed by event type and returns a value typed as the event union, so every handler, guard and `send` is typed from it. The key is the `type`, and an entry describes the payload without it. There are four kinds of entry:
+`events()` takes a map keyed by event type and returns a value typed as the event union, so every handler, guard and `send` is typed from it. The key is the `type`, and an entry describes the payload without it. Each entry says who sends the event, and there are four:
 
 | Entry | The payload | Who may send it |
 |---|---|---|
-| a schema | checked against the schema wherever the event comes in from outside | a page, an island, server code |
-| `null` | none, and any other key is dropped | a page, an island, server code |
-| `browserAllowed(schema)` | checked against the schema, like a bare schema | a page, an island, server code |
-| `browserAllowed()` | none, like `null` | a page, an island, server code |
+| `browserAllowed(schema)` | checked against the schema wherever the event comes in from outside | a page, an island, server code |
+| `browserAllowed()` | none, and any other key is dropped | a page, an island, server code |
 | `serverOnly<T>()` | typed as `T`, checked by nothing at runtime | server code only |
 | `serverOnly(schema)` | checked against the schema when server code dispatches it | server code only |
 
-A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none. The docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `null` or `serverOnly<T>()` needs no validator.
+A schema is any [Standard Schema](https://standardschema.dev) validator whose output is an object: Valibot, Zod 3.24 or later, ArkType. Stator ships none and depends on none. The docs and starters use [Valibot](https://valibot.dev), installed in the app (`pnpm add valibot`). A machine whose entries are all `browserAllowed()` or `serverOnly<T>()` needs no validator.
 
 **Where a payload is checked.** Once, where an event comes in from outside the machine: `POST /__events` (a template's `send`, an island's `dispatch`), `dispatch` in an API route, and `app.dispatch`. A payload that fails is refused before any guard runs: the dispatch reports `committed: false` with `refusal: { code: 'invalid', source: 'schema', issues }`, and over the wire that is a 422. An event the engine raises itself (an effect's completion, an `after` send, a flow's delivery) is not checked again.
 
@@ -171,7 +169,7 @@ For most schemas the two are the same type.
 
 **`serverOnly`** marks an event a browser may not send: `/__events` refuses it with a 403. [Server-only events](/recipes/server-only-events/) says which form to use where.
 
-**A shared machine with an `access` rule marks every event.** The rule lets browsers in, so a bare schema or `null` there is a type error, and `defineMachine` throws for it and names the event. `browserAllowed(…)` opens the event to every session the rule lets in, and `serverOnly(…)` closes it to all of them. On a session machine, and on a shared machine with no `access` rule, a bare entry is fine: only the owner reaches the first and no browser reaches the second. `browserAllowed` says where an event may come from. Who may send it is a guard's to say.
+**Every event is marked.** A bare schema or `null` is a type error, and `defineMachine` throws for it and names the event. `browserAllowed(…)` opens the event to every browser that can reach the machine: the owner's for a session machine, and every session the `access` rule lets in for a shared one. `serverOnly(…)` closes it to all of them. `browserAllowed` says where an event may come from and nothing about who may commit it, which is the guard's to say. An effect's completion, a timer's event and a flow's delivery are `serverOnly` on every kind of machine.
 
 **Naming the union.** An effect's return annotation needs the union by name, and `EventOf<typeof Machine>` cannot be used inside the machine's own definition. Declare the map as a `const` above the machine and take its type, as above. A machine with no effect can pass `events({ … })` inline.
 

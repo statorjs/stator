@@ -248,7 +248,7 @@ The machine is a session machine: one per visitor, reached only by that visitor.
 ```ts
 // machines/newsletter.ts
 const NewsletterEvents = events({
-  SUBSCRIBE: v.object({ email: Email }),
+  SUBSCRIBE: browserAllowed(v.object({ email: Email })),
   STORE_FAILED: serverOnly(),
 })
 type NewsletterEvent = typeof NewsletterEvents
@@ -315,7 +315,7 @@ export default defineMachine({
   name: 'CommenterMachine',
   lifecycle: 'session',
   events: events({
-    COMMENT: v.object({ slug: v.string(), ...CommentFields.entries }),
+    COMMENT: browserAllowed(v.object({ slug: v.string(), ...CommentFields.entries })),
   }),
   refusals: {} as 'no-post' | 'slow-down',
   emits: {

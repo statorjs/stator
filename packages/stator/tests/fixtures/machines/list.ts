@@ -1,4 +1,4 @@
-import { defineMachine, events } from '../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../src/server/define-machine.ts'
 import { payload } from '../../helpers/payload.ts'
 
 /** Fixture: session-scoped keyed list — the double-delivery probe (a live
@@ -6,7 +6,7 @@ import { payload } from '../../helpers/payload.ts'
 export default defineMachine({
   name: 'ListMachine',
   lifecycle: 'session',
-  events: events({ ADD: payload<{ id: string }>() }),
+  events: events({ ADD: browserAllowed(payload<{ id: string }>()) }),
   context: { items: [] as string[] },
   initial: 'idle',
   states: {
