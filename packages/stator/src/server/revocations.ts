@@ -10,9 +10,14 @@ import { liveSessionIds } from './sse.ts'
 
 const log = scopedLogger('sessions')
 
-/** The name the sessions still to be ended are saved under, beside the
- *  shared machines. */
-const SAVED_AS = '__revocations'
+/**
+ * Where the sessions still to be ended are saved: in the session store,
+ * under a name no cookie can carry. They are then as durable as the sessions
+ * they name. Kept with the shared machines they were lost on a restart
+ * wherever sessions were stored durably and shared machines were not.
+ */
+const SAVED_UNDER = '@revocations'
+const SAVED_AS = 'list'
 
 /** How many stored sessions are looked at before the search lets the rest of
  *  the server's work through. */
@@ -66,8 +71,8 @@ function pending(store: MachineStore): Pending {
 
 const save = (store: MachineStore, state: Pending): Promise<void> =>
   state.list.length === 0
-    ? store.sharedStore.delete(SAVED_AS)
-    : store.sharedStore.save(SAVED_AS, state.list)
+    ? store.persistence.deleteSession(SAVED_UNDER)
+    : store.persistence.set(SAVED_UNDER, SAVED_AS, state.list)
 
 /** A revocation with no search to finish it is kept for as long as a session
  *  that is never used can last, and then names nothing that is left. */
@@ -83,7 +88,7 @@ export function resumeRevocations(store: MachineStore): Promise<void> {
   state.loaded ??= (async () => {
     let saved: unknown
     try {
-      saved = await store.sharedStore.load(SAVED_AS)
+      saved = await store.persistence.get(SAVED_UNDER, SAVED_AS)
     } catch (err) {
       log.error({ err: String(err) }, 'the sessions still to be ended could not be read')
       return
@@ -224,7 +229,8 @@ function search(store: MachineStore, state: Pending, revocation: Revocation): vo
             delay.reset()
             await new Promise((next) => setTimeout(next, pause))
           }
-          if (seen.has(sessionId)) continue
+          // The framework's own entries in the store are nobody's session.
+          if (seen.has(sessionId) || sessionId.startsWith('@')) continue
           if (await one(sessionId)) ended += 1
         }
       } finally {
