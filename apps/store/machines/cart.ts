@@ -37,6 +37,9 @@ const CartEvents = events({
     items: Array<{ sku: string; qty: number }>
   }>(),
   CHARGE_DECLINED: serverOnly<{ reason: string }>(),
+  // The inventory's answer to a reservation, carried back by a flow.
+  RESERVED: serverOnly(),
+  RESERVE_REFUSED: serverOnly<{ short: string[] }>(),
   BACK: null,
 })
 // Named so the charge effect's return type can say it.
@@ -82,6 +85,9 @@ const CONTEXT = {
   address: '',
   port: '',
   error: '',
+  /** The card token of an order being placed, kept from `SUBMIT` until the
+   *  charge settles and cleared then. */
+  token: '',
   lastOrder: null as LastOrder | null,
 }
 type CartContext = typeof CONTEXT
@@ -101,6 +107,7 @@ const shortages = (ctx: CartContext, stock: Record<string, number>) =>
   ctx.lines
     .filter((l) => l.qty > (stock[l.sku] ?? 0))
     .map((l) => productForSku(l.sku)?.product.name ?? l.sku)
+const itemsOf = (ctx: CartContext) => ctx.lines.map((l) => ({ sku: l.sku, qty: l.qty }))
 const addLine = (ctx: CartContext, ev: { sku: string }) => {
   const line = ctx.lines.find((l) => l.sku === ev.sku)
   if (line) line.qty += 1
@@ -135,6 +142,10 @@ export default defineMachine({
   events: CartEvents,
   peers: [InventoryMachine],
   emits: {
+    // Ask the inventory to hold these items. It decides whether it can.
+    reserveRequested: { payload: (ctx) => ({ items: itemsOf(ctx) }) },
+    // The charge was declined, so what was held goes back.
+    reservationReleased: { payload: (ctx) => ({ items: itemsOf(ctx) }) },
     orderPlaced: {
       payload: (
         _ctx,
@@ -193,36 +204,18 @@ export default defineMachine({
       on: {
         SUBMIT: [
           {
+            // What the cart last read of the stock. It turns away an order
+            // that plainly cannot be filled without a round trip, and it is
+            // not the decision: another cart may take the last one a moment
+            // later. The inventory decides, when it is asked to reserve.
             when: (ctx, _ev, { peers }) =>
               shortages(ctx, peers.InventoryMachine.stock).length === 0,
-            to: 'submitting',
-            do: (ctx) => {
+            to: 'reserving',
+            do: (ctx, ev) => {
               ctx.error = ''
+              ctx.token = ev.token
             },
-            // The completion event carries everything the settle transitions
-            // need — receipt, amount, summary — so approve can also clear the
-            // manifest without losing the order record.
-            effect: async (ctx, ev, meta): Promise<CartEvent | null> => {
-              const amountCents = subtotalOf(ctx.lines)
-              const summary = ctx.lines
-                .map((l) => `${l.qty}× ${productForSku(l.sku)?.product.name ?? l.sku}`)
-                .join(', ')
-              const items = ctx.lines.map((l) => ({ sku: l.sku, qty: l.qty }))
-              const result = await chargeCard({
-                token: ev.token,
-                amountCents,
-                idempotencyKey: meta.effectId,
-              })
-              return result.ok
-                ? {
-                    type: 'CHARGE_APPROVED',
-                    receiptId: result.receiptId,
-                    amountCents,
-                    summary,
-                    items,
-                  }
-                : { type: 'CHARGE_DECLINED', reason: result.reason }
-            },
+            emit: 'reserveRequested',
           },
           {
             // Stock moved under the manifest since it was assembled — say so
@@ -233,6 +226,54 @@ export default defineMachine({
           },
         ],
         BACK: { to: 'shipping' },
+      },
+    },
+    // The inventory has been asked to hold the items. A flow carries its
+    // answer back, in the same request, so a page rarely sees this state.
+    reserving: {
+      on: {
+        RESERVED: {
+          to: 'submitting',
+          // The items are held, so the card is charged. The completion event
+          // carries everything the settle transitions need — receipt, amount,
+          // summary — so approve can also clear the manifest without losing
+          // the order record.
+          effect: async (ctx, _ev, meta): Promise<CartEvent | null> => {
+            const amountCents = subtotalOf(ctx.lines)
+            const summary = ctx.lines
+              .map((l) => `${l.qty}× ${productForSku(l.sku)?.product.name ?? l.sku}`)
+              .join(', ')
+            const items = itemsOf(ctx)
+            const result = await chargeCard({
+              token: ctx.token,
+              amountCents,
+              idempotencyKey: meta.effectId,
+            })
+            return result.ok
+              ? {
+                  type: 'CHARGE_APPROVED',
+                  receiptId: result.receiptId,
+                  amountCents,
+                  summary,
+                  items,
+                }
+              : { type: 'CHARGE_DECLINED', reason: result.reason }
+          },
+        },
+        // Another cart took them first. The inventory said so, by name.
+        RESERVE_REFUSED: {
+          to: 'review',
+          do: (ctx, ev) => {
+            const names = ev.short.map((sku) => productForSku(sku)?.product.name ?? sku)
+            ctx.token = ''
+            ctx.error = `Short on stock: ${names.join(', ')}. Adjust quantities and try again.`
+          },
+        },
+        ADD: frozen,
+        INCREMENT: frozen,
+        DECREMENT: frozen,
+        REMOVE: frozen,
+        CLEAR: frozen,
       },
     },
     submitting: {
@@ -247,12 +288,16 @@ export default defineMachine({
               summary: ev.summary,
             }
             ctx.lines.length = 0
+            ctx.token = ''
           },
         },
         CHARGE_DECLINED: {
           to: 'review',
+          // What was held for this order goes back on the shelf.
+          emit: 'reservationReleased',
           do: (ctx, ev) => {
             ctx.error = ev.reason
+            ctx.token = ''
           },
         },
         // The manifest is frozen while the charge settles — the effect reads

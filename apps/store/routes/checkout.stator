@@ -128,6 +128,11 @@ const refused = query.refused ?? ''
           </div>
         </form>
       ),
+      reserving: () => (
+        <div class="panel panel-pending">
+          <h2 class="panel-title">Checking the shelves…</h2>
+        </div>
+      ),
       submitting: () => (
         <div class="panel panel-pending">
           <h2 class="panel-title">Radioing the bank…</h2>

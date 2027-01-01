@@ -60,6 +60,7 @@ describe('cart line rules', () => {
           address: '3 Quay Lane',
           port: 'Gullhaven',
           error: '',
+          token: '',
           lastOrder: null,
         },
       },
@@ -73,6 +74,58 @@ describe('cart line rules', () => {
 
 describe('checkout flow', () => {
   const stocked = withStock({ [KELP42]: 5 })
+
+  const atReview = (token = '') => ({
+    value: ['review'] as ['review'],
+    context: {
+      lines: [{ sku: KELP42, qty: 2 }],
+      name: 'W',
+      email: 'w@example.harbor',
+      address: '3 Quay Lane',
+      port: 'Gullhaven',
+      error: '',
+      token,
+      lastOrder: null,
+    },
+  })
+
+  it('asks the inventory to hold the items, and charges nothing when it cannot', () => {
+    const invocations: unknown[] = []
+    const asked: unknown[] = []
+    const actor = createActor(CartMachine, {
+      ...stocked,
+      onEffect: (inv) => invocations.push(inv),
+      snapshot: atReview(),
+    }).start()
+    actor.on('reserveRequested', (fact) => asked.push(fact))
+    actor.send({ type: 'SUBMIT', token: CARD_TOKENS.ok })
+    assert.deepStrictEqual(asked, [{ type: 'reserveRequested', items: [{ sku: KELP42, qty: 2 }] }])
+
+    // The cart read five in stock. The inventory, which decides, had none left.
+    actor.send({ type: 'RESERVE_REFUSED', short: [KELP42] })
+    assert.deepStrictEqual(actor.getSnapshot().value, ['review'])
+    assert.match(actor.getSnapshot().context.error, /Short on stock: The Longshore/)
+    assert.equal(actor.getSnapshot().context.token, '')
+    assert.equal(invocations.length, 0, 'no charge was started')
+  })
+
+  it('gives back what was held when the charge is declined', async () => {
+    const invocations: Array<{ run: () => Promise<unknown> }> = []
+    const released: unknown[] = []
+    const actor = createActor(CartMachine, {
+      ...stocked,
+      onEffect: (inv) => invocations.push(inv),
+      snapshot: atReview(),
+    }).start()
+    actor.on('reservationReleased', (fact) => released.push(fact))
+    actor.send({ type: 'SUBMIT', token: CARD_TOKENS.declined })
+    actor.send({ type: 'RESERVED' })
+    actor.send((await invocations[0]!.run()) as never)
+    assert.deepStrictEqual(actor.getSnapshot().value, ['review'])
+    assert.deepStrictEqual(released, [
+      { type: 'reservationReleased', items: [{ sku: KELP42, qty: 2 }] },
+    ])
+  })
 
   it('refuses to begin with an empty manifest', () => {
     const actor = createActor(CartMachine, stocked).start()
@@ -101,6 +154,10 @@ describe('checkout flow', () => {
     actor.send({ type: 'SET_CONTACT', name: 'W', email: 'w@example.harbor' })
     actor.send({ type: 'SET_SHIPPING', address: '3 Quay Lane', port: 'Gullhaven' })
     actor.send({ type: 'SUBMIT', token: CARD_TOKENS.declined })
+    // The inventory is asked first, and nothing is charged until it answers.
+    assert.deepStrictEqual(actor.getSnapshot().value, ['reserving'])
+    assert.equal(invocations.length, 0)
+    actor.send({ type: 'RESERVED' })
     assert.deepStrictEqual(actor.getSnapshot().value, ['submitting']) // instant commit
     assert.equal(invocations.length, 1) // the charge was scheduled...
 
@@ -124,11 +181,13 @@ describe('checkout flow', () => {
           address: '3 Quay Lane',
           port: 'Gullhaven',
           error: '',
+          token: '',
           lastOrder: null,
         },
       },
     }).start()
     actor.send({ type: 'SUBMIT', token: CARD_TOKENS.ok })
+    actor.send({ type: 'RESERVED' })
     const completion = await invocations[0]!.run()
     actor.send(completion as never)
 
@@ -152,6 +211,7 @@ describe('checkout flow', () => {
           address: 'Q',
           port: 'Gullhaven',
           error: '',
+          token: '',
           lastOrder: null,
         },
       },
@@ -173,6 +233,7 @@ describe('checkout flow', () => {
           address: 'Q',
           port: 'Gullhaven',
           error: '',
+          token: '',
           lastOrder: { receiptId: 'rcpt_x', amountCents: 100, summary: 'x' },
         },
       },

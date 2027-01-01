@@ -135,3 +135,93 @@ describe('the wire contract', () => {
     assert.ok(page.includes("That didn't clear"))
   })
 })
+
+describe('placing an order', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const form = (cookie: string, path: string, fields: Record<string, string>) =>
+    app.fetch(
+      new Request(`http://test${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+        body: new URLSearchParams(fields),
+      }),
+    )
+  /** What the product page says is in stock, which is the inventory's count. */
+  const stockMap = async (slug: string): Promise<Record<string, number>> => {
+    const html = await (await app.fetch(new Request(`http://test/p/${slug}`))).text()
+    const attr = / stock="([^"]*)"/.exec(html)?.[1] ?? '{}'
+    return JSON.parse(attr.replaceAll('&quot;', '"').replaceAll('&#34;', '"'))
+  }
+  const stockOf = async (sku: string) => (await stockMap(sku.split('--')[0]!))[sku]
+  /** A mudlark nobody else in this file buys, with at least two in stock. */
+  const aSku = async (n: number) =>
+    Object.entries(await stockMap('mudlark'))
+      .filter(([sku, left]) => left >= 2 && sku !== 'mudlark--kelp--40')
+      .map(([sku]) => sku)[n]!
+  const checkoutPage = async (cookie: string) =>
+    (await app.fetch(new Request('http://test/checkout', { headers: { Cookie: cookie } }))).text()
+
+  /** A shopper with `qty` of one thing, at the last step before paying. */
+  async function atReview(sku: string, qty: number): Promise<string> {
+    const cookie = await session('/cart')
+    const product = sku.split('--')[0]
+    for (let i = 0; i < qty; i++) {
+      await post(cookie, `GET /p/${product}`, 'CartMachine', { type: 'ADD', sku })
+    }
+    await post(cookie, 'GET /checkout', 'CartMachine', { type: 'BEGIN_CHECKOUT' })
+    await form(cookie, '/checkout/contact', { name: 'W', email: 'w@example.harbor' })
+    await form(cookie, '/checkout/shipping', { address: '3 Quay Lane', port: 'Gullhaven' })
+    return cookie
+  }
+
+  it('holds the stock before the card is charged, and confirms when the charge settles', async () => {
+    const sku = await aSku(0)
+    const before = (await stockOf(sku))!
+    const cookie = await atReview(sku, 1)
+    await form(cookie, '/checkout/submit', { token: 'tok_ok' })
+
+    // The inventory answered within the request: the item is held, and the
+    // charge is under way.
+    assert.equal(await stockOf(sku), before - 1)
+    assert.ok((await checkoutPage(cookie)).includes('Radioing the bank'))
+
+    await sleep(1300)
+    assert.ok((await checkoutPage(cookie)).includes('Order placed'))
+    assert.equal(await stockOf(sku), before - 1, 'taken once')
+  })
+
+  it('puts the stock back when the card is declined', async () => {
+    const sku = await aSku(1)
+    const before = (await stockOf(sku))!
+    const cookie = await atReview(sku, 2)
+    await form(cookie, '/checkout/submit', { token: 'tok_declined' })
+    assert.equal(await stockOf(sku), before - 2)
+
+    await sleep(1300)
+    assert.ok((await checkoutPage(cookie)).includes('declined'))
+    assert.equal(await stockOf(sku), before)
+  })
+
+  it('gives the last of something to the first shopper to pay, and charges the second nothing', async () => {
+    const sku = await aSku(3)
+    const all = (await stockOf(sku))!
+    // Both carts hold every one there is. Each was allowed to, when it asked.
+    const first = await atReview(sku, all)
+    const second = await atReview(sku, all)
+
+    await form(first, '/checkout/submit', { token: 'tok_ok' })
+    assert.equal(await stockOf(sku), 0)
+    await form(second, '/checkout/submit', { token: 'tok_ok' })
+
+    const page = await checkoutPage(second)
+    assert.ok(page.includes('Short on stock'))
+    assert.ok(!page.includes('Radioing the bank'), 'no charge was started')
+    assert.equal(await stockOf(sku), 0)
+  })
+
+  it('cannot be told by a browser that the stock is held', async () => {
+    const cookie = await atReview(await aSku(2), 1)
+    const res = await post(cookie, 'GET /checkout', 'CartMachine', { type: 'RESERVED' })
+    assert.equal(res.status, 403)
+  })
+})

@@ -9,3 +9,15 @@ pnpm create stator my-store --template github:statorjs/stator/apps/store
 ```
 
 (Any repo path works as a template — this one just happens to be deployed.)
+
+## Who decides the stock
+
+Placing an order asks the inventory first. The cart announces what it wants held, a flow carries that to the inventory, and the inventory's own guard decides. The cart charges the card only when the answer comes back, and a declined charge gives the items back. Two shoppers after the last pair are answered one after the other, by the machine that owns the count.
+
+The cart also reads the stock as a peer, to stop a shopper adding more than there is and to turn away an order that plainly cannot be filled. That read is a courtesy and not the decision. `flows/orders.ts` has the four flows, and `tests/wire.test.ts` places orders through the whole app.
+
+## What this demo leaves out
+
+**The stock and the order log are kept in machines, with `persist: true`, and there is no database.** That suits a public demo that is reset every night. It is not how to keep an order: a saved snapshot is discarded when the machine's code changes, so a deploy that touched `inventory.ts` would reset the stock. Items held for a charge that never settles, because the process stopped, stay held until the nightly reset.
+
+A real shop keeps orders and stock in tables, written by effects and read back by `load`, and confirms a payment with the processor's webhook. [Payments confirmed by a webhook](https://docs.statorjs.dev/recipes/payments-with-a-webhook/) builds that.

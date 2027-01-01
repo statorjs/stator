@@ -8,11 +8,35 @@ import OrdersMachine from '../machines/orders.ts'
 // order that is placed has to come off that same inventory. Written on the
 // machines, that is each importing the other. Written here, neither does.
 
-/** An order that was paid for takes its items out of stock. */
-export const takeFromStock = defineFlow({
+// The stock is the inventory's to give. The cart asks, the inventory's own
+// guard decides, and the answer comes back here before the card is charged.
+
+/** A cart that is placing an order asks for its items to be held. */
+export const reserveStock = defineFlow({
   from: CartMachine,
-  event: 'orderPlaced',
-  send: (placed) => to(InventoryMachine, { type: 'ORDER_PLACED', items: placed.items }),
+  event: 'reserveRequested',
+  send: (asked) => to(InventoryMachine, { type: 'RESERVE', items: asked.items }),
+})
+
+/** The inventory held them. The cart that asked goes on to charge. */
+export const stockReserved = defineFlow({
+  from: InventoryMachine,
+  event: 'reserved',
+  send: () => to(CartMachine, { type: 'RESERVED' }),
+})
+
+/** The inventory could not. The cart that asked is told what was short. */
+export const stockRefused = defineFlow({
+  from: InventoryMachine,
+  event: 'reserveRefused',
+  send: (refused) => to(CartMachine, { type: 'RESERVE_REFUSED', short: refused.short }),
+})
+
+/** A declined charge gives back what was held for it. */
+export const releaseStock = defineFlow({
+  from: CartMachine,
+  event: 'reservationReleased',
+  send: (released) => to(InventoryMachine, { type: 'RELEASE', items: released.items }),
 })
 
 /** The same order is written in the log everybody can see. */
