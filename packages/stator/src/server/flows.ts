@@ -212,6 +212,11 @@ async function runFlow(
     key: keyOf(job.source) as never,
     session: scope.ended ?? (scope.session ? await sessionRef(store, scope.session) : undefined),
   }
+  // What the flow sends is sent for the same person, by the same session.
+  const sentBy: Sender =
+    !job.sender.system && job.sender.session === undefined && who.session !== undefined
+      ? { ...job.sender, session: who.session }
+      : job.sender
 
   // What the flow reads, each made ready before `when` can ask.
   const peers: Record<string, unknown> = {}
@@ -263,14 +268,18 @@ async function runFlow(
       } else if (scope.session.held) {
         await scope.runtime.loadGraph([def])
         const handle = scope.runtime.handleFor(def.name)
-        if (handle) went.navigate ??= sendWithin(scope, handle, def.name, delivery.event, job)
+        if (handle)
+          went.navigate ??= sendWithin(scope, handle, def.name, delivery.event, {
+            ...job,
+            sender: sentBy,
+          })
       } else {
         later.push({
           flow: name,
           chain: [...job.chain, name],
           def,
           event: delivery.event,
-          sender: job.sender,
+          sender: sentBy,
         })
       }
       continue
@@ -306,7 +315,7 @@ async function runFlow(
     if (!handle) continue
     const id = idForProxy(handle.proxy) ?? def.name
     store.keep(id)
-    went.navigate ??= sendWithin(scope, handle, id, delivery.event, job)
+    went.navigate ??= sendWithin(scope, handle, id, delivery.event, { ...job, sender: sentBy })
   }
 }
 
@@ -394,7 +403,7 @@ async function deliverToSession(
  * with the session's state, so it moves with it to a new id and goes with it
  * when the session is cleared.
  */
-async function sessionRef(
+export async function sessionRef(
   store: MachineStore,
   session: { id: string; held: boolean },
 ): Promise<SessionRef | undefined> {

@@ -273,18 +273,19 @@ SAVE: {
 ```
 
 - `who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident.
+- `who.session` names the session the event came from, as a `SessionRef`: a reference that is not the session's id, that stays the same when the id changes, and that is safe to keep in context. It is how a guard on a shared machine tells one visitor from another when neither has signed in, as in one vote for each visitor. It is absent when no session is behind the event.
 - An effect's completion is a new event, sent by the system. A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
 - A state's entry effect follows no event, so its `meta` has no `sender`.
 
 | The event came from | `sender()` |
 | --- | --- |
-| a browser, through `/__events` | the person: `{ system: false, claims }` with the session's claims |
-| a route's `dispatch(Machine, event)` | the person whose request it is, with the claims as they stand at the send |
+| a browser, through `/__events` | the person: `{ system: false, claims, session }` with the session's claims and its reference |
+| a route's `dispatch(Machine, event)` | the person whose request it is, with the claims as they stand at the send and the session's reference |
 | a route's `dispatch(Machine, event, { as: system })` | the system |
-| `dispatch` or `app.dispatch` with `{ as: claims }` | the person those claims describe |
+| `dispatch` or `app.dispatch` with `{ as: claims }` | the person those claims describe, with no session |
 | `app.dispatch(Machine, event)`, `boot` | the system |
 | an `after` timer, an effect's completion | the system |
-| a flow that hears a machine's fact | whoever sent the event that caused the fact |
+| a flow that hears a machine's fact | whoever sent the event that caused the fact, with the same session |
 | a flow that hears `Sessions` | the person whose session it is, with that session's claims |
 | a flow that hears a collection | the system |
 

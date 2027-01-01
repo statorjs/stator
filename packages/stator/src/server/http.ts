@@ -21,6 +21,7 @@ import { bodyLimit } from './body-limit.ts'
 import { crossSiteGuard } from './csrf.ts'
 import { scheduleSessionEffects } from './effects.ts'
 import { record, replayFor } from './event-dedupe.ts'
+import { sessionRef } from './flows.ts'
 import { hydrateForRead } from './hydrate-read.ts'
 import {
   type ImagesRenderInfo,
@@ -1097,6 +1098,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         // The page that sent this: where a transition's `navigate` is
         // answered, now or when an effect it starts completes.
         const clientId = c.req.header('X-Stator-Client')
+        // The session behind the event, by its reference: what a guard on a
+        // shared machine tells one visitor from another by.
+        const session = await sessionRef(config.store, { id: sessionId, held: true })
         const {
           touched,
           refusal,
@@ -1104,7 +1108,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
         } = runtime.dispatchEvent(
           body.machine,
           event,
-          { system: false, claims: claimsNow(c)() },
+          { system: false, claims: claimsNow(c)(), ...(session ? { session } : {}) },
           { sessionId, clientId: clientId ?? '' },
         )
         // The flows the event set off run before the page is answered, so the
