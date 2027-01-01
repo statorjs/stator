@@ -37,6 +37,9 @@ export interface SessionState {
   /** The session gained claims in middleware and is to be given a new id
    *  when they are saved. */
   rotateDue?: boolean
+  /** How many sessions had been moved when this request took up its session,
+   *  so a move made since can be told from one made before. */
+  arrived?: number
   /** The id was made for this request and the browser has not been given it:
    *  nothing has used the session yet. */
   cookieDue?: boolean
@@ -166,6 +169,7 @@ export function resumeSession(c: Context): SessionState | null {
     isNew: false,
     claims: undefined,
     claimsDirty: false,
+    arrived: moves,
   }
   c.set('statorSession', state)
   return state
@@ -368,12 +372,25 @@ export function rotateSessionLocked(
 ): Promise<string> {
   const { sessionId } = getOrCreateSessionId(c)
   return holdRequestLock(c, sessionId, async () => {
-    // Another request moved the session while this one waited. Follow it to
-    // where it went: a second move would start from an id that holds nothing,
-    // and leave the browser with a cookie for an empty session.
     const now = currentSessionId(sessionId)
     const session = getSessionState(c)
     if (now !== sessionId && session?.sid === sessionId) {
+      // The session had moved before this request arrived, and left its id
+      // behind. The cookie that still names the id is one from before a
+      // sign-in: its holder is given a session of their own, and is not led
+      // to the one that signed in.
+      if (!movedSince(sessionId, session.arrived ?? moves)) {
+        replaceEndedSession(c, session)
+        session.claims = undefined
+        session.claimsDirty = false
+        session.claimsSaved = undefined
+        session.rotateDue = false
+        return session.sid
+      }
+      // Another request moved the session while this one was in flight.
+      // Follow it to where it went: a second move would start from an id
+      // that holds nothing, and leave the browser with a cookie for an empty
+      // session.
       session.sid = now
       session.rotateDue = false
       setSessionCookie(c, now)
@@ -429,14 +446,22 @@ export async function rotateSessionNow(
 }
 
 /** Where a session's state went when its id was changed, by the id it had. */
-const moved = new Map<string, { to: string; at: number }>()
+const moved = new Map<string, { to: string; at: number; move: number }>()
+/** How many moves there have been, so one can be told from an earlier one. */
+let moves = 0
+
+/** Whether the session with this id was moved after the count stood at `since`. */
+function movedSince(sessionId: string, since: number): boolean {
+  const entry = moved.get(sessionId)
+  return entry !== undefined && entry.move > since
+}
 const MOVED_KEPT_MS = 24 * 60 * 60 * 1000
 
 /** Note that a session's state now lives under another id. */
 export function sessionMoved(from: string, to: string): void {
   const now = Date.now()
   for (const [id, entry] of moved) if (now - entry.at > MOVED_KEPT_MS) moved.delete(id)
-  moved.set(from, { to, at: now })
+  moved.set(from, { to, at: now, move: ++moves })
 }
 
 /**
