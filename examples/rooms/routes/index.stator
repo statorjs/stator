@@ -1,18 +1,51 @@
 ---
+import { PRESETS } from '../lib/presets.ts'
 import Layout from '../templates/layout.stator'
 ---
 <Layout>
   <header class="page-header">
-    <h1>What are we doing on Friday?</h1>
-    <p class="page-lede">Make a room, share the link, and vote.</p>
+    <h1>Ask your group something</h1>
+    <p class="page-lede">
+      Pick a question and you get a link to share. Everyone who opens it votes once, and you all
+      watch the votes arrive. Nobody signs in, and everyone is given a name.
+    </p>
   </header>
-  <form action="/rooms" method="POST" class="form" data-stator-enhance>
-    <label class="field">
-      <span class="field-label">The question</span>
-      <input type="text" name="title" maxlength="80" required autocomplete="off" />
-    </label>
-    <div class="form-actions">
-      <button type="submit" class="btn btn-primary">Make a room</button>
-    </div>
-  </form>
+
+  <ul class="presets">
+    {PRESETS.map((preset) => (
+      <li class="card">
+        <h2>{preset.question}</h2>
+        <p class="choices">{preset.options.join(' · ')}</p>
+        <form action="/rooms" method="POST" data-stator-enhance>
+          <input type="hidden" name="preset" value={preset.id} />
+          <button type="submit" class="btn btn-primary">Start this poll</button>
+        </form>
+      </li>
+    ))}
+  </ul>
 </Layout>
+
+<style>
+  .presets {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+  .choices {
+    margin: 0;
+    color: var(--muted);
+    flex: 1;
+  }
+</style>

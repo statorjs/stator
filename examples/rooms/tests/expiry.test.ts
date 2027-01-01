@@ -40,7 +40,7 @@ describe('a visitor whose session expires with the page open', () => {
       new Request('http://test/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ title: 'Friday' }),
+        body: new URLSearchParams({ preset: 'friday' }),
       }),
     )
     const id = (await made.text()).match(/\/r\/([a-f0-9]{32})/)![1]!
@@ -56,14 +56,12 @@ describe('a visitor whose session expires with the page open', () => {
     )
     sse.body!.getReader().read().catch(() => {})
     await sleep(20)
-    await app.fetch(
-      new Request('http://test/__events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Stator-Route': route, 'X-Stator-Pattern': '/r/:id', Cookie: cookie },
-        body: JSON.stringify({ machine: 'Room', key: id, event: { type: 'GIVE_NAME', name: 'Ada' } }),
-      }),
-    )
-    const listed = async () => (await (await app.fetch(new Request(`http://test/r/${id}`))).text()).split('class="here"')[1]!.split('</ul>')[0]!.includes('Ada')
+    // Arriving is enough to be listed: the room gives the visitor a name.
+    const listed = async () =>
+      (await (await app.fetch(new Request(`http://test/r/${id}`))).text())
+        .split('class="here"')[1]!
+        .split('</ul>')[0]!
+        .includes('<li')
     assert.equal(await listed(), true)
     await sleep(2500)
     assert.equal(await listed(), false)

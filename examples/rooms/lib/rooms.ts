@@ -5,12 +5,14 @@ import type { SessionRef } from '@statorjs/stator/machine'
 
 /** What a room must still hold after a deploy. */
 export type RoomRecord = {
-  title: string
+  /** Which of the ready-made questions the room asks. */
+  preset: string
+  /** When it was made, in epoch milliseconds. */
+  createdAt: number
   closed: boolean
   /** The visitor who made the room. */
   host: SessionRef | null
-  options: string[]
-  /** Each visitor who gave a name, by the reference of their session. */
+  /** Each visitor who has been here, by the reference of their session. */
   people: Record<string, { seat: number; name: string }>
   /** Each visitor's one vote: the option they chose. */
   votes: Record<string, string>
@@ -45,17 +47,25 @@ function change<T>(fn: (table: Table) => T): Promise<T> {
   return next
 }
 
-export function createRoom(title: string): Promise<string> {
+/** How long a room is kept. A demo that never forgot would only grow. */
+export const ROOM_LIFE_MS = 24 * 60 * 60 * 1000
+const lapsed = (record: RoomRecord, now: number) => record.createdAt + ROOM_LIFE_MS <= now
+
+export function createRoom(preset: string): Promise<string> {
   return change((table) => {
+    const now = Date.now()
+    // Making a room is also when the old ones are cleared out.
+    for (const [id, record] of Object.entries(table)) if (lapsed(record, now)) delete table[id]
     // The link is all a visitor needs, so the id must be unguessable.
     const id = randomBytes(16).toString('hex')
-    table[id] = { title, closed: false, host: null, options: [], people: {}, votes: {} }
+    table[id] = { preset, createdAt: now, closed: false, host: null, people: {}, votes: {} }
     return id
   })
 }
 
 export async function findRoom(id: string): Promise<RoomRecord | undefined> {
-  return (await readTable())[id]
+  const record = (await readTable())[id]
+  return record && !lapsed(record, Date.now()) ? record : undefined
 }
 
 export function saveRoom(id: string, record: RoomRecord): Promise<void> {

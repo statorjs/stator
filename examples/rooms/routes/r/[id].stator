@@ -6,94 +6,158 @@ import Layout from '../../templates/layout.stator'
 
 const [room, visitor] = Stator.machines((request) => [Room.at(request.params.id), Visitor])
 const id = Stator.request.params.id ?? ''
+const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
   <header class="page-header">
-    <h1>{read(room, (r) => r.title)}</h1>
+    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Poll closed' : 'Poll open'))}</p>
+    <h1>{read(room, (r) => r.question)}</h1>
+    <p class="page-lede">
+      You are <strong>{read(visitor, (v) => v.seat(id).name ?? 'joining…')}</strong>
+      {when(read(visitor, (v) => v.seat(id).host), () => (
+        <span class="badge">You started this poll</span>
+      ))}
+    </p>
   </header>
 
-  <h2>Here now</h2>
-  <ul class="here">
-    {each(
-      read(room, (r) => r.present),
-      (person) => (
-        <li class={read(person, (p) => (p.asleep ? 'asleep' : ''))}>{read(person, (p) => p.name)}</li>
-      ),
-      { key: (person) => person.seat },
-    )}
-  </ul>
-  <p class="page-lede">{read(room, (r) => (r.unnamed > 0 ? `and ${r.unnamed} more looking` : ''))}</p>
-
-  {when(read(visitor, (v) => v.seat(id).name === null), () => (
-    <form class="form" on:submit={room.submit('GIVE_NAME')}>
-      <label class="field">
-        <span class="field-label">Your name</span>
-        <input type="text" name="name" maxlength="40" required autocomplete="off" />
-      </label>
-      <button type="submit" class="btn btn-primary">Join</button>
-    </form>
+  {when(read(room, (r) => r.closed), () => (
+    <p class="result">
+      The poll is closed. The answer is <strong>{read(room, (r) => r.winner?.text ?? 'nothing, nobody voted')}</strong>.
+    </p>
   ))}
 
-  <h2>Options</h2>
   <ul class="options">
     {each(
       read(room, (r) => r.tally),
       (option) => (
-        <li>
-          <span>{read(option, (o) => o.text)}</span>
+        <li class="option">
+          <span class="bar" style={read(option, (o) => `width: ${o.share}%`)}></span>
+          <span class="label">{read(option, (o) => o.text)}</span>
           <span class="votes">{read(option, (o) => o.votes)}</span>
           {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).name !== null && v.seat(id).vote === null), () => (
             <button class="btn btn-secondary" on:click={() => room.send({ type: 'VOTE', option: option.key })}>Vote</button>
+          ))}
+          {when(read([visitor, option], (v, o) => v.seat(id).vote === o.text), () => (
+            <span class="badge">Your vote</span>
           ))}
         </li>
       ),
       { key: (option) => option.text },
     )}
   </ul>
+  <p class="count">{read(room, (r) => (r.cast === 1 ? '1 vote' : `${r.cast} votes`))}</p>
 
-  {match(read(room, (r) => (r.closed ? 'closed' : 'open')), {
-    open: () => (
-      <div>
-        {when(read(visitor, (v) => v.seat(id).name !== null), () => (
-          <form class="form" on:submit={room.submit('PROPOSE')}>
-            <label class="field">
-              <span class="field-label">Propose something</span>
-              <input type="text" name="text" maxlength="80" required autocomplete="off" />
-            </label>
-            <button type="submit" class="btn btn-secondary">Add</button>
-          </form>
-        ))}
-        {when(read(visitor, (v) => v.seat(id).host), () => (
-          <button class="btn btn-primary" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
-        ))}
-      </div>
-    ),
-    closed: () => (
-      <p class="winner">The vote is over. We are doing: <strong>{read(room, (r) => r.winner?.text ?? 'nothing')}</strong></p>
-    ),
-  })}
+  <section class="card">
+    <h2>Here now</h2>
+    <ul class="here">
+      {each(
+        read(room, (r) => r.present),
+        (person) => (
+          <li class={read(person, (p) => (p.asleep ? 'asleep' : ''))}>{read(person, (p) => p.name)}</li>
+        ),
+        { key: (person) => person.seat },
+      )}
+    </ul>
+    <label class="field">
+      <span class="field-label">Share this link to bring people in</span>
+      <input type="text" readonly value={link} />
+    </label>
+  </section>
+
+  {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
+    <section class="card host">
+      <h2>You started this poll</h2>
+      <p>Closing it stops the voting for everyone and shows the answer.</p>
+      <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>Close the poll</button>
+    </section>
+  ))}
 </Layout>
 
 <style>
+  .eyebrow {
+    margin: 0 0 0.25rem;
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .result {
+    padding: 0.9rem 1rem;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+  }
   ul {
     list-style: none;
     padding: 0;
+    margin: 0;
+  }
+  .options {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  /* How much of the vote an option has, drawn behind its row. */
+  .bar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--accent-soft);
+    transition: width 200ms ease;
+  }
+  .option > :not(.bar) {
+    position: relative;
+  }
+  .label {
+    flex: 1;
+    font-weight: 600;
+  }
+  .votes {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .count {
+    margin: 0.5rem 0 0;
+    color: var(--muted);
+  }
+  section {
+    margin-top: 2rem;
+  }
+  section h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+  }
+  .here {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
   }
   .here li {
-    display: inline-block;
-    margin-right: 0.75rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
   }
   /* Someone whose tab is hidden. */
   .here li.asleep {
-    opacity: 0.4;
+    opacity: 0.45;
   }
-  .options li {
-    display: flex;
-    gap: 1rem;
-    align-items: center;
-    padding: 0.4rem 0;
+  .host {
+    border-color: var(--danger);
   }
-  .votes {
+  .host p {
+    margin: 0 0 0.75rem;
     color: var(--muted);
   }
 </style>
