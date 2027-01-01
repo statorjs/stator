@@ -64,7 +64,7 @@ export default defineMachine({
 })
 ```
 
-`access` gates the pages that read the machine, their live connections, and the events a browser sends. **A machine with an `access` rule must say who sends each of its events.** Go through each one: an event a page, a form or an island sends becomes `browserAllowed(schema)`, or `browserAllowed()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
+`access` gates the pages that read the machine, their live connections, and the events a browser sends. **Every machine must say who sends each of its events**, session machines included. Go through each one: an event a page, a form or an island sends becomes `browserAllowed(schema)`, or `browserAllowed()` with no payload, and an event only server code sends becomes `serverOnly<T>()`. An event that says neither is a type error and stops the app at start. See [Shared machines](/guides/shared-machines/).
 
 A page that reads a machine whose rule looks at the claims must ask first, with `Stator.request.canReach(machine)`. Reading before asking is a type error.
 
@@ -73,11 +73,11 @@ A page that reads a machine whose rule looks at the claims must ask first, with 
 `events: {} as MyEvents` is gone. Declare the map, so every event the server takes has something to check it against.
 
 ```ts
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 
 const CartEvents = events({
-  ADD: v.object({ sku: v.string() }), // a schema checks the payload
-  CLEAR: null, // no payload
+  ADD: browserAllowed(v.object({ sku: v.string() })), // a schema checks the payload
+  CLEAR: browserAllowed(), // no payload
   PRICED: serverOnly<{ total: number }>(), // only server code sends it
 })
 ```

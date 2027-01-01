@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createActor, defineMachine, events, type RefusalIssue } from '../src/engine/index.ts'
+import {
+  browserAllowed,
+  createActor,
+  defineMachine,
+  events,
+  type RefusalIssue,
+} from '../src/engine/index.ts'
 import { payload } from './helpers/payload.ts'
 
 // Refused-dispatch reasons, engine half: a guard calls `helpers.refuse(code, …)`,
@@ -14,9 +20,9 @@ const Desk = defineMachine({
   name: 'Desk',
   lifecycle: 'session',
   events: events({
-    REGISTER: payload<{ email: string; seats: number }>(),
-    NOOP: null,
-    ELSEWHERE: null,
+    REGISTER: browserAllowed(payload<{ email: string; seats: number }>()),
+    NOOP: browserAllowed(),
+    ELSEWHERE: browserAllowed(),
   }),
   context: { taken: 0 },
   initial: 'open',
@@ -106,7 +112,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'FirstWins',
       lifecycle: 'session',
-      events: events({ GO: null }),
+      events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {
@@ -137,7 +143,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'LaterPasses',
       lifecycle: 'session',
-      events: events({ GO: null }),
+      events: events({ GO: browserAllowed() }),
       context: { took: '' },
       initial: 'a',
       states: {
@@ -169,7 +175,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'ChangedMind',
       lifecycle: 'session',
-      events: events({ GO: null }),
+      events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {
@@ -196,7 +202,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'Composed',
       lifecycle: 'session',
-      events: events({ GO: payload<{ n: number }>() }),
+      events: events({ GO: browserAllowed(payload<{ n: number }>()) }),
       context: {},
       initial: 'a',
       states: {
@@ -228,7 +234,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'ActionHelpersOnly',
       lifecycle: 'session',
-      events: events({ GO: null }),
+      events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {
@@ -252,7 +258,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'WithReads',
       lifecycle: 'session',
-      events: events({ GO: null }),
+      events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {
@@ -297,7 +303,7 @@ describe('engine: refusal reasons', () => {
     const M = defineMachine({
       name: 'Schema',
       lifecycle: 'session',
-      events: events({ SUBMIT: null }),
+      events: events({ SUBMIT: browserAllowed() }),
       context: {},
       initial: 'a',
       states: {

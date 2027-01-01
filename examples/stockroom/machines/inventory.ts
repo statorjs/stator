@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { commitStock, loadStock, removeStock, type StockRecord } from '../lib/inventory-source.ts'
 
@@ -48,10 +48,10 @@ const ById = v.object({ id: v.string() })
 
 const InventoryEvents = events({
   // What a page sends: checked against its schema before a handler runs.
-  REFRESH: null,
-  ADJUST: v.object({ id: v.string(), delta: v.pipe(v.number(), v.integer()) }),
-  REMOVE: ById,
-  SAVE: ById,
+  REFRESH: browserAllowed(),
+  ADJUST: browserAllowed(v.object({ id: v.string(), delta: v.pipe(v.number(), v.integer()) })),
+  REMOVE: browserAllowed(ById),
+  SAVE: browserAllowed(ById),
   // What the load and save effects report. A browser may not send these, so
   // they are typed and need no validator.
   LOADED: serverOnly<{ rows: StockRecord[] }>(),

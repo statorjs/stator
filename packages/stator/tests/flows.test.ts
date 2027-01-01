@@ -10,6 +10,7 @@ import {
 } from '../src/engine/flow.ts'
 import {
   type AnyMachineDef,
+  browserAllowed,
   defineMachine,
   events,
   type SessionRef,
@@ -63,7 +64,7 @@ function machines() {
   const Cart = defineMachine({
     name: 'Cart',
     lifecycle: 'session',
-    events: events({ ADD: null, CLEAR: null }),
+    events: events({ ADD: browserAllowed(), CLEAR: serverOnly() }),
     emits: { CHANGED: { payload: (ctx) => ({ count: ctx.count }) } },
     context: { count: 0 },
     initial: 'open',
@@ -688,7 +689,7 @@ describe('a flow that ends a session', () => {
     const Cart = defineMachine({
       name: 'Cart',
       lifecycle: 'session',
-      events: events({ ADD: null }),
+      events: events({ ADD: browserAllowed() }),
       emits: ['ADDED'],
       context: { count: 0 },
       initial: 'open',

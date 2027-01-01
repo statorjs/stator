@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, keyToken, runInRender } from '../src/server/render-context.ts'
@@ -21,7 +21,7 @@ function makeList() {
   return defineMachine({
     name: 'ListMachine',
     lifecycle: 'session',
-    events: events({ SET: payload<{ rows: Row[] }>() }),
+    events: events({ SET: browserAllowed(payload<{ rows: Row[] }>()) }),
     context: { rows: [] as Row[] },
     initial: 'idle',
     states: {

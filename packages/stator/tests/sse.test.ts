@@ -241,7 +241,7 @@ describe('SSE: fan-out unit behavior', () => {
     const Machine = defineMachine({
       name: 'PushMachine',
       lifecycle: 'session',
-      events: events({ INC: null }),
+      events: events({ INC: browserAllowed() }),
       context: { n: 0 },
       initial: 'idle',
       states: {

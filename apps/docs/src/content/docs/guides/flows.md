@@ -29,7 +29,7 @@ The cart announces `CHECKED_OUT` with an `emit`. It does not name the inventory,
 export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: events({ CHECKOUT: null }),
+  events: events({ CHECKOUT: browserAllowed() }),
   emits: {
     CHECKED_OUT: { payload: (ctx) => ({ items: ctx.items }) },
   },

@@ -12,7 +12,7 @@ Desksmith renders, reacts, persists, and updates live, but it cannot take an ord
 Every machine so far has stayed in a single state. A checkout moves, from shipping details to payment to done, so its transitions name a target with `to:`. Create `machines/checkout.ts`:
 
 ```ts title="machines/checkout.ts"
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 type CheckoutContext = {
@@ -34,10 +34,10 @@ const Payment = v.object({
 })
 
 const CheckoutEvents = events({
-  SUBMIT_SHIPPING: Shipping,
-  SUBMIT_PAYMENT: Payment,
-  BACK: null,
-  RESET: null,
+  SUBMIT_SHIPPING: browserAllowed(Shipping),
+  SUBMIT_PAYMENT: browserAllowed(Payment),
+  BACK: browserAllowed(),
+  RESET: browserAllowed(),
 })
 
 export default defineMachine({
@@ -211,13 +211,13 @@ Add the three completion events to `CheckoutEvents`, and add `serverOnly` to the
 
 ```ts title="machines/checkout.ts"
 const CheckoutEvents = events({
-  SUBMIT_SHIPPING: Shipping,
-  SUBMIT_PAYMENT: Payment,
+  SUBMIT_SHIPPING: browserAllowed(Shipping),
+  SUBMIT_PAYMENT: browserAllowed(Payment),
   CHARGE_OK: serverOnly<{ receipt: string }>(),
   CHARGE_FAILED: serverOnly<{ reason: string }>(),
   CHARGE_TIMEOUT: serverOnly(),
-  BACK: null,
-  RESET: null,
+  BACK: browserAllowed(),
+  RESET: browserAllowed(),
 })
 type CheckoutEvent = typeof CheckoutEvents
 ```

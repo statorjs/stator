@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
-import { defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { waitFor } from './helpers/mocks.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -41,7 +41,7 @@ describe('defineMachine — serverOnly normalization', () => {
     const m = defineMachine({
       name: 'A',
       lifecycle: 'session',
-      events: events({ X: null }),
+      events: events({ X: browserAllowed() }),
       context: {},
       initial: 's',
       states: { s: {} },
@@ -53,7 +53,7 @@ describe('defineMachine — serverOnly normalization', () => {
     const m = defineMachine({
       name: 'B',
       lifecycle: 'session',
-      events: events({ X: null, DONE: serverOnly() }),
+      events: events({ X: browserAllowed(), DONE: serverOnly() }),
       context: {},
       initial: 's',
       states: { s: {} },

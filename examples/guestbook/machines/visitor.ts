@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { cleanSignature } from '../lib/rules.ts'
 
@@ -14,7 +14,7 @@ export default defineMachine({
   lifecycle: 'session',
   // The schema says what a signature is made of; `cleanSignature` says
   // whether it is worth keeping.
-  events: events({ SIGN: v.object({ name: v.string(), message: v.string() }) }),
+  events: events({ SIGN: browserAllowed(v.object({ name: v.string(), message: v.string() })) }),
 
   emits: {
     SIGNED: {

@@ -24,7 +24,7 @@ after(() => rmSync(base, { recursive: true, force: true }))
 const machine = (
   head: string,
   map: string,
-) => `import { defineMachine, events } from '@statorjs/stator/machine'
+) => `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 ${head}
 export default defineMachine({
@@ -39,7 +39,7 @@ export default defineMachine({
 `
 const INLINE = machine(
   '',
-  "{ ADD: v.object({ by: v.pipe(v.number(), v.minValue(1, 'INLINEMARKER')) }) }",
+  "{ ADD: browserAllowed(v.object({ by: v.pipe(v.number(), v.minValue(1, 'INLINEMARKER')) })) }",
 )
 const island = (script: string, body: string) =>
   `<x-panel><button type="button" on:click={go}>go</button></x-panel>\n\n<script>\n${script}\n  export class XPanel extends StatorElement {\n${body}\n  }\n</script>\n`
@@ -102,9 +102,9 @@ describe('an island bundle and event schemas', () => {
 
   it('drops the map when the events() call is hoisted and named', async () => {
     const js = await bundle({
-      'lib/cart.ts': `import { defineMachine, events } from '@statorjs/stator/machine'
+      'lib/cart.ts': `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
-const CartEvents = events({ ADD: v.object({ by: v.pipe(v.number(), v.minValue(1, 'NAMEDMARKER')) }) })
+const CartEvents = events({ ADD: browserAllowed(v.object({ by: v.pipe(v.number(), v.minValue(1, 'NAMEDMARKER')) })) })
 export type CartEvent = typeof CartEvents
 export default defineMachine({
   name: 'CartMachine', lifecycle: 'session', events: CartEvents,
@@ -153,11 +153,11 @@ export default defineMachine({
         type: 'module',
         exports: { '.': './index.js' },
       }),
-      'node_modules/@acme/cart/index.js': `import { defineMachine, events } from '@statorjs/stator/machine'
+      'node_modules/@acme/cart/index.js': `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 export default defineMachine({
   name: 'CartMachine', lifecycle: 'session',
-  events: events({ ADD: v.object({ by: v.pipe(v.number(), v.minValue(1, 'PACKAGEMARKER')) }) }),
+  events: events({ ADD: browserAllowed(v.object({ by: v.pipe(v.number(), v.minValue(1, 'PACKAGEMARKER')) })) }),
   context: { n: 0, marker: 'MACHINEBODY' }, initial: 'idle',
   states: { idle: { on: { ADD: (ctx, ev) => { ctx.n += ev.by } } } },
 })

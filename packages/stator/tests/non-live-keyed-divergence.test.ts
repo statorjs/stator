@@ -7,7 +7,7 @@
 // row at that index reloads instead of applying the batch.
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -30,9 +30,9 @@ function makeList() {
     name: 'Rows',
     lifecycle: 'session',
     events: events({
-      ADD_FIRST: payload<{ id: string }>(),
-      REMOVE: payload<{ id: string }>(),
-      TO_FRONT: payload<{ id: string }>(),
+      ADD_FIRST: browserAllowed(payload<{ id: string }>()),
+      REMOVE: browserAllowed(payload<{ id: string }>()),
+      TO_FRONT: browserAllowed(payload<{ id: string }>()),
     }),
     context: { ids: ['a', 'b'] },
     initial: 'idle',

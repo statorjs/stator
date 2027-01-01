@@ -27,13 +27,15 @@ declare function is<A, B>(..._: Equal<A, B> extends true ? [] : ['not equal', A,
 declare function schema<Out extends object, In = Out>(): StandardSchemaV1<In, Out>
 
 const DeskEvents = events({
-  REGISTER: schema<{ name: string; seats: number }>(),
+  REGISTER: browserAllowed(schema<{ name: string; seats: number }>()),
   // A transform: the sender writes a string, the handler gets a Date.
-  SCHEDULE: schema<{ at: Date }, { at: string }>(),
+  SCHEDULE: browserAllowed(schema<{ at: Date }, { at: string }>()),
   // A default: optional going in, present coming out.
-  INVITE: schema<{ email: string; note: string }, { email: string; note?: string }>(),
-  REMOVE: schema<{ id: string }>(),
-  CLOSE: null,
+  INVITE: browserAllowed(
+    schema<{ email: string; note: string }, { email: string; note?: string }>(),
+  ),
+  REMOVE: browserAllowed(schema<{ id: string }>()),
+  CLOSE: serverOnly(),
   CHARGE_OK: serverOnly<{ receipt: string }>(),
   WEBHOOK: serverOnly(schema<{ paid: boolean }, { status: string }>()),
 })
@@ -183,7 +185,7 @@ is<EventInputOf<AnyMachineDef>, EventOf<AnyMachineDef>>()
 const Inline = defineMachine({
   name: 'Inline',
   lifecycle: 'session',
-  events: events({ INC: null, ADD: schema<{ by: number }>() }),
+  events: events({ INC: browserAllowed(), ADD: browserAllowed(schema<{ by: number }>()) }),
   context: { n: 0 },
   initial: 'a',
   states: {
@@ -206,7 +208,7 @@ is<EventInputOf<typeof Inline>, { type: 'INC' } | { type: 'ADD'; by: number }>()
 const Closed = defineMachine({
   name: 'Closed',
   lifecycle: 'shared',
-  events: events({ TICK: null }),
+  events: events({ TICK: serverOnly() }),
   context: {},
   initial: 'a',
   states: { a: { on: { TICK: () => {} } } },

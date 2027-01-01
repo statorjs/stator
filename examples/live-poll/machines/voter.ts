@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 type VoterContext = {
@@ -17,8 +17,8 @@ export default defineMachine({
   name: 'VoterMachine',
   lifecycle: 'session',
   events: events({
-    CREATE_POLL: v.object({ question: v.string(), options: v.array(v.string()) }),
-    VOTE: v.object({ pollId: v.string(), optionId: v.string() }),
+    CREATE_POLL: browserAllowed(v.object({ question: v.string(), options: v.array(v.string()) })),
+    VOTE: browserAllowed(v.object({ pollId: v.string(), optionId: v.string() })),
   }),
   emits: {
     POLL_CREATED: {

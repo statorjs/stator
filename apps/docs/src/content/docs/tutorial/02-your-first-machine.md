@@ -65,7 +65,7 @@ A tiny fixed catalog is fine in a machine for this tutorial. A real catalog belo
 The cart is where things change. Create `machines/cart.ts`:
 
 ```ts title="machines/cart.ts"
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import ProductsMachine from './products.ts'
 
@@ -78,11 +78,11 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   events: events({
-    ADD_ITEM: ByProduct,
-    INCREMENT: ByProduct,
-    DECREMENT: ByProduct,
-    REMOVE_ITEM: ByProduct,
-    CLEAR: null,
+    ADD_ITEM: browserAllowed(ByProduct),
+    INCREMENT: browserAllowed(ByProduct),
+    DECREMENT: browserAllowed(ByProduct),
+    REMOVE_ITEM: browserAllowed(ByProduct),
+    CLEAR: browserAllowed(),
   }),
   peers: [ProductsMachine],
 
@@ -141,7 +141,7 @@ export default defineMachine({
 
 Four parts of this file are new:
 
-- **`events({ … })`** declares the cart's events, keyed by type. An entry is the schema of the event's payload, or `null` for an event with none. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s. Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
+- **`events({ … })`** declares the cart's events, keyed by type. Each entry says who sends the event. `browserAllowed(schema)` is one a page may send, with the schema of its payload, and `browserAllowed()` is one with no payload. The other mark, `serverOnly`, is for an event only the server sends, and step 9 uses it. Every `send` and every transition is type-checked against the map, and when an event arrives from a browser the server checks its payload against the schema before any handler runs. The schemas here are [Valibot](https://valibot.dev)'s. Stator takes any [Standard Schema](https://standardschema.dev) validator and ships none, so add it to the app: `pnpm add valibot`.
 - **`do(ctx, ev)`** mutates a draft of the context. You write plain mutations, and the engine clones and commits.
 - **Guarded branches.** `ADD_ITEM` is an array of candidates, and the first whose `when` passes wins. A first add pushes a new line. A repeat add raises the quantity.
 - **`peers: [ProductsMachine]`** lets the cart read the catalog. Inside `do`, `peers.ProductsMachine.byId(...)` finds the product so the cart can record its price.

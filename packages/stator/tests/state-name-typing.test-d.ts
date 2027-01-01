@@ -2,14 +2,14 @@
 // union) and `.send()` (its event union), so a state or event typo — in a name
 // or a payload — is a compile error instead of being swallowed by `string` /
 // `{ type: string }`. Checked by `tsc --noEmit`.
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import type { InstanceOf } from '../src/template/types.ts'
 import { payload } from './helpers/payload.ts'
 
 const M = defineMachine({
   name: 'StateTypingMachine',
   lifecycle: 'session',
-  events: events({ GO: null, SET: payload<{ n: number }>() }),
+  events: events({ GO: browserAllowed(), SET: browserAllowed(payload<{ n: number }>()) }),
   context: { n: 0 },
   initial: 'idle',
   states: {

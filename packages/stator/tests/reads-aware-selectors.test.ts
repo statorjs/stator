@@ -42,7 +42,7 @@ const Stock = defineMachine({
 const Basket = defineMachine({
   name: 'BasketMachine',
   lifecycle: 'session',
-  events: events({ ADD: payload<{ sku: string }>() }),
+  events: events({ ADD: browserAllowed(payload<{ sku: string }>()) }),
   peers: [Stock],
   context: { lines: {} as Record<string, number> },
   initial: 'open',

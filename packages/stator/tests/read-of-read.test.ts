@@ -1,7 +1,7 @@
 // @env happy-dom
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, runInRender } from '../src/server/render-context.ts'
@@ -20,7 +20,10 @@ type Line = { sku: string; color: string; qty: number }
 const Cart = defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
-  events: events({ SET: payload<{ lines: Line[] }>(), UNITS: payload<{ units: string }>() }),
+  events: events({
+    SET: browserAllowed(payload<{ lines: Line[] }>()),
+    UNITS: browserAllowed(payload<{ units: string }>()),
+  }),
   context: { lines: [] as Line[], units: 'ea' },
   initial: 'idle',
   states: {
