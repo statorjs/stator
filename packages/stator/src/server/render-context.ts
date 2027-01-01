@@ -363,16 +363,21 @@ export type EventDescriptor = {
    *  runtime reads the form's controls into the event when it is submitted.
    *  `event` then holds the type and the fields the page fixed at render. */
   form?: true
+  /** `false` when the form asked to be left as it was typed once its event
+   *  commits. Absent otherwise: a form is reset when its event commits. */
+  reset?: false
 }
 
 export function createEventDescriptor(
   machine: string,
   event: { type: string; [k: string]: unknown },
   form?: true,
+  opts?: { reset?: boolean },
 ): EventDescriptor {
-  return form
-    ? { __isEventDescriptor: true, machine, event, form: true }
-    : { __isEventDescriptor: true, machine, event }
+  if (!form) return { __isEventDescriptor: true, machine, event }
+  return opts?.reset === false
+    ? { __isEventDescriptor: true, machine, event, form: true, reset: false }
+    : { __isEventDescriptor: true, machine, event, form: true }
 }
 
 export function isEventDescriptor(v: unknown): v is EventDescriptor {

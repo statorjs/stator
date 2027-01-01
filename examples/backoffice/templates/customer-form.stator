@@ -20,9 +20,17 @@ const id = customer?.id ?? 0
       the submit says whether the machine took it, so a field the schema
       refuses and a viewer the guard refuses are shown here at once. The
       database answers after that, and what it said is the machine's state,
-      read below. A form it took sends this page back to the list. */}
+      read below. A form it took sends this page back to the list.
+
+      The event commits before the database has answered, and the database
+      may still refuse an email that is taken. So the form is not reset when
+      the event commits: what was typed stays, to be corrected. */}
   <form
-    on:submit={customer ? customers.submit('SAVE', { id }) : customers.submit('CREATE')}
+    on:submit={
+      customer
+        ? customers.submit('SAVE', { id }, { reset: false })
+        : customers.submit('CREATE', {}, { reset: false })
+    }
     aria-label="Customer"
   >
     {/* A viewer is shown the values and cannot change them. */}

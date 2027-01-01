@@ -111,7 +111,11 @@ export function createInstanceProxy<TDef extends MachineDef>(
   Object.defineProperty(proxy, 'submit', {
     enumerable: false,
     configurable: false,
-    value: (type: string, fixed?: Record<string, unknown>): EventDescriptor => {
+    value: (
+      type: string,
+      fixed?: Record<string, unknown>,
+      opts?: { reset?: boolean },
+    ): EventDescriptor => {
       if (!getCurrentRenderState()) {
         throw new Error(
           `stator: ${def.name}.submit('${type}') was called outside a render. ` +
@@ -131,7 +135,7 @@ export function createInstanceProxy<TDef extends MachineDef>(
           `stator: ${def.name}.submit('${type}'): '${type}' is serverOnly, and a form is sent by the browser.`,
         )
       }
-      return createEventDescriptor(id, { ...fixed, type }, true)
+      return createEventDescriptor(id, { ...fixed, type }, true, opts)
     },
   })
 

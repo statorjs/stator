@@ -92,7 +92,7 @@ describe('a form bound with machine.submit', () => {
     assert.deepEqual(sent(spy).event, { id: 'r1', type: 'RENAME', name: 'New' })
   })
 
-  it('leaves a committed form as the visitor typed it', async () => {
+  it('resets a committed form to what it was rendered with', async () => {
     const form = mount(REGISTER, CONTROLS)
     stubGlobal(
       'fetch',
@@ -100,14 +100,53 @@ describe('a form bound with machine.submit', () => {
     )
     const name = form.querySelector<HTMLInputElement>('[name=name]')!
     const seats = form.querySelector<HTMLInputElement>('[name=seats]')!
+    const updates = form.querySelector<HTMLInputElement>('[name=updates]')!
     name.value = 'Ada'
     seats.value = '4'
+    updates.checked = true
+
+    submit(form)
+    await flush()
+
+    // What was sent is not left in the form to be sent again.
+    assert.equal(name.value, '')
+    assert.equal(seats.value, '1')
+    assert.equal(updates.checked, false)
+  })
+
+  it('resets an edit form to the value the answer saved, not the one it was loaded with', async () => {
+    const form = mount(REGISTER, `<input name="name" value="Ada">`)
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => {
+        // The answer's patch sets the attribute the page renders the saved
+        // value in, before the form is reset.
+        name.setAttribute('value', 'Grace')
+        return Response.json({ patches: [] })
+      }),
+    )
+    name.value = 'Grace'
+
+    submit(form)
+    await flush()
+
+    assert.equal(name.value, 'Grace')
+  })
+
+  it('leaves a committed form as typed when it asked not to be reset', async () => {
+    const form = mount({ ...REGISTER, reset: false }, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [] })),
+    )
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Ada'
 
     submit(form)
     await flush()
 
     assert.equal(name.value, 'Ada')
-    assert.equal(seats.value, '4')
   })
 
   it('leaves a refused form as the visitor typed it', async () => {
@@ -177,7 +216,8 @@ describe('a form bound with machine.submit', () => {
     assert.equal(slot.hasAttribute('hidden'), true)
     await flush()
     assert.equal(email.hasAttribute('aria-invalid'), false)
-    assert.equal(email.value, 'ada@example.com')
+    // The second submit committed, so the form is reset.
+    assert.equal(email.value, '')
   })
 
   it('shows nothing in the form when no answer arrived', async () => {

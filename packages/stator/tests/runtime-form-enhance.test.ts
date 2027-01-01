@@ -54,7 +54,7 @@ afterEach(() => {
 })
 
 describe('a form posted to a route with data-stator-enhance', () => {
-  it('posts its FormData with the pressed button, and leaves the form as typed', async () => {
+  it('posts its FormData with the pressed button, and resets the form the route took', async () => {
     const form = mount('data-stator-enhance')
     const spy = mock.fn(async () => Response.json({ patches: [], directives: [] }))
     stubGlobal('fetch', spy)
@@ -73,6 +73,21 @@ describe('a form posted to a route with data-stator-enhance', () => {
     assert.match(url, /\/contacts\/save$/)
     assert.equal((reqInit.body as FormData).get('email'), 'ada@example.com')
     assert.equal((reqInit.body as FormData).get('intent'), 'save')
+    assert.equal(email.value, '')
+  })
+
+  it('leaves the form as typed when it says data-stator-reset="false"', async () => {
+    const form = mount('data-stator-enhance data-stator-reset="false"')
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [], directives: [] })),
+    )
+    const email = form.querySelector<HTMLInputElement>('[name=email]')!
+    email.value = 'ada@example.com'
+
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
     assert.equal(email.value, 'ada@example.com')
   })
 
