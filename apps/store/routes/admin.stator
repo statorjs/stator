@@ -4,16 +4,18 @@ import { formatPrice } from '../lib/catalog-data.ts'
 import { productForSku } from '../lib/sku.ts'
 import AdminMachine from '../machines/admin.ts'
 import CartMachine from '../machines/cart.ts'
+import FloorMachine from '../machines/floor.ts'
 import InventoryMachine from '../machines/inventory.ts'
 import OrdersMachine from '../machines/orders.ts'
 import Button from '../templates/button.stator'
 import Layout from '../templates/layout.stator'
 
-const [admin, orders, inventory, cart] = Stator.machines([
+const [admin, orders, inventory, cart, floor] = Stator.machines([
   AdminMachine,
   OrdersMachine,
   InventoryMachine,
   CartMachine,
+  FloorMachine,
 ])
 
 // Off by default in production deploys; on for the launch-gate validation
@@ -26,7 +28,7 @@ const skuLabel = (sku: string): string => {
   return `${hit.product.name} — ${hit.parts.colorway}/${hit.parts.size}`
 }
 ---
-<Layout cart={cart}>
+<Layout cart={cart} floor={floor}>
   {when(!adminEnabled, () => (
     <section class="page-pad">
       <h1>Nothing to see here.</h1>

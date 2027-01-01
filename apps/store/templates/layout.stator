@@ -1,8 +1,12 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import type CartMachine from '../machines/cart.ts'
+import type FloorMachine from '../machines/floor.ts'
 
-const { cart } = Stator.props<{ cart?: InstanceOf<typeof CartMachine> }>()
+const { cart, floor } = Stator.props<{
+  cart?: InstanceOf<typeof CartMachine>
+  floor: InstanceOf<typeof FloorMachine>
+}>()
 ---
 <!doctype html>
 <html lang="en">
@@ -22,6 +26,12 @@ const { cart } = Stator.props<{ cart?: InstanceOf<typeof CartMachine> }>()
         <a href="/c/supply">Supply</a>
         <a href="/c/all">All goods</a>
       </nav>
+      {/* Everyone with a page open, counted live. A page that has not
+          connected yet is not counted, so the first render can say none. */}
+      <span class="here-now" title="Visitors with a page open right now">
+        <span class="here-dot"></span>
+        {read(floor, (f) => (f.count === 1 ? '1 here now' : `${f.count} here now`))}
+      </span>
       <a href="/cart" class="cart-link">
         Cart{when(!!cart, () => <span class="cart-count"> · {read(cart!, (c) => c.count)}</span>)}
       </a>
@@ -62,8 +72,23 @@ const { cart } = Stator.props<{ cart?: InstanceOf<typeof CartMachine> }>()
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .cart-link {
+  .here-now {
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--body);
+    white-space: nowrap;
+  }
+  .here-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--harbor);
+  }
+  .cart-link {
     font-size: 14px;
     color: var(--body);
   }

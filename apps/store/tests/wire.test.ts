@@ -187,6 +187,12 @@ describe('placing an order', () => {
 
     await sleep(1300)
     assert.ok((await checkoutPage(cookie)).includes('Order placed'))
+    // The home page says what was just bought, to everyone, and names nobody.
+    const home = (await (await app.fetch(new Request('http://test/'))).text()).replace(
+      /<[^>]+>/g,
+      ' ',
+    )
+    assert.match(home, /JUST SOLD\s+1× /)
     assert.equal(await stockOf(sku), before - 1, 'taken once')
   })
 
@@ -222,6 +228,87 @@ describe('placing an order', () => {
   it('cannot be told by a browser that the stock is held', async () => {
     const cookie = await atReview(await aSku(2), 1)
     const res = await post(cookie, 'GET /checkout', 'CartMachine', { type: 'RESERVED' })
+    assert.equal(res.status, 403)
+  })
+})
+
+describe('who is in the shop', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const open: Array<() => void> = []
+  after(() => {
+    for (const close of open.splice(0)) close()
+  })
+  let clients = 0
+
+  /** Open a page's live connection, as a browser does once the page loads. */
+  async function connect(path: string, pattern: string, cookie?: string) {
+    const abort = new AbortController()
+    const route = `GET ${path}`
+    const client = `floor-${++clients}`
+    const res = await app.fetch(
+      new Request(
+        `http://test/__sse?route=${encodeURIComponent(route)}&client=${client}&pattern=${encodeURIComponent(pattern)}`,
+        { headers: cookie ? { Cookie: cookie } : {}, signal: abort.signal },
+      ),
+    )
+    assert.equal(res.status, 200)
+    const reader = res.body!.getReader()
+    await reader.read()
+    const mine = cookie ?? res.headers.get('set-cookie')!.split(';')[0]!
+    const close = () => {
+      abort.abort()
+      reader.cancel().catch(() => {})
+    }
+    open.push(close)
+    await sleep(20)
+    return {
+      cookie: mine,
+      /** What a browser does when its tab is hidden: say so, and let go. */
+      hide: async () => {
+        await app.fetch(
+          new Request(`http://test/__away?route=${encodeURIComponent(route)}&client=${client}`, {
+            method: 'POST',
+            headers: { Cookie: mine, Origin: 'http://test' },
+          }),
+        )
+        close()
+        await sleep(20)
+      },
+    }
+  }
+  /** The count in the header, as any page shows it. */
+  const hereNow = async () =>
+    Number(
+      /(\d+) here now/.exec(await (await app.fetch(new Request('http://test/cart'))).text())?.[1],
+    )
+
+  it('counts each visitor with a page open once, and stops counting one who goes', async () => {
+    const before = await hereNow()
+    const ada = await connect('/', '/')
+    assert.equal(await hereNow(), before + 1)
+
+    // A second page for the same visitor is the same visitor.
+    const second = await connect('/p/mudlark', '/p/:slug', ada.cookie)
+    assert.equal(await hereNow(), before + 1)
+    const ben = await connect('/p/mudlark', '/p/:slug')
+    assert.equal(await hereNow(), before + 2)
+
+    // A hidden tab is a visitor who is not looking.
+    await ben.hide()
+    assert.equal(await hereNow(), before + 1)
+    // One of two pages gone leaves the visitor here. Both gone does not.
+    await second.hide()
+    assert.equal(await hereNow(), before + 1)
+    await ada.hide()
+    assert.equal(await hereNow(), before)
+  })
+
+  it('cannot be told by a browser that somebody arrived', async () => {
+    const cookie = await session('/cart')
+    const res = await post(cookie, 'GET /cart', 'FloorMachine', {
+      type: 'ARRIVED',
+      session: 'made-up',
+    })
     assert.equal(res.status, 403)
   })
 })
