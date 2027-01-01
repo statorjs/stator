@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { AttendeeId, Registration, Seats } from '../lib/schemas.ts'
 import RosterMachine from './roster.ts'
@@ -35,11 +35,11 @@ export default defineMachine({
   name: 'DeskMachine',
   lifecycle: 'session',
   events: events({
-    REGISTER: Registration,
-    UPDATE: v.object({ id: AttendeeId, ...Registration.entries }),
-    SET_SEATS: v.object({ id: AttendeeId, seats: Seats }),
-    REMOVE: v.object({ id: AttendeeId }),
-    ANOTHER: v.object({}),
+    REGISTER: browserAllowed(Registration),
+    UPDATE: browserAllowed(v.object({ id: AttendeeId, ...Registration.entries })),
+    SET_SEATS: browserAllowed(v.object({ id: AttendeeId, seats: Seats })),
+    REMOVE: browserAllowed(v.object({ id: AttendeeId })),
+    ANOTHER: browserAllowed(v.object({})),
   }),
   refusals: {} as DeskRefusal,
   peers: [RosterMachine],

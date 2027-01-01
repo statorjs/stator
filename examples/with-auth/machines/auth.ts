@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { findUserByEmail, findUserById, updateUserName } from '../lib/db.ts'
 import { verifyPasswordConstantTime } from '../lib/passwords.ts'
@@ -26,15 +26,15 @@ import { verifyPasswordConstantTime } from '../lib/passwords.ts'
 const NoticeId = v.object({ noticeId: v.string() })
 
 const AuthEvents = events({
-  LOGIN: v.object({ email: v.string(), password: v.string() }),
-  LOGOUT: null,
-  SIGN_OUT_EVERYWHERE: null,
-  SET_NAME: v.object({ name: v.string() }),
-  POST_NOTICE: v.object({ title: v.string(), body: v.string(), membersOnly: v.boolean() }),
-  WITHDRAW_NOTICE: NoticeId,
-  MODERATE: v.object({ noticeId: v.string(), action: v.picklist(['pin', 'remove']) }),
-  WATCH: NoticeId,
-  UNWATCH: NoticeId,
+  LOGIN: browserAllowed(v.object({ email: v.string(), password: v.string() })),
+  LOGOUT: browserAllowed(),
+  SIGN_OUT_EVERYWHERE: browserAllowed(),
+  SET_NAME: browserAllowed(v.object({ name: v.string() })),
+  POST_NOTICE: browserAllowed(v.object({ title: v.string(), body: v.string(), membersOnly: v.boolean() })),
+  WITHDRAW_NOTICE: browserAllowed(NoticeId),
+  MODERATE: browserAllowed(v.object({ noticeId: v.string(), action: v.picklist(['pin', 'remove']) })),
+  WATCH: browserAllowed(NoticeId),
+  UNWATCH: browserAllowed(NoticeId),
 })
 // Named so an effect's return type can say it.
 type AuthEvent = typeof AuthEvents

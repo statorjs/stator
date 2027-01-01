@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { chargeCard } from '../lib/payments.ts'
 
@@ -33,15 +33,15 @@ const Payment = v.object({
 })
 
 const CheckoutEvents = events({
-  SUBMIT_SHIPPING: Shipping,
-  SUBMIT_PAYMENT: Payment,
+  SUBMIT_SHIPPING: browserAllowed(Shipping),
+  SUBMIT_PAYMENT: browserAllowed(Payment),
   // The charge effect and the timeout report these; a browser may not send
   // them. They are typed and need no validator.
   CHARGE_OK: serverOnly<{ receipt: string }>(),
   CHARGE_FAILED: serverOnly<{ reason: string }>(),
   CHARGE_TIMEOUT: serverOnly(),
-  BACK: null,
-  RESET: null,
+  BACK: browserAllowed(),
+  RESET: browserAllowed(),
 })
 // Named so the charge effect's return type can say it.
 type CheckoutEvent = typeof CheckoutEvents

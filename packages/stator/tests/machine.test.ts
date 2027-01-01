@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
@@ -42,8 +42,8 @@ describe('MachineStore + SessionRuntime', () => {
       name: 'CartMachine',
       lifecycle: 'session',
       events: events({
-        ADD_ITEM: payload<{ productId: string; unitPrice: number }>(),
-        REMOVE_ITEM: payload<{ productId: string }>(),
+        ADD_ITEM: browserAllowed(payload<{ productId: string; unitPrice: number }>()),
+        REMOVE_ITEM: browserAllowed(payload<{ productId: string }>()),
       }),
       emits: ['ITEM_ADDED'],
       context: { items: [] } as CartContext,
@@ -125,7 +125,7 @@ describe('MachineStore + SessionRuntime', () => {
     const CartMachine = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      events: events({ ADD: payload<{ id: string }>() }),
+      events: events({ ADD: browserAllowed(payload<{ id: string }>()) }),
       context: { items: [] as { id: string }[] },
       initial: 'idle',
       states: {

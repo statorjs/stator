@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { remember } from '../lib/known-places.ts'
 import { geocode, type Place } from '../lib/open-meteo.ts'
@@ -15,10 +15,10 @@ import { geocode, type Place } from '../lib/open-meteo.ts'
  */
 
 const SearchEvents = events({
-  SEARCH: v.object({ query: v.string() }),
+  SEARCH: browserAllowed(v.object({ query: v.string() })),
   // The geocoding effect reports this; a browser may not send it.
   RESULTS: serverOnly<{ query: string; results: Place[] }>(),
-  PICK: v.object({ index: v.pipe(v.number(), v.integer(), v.minValue(0)) }),
+  PICK: browserAllowed(v.object({ index: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
 })
 // Named so the geocoding effect's return type can say it.
 type SearchEvent = typeof SearchEvents

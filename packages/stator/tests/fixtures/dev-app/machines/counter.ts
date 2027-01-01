@@ -1,10 +1,10 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import { STEP } from '../lib/counter-step.ts'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: events({ INCREMENT: null }),
+  events: events({ INCREMENT: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

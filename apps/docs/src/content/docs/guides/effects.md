@@ -39,6 +39,7 @@ The shape is always **pending state now, completion event later**. `SUBMIT` comm
 
 - **The response never waits.** Effects run after the POST has returned. The session lock is never held during I/O, so other events on the same session proceed normally.
 - **Effects are infallible by construction.** The return type is `Promise<Events | null>`, so catch inside and return your failure event (`null` means fire-and-forget). A throw is logged and dropped, never a crash.
+- **Give what an effect waits on a deadline.** A machine that moves to a waiting state and whose effect never answers stays there, and nothing retries it. Pass `AbortSignal.timeout(ms)` to a `fetch`, or give the waiting state an `after` that sends a failure event.
 - **Snapshots, not live state.** `ctx` and `ev` are commit-time clones. If a completion needs current state, put that logic in the completion event's own guards and actions, which run against live state.
 - **Stale completions drop themselves.** A completion event is an ordinary event. If the machine has moved to a state with no handler for it, it's ignored. No cancellation machinery is needed.
 - **Annotate the return type.** TypeScript's inference defers arrows inside `defineMachine`, so write `: Promise<Events | null>` explicitly. Without it you get a compile error. With it, an undeclared completion event type is a compile error too.

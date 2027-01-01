@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { recompute } from '../src/server/recompute.ts'
 import { createRenderState, type RenderState, runInRender } from '../src/server/render-context.ts'
@@ -19,9 +19,9 @@ function makeCart() {
     name: 'CartMachine',
     lifecycle: 'session',
     events: events({
-      ADD: payload<{ productId: string; unitPrice: number }>(),
-      REMOVE: payload<{ productId: string }>(),
-      SET_QTY: payload<{ productId: string; quantity: number }>(),
+      ADD: browserAllowed(payload<{ productId: string; unitPrice: number }>()),
+      REMOVE: browserAllowed(payload<{ productId: string }>()),
+      SET_QTY: browserAllowed(payload<{ productId: string; quantity: number }>()),
     }),
     context: { items: [] as Item[] },
     initial: 'idle',

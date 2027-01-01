@@ -43,7 +43,7 @@ const [desk] = Stator.machines([DeskMachine])
 ```ts
 // machines/desk.ts
 events: events({
-  REGISTER: v.object({ name: Name, email: Email, seats: Seats, updates: v.optional(v.boolean(), false) }),
+  REGISTER: browserAllowed(v.object({ name: Name, email: Email, seats: Seats, updates: v.optional(v.boolean(), false) })),
 }),
 ```
 

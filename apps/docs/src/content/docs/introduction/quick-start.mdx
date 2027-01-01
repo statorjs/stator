@@ -18,12 +18,12 @@ A counter. One session machine with a `count`, a page that displays it, and two 
 Create `machines/counter.ts`:
 
 ```ts title="machines/counter.ts"
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: events({ INCREMENT: null, DECREMENT: null }),
+  events: events({ INCREMENT: browserAllowed(), DECREMENT: browserAllowed() }),
 
   context: { count: 0 },
   initial: 'idle',

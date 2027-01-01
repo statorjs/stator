@@ -9,7 +9,6 @@ import { CLAIMS_KEY } from '../src/server/session.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { dispatchShared } from '../src/server/shared-dispatch.ts'
 import { InMemoryStore } from '../src/server/store.ts'
-import { payload } from './helpers/payload.ts'
 
 /**
  * `meta.session` — the session an effect runs for, so an entry effect can
@@ -29,7 +28,7 @@ describe('meta.session on effects', () => {
     const def = defineMachine({
       name: 'Probe',
       lifecycle: 'session',
-      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
+      events: events({ LOADED: serverOnly<{ who: string }>(), PING: browserAllowed() }),
       context: {},
       initial: 'loading',
       states: {
@@ -60,7 +59,7 @@ describe('meta.session on effects', () => {
     const Cart = defineMachine({
       name: 'CartMachine',
       lifecycle: 'session',
-      events: events({ LOADED: payload<{ who: string }>(), PING: null }),
+      events: events({ LOADED: serverOnly<{ who: string }>(), PING: browserAllowed() }),
       context: { who: '' },
       initial: 'loading',
       states: {

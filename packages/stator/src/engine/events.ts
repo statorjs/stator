@@ -118,10 +118,9 @@ export function serverOnly(schema?: PayloadSchema): ServerOnly<object, unknown> 
  * island's `dispatch`. `browserAllowed(schema)` checks the payload as any event's
  * is checked, and `browserAllowed()` is an event with none.
  *
- * A shared machine with an `access` rule lets browsers in, so each of its
- * events has to say which it is, this or `serverOnly`. The mark opens the
- * event to everyone the rule lets in and decides nothing more: who among
- * them may commit it is the transition's guard to say.
+ * Every event says which it is, this or `serverOnly`. The mark opens the
+ * event to every browser that can reach the machine and decides nothing
+ * more: who among them may commit it is the transition's guard to say.
  */
 // biome-ignore lint/complexity/noBannedTypes: "no payload" is the empty object type
 export function browserAllowed(): BrowserAllowed<{}>
@@ -143,10 +142,9 @@ function isServerOnly(v: unknown): v is ServerOnly<object, unknown> {
 }
 
 /**
- * Declare a machine's events as a map of payload schemas, keyed by event
- * type: a schema, `null` for an event with no payload, `serverOnly(...)` for
- * one the browser may not send, or `browserAllowed(...)` for one it may. It is the only way a machine is given
- * events. Its guards, actions and effects are typed from the map, and
+ * Declare a machine's events as a map keyed by event type: `browserAllowed(...)`
+ * for one a browser may send, `serverOnly(...)` for one it may not. It is the
+ * only way a machine is given events. Its guards, actions and effects are typed from the map, and
  * `defineMachine` reads the map itself to check what comes in.
  */
 export function events<const M extends EventMap>(map: M): EventsOf<M> {
@@ -174,18 +172,15 @@ export type DeclaredOnly<E> = [typeof CHECKED] extends [keyof E]
   : { events: EventsAreDeclared }
 
 /**
- * What `defineMachine` asks of the events of a shared machine that has an
- * `access` rule: each one says who sends it. The rule lets browsers in, so
- * an event left bare would be open to them without anyone having decided.
- * The types of the events that do not say are in the message.
+ * What `defineMachine` asks of a machine's events: each one says who sends
+ * it. An event left bare would be open to a browser without anyone having
+ * decided, and the ones that matter most are the ones nobody thinks a
+ * browser would send: an effect's completion. The types of the events that
+ * do not say are in the message.
  */
-export type SaysWhoSends<E, L, Acc> = [L] extends ['shared']
-  ? [Acc] extends [undefined]
-    ? unknown
-    : [Unsaid<E>] extends [never]
-      ? unknown
-      : { events: EachEventSaysWhoSends<Unsaid<E>> }
-  : unknown
+export type SaysWhoSends<E> = [Unsaid<E>] extends [never]
+  ? unknown
+  : { events: EachEventSaysWhoSends<Unsaid<E>> }
 
 type Unsaid<E> = E extends {
   readonly type: infer T
@@ -195,7 +190,7 @@ type Unsaid<E> = E extends {
   : never
 
 export interface EachEventSaysWhoSends<Types> {
-  readonly 'this machine has an access rule, so each event says who sends it: browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends': Types
+  readonly 'each event says who sends it: browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends': Types
 }
 
 export interface EventsAreDeclared {
