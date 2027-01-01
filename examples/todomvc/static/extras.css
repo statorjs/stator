@@ -1,10 +1,11 @@
 /* The few things the official stylesheet can't know about this
- * implementation: the input lives in an island, and editing renders a
- * real <form> (server-state editing — Enter submits natively). */
-todo-input {
+ * implementation: the input sits in a real <form>, and so does editing
+ * (server-state editing — Enter submits natively). */
+.new-todo-form {
   display: block;
+  margin: 0;
 }
-todo-input .new-todo {
+.new-todo-form .new-todo {
   position: relative;
   margin: 0;
   width: 100%;
@@ -17,7 +18,7 @@ todo-input .new-todo {
   background: rgba(0, 0, 0, 0.003);
   box-shadow: inset 0 -2px 1px rgba(0, 0, 0, 0.03);
 }
-todo-input .new-todo::placeholder {
+.new-todo-form .new-todo::placeholder {
   font-style: italic;
   font-weight: 400;
   color: rgba(0, 0, 0, 0.4);

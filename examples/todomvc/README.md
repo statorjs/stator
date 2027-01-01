@@ -6,7 +6,7 @@ The [TodoMVC](https://todomvc.com) app, the Stator way — official stylesheet, 
 - **`machines/todos.ts` is the entire app logic**, UI-blind and unit-tested (`pnpm test`, no browser needed).
 - **Filters are links** (`/?filter=active`) — URL state, not router state.
 - **In-place editing as server state**: double-click dispatches `EDIT_START`, the row's *server* state flips it to a form, Enter submits it as a plain form POST. A small island (`templates/todo-edit.stator`) adds only what needs a browser: it focuses the field, and Escape cancels. View source on the wire inspector while you do it.
-- The one place client state belongs — the draft you're typing — is a tiny island (`templates/todo-input.stator`): keystrokes stay local, Enter commits one typed event to the server.
+- The draft you're typing belongs to the browser: the input is a plain form field, keystrokes stay local, and Enter commits one typed event to the server. The form is reset when the event commits, so the field is empty for the next todo. There is no island for it.
 
 ```sh
 pnpm install
