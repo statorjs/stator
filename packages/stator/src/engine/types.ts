@@ -19,6 +19,7 @@
  */
 
 import type { CHECKED, SameAsOutput } from './events.ts'
+import type { SessionRef } from './flow.ts'
 import type { InstanceKey, KeySchema, MachineAt } from './instance.ts'
 import type { Claims } from './register.ts'
 import type { StandardSchemaV1 } from './standard-schema.ts'
@@ -124,8 +125,16 @@ export interface SharedMachineHasNoClaims {
   readonly 'a shared machine has no session of its own: read sender() for who sent the event': never
 }
 
-/** Who sent one event. `claims` is `undefined` for a visitor with none. */
-export type Sender<T = unknown> = { system: true } | { system: false; claims: T | undefined }
+/**
+ * Who sent one event. `claims` is `undefined` for a visitor with none.
+ * `session` names the session the event came from, for an event a person's
+ * browser or request sent: a reference that is not the session's id and that
+ * stays the same when the id changes. It is absent when no session is behind
+ * the event, as for one server code sent with claims of its choosing.
+ */
+export type Sender<T = unknown> =
+  | { system: true }
+  | { system: false; claims: T | undefined; session?: SessionRef }
 
 /** A guard decides whether a transition may fire. Pure of (ctx, ev). A guard
  *  that says why it refuses calls `helpers.refuse(code, …)`, which returns

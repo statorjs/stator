@@ -15,7 +15,12 @@ import { isNotReachable, mayReach, NOT_REACHABLE, NotReachable } from './access.
 import { BodyTooLargeError, bodyOverLimit } from './body-limit.ts'
 import { cookieJar } from './cookies.ts'
 import { scheduleSessionEffects } from './effects.ts'
-import { announceClaimsChanged, announceSessionEnded, beforeSessionEnds } from './flows.ts'
+import {
+  announceClaimsChanged,
+  announceSessionEnded,
+  beforeSessionEnds,
+  sessionRef,
+} from './flows.ts'
 import { scopedLogger } from './logger.ts'
 import type { MachineStore } from './machine-store.ts'
 import type { RenderedResponseEffects } from './render.ts'
@@ -100,7 +105,15 @@ export async function runApiRoute(
       const helpers: ApiRouteHelpers = {
         dispatch: async (target, event, opts) => {
           const machine = (isMachineAt(target) ? target.def : target) as AnyMachineDef
-          const sender = senderOf(opts, { system: false, claims: claimsNow(c)() })
+          const own =
+            opts && 'as' in opts
+              ? undefined
+              : await sessionRef(store, { id: sessionId, held: true })
+          const sender = senderOf(opts, {
+            system: false,
+            claims: claimsNow(c)(),
+            ...(own ? { session: own } : {}),
+          })
           // Sent for the person behind the request, and so for their session.
           if (!sender.system) useSession()
           // `Machine.at(key)`: the key is checked first, then whether the

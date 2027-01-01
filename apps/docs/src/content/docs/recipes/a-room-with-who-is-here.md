@@ -83,7 +83,7 @@ The emits, the default context, the states and the selectors are left out here. 
 
 ## A visitor's events go through their own session machine
 
-**A browser's event to a shared machine cannot say which anonymous visitor sent it.** `sender()` gives a person's claims, and these visitors have none. An id in the payload is whatever the browser chose to send. So the page sends to the visitor's own session machine, which only that visitor's browser reaches:
+**An id in the payload is whatever the browser chose to send, so it never says who a visitor is.** These visitors have no claims either. What names them is their session, by a `SessionRef`. A guard on the room can read it directly as [`sender().session`](/reference/machine/#reading-who-sent-the-event) when the page sends to the room. This recipe sends to the visitor's own session machine instead, which only that visitor's browser reaches, because the page also needs something of the visitor's own to read: the name they gave and whether they are the host. A flow then carries the fact to the room with the same reference:
 
 ```ts title="machines/visitor.ts"
 export default defineMachine({
