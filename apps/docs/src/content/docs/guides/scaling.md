@@ -56,10 +56,18 @@ If two parts of a product share nothing, they can be two apps, each with its own
 
 ## Where this is going
 
-Running on more than one process is under active investigation. It is not built, and there is no date.
+Running on more than one process is on the roadmap and under active investigation. It is not built, and there is no date.
 
-The direction is partitioning: each process owns a set of sessions and a set of keyed instances, and a request is routed to the process that owns what it touches. A machine with a key is the natural unit, since each instance is independent of the others. What has to be worked out is everything that is not keyed: a shared machine with one instance, work started when the app starts, and facts that cross from one partition to another.
+The question being worked on is which design fits Stator best, not whether one exists. Several parts of the present architecture were chosen to keep that open:
 
-Some of the present design was chosen with that in mind. A session's id is never handed to app code, a session is named by a reference that survives the id changing, presence is asked for asynchronously, and state that matters is in a store and not in memory. None of that makes an app run on two processes today.
+- **A session machine holds nothing in the process between requests.** Each request reads its state from a store and writes it back.
+- **A live connection reads from the store too**, so a change made elsewhere is something it can be told about.
+- **A machine with a key is an independent unit.** Each instance has its own state, its own `load` and its own lifetime.
+- **What a machine reads from another is declared ahead of time**, and is made ready before anything reads it.
+- **What happens between machines is an event a flow delivers**, never a call from one machine into another.
+- **A session's id is never handed to app code.** A session is named by a reference that survives the id changing.
+- **State that matters is in a store and not in memory.**
+
+None of that makes an app run on two processes today.
 
 If you need more than one process now, Stator is not the right fit yet, and [Why Stator](/introduction/why-stator/#when-not-to-yet) says so too.
