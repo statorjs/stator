@@ -93,7 +93,7 @@ A `load` that throws, or takes longer than `loadTimeout`, fails the requests tha
 
 **`final: true` on a state finishes the instance that enters it.** Its saved snapshot is deleted, and it leaves memory as soon as no live page that named it is open. The next reach of that key starts a new instance, from `load` when the machine has one. A final state declares no `on`, `entry` or `after`, and only a machine with a key may have one.
 
-**`peers` names what a machine reads, and it only reads.** A guard, an action and a selector see each peer under a typed `helpers.peers`, by name, with its selectors. A machine never sends to a peer: what happens between machines is a [flow](/guides/flows/). Bindings on the reading machine re-diff when a machine it reads changes. Declaring `peers` pins the machine to the server, since a read of another machine cannot resolve in the browser. The list form names machines and collections, the same ones whoever asks:
+**`peers` names what a machine reads, and it only reads.** A guard, an action and a selector see each peer under a typed `helpers.peers`, by name, with its selectors. A machine never sends to a peer: what happens between machines is a [flow](/guides/flows/). A read of a peer is a recent read and not a lock, so a decision that has to be right belongs in a guard of the machine that owns the data. Bindings on the reading machine re-diff when a machine it reads changes. Declaring `peers` pins the machine to the server, since a read of another machine cannot resolve in the browser. The list form names machines and collections, the same ones whoever asks:
 
 ```ts
 peers: [InventoryMachine]
