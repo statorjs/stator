@@ -1,70 +1,53 @@
 ---
 title: A room, and who is in it
-description: "A link you share opens a room with its own state, a list of who is here, one vote for each visitor and a host who can close it, with nobody signed in."
+description: "A link you share opens a room with its own state, a list of who is here, one vote for each visitor and a host who can end it, with nobody signed in."
 sidebar:
   order: 6.5
 ---
 
-The tutorial ends with one shared machine that everybody sees. The next app has rooms. Someone picks a question, gets a link and shares it. Everyone who opens the link is given a name, votes once and sees who else is here. The one who started the poll closes it, and every open page shows the answer. Nobody signs in.
+The tutorial ends with one shared machine that everybody sees. The next app has rooms. Friends are deciding what to do on Friday: one makes a room and shares the link, and everyone who opens it gives a name, proposes options, votes once and sees who else is here. The one who made the room ends the vote, and every open page shows the winner. Nobody signs in.
 
 The shape of the answer:
 
 - **The room is a [shared machine with a key](/guides/shared-machines/#an-instance-per-key).** `Room.at(id)` is one room, and `load` answers only for a room that was made.
 - **The page sends to the room, and the room reads who from [`sender().session`](/reference/machine/#reading-who-sent-the-event).** No payload says who a visitor is.
-- **The room's guards decide.** One vote for each visitor and a host-only closing compare that reference with what the room holds.
+- **The room's guards decide.** One vote for each visitor and a host-only ending compare that reference with what the room holds.
 - **Who is here comes from the `Sessions` source**, and the room holds the list in memory.
 - **What a visitor's own page shows about them** is a copy in their session machine, which a [flow](/guides/flows/) keeps.
 - **What must outlast a deploy is a row in a table.**
 
-The code is the [`rooms` example](https://github.com/statorjs/stator/tree/main/examples/rooms).
-
-## Nothing a visitor types is shown to anyone
-
-A room anyone can open is a room anyone can write in. This one has no free text. A room asks one of a few ready-made questions, and a visitor is given a name and not asked for one:
-
-```ts title="lib/presets.ts"
-export type Preset = { id: string; question: string; options: readonly string[] }
-
-export const PRESETS: readonly Preset[] = [
-  {
-    id: 'friday',
-    question: 'What are we doing on Friday?',
-    options: ['Bowling', 'Karaoke', 'Board games', 'Staying in'],
-  },
-  // … three more
-]
-```
-
-The route that makes a room takes the id of one of these, checked against the list, and a vote has to be one of the question's own options. That is a choice for an app that strangers share. A room among people who know each other can take a title and a name as any form does, with a schema on the event.
-
 ## The table
 
-The room's record is everything worth keeping. In the example, `lib/rooms.ts` is a JSON file standing in for a database table:
+The room's record is everything worth keeping. The code is the [`rooms` example](https://github.com/statorjs/stator/tree/main/examples/rooms), where `lib/rooms.ts` is a JSON file standing in for a database table:
 
 ```ts title="lib/rooms.ts"
 /** What a room must still hold after a deploy. */
 export type RoomRecord = {
-  /** Which of the ready-made questions the room asks. */
-  preset: string
-  /** When it was made, in epoch milliseconds. */
-  createdAt: number
+  title: string
   closed: boolean
   /** The visitor who made the room. */
   host: SessionRef | null
-  /** Each visitor who has been here, by the reference of their session. */
+  options: string[]
+  /** Each visitor who gave a name, by the reference of their session. */
   people: Record<string, { seat: number; name: string }>
   /** Each visitor's one vote: the option they chose. */
   votes: Record<string, string>
 }
 ```
 
-`createRoom(preset)` answers the room's id, `findRoom(id)` answers the record or `undefined`, and `saveRoom(id, record)` writes it. The id is 16 random bytes in hex, because the link is all a visitor needs. A room is forgotten a day after it was made.
+`createRoom(title)` answers the room's id, `findRoom(id)` answers the record or `undefined`, and `saveRoom(id, record)` writes it. The id is 16 random bytes in hex, because the link is all a visitor needs.
 
 ## The room is a machine with a key
 
 ```ts title="machines/room.ts"
 const RoomEvents = events({
   // What a visitor does, sent by the room's own page.
+  GIVE_NAME: browserAllowed(
+    v.object({ name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)) }),
+  ),
+  PROPOSE: browserAllowed(
+    v.object({ text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)) }),
+  ),
   VOTE: browserAllowed(v.object({ option: v.string() })),
   END_VOTE: browserAllowed(),
   // Sent by the route that made the room, for the visitor who made it.
@@ -83,12 +66,8 @@ export default defineMachine({
   access: () => true,
   load: async (id) => {
     const record = await findRoom(id)
-    const preset = record && presetOf(record.preset)
-    if (!record || !preset) return undefined
-    return {
-      state: record.closed ? 'closed' : 'open',
-      context: { ...record, question: preset.question, options: preset.options },
-    }
+    if (!record) return undefined
+    return { state: record.closed ? 'closed' : 'open', context: record }
   },
   events: RoomEvents,
 ```
@@ -99,9 +78,9 @@ The rest of the definition follows below, piece by piece.
 `access: () => true` lets in anyone, and the key is whatever a visitor types into the URL. `load` looks the id up in the table and answers `undefined` for the rest. That makes a made-up id a page that is not found, and an event sent to it is refused. Without the check every invented id would start a room.
 :::
 
-`load` also turns the row into a state, so a closed room comes back `closed`, and it fills in the question and its options from the ready-made list.
+`load` also turns the row into a state, so a closed room comes back `closed`.
 
-Every event says who sends it. Two are `browserAllowed`, because the room's page sends them. Three are `serverOnly`: a visitor must not be able to make themself the host, or say that somebody arrived or left.
+Every event says who sends it. Four are `browserAllowed`, because the room's page sends them. Three are `serverOnly`: a visitor must not be able to make themself the host, or say that somebody arrived or left.
 
 ## Who a visitor is, without signing in
 
@@ -126,12 +105,24 @@ const from = (sender: () => Sender): SessionRef | undefined => {
 ## The guards on the room decide
 
 ```ts title="machines/room.ts"
+PROPOSE: {
+  // Only someone who gave a name proposes, and nothing is proposed twice.
+  when: (ctx, ev, { sender, refuse }) => {
+    const session = from(sender)
+    if (!session || ctx.people[session] === undefined) return refuse('no-name')
+    return ctx.options.length < 12 && !ctx.options.includes(ev.text)
+  },
+  do: (ctx, ev) => {
+    ctx.options.push(ev.text)
+  },
+  effect: save,
+},
 VOTE: {
   // One vote for each visitor: the room holds each vote under the
   // reference of the session that cast it.
   when: (ctx, ev, { sender, refuse }) => {
     const session = from(sender)
-    if (!session || ctx.people[session] === undefined) return refuse('not-here')
+    if (!session || ctx.people[session] === undefined) return refuse('no-name')
     if (ctx.votes[session] !== undefined) return refuse('voted')
     return ctx.options.includes(ev.option)
   },
@@ -142,7 +133,7 @@ VOTE: {
   effect: save,
 },
 END_VOTE: {
-  // Only the visitor who made the room closes the poll.
+  // Only the visitor who made the room ends the vote.
   when: (ctx, _ev, { sender, refuse }) =>
     (ctx.host !== null && from(sender) === ctx.host) || refuse('not-the-host'),
   to: 'closed',
@@ -153,18 +144,18 @@ END_VOTE: {
 },
 ```
 
-**These guards are the only thing that stops a second vote or a guest closing the poll.** The page hides the buttons, and anyone can post `VOTE` or `END_VOTE` by hand. `browserAllowed` says a browser may send the event. It does not say which visitor may, and the guard is where that is decided. A guard that refuses by name answers the page that asked, with a 422 and the code.
+**These guards are the only thing that stops a second vote or a guest ending the room.** The page hides the buttons, and anyone can post `VOTE` or `END_VOTE` by hand. `browserAllowed` says a browser may send the event. It does not say which visitor may, and the guard is where that is decided. A guard that refuses by name answers the page that asked, with a 422 and the code.
 
 Each transition that changes the record writes it from an [effect](/guides/effects/), with `meta.key` as the room's id:
 
 ```ts title="machines/room.ts"
-/** Write what must outlast the instance: the record, and nothing derived. */
+/** Write what must outlast the instance. Everything but `here`. */
 const save = async (
   ctx: RoomContext,
   _ev: unknown,
   meta: { key: string },
 ): Promise<RoomEvent | null> => {
-  const { here: _here, question: _question, options: _options, ...record } = ctx
+  const { here: _here, ...record } = ctx
   await saveRoom(meta.key, record)
   return null
 }
@@ -176,10 +167,12 @@ The room does not exist until its row does. So a command route writes the row, t
 
 ```ts title="routes/rooms.ts"
 export const POST = defineApiRoute({
-  // The question is picked from a list. Nothing a visitor types is kept.
-  body: v.object({ preset: v.picklist(PRESET_IDS) }),
   handler: async (request, { dispatch }) => {
-    const id = await createRoom(request.body.preset)
+    const form = await request.formData()
+    const title = String(form.get('title') ?? '').trim().slice(0, 80)
+    if (!title) return { directives: [{ type: 'navigate', to: '/' }] }
+
+    const id = await createRoom(title)
     await dispatch(Room.at(id), { type: 'SET_HOST' })
     return { directives: [{ type: 'navigate', to: `/r/${id}` }] }
   },
@@ -227,29 +220,18 @@ function roomOf(page: { route: string; params: Record<string, string> }): string
 }
 ```
 
-An event a flow sends is sent for the session its fact was about, so `sender().session` in the room is the visitor who arrived or left. The room handles both the same way whether the poll is open or closed, and the first time a visitor arrives it gives them a name:
+An event a flow sends is sent for the session its fact was about, so `sender().session` in the room is the visitor who arrived or left. The room handles arriving, leaving and giving a name the same way whether the vote is open or closed:
 
 ```ts title="machines/room.ts"
-// Arriving and leaving are handled the same way whether the poll is open or
-// closed.
+// Arriving, leaving and giving a name are handled the same way whether the
+// vote is open or closed.
 const presence = {
   ARRIVE: {
     when: (_ctx: RoomContext, _ev: unknown, { sender }: Helpers) => from(sender) !== undefined,
     do: (ctx: RoomContext, _ev: unknown, { sender }: Helpers) => {
-      const session = from(sender)!
-      ctx.here[session] = 'here'
-      // A visitor is not asked for a name. The room gives them one the first
-      // time they arrive, and keeps it.
-      if (!ctx.people[session]) {
-        const taken = new Set(Object.values(ctx.people).map((person) => person.name))
-        ctx.people[session] = {
-          seat: Object.keys(ctx.people).length + 1,
-          name: nameFor(session, taken),
-        }
-      }
+      ctx.here[from(sender)!] = 'here'
     },
     emit: 'SEAT_CHANGED',
-    effect: save,
   },
   LEAVE: (ctx: RoomContext, ev: { asleep: boolean }, { sender }: Helpers) => {
     const session = from(sender)
@@ -257,10 +239,18 @@ const presence = {
     if (ev.asleep) ctx.here[session] = 'asleep'
     else delete ctx.here[session]
   },
+  GIVE_NAME: {
+    when: (_ctx: RoomContext, _ev: unknown, { sender }: Helpers) => from(sender) !== undefined,
+    do: (ctx: RoomContext, ev: { name: string }, { sender }: Helpers) => {
+      const session = from(sender)!
+      const seat = ctx.people[session]?.seat ?? Object.keys(ctx.people).length + 1
+      ctx.people[session] = { seat, name: ev.name }
+    },
+    emit: 'SEAT_CHANGED',
+    effect: save,
+  },
 } as const
 ```
-
-`nameFor` picks an adjective and an animal from the reference, so "Brisk Otter" is the same visitor each time, and moves along if the name is taken in this room. The name is kept in the record with the visitor's seat.
 
 `asleep` is a hidden tab and `offline` is anything else, such as a closed tab. Someone asleep stays on the list and the page dims the name. Someone offline comes off it. Three rules hold:
 
@@ -268,11 +258,11 @@ const presence = {
 - **A restart refills it.** A restart drops every connection and announces nothing. Each open page reconnects and is announced as `connected` again.
 - **It is this process's alone**, like every live connection.
 
-[Who is on a page](/guides/flows/#who-is-on-a-page) has the timing. A hidden tab is announced as asleep when the browser lets its connection go, which is some seconds after the tab is hidden.
+[Who is on a page](/guides/flows/#who-is-on-a-page) has the timing.
 
 ## The page, and what it shows a visitor about themself
 
-A page is never given a session's reference, so it cannot pick its own visitor out of the room. It cannot ask which name is this visitor's, whether they have voted or whether they are the host. The room tells the visitor instead. It announces `SEAT_CHANGED` when what it holds about a visitor changes, and a flow hands that visitor's part to their own session machine:
+A page is never given a session's reference, so it cannot pick its own visitor out of the room. It cannot ask whether this visitor has voted or is the host. The room tells the visitor instead. It announces `SEAT_CHANGED` when what it holds about a visitor changes, and a flow hands that visitor's part to their own session machine:
 
 ```ts title="flows/room.ts"
 export const seat = defineFlow({
@@ -324,7 +314,7 @@ export default defineMachine({
 })
 ```
 
-The page names its room from the URL and reads both machines. Its top says who the visitor is:
+The page names its room from the URL and reads both machines. Its top says who the visitor is, once they have given a name:
 
 ```astro title="routes/r/[id].stator"
 ---
@@ -339,35 +329,37 @@ const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
   <header class="page-header">
-    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Poll closed' : 'Poll open'))}</p>
-    <h1>{read(room, (r) => r.question)}</h1>
-    <p class="page-lede">
-      You are <strong>{read(visitor, (v) => v.seat(id).name ?? 'joining…')}</strong>
-      {when(read(visitor, (v) => v.seat(id).host), () => (
-        <span class="badge">You started this poll</span>
-      ))}
-    </p>
+    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Vote closed' : 'Vote open'))}</p>
+    <h1>{read(room, (r) => r.title)}</h1>
+    {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+      <p class="page-lede">
+        You are <strong>{read(visitor, (v) => v.seat(id).name ?? '')}</strong>
+        {when(read(visitor, (v) => v.seat(id).host), () => (
+          <span class="badge">You made this room</span>
+        ))}
+      </p>
+    ))}
   </header>
 ```
 
-The options send to the room, with `room.send({ type: 'VOTE', option })`. What only the host may do sits in its own panel, apart from what everyone does:
+The forms and the buttons send to the room: `room.submit('GIVE_NAME')` for the name, and `room.send({ type: 'VOTE', option })` for a vote. What only the host may do sits in its own panel, apart from what everyone does:
 
 ```astro title="routes/r/[id].stator"
 {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
   <section class="card host">
-    <h2>You started this poll</h2>
-    <p>Closing it stops the voting for everyone and shows the answer.</p>
-    <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>Close the poll</button>
+    <h2>You made this room</h2>
+    <p>Ending the vote stops it for everyone and shows what won.</p>
+    <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
   </section>
 ))}
 ```
 
-## Closing it
+## Ending it
 
-The host closes the poll, the room moves to `closed`, and every open page is patched to show the answer.
+The host ends the vote, the room moves to `closed`, and every open page is patched to show the winner.
 
 ```ts title="machines/room.ts"
-// Not `final`: the link goes on showing the result and who is here.
+// Not `final`: the link goes on showing the winner and who is here.
 closed: { on: presence },
 ```
 
@@ -377,7 +369,7 @@ closed: { on: presence },
 
 | What | Where | Why |
 | --- | --- | --- |
-| which question, the votes, the names and the host | the rooms table | losing them is an incident |
+| the title, the options, the votes, the names and the host | the rooms table | losing them is an incident |
 | who is here | the room's context, in memory | it is true of this process and this minute |
 | what the room holds about me | the visitor's session machine | a copy for display, refilled by `SEATED` |
 
@@ -386,7 +378,7 @@ closed: { on: presence },
 ## What to watch for
 
 - **The host is a session, not a person.** A host whose session expires, or who opens the link on another device, is a stranger to the room. `sessions.ttlSeconds` sets how long a session is kept.
-- **The page's copy is not the rule.** After a deploy that changes `visitor.ts`, the first render does not know the visitor until `SEATED` arrives. The room still holds the name and the vote, and its guards go by what it holds.
+- **The page's copy is not the rule.** After a deploy that changes `visitor.ts`, the first render asks for a name again until `SEATED` arrives. The room still holds the name and the vote, and its guards go by what it holds.
 - **`save` writes the whole record.** In a database, write one row for each vote, so two writes that finish out of order cannot undo each other.
 - **A session that ends with the page open comes off the list.** `Sessions` announces `disconnected` for each page it had open, with the reason `offline`, and then `ended`. The same flow that hears a closed tab hears it.
 

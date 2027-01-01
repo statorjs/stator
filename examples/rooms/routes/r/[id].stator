@@ -10,22 +10,38 @@ const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
   <header class="page-header">
-    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Poll closed' : 'Poll open'))}</p>
-    <h1>{read(room, (r) => r.question)}</h1>
-    <p class="page-lede">
-      You are <strong>{read(visitor, (v) => v.seat(id).name ?? 'joining…')}</strong>
-      {when(read(visitor, (v) => v.seat(id).host), () => (
-        <span class="badge">You started this poll</span>
-      ))}
-    </p>
+    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Vote closed' : 'Vote open'))}</p>
+    <h1>{read(room, (r) => r.title)}</h1>
+    {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+      <p class="page-lede">
+        You are <strong>{read(visitor, (v) => v.seat(id).name ?? '')}</strong>
+        {when(read(visitor, (v) => v.seat(id).host), () => (
+          <span class="badge">You made this room</span>
+        ))}
+      </p>
+    ))}
   </header>
 
   {when(read(room, (r) => r.closed), () => (
     <p class="result">
-      The poll is closed. The answer is <strong>{read(room, (r) => r.winner?.text ?? 'nothing, nobody voted')}</strong>.
+      The vote is over. We are doing <strong>{read(room, (r) => r.winner?.text ?? 'nothing, nobody voted')}</strong>.
     </p>
   ))}
 
+  {when(read(visitor, (v) => v.seat(id).name === null), () => (
+    <section class="card">
+      <h2>Join the room</h2>
+      <form class="inline" on:submit={room.submit('GIVE_NAME')}>
+        <label class="field">
+          <span class="field-label">Your name, as the others will see it</span>
+          <input type="text" name="name" maxlength="40" required autocomplete="off" />
+        </label>
+        <button type="submit" class="btn btn-primary">Join</button>
+      </form>
+    </section>
+  ))}
+
+  <h2>Options</h2>
   <ul class="options">
     {each(
       read(room, (r) => r.tally),
@@ -45,7 +61,20 @@ const link = Stator.request.url.split('?')[0]
       { key: (option) => option.text },
     )}
   </ul>
+  {when(read(room, (r) => r.tally.length === 0), () => (
+    <p class="empty">Nothing has been proposed yet.</p>
+  ))}
   <p class="count">{read(room, (r) => (r.cast === 1 ? '1 vote' : `${r.cast} votes`))}</p>
+
+  {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).name !== null), () => (
+    <form class="inline" on:submit={room.submit('PROPOSE')}>
+      <label class="field">
+        <span class="field-label">Propose something</span>
+        <input type="text" name="text" maxlength="80" required autocomplete="off" />
+      </label>
+      <button type="submit" class="btn btn-secondary">Add</button>
+    </form>
+  ))}
 
   <section class="card">
     <h2>Here now</h2>
@@ -58,6 +87,7 @@ const link = Stator.request.url.split('?')[0]
         { key: (person) => person.seat },
       )}
     </ul>
+    <p class="count">{read(room, (r) => (r.unnamed > 0 ? `and ${r.unnamed} more looking` : ''))}</p>
     <label class="field">
       <span class="field-label">Share this link to bring people in</span>
       <input type="text" readonly value={link} />
@@ -66,9 +96,9 @@ const link = Stator.request.url.split('?')[0]
 
   {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
     <section class="card host">
-      <h2>You started this poll</h2>
-      <p>Closing it stops the voting for everyone and shows the answer.</p>
-      <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>Close the poll</button>
+      <h2>You made this room</h2>
+      <p>Ending the vote stops it for everyone and shows what won.</p>
+      <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
     </section>
   ))}
 </Layout>
@@ -126,9 +156,20 @@ const link = Stator.request.url.split('?')[0]
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-  .count {
+  .count,
+  .empty {
     margin: 0.5rem 0 0;
     color: var(--muted);
+  }
+  /* A one-line form: the field grows and the button sits beside it. */
+  .inline {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+  .inline .field {
+    flex: 1;
   }
   section {
     margin-top: 2rem;
@@ -141,7 +182,6 @@ const link = Stator.request.url.split('?')[0]
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-bottom: 1rem;
   }
   .here li {
     padding: 0.2rem 0.65rem;
@@ -152,6 +192,9 @@ const link = Stator.request.url.split('?')[0]
   /* Someone whose tab is hidden. */
   .here li.asleep {
     opacity: 0.45;
+  }
+  .here + .count {
+    margin-bottom: 1rem;
   }
   .host {
     border-color: var(--danger);

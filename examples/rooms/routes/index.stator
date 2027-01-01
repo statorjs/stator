@@ -1,51 +1,41 @@
 ---
-import { PRESETS } from '../lib/presets.ts'
 import Layout from '../templates/layout.stator'
 ---
 <Layout>
   <header class="page-header">
-    <h1>Ask your group something</h1>
-    <p class="page-lede">
-      Pick a question and you get a link to share. Everyone who opens it votes once, and you all
-      watch the votes arrive. Nobody signs in, and everyone is given a name.
-    </p>
+    <h1>Decide something with your group</h1>
+    <p class="page-lede">You make a room and share its link. Everyone who opens it can propose options and vote once, and you all watch the votes arrive. Nobody signs in.</p>
   </header>
 
-  <ul class="presets">
-    {PRESETS.map((preset) => (
-      <li class="card">
-        <h2>{preset.question}</h2>
-        <p class="choices">{preset.options.join(' · ')}</p>
-        <form action="/rooms" method="POST" data-stator-enhance>
-          <input type="hidden" name="preset" value={preset.id} />
-          <button type="submit" class="btn btn-primary">Start this poll</button>
-        </form>
-      </li>
-    ))}
-  </ul>
+  <section class="card">
+    <h2>Make a room</h2>
+    <form action="/rooms" method="POST" class="form" data-stator-enhance>
+      <label class="field">
+        <span class="field-label">What are you deciding?</span>
+        <input
+          type="text"
+          name="title"
+          maxlength="80"
+          required
+          autocomplete="off"
+          placeholder="What are we doing on Friday?"
+        />
+      </label>
+      <p class="hint">The room is yours: only you can end the vote.</p>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Make the room</button>
+      </div>
+    </form>
+  </section>
 </Layout>
 
 <style>
-  .presets {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 1rem;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  }
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
   .card h2 {
-    margin: 0;
-    font-size: 1.1rem;
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
   }
-  .choices {
+  .hint {
     margin: 0;
     color: var(--muted);
-    flex: 1;
   }
 </style>

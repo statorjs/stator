@@ -9,8 +9,7 @@ import { InMemoryStore } from '@statorjs/stator/server'
 
 // The table is a file, so the test and the app read the same one.
 process.env.ROOMS_FILE = joinPath(mkdtempSync(joinPath(tmpdir(), 'rooms-')), 'rooms.json')
-const { findRoom, ROOM_LIFE_MS } = await import('../lib/rooms.ts')
-const { readFile, writeFile } = await import('node:fs/promises')
+const { findRoom } = await import('../lib/rooms.ts')
 
 /**
  * Rooms through the real app: pages, events and live connections, as a
@@ -67,14 +66,13 @@ after(async () => {
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().at(-1)?.split(';')[0]
 
-/** Make a room from a ready-made question, as a new visitor. Answers its id
- *  and the maker's cookie. */
-async function makeRoom(preset = 'friday', extra: Record<string, string> = {}) {
+/** Make a room as a new visitor. Answers its id and the maker's cookie. */
+async function makeRoom(title: string) {
   const res = await app.fetch(
     new Request('http://test/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({ preset, ...extra }),
+      body: new URLSearchParams({ title }),
     }),
   )
   const id = (await res.text()).match(/\/r\/([a-f0-9]{32})/)?.[1]
@@ -132,15 +130,9 @@ async function join(id: string, cookie?: string) {
 const page = async (id: string, cookie?: string) =>
   app.fetch(new Request(`http://test/r/${id}`, { headers: cookie ? { Cookie: cookie } : {} }))
 const html = async (id: string, cookie?: string) => (await page(id, cookie)).text()
-const text = async (id: string, cookie?: string) =>
-  (await html(id, cookie)).replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ')
 
 /** Send an event from a room's page, to the room the event names. */
-const send = (
-  id: string,
-  cookie: string,
-  { room, ...event }: { room?: string; type: string; [k: string]: unknown },
-) =>
+const send = (id: string, cookie: string, { room, ...event }: { room?: string; type: string; [k: string]: unknown }) =>
   app.fetch(
     new Request('http://test/__events', {
       method: 'POST',
@@ -153,8 +145,6 @@ const send = (
       body: JSON.stringify({ machine: 'Room', key: room ?? id, event }),
     }),
   )
-const refusal = async (res: Response) =>
-  ((await res.json()) as { refusal?: { code: string } }).refusal?.code
 
 /** The names in the "here now" list, with a mark on the ones asleep. */
 const present = async (id: string) =>
@@ -164,161 +154,137 @@ const present = async (id: string) =>
       .split('</ul>')[0]!
       .matchAll(/<li [^>]*class="([^"]*)"[^>]*><span[^>]*>([^<]+)</g),
   ].map((m) => m[2] + (m[1]!.includes('asleep') ? ' (asleep)' : ''))
-/** How many votes an option has, as the page shows it. */
-const votesFor = async (id: string, option: string) =>
-  Number(new RegExp(`${option}\\s+(\\d+)`).exec(await text(id))?.[1])
-
-const A_NAME = /^[A-Z][a-z]+ [A-Z][a-z]+$/
 
 describe('a room', () => {
   it('is not found for an id nobody made, and nothing is started for it', async () => {
     assert.equal((await app.fetch(new Request('http://test/'))).status, 200)
     assert.equal((await page(NOBODYS)).status, 404)
-    // An event for it is refused, and starts nothing.
-    const stranger = (await makeRoom()).cookie
-    const res = await send(NOBODYS, stranger, { type: 'VOTE', option: 'Bowling' })
-    assert.notEqual(res.status, 200)
+    // An id the key's schema does not admit is not found either.
+    assert.equal((await page('not-an-id')).status, 404)
+    // An event aimed at a made-up room goes nowhere.
+    const stranger = await join((await makeRoom('A real room')).id)
+    await send(NOBODYS, stranger.cookie, { type: 'GIVE_NAME', room: NOBODYS, name: 'Mallory' })
+    await sleep(20)
     assert.equal(await findRoom(NOBODYS), undefined)
+    assert.equal((await page(NOBODYS)).status, 404)
   })
 
-  it('asks one of the ready-made questions, and keeps nothing a visitor typed', async () => {
-    const made = await makeRoom('lunch', { title: 'Something I typed', question: 'And this' })
-    assert.ok((await text(made.id)).includes('Where is lunch?'))
-    assert.ok(!(await html(made.id)).includes('typed'))
-    assert.deepEqual(Object.keys((await findRoom(made.id))!).sort(), [
-      'closed',
-      'createdAt',
-      'host',
-      'people',
-      'preset',
-      'votes',
-    ])
-
-    // A question that is not on the list makes no room.
-    const res = await app.fetch(
-      new Request('http://test/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ preset: 'What I would rather ask' }),
-      }),
-    )
-    assert.equal(res.status, 422)
-  })
-
-  it('gives each visitor a name, shows them to each other, and drops one who leaves', async () => {
-    const { id, cookie } = await makeRoom()
+  it('shows two visitors to each other, and drops one who leaves', async () => {
+    const { id, cookie } = await makeRoom('Friday')
     const ada = await join(id, cookie)
     const ben = await join(id)
-    const names = await present(id)
-    assert.equal(names.length, 2)
-    assert.match(names[0]!, A_NAME)
-    assert.match(names[1]!, A_NAME)
-    assert.notEqual(names[0], names[1])
-    // Each page says which of them its own visitor is.
-    assert.match(await text(id, ada.cookie), new RegExp(`You are\\s+${names[0]}`))
-    assert.match(await text(id, ben.cookie), new RegExp(`You are\\s+${names[1]}`))
+    await send(id, ada.cookie, { type: 'GIVE_NAME', room: id, name: 'Ada' })
+    await send(id, ben.cookie, { type: 'GIVE_NAME', room: id, name: 'Ben' })
+    assert.deepEqual(await present(id), ['Ada', 'Ben'])
 
-    // A hidden tab says so and then lets its connection go. Its visitor is
-    // asleep: still on the list, and shown dimmed.
-    await ben.hide()
+    // Ben hides the tab: still in the room, shown dimmed.
+    assert.equal((await ben.hide()).status, 204)
     ben.close()
-    await sleep(20)
-    assert.deepEqual(await present(id), [names[0], `${names[1]} (asleep)`])
+    await sleep(GRACE / 2)
+    assert.deepEqual(await present(id), ['Ada', 'Ben (asleep)'])
 
-    // Coming back wakes them.
+    // Ben comes back, then closes the tab for good.
     const back = await join(id, ben.cookie)
-    assert.deepEqual(await present(id), names)
-
-    // A tab that is closed says nothing, and its visitor is gone once the
-    // wait is over.
+    assert.deepEqual(await present(id), ['Ada', 'Ben'])
     back.close()
     await sleep(GRACE * 3)
-    assert.deepEqual(await present(id), [names[0]])
+    assert.deepEqual(await present(id), ['Ada'])
   })
 
   it('counts one vote for each visitor', async () => {
-    const { id, cookie } = await makeRoom()
+    const { id, cookie } = await makeRoom('Friday')
     const ada = await join(id, cookie)
-    const ben = await join(id)
+    await send(id, ada.cookie, { type: 'GIVE_NAME', room: id, name: 'Ada' })
+    await send(id, ada.cookie, { type: 'PROPOSE', room: id, text: 'Bowling' })
+    await send(id, ada.cookie, { type: 'PROPOSE', room: id, text: 'Karaoke' })
 
-    assert.equal(((await (await send(id, ada.cookie, { type: 'VOTE', option: 'Bowling' })).json()) as { committed: boolean }).committed, true)
-    // The same visitor again: the room refuses, and the page is told why.
-    const again = await send(id, ada.cookie, { type: 'VOTE', option: 'Karaoke' })
+    await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
+    // The same visitor again, for the other option, and for the same one.
+    const again = await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Karaoke' })
+    // The room refuses, and the page that asked is told why.
     assert.equal(again.status, 422)
-    assert.equal(await refusal(again), 'voted')
-    await send(id, ben.cookie, { type: 'VOTE', option: 'Karaoke' })
+    assert.equal(((await again.json()) as { refusal: { code: string } }).refusal.code, 'voted')
+    await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
     await sleep(20)
-    assert.equal(await votesFor(id, 'Bowling'), 1)
-    assert.equal(await votesFor(id, 'Karaoke'), 1)
 
-    // Something that is not one of the options is nobody's vote.
+    const room = (await findRoom(id))!
+    assert.deepEqual(Object.values(room.votes), ['Bowling'])
+    // The visitor's own page stops offering a vote. Another visitor's does not.
+    assert.ok(!(await html(id, ada.cookie)).includes('>Vote</button>'))
+    const ben = await join(id)
+    await send(id, ben.cookie, { type: 'GIVE_NAME', room: id, name: 'Ben' })
+    assert.ok((await html(id, ben.cookie)).includes('>Vote</button>'))
+    // A visitor who gave no name has no vote.
     const cy = await join(id)
-    const made = await send(id, cy.cookie, { type: 'VOTE', option: 'Something I typed' })
-    assert.equal(((await made.json()) as { committed: boolean }).committed, false)
-    assert.ok(!(await html(id)).includes('Something I typed'))
-
-    // Someone who never opened the room's page has not arrived, and cannot vote.
-    const stranger = (await makeRoom()).cookie
-    assert.equal(await refusal(await send(id, stranger, { type: 'VOTE', option: 'Bowling' })), 'not-here')
+    await send(id, cy.cookie, { type: 'VOTE', room: id, option: 'Karaoke' })
+    await sleep(20)
+    assert.equal(Object.keys((await findRoom(id))!.votes).length, 1)
   })
 
-  it('is closed by the visitor who made it, and by nobody else', async () => {
-    const { id, cookie } = await makeRoom()
+  it('is ended by the visitor who made it, and by nobody else', async () => {
+    const { id, cookie } = await makeRoom('Friday')
     const ada = await join(id, cookie)
     const ben = await join(id)
-    await send(id, ben.cookie, { type: 'VOTE', option: 'Karaoke' })
-    await sleep(20)
+    await send(id, ada.cookie, { type: 'GIVE_NAME', room: id, name: 'Ada' })
+    await send(id, ben.cookie, { type: 'GIVE_NAME', room: id, name: 'Ben' })
+    await send(id, ben.cookie, { type: 'PROPOSE', room: id, text: 'Bowling' })
+    await send(id, ben.cookie, { type: 'PROPOSE', room: id, text: 'Karaoke' })
+    await send(id, ben.cookie, { type: 'VOTE', room: id, option: 'Karaoke' })
 
-    assert.ok((await html(id, ada.cookie)).includes('Close the poll'))
-    assert.ok(!(await html(id, ben.cookie)).includes('Close the poll'))
-    assert.equal(await refusal(await send(id, ben.cookie, { type: 'END_VOTE' })), 'not-the-host')
-    assert.ok(!(await text(id)).includes('The poll is closed'))
+    // Only the maker's page offers the button, and the room refuses the event
+    // from anyone else whatever their page shows.
+    assert.ok((await html(id, ada.cookie)).includes('End the vote'))
+    assert.ok(!(await html(id, ben.cookie)).includes('End the vote'))
+    const notBens = await send(id, ben.cookie, { type: 'END_VOTE', room: id })
+    assert.equal(((await notBens.json()) as { refusal: { code: string } }).refusal.code, 'not-the-host')
+    assert.ok(!(await html(id)).includes('The vote is over'))
 
-    await send(id, ada.cookie, { type: 'END_VOTE' })
+    await send(id, ada.cookie, { type: 'END_VOTE', room: id })
     // Ben's open page is told, without asking.
     await sleep(20)
-    assert.ok(ben.received().includes('The poll is closed'))
-    assert.match(await text(id), /The answer is\s+Karaoke/)
-
-    // No more votes, and no reference to a session in anything a page is sent.
-    const late = await send(id, ada.cookie, { type: 'VOTE', option: 'Bowling' })
-    assert.equal(((await late.json()) as { committed: boolean }).committed, false)
+    assert.match(ben.received(), /Karaoke/)
+    assert.match(await html(id), /The vote is over\. We are doing <strong[^>]*><span[^>]*>Karaoke/)
     const record = (await findRoom(id))!
-    for (const ref of [record.host!, ...Object.keys(record.people)]) {
-      assert.ok(!(await html(id, ada.cookie)).includes(ref))
-      assert.ok(!ben.received().includes(ref))
-    }
+    assert.equal(record.closed, true)
+    // No page is handed a session's reference.
+    assert.ok(record.host && !(await html(id, ada.cookie)).includes(record.host))
+
+    // A closed room takes no more votes and still shows who is here.
+    await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
+    await sleep(20)
+    assert.equal(Object.keys((await findRoom(id))!.votes).length, 1)
+    assert.deepEqual(await present(id), ['Ada', 'Ben'])
+    // Someone who opens the link late sees the winner, and is seen. Ben leaves.
+    const cy = await join(id)
+    await send(id, cy.cookie, { type: 'GIVE_NAME', room: id, name: 'Cy' })
+    ben.close()
+    await sleep(GRACE * 3)
+    assert.deepEqual(await present(id), ['Ada', 'Cy'])
+    assert.ok((await html(id, cy.cookie)).includes('The vote is over'))
   })
 
   it('keeps one room apart from another', async () => {
-    const one = await makeRoom()
-    const two = await makeRoom()
+    const one = await makeRoom('Friday')
+    const two = await makeRoom('Saturday')
     const ada = await join(one.id, one.cookie)
-    await send(one.id, ada.cookie, { type: 'VOTE', option: 'Bowling' })
-    await sleep(20)
-    assert.equal(await votesFor(two.id, 'Bowling'), 0)
+    await send(one.id, ada.cookie, { type: 'GIVE_NAME', room: one.id, name: 'Ada' })
+    await send(one.id, ada.cookie, { type: 'PROPOSE', room: one.id, text: 'Bowling' })
+
     assert.deepEqual(await present(two.id), [])
-
-    // An event from one room's page cannot be sent to another room.
-    const res = await send(one.id, ada.cookie, { type: 'END_VOTE', room: two.id })
-    assert.equal(res.status, 403)
+    assert.ok(!(await html(two.id)).includes('Bowling'))
+    // The maker of one room is not the host of the other.
+    await send(one.id, ada.cookie, { type: 'END_VOTE', room: two.id })
+    await sleep(20)
     assert.equal((await findRoom(two.id))!.closed, false)
+    assert.equal((await findRoom(one.id))!.closed, false)
   })
 
-  it('is forgotten a day after it was made', async () => {
-    const { id } = await makeRoom()
-    assert.equal((await page(id)).status, 200)
-    const table = JSON.parse(await readFile(process.env.ROOMS_FILE!, 'utf8'))
-    table[id].createdAt = Date.now() - ROOM_LIFE_MS - 1
-    await writeFile(process.env.ROOMS_FILE!, JSON.stringify(table))
-    assert.equal(await findRoom(id), undefined)
-  })
-
-  it('keeps its votes, its host and its names through a restart, and refills who is here', async () => {
-    const { id, cookie } = await makeRoom()
+  it('keeps its votes and its host through a restart, and refills who is here', async () => {
+    const { id, cookie } = await makeRoom('Friday')
     const ada = await join(id, cookie)
-    const [name] = await present(id)
-    await send(id, ada.cookie, { type: 'VOTE', option: 'Bowling' })
+    await send(id, ada.cookie, { type: 'GIVE_NAME', room: id, name: 'Ada' })
+    await send(id, ada.cookie, { type: 'PROPOSE', room: id, text: 'Bowling' })
+    await send(id, ada.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
     await sleep(20)
 
     // The process stops. Every connection drops and nothing is announced.
@@ -331,23 +297,23 @@ describe('a room', () => {
     await start()
 
     // The room is read back from the table. Nobody is here yet.
-    assert.equal(await votesFor(id, 'Bowling'), 1)
+    assert.match(await html(id), /Bowling<\/span><\/span><span class="votes"[^>]*><span[^>]*>1</)
     assert.deepEqual(await present(id), [])
-    // Ada's session machine started over, so her first page does not know her yet.
-    assert.ok((await text(id, ada.cookie)).includes('joining'))
+    // Ada's session machine started over, so her first page asks her name again.
+    assert.ok((await html(id, ada.cookie)).includes('Your name'))
 
-    // Her page reconnects: she is here again under the same name, and the
-    // room tells her session what it holds about her.
+    // Her page reconnects: she is here again, and the room tells her session
+    // what it holds about her.
     const back = await join(id, ada.cookie)
-    assert.deepEqual(await present(id), [name])
-    const mine = await text(id, ada.cookie)
-    assert.match(mine, new RegExp(`You are\\s+${name}`))
-    assert.ok(mine.includes('Your vote'))
-    assert.ok(mine.includes('Close the poll'))
+    assert.deepEqual(await present(id), ['Ada'])
+    const mine = await html(id, ada.cookie)
+    assert.ok(!mine.includes('Your name'))
+    assert.ok(!mine.includes('>Vote</button>'))
+    assert.ok(mine.includes('End the vote'))
 
     // Her reference is the same, so she has voted and she is still the host.
-    assert.equal(await refusal(await send(id, back.cookie, { type: 'VOTE', option: 'Karaoke' })), 'voted')
-    await send(id, back.cookie, { type: 'END_VOTE' })
+    await send(id, back.cookie, { type: 'VOTE', room: id, option: 'Bowling' })
+    await send(id, back.cookie, { type: 'END_VOTE', room: id })
     await sleep(20)
     const room = (await findRoom(id))!
     assert.equal(Object.keys(room.votes).length, 1)

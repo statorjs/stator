@@ -7,19 +7,21 @@ import {
   serverOnly,
 } from '@statorjs/stator/machine'
 import * as v from 'valibot'
-import { nameFor } from '../lib/names.ts'
-import { presetOf } from '../lib/presets.ts'
 import { findRoom, type RoomRecord, saveRoom } from '../lib/rooms.ts'
 
 type RoomContext = RoomRecord & {
-  question: string
-  options: readonly string[]
   /** Who has the page open right now. Held in memory and never saved. */
   here: Record<string, 'here' | 'asleep'>
 }
 
 const RoomEvents = events({
   // What a visitor does, sent by the room's own page.
+  GIVE_NAME: browserAllowed(
+    v.object({ name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)) }),
+  ),
+  PROPOSE: browserAllowed(
+    v.object({ text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)) }),
+  ),
   VOTE: browserAllowed(v.object({ option: v.string() })),
   END_VOTE: browserAllowed(),
   // Sent by the route that made the room, for the visitor who made it.
@@ -39,13 +41,13 @@ const from = (sender: () => Sender): SessionRef | undefined => {
   return who.system ? undefined : who.session
 }
 
-/** Write what must outlast the instance: the record, and nothing derived. */
+/** Write what must outlast the instance. Everything but `here`. */
 const save = async (
   ctx: RoomContext,
   _ev: unknown,
   meta: { key: string },
 ): Promise<RoomEvent | null> => {
-  const { here: _here, question: _question, options: _options, ...record } = ctx
+  const { here: _here, ...record } = ctx
   await saveRoom(meta.key, record)
   return null
 }
@@ -60,32 +62,31 @@ const tally = (ctx: RoomContext) => {
 
 type Helpers = { sender: () => Sender }
 
-// Arriving and leaving are handled the same way whether the poll is open or
-// closed.
+// Arriving, leaving and giving a name are handled the same way whether the
+// vote is open or closed.
 const presence = {
   ARRIVE: {
     when: (_ctx: RoomContext, _ev: unknown, { sender }: Helpers) => from(sender) !== undefined,
     do: (ctx: RoomContext, _ev: unknown, { sender }: Helpers) => {
-      const session = from(sender)!
-      ctx.here[session] = 'here'
-      // A visitor is not asked for a name. The room gives them one the first
-      // time they arrive, and keeps it.
-      if (!ctx.people[session]) {
-        const taken = new Set(Object.values(ctx.people).map((person) => person.name))
-        ctx.people[session] = {
-          seat: Object.keys(ctx.people).length + 1,
-          name: nameFor(session, taken),
-        }
-      }
+      ctx.here[from(sender)!] = 'here'
     },
     emit: 'SEAT_CHANGED',
-    effect: save,
   },
   LEAVE: (ctx: RoomContext, ev: { asleep: boolean }, { sender }: Helpers) => {
     const session = from(sender)
     if (!session) return
     if (ev.asleep) ctx.here[session] = 'asleep'
     else delete ctx.here[session]
+  },
+  GIVE_NAME: {
+    when: (_ctx: RoomContext, _ev: unknown, { sender }: Helpers) => from(sender) !== undefined,
+    do: (ctx: RoomContext, ev: { name: string }, { sender }: Helpers) => {
+      const session = from(sender)!
+      const seat = ctx.people[session]?.seat ?? Object.keys(ctx.people).length + 1
+      ctx.people[session] = { seat, name: ev.name }
+    },
+    emit: 'SEAT_CHANGED',
+    effect: save,
   },
 } as const
 
@@ -97,24 +98,18 @@ export default defineMachine({
   access: () => true,
   load: async (id) => {
     const record = await findRoom(id)
-    const preset = record && presetOf(record.preset)
-    if (!record || !preset) return undefined
-    return {
-      state: record.closed ? 'closed' : 'open',
-      context: { ...record, question: preset.question, options: preset.options },
-    }
+    if (!record) return undefined
+    return { state: record.closed ? 'closed' : 'open', context: record }
   },
   events: RoomEvents,
-  refusals: {} as 'not-here' | 'voted' | 'not-the-host',
+  refusals: {} as 'no-name' | 'voted' | 'not-the-host',
   // Something the room holds about one visitor changed. A flow tells them.
   emits: { SEAT_CHANGED: null },
   context: {
-    preset: '',
-    createdAt: 0,
-    question: '',
-    options: [],
+    title: '',
     closed: false,
     host: null,
+    options: [],
     people: {},
     votes: {},
     here: {},
@@ -132,12 +127,24 @@ export default defineMachine({
           emit: 'SEAT_CHANGED',
           effect: save,
         },
+        PROPOSE: {
+          // Only someone who gave a name proposes, and nothing is proposed twice.
+          when: (ctx, ev, { sender, refuse }) => {
+            const session = from(sender)
+            if (!session || ctx.people[session] === undefined) return refuse('no-name')
+            return ctx.options.length < 12 && !ctx.options.includes(ev.text)
+          },
+          do: (ctx, ev) => {
+            ctx.options.push(ev.text)
+          },
+          effect: save,
+        },
         VOTE: {
           // One vote for each visitor: the room holds each vote under the
           // reference of the session that cast it.
           when: (ctx, ev, { sender, refuse }) => {
             const session = from(sender)
-            if (!session || ctx.people[session] === undefined) return refuse('not-here')
+            if (!session || ctx.people[session] === undefined) return refuse('no-name')
             if (ctx.votes[session] !== undefined) return refuse('voted')
             return ctx.options.includes(ev.option)
           },
@@ -148,7 +155,7 @@ export default defineMachine({
           effect: save,
         },
         END_VOTE: {
-          // Only the visitor who made the room closes the poll.
+          // Only the visitor who made the room ends the vote.
           when: (ctx, _ev, { sender, refuse }) =>
             (ctx.host !== null && from(sender) === ctx.host) || refuse('not-the-host'),
           to: 'closed',
@@ -159,19 +166,19 @@ export default defineMachine({
         },
       },
     },
-    // Not `final`: the link goes on showing the result and who is here.
+    // Not `final`: the link goes on showing the winner and who is here.
     closed: { on: presence },
   },
   // No selector hands a page a session's reference. A visitor is shown by
   // seat number, and `seatOf` is asked by a flow, which has the reference.
   selectors: {
-    question: (ctx) => ctx.question,
+    title: (ctx) => ctx.title,
     closed: (ctx) => ctx.closed,
     tally: (ctx) => tally(ctx),
     cast: (ctx) => Object.keys(ctx.votes).length,
     winner: (ctx) =>
       tally(ctx).reduce<{ text: string; votes: number } | null>(
-        (best, option) => (option.votes > (best?.votes ?? 0) ? option : best),
+        (best, option) => (best === null || option.votes > best.votes ? option : best),
         null,
       ),
     present: (ctx) =>
@@ -181,6 +188,7 @@ export default defineMachine({
           return person ? [{ ...person, asleep: status === 'asleep' }] : []
         })
         .sort((a, b) => a.seat - b.seat),
+    unnamed: (ctx) => Object.keys(ctx.here).filter((session) => !ctx.people[session]).length,
     seatOf: (ctx) => (session: SessionRef) => ({
       name: ctx.people[session]?.name ?? null,
       vote: ctx.votes[session] ?? null,
