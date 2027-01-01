@@ -1,4 +1,4 @@
-import { defineMachine, events } from '../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../src/server/define-machine.ts'
 import { payload } from '../../helpers/payload.ts'
 
 /**
@@ -17,10 +17,10 @@ export default defineMachine({
   name: 'SubmitterMachine',
   lifecycle: 'session',
   events: events({
-    SUBMIT: payload<{ shouldFail?: boolean; delayMs?: number }>(),
-    DONE: payload<{ receipt: string }>(),
-    FAILED: payload<{ reason: string }>(),
-    POKE: null,
+    SUBMIT: browserAllowed(payload<{ shouldFail?: boolean; delayMs?: number }>()),
+    DONE: browserAllowed(payload<{ receipt: string }>()),
+    FAILED: browserAllowed(payload<{ reason: string }>()),
+    POKE: browserAllowed(),
   }),
   context: { receipt: '', reason: '', pokes: 0, lastEffectId: '' },
   initial: 'idle',

@@ -20,11 +20,11 @@ async function app(files: Record<string, string>): Promise<string> {
 }
 
 const gate = `
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 export default defineMachine({
   name: 'Gate',
   lifecycle: 'session',
-  events: events({ ASK: null, TOLD: null }),
+  events: events({ ASK: browserAllowed(), TOLD: browserAllowed() }),
   emits: ['asked'],
   context: {},
   initial: 'open',
@@ -33,7 +33,7 @@ export default defineMachine({
 `
 
 const board = (opts: { events: string; access?: boolean; lifecycle?: string }) => `
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 ${opts.events.startsWith('const') ? opts.events : ''}
 export default defineMachine({
   name: 'Board',
@@ -69,7 +69,7 @@ const errorsFor = async (boardCode: string, flowCode = flow()) =>
 
 describe('an event a flow sends that a browser may send too', () => {
   it('is an error on a shared machine with an access rule', async () => {
-    const errors = await errorsFor(board({ events: 'events({ POST: null })' }))
+    const errors = await errorsFor(board({ events: 'events({ POST: browserAllowed() })' }))
     assert.equal(errors.length, 1)
     assert.match(errors[0]!, /^flows\/board\.ts:9: flow "board\.post" sends POST to "Board"/)
     assert.match(errors[0]!, /machines\/board\.ts is a shared machine with an access rule/)
@@ -85,7 +85,7 @@ describe('an event a flow sends that a browser may send too', () => {
 
   it('is found when the flow names one instance', async () => {
     const errors = await errorsFor(
-      board({ events: 'events({ POST: null })' }),
+      board({ events: 'events({ POST: browserAllowed() })' }),
       flow("Board.at('acme')"),
     )
     assert.equal(errors.length, 1)
@@ -99,11 +99,13 @@ describe('an event a flow sends that a browser may send too', () => {
 
   it('is no error on a machine no browser reaches, or on a session machine', async () => {
     assert.deepEqual(
-      await errorsFor(board({ events: 'events({ POST: null })', access: false })),
+      await errorsFor(board({ events: 'events({ POST: browserAllowed() })', access: false })),
       [],
     )
     assert.deepEqual(
-      await errorsFor(board({ events: 'events({ POST: null })', lifecycle: 'session' })),
+      await errorsFor(
+        board({ events: 'events({ POST: browserAllowed() })', lifecycle: 'session' }),
+      ),
       [],
     )
   })
@@ -116,7 +118,7 @@ describe('an event a flow sends that a browser may send too', () => {
 
 describe('an event a timer sends that a browser may send too', () => {
   const timed = (opts: { events: string; access?: boolean; lifecycle?: string }) => `
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 export default defineMachine({
   name: 'Hall',
   lifecycle: '${opts.lifecycle ?? 'shared'}',

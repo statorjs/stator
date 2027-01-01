@@ -1,12 +1,12 @@
 // Type-level tests: a machine's events come only from an `events()` map.
 // Checked by `tsc --noEmit`; run via the package `typecheck` script.
 import * as v from 'valibot'
-import { defineMachine, events, serverOnly } from '../src/engine/index.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/engine/index.ts'
 
 // Declared with events(): handlers are typed from the map.
 const Declared = events({
-  ADD: v.object({ n: v.number() }),
-  CLEAR: null,
+  ADD: browserAllowed(v.object({ n: v.number() })),
+  CLEAR: browserAllowed(),
   DONE: serverOnly<{ id: string }>(),
 })
 defineMachine({
@@ -75,7 +75,7 @@ defineMachine({
 defineMachine({
   name: 'E',
   lifecycle: 'session',
-  events: events({ ADD: null }),
+  events: events({ ADD: browserAllowed() }),
   context: { n: 0 },
   initial: 'idle',
   // @ts-expect-error REMOVE is not in the map

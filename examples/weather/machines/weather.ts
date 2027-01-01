@@ -1,4 +1,4 @@
-import { defineMachine, events, serverOnly } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events, serverOnly } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import { DEFAULT_PLACES as KNOWN_DEFAULTS } from '../lib/known-places.ts'
 import { type Place, placeId } from '../lib/open-meteo.ts'
@@ -42,8 +42,8 @@ export default defineMachine({
     // Only a flow sends this (`flows/weather.ts`); a browser may not.
     ADD_PLACE: serverOnly<{ place: Place }>(),
     // `viewing` is the place whose page the visitor is on.
-    REMOVE_PLACE: v.object({ id: v.string(), viewing: v.string() }),
-    REVALIDATE: ById,
+    REMOVE_PLACE: browserAllowed(v.object({ id: v.string(), viewing: v.string() })),
+    REVALIDATE: browserAllowed(ById),
   }),
   emits: {
     // Ask for one of this session's places to be fetched again. The forecast

@@ -189,7 +189,7 @@ A timer that must fire while nobody is looking needs something outside the proce
 
 ## What a browser may send
 
-Once a machine has an `access` rule, each of its events says who sends it. `browserAllowed(schema)` is an event a page, a form or an island sends, and `browserAllowed()` is one with no payload. `serverOnly<T>()` is an event only server code sends, such as a timer's or an effect's completion. An event that says neither is a type error and stops the app where the machine is defined, so opening a machine to a page never opens an event nobody decided about. [Dispatching events](/guides/dispatching-events/#who-may-send) has more.
+Each of a machine's events says who sends it. `browserAllowed(schema)` is an event a page, a form or an island sends, and `browserAllowed()` is one with no payload. `serverOnly<T>()` is an event only server code sends, such as a timer's or a flow's. An event that says neither is a type error, and the app does not start.
 
 An event that needs more than "may reach the machine" asks in its guard who sent it, with [`sender()`](/reference/machine/#reading-who-sent-the-event):
 
@@ -245,7 +245,7 @@ Sometimes what decides is state a session machine holds, such as the step a visi
 A machine that needs to consult another names it in `peers`. Its guards, actions and selectors are then handed that machine's selectors under its name:
 
 ```ts title="machines/cart.ts"
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 import InventoryMachine from './inventory.ts'
 
@@ -253,7 +253,7 @@ export default defineMachine({
   name: 'CartMachine',
   lifecycle: 'session',
   peers: [InventoryMachine],
-  events: events({ ADD: v.object({ sku: v.string() }) }),
+  events: events({ ADD: browserAllowed(v.object({ sku: v.string() })) }),
   context: { lines: [] as string[] },
   initial: 'open',
   states: {

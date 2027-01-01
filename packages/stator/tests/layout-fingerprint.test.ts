@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp } from '../src/server/create-app.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../src/server/define-machine.ts'
 import { createDevApp } from '../src/server/dev.ts'
 import { buildHonoApp } from '../src/server/http.ts'
 import { layoutFingerprint } from '../src/server/layout-fingerprint.ts'
@@ -630,7 +630,7 @@ describe('cascading routes', () => {
   const Counter = defineMachine({
     name: 'CounterMachine',
     lifecycle: 'session',
-    events: events({ BUMP: null }),
+    events: events({ BUMP: browserAllowed() }),
     context: { a: 1, b: 2 },
     initial: 'ready',
     states: {
@@ -831,7 +831,7 @@ describe('layoutFingerprint', () => {
   const Cart = defineMachine({
     name: 'CartMachine',
     lifecycle: 'session',
-    events: events({ OPEN: null, ADD: null }),
+    events: events({ OPEN: browserAllowed(), ADD: browserAllowed() }),
     context: { open: false, items: [] as { id: string }[] },
     initial: 'idle',
     states: {

@@ -47,10 +47,12 @@ export interface Store {
    * answers which session is due next and when.
    *
    * The store keeps its sessions in the order they fall due, so that this
-   * reads the front of that order and never looks at every session. Every
-   * session is given the same life, so a session that is extended is due
-   * after all the others: keeping the order is moving one session to the
-   * end, and is never a sort.
+   * reads the front of that order and never looks at every session. The
+   * order is by due time, whatever life each session was given: a `set` may
+   * give one session a shorter life than another. Most sessions are given
+   * the same life, and then a session that is extended is due after all the
+   * others, so a store may keep the order cheaply for that case as long as
+   * it is still right for the other. Redis keeps it in a sorted set.
    *
    * A session that is due is still held, and still read. The framework
    * deletes it, with `deleteSession`, once it has said the session ended.

@@ -21,12 +21,12 @@ const here = dirname(fileURLToPath(import.meta.url))
 const base = resolve(here, 'fixtures/.tmp-consume-islands')
 after(() => rmSync(base, { recursive: true, force: true }))
 
-const MACHINE = `import { defineMachine, events } from '@statorjs/stator/machine'
+const MACHINE = `import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: events({ INCREMENT: null }),
+  events: events({ INCREMENT: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: { idle: { on: { INCREMENT: (ctx) => { ctx.count += 1 } } } },
@@ -161,11 +161,12 @@ describe('an app consuming a package island', () => {
         "import Local from '../templates/local-stepper.stator'\n---\n<html>",
       ).replace('<Stepper />', '<Stepper /><Local />'),
       'templates/local-counter.ts': MACHINE.replace(
-        "import { defineMachine, events } from '@statorjs/stator/machine'",
+        "import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'",
         "import * as S from '@statorjs/stator/machine'",
       )
         .replace('export default defineMachine(', 'export default S.defineMachine(')
         .replace('events: events(', 'events: S.events(')
+        .replace('browserAllowed()', 'S.browserAllowed()')
         .replace("'CounterMachine'", "'LocalCounter'"),
       'templates/local-stepper.stator':
         '<local-stepper><button type="button" on:click={bump}>+1</button></local-stepper>\n\n' +

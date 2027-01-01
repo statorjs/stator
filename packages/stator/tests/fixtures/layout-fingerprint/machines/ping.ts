@@ -1,9 +1,9 @@
-import { defineMachine, events } from '../../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'PingMachine',
   lifecycle: 'session',
-  events: events({ PING: null }),
+  events: events({ PING: browserAllowed() }),
   emits: { pinged: null },
   context: { sent: 0 },
   initial: 'idle',

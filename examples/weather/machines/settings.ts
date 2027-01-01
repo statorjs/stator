@@ -1,4 +1,4 @@
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 /**
@@ -33,8 +33,8 @@ export default defineMachine({
   // Each schema admits only the listed values, so a handler never sees
   // anything else.
   events: events({
-    SET_UNITS: v.object({ units: v.picklist(UNITS) }),
-    SET_CLOCK: v.object({ clock: v.picklist(CLOCKS) }),
+    SET_UNITS: browserAllowed(v.object({ units: v.picklist(UNITS) })),
+    SET_CLOCK: browserAllowed(v.object({ clock: v.picklist(CLOCKS) })),
   }),
   context: { units: DEFAULT_UNITS, clock: DEFAULT_CLOCK } as Ctx,
   initial: 'ready',

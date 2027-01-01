@@ -10,6 +10,10 @@
  * scene/icon families the UI draws.
  */
 
+/** How long a request to the weather service may take. A request that never
+ *  answers would leave a forecast fetching for good, with nothing to retry it. */
+const FETCH_TIMEOUT_MS = 10_000
+
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search'
@@ -195,7 +199,7 @@ export async function geocode(query: string): Promise<Place[]> {
   const q = query.trim()
   if (!q) return []
   const url = `${GEOCODE_URL}?name=${encodeURIComponent(q)}&count=6&language=en&format=json`
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
   if (!res.ok) throw new Error(`geocode failed: ${res.status}`)
   const data = (await res.json()) as { results?: GeoResult[] }
   return (data.results ?? []).map((r) => ({
@@ -293,7 +297,7 @@ export async function fetchForecast(lat: number, lon: number): Promise<Forecast>
     `${FORECAST_URL}?latitude=${lat}&longitude=${lon}` +
     `&current=${CURRENT_VARS}&hourly=${HOURLY_VARS}&daily=${DAILY_VARS}` +
     `&timezone=auto&forecast_days=10`
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
   if (!res.ok) throw new Error(`forecast failed: ${res.status}`)
   const d = (await res.json()) as ForecastResponse
 
@@ -366,7 +370,7 @@ interface AqiResponse {
 
 export async function fetchAirQuality(lat: number, lon: number): Promise<AirQuality> {
   const url = `${AIR_URL}?latitude=${lat}&longitude=${lon}&current=${AQI_VARS}&timezone=auto`
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
   if (!res.ok) throw new Error(`air-quality failed: ${res.status}`)
   const d = (await res.json()) as AqiResponse
   const c = d.current ?? {}

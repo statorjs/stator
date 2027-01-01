@@ -39,14 +39,14 @@ A refusal with no reason is usually a stale click: the button's state moved on b
 A server machine that refuses with reasons:
 
 ```ts title="machines/rsvp.ts"
-import { defineMachine, events } from '@statorjs/stator/machine'
+import { browserAllowed, defineMachine, events } from '@statorjs/stator/machine'
 import * as v from 'valibot'
 
 export default defineMachine({
   name: 'RsvpMachine',
   lifecycle: 'session',
   events: events({
-    RSVP: v.object({ email: v.pipe(v.string(), v.email('Enter an email address.')) }),
+    RSVP: browserAllowed(v.object({ email: v.pipe(v.string(), v.email('Enter an email address.')) })),
   }),
   context: { email: null as string | null, closed: false },
   initial: 'open',

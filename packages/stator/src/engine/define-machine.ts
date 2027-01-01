@@ -385,7 +385,7 @@ export function defineMachine<
 >(
   config: DefineMachineConfig<C, E, S, Name, TReads, Sel, L, Rc, Acc, K, EmN, EmP, TFn> &
     DeclaredOnly<E> &
-    SaysWhoSends<E, L, Acc>,
+    SaysWhoSends<E>,
 ): Defined<
   MachineDef<C, E, S, Sel, Name, Rc> & {
     lifecycle: L
@@ -541,25 +541,24 @@ export function defineMachine<
     )
   }
   const events = read ?? noEvents()
-  // A shared machine with an access rule lets browsers in. Each of its events
-  // says which it is, so that opening the machine to a page opens no event
-  // nobody decided about.
-  if (config.lifecycle === 'shared' && config.access !== undefined) {
+  // Each event says who sends it, so that no event is open to a browser
+  // without anyone having decided. A session machine's events are its own
+  // session's to send, and an effect's completion is not among them.
+  {
     const unsaid = Object.entries(events)
       .filter(([, def]) => def.trust === 'client' && def.said !== true)
       .map(([type]) => type)
     if (unsaid.length > 0) {
       const one = unsaid[0]
       throw new Error(
-        `stator: machine "${config.name}" has an access rule, so browsers the rule lets in ` +
-          `can send it events, and ${unsaid.length === 1 ? 'one of its events does' : `${unsaid.length} of its events do`} ` +
+        `stator: machine "${config.name}" has ${unsaid.length === 1 ? 'an event that does' : `${unsaid.length} events that do`} ` +
           `not say who sends ${unsaid.length === 1 ? 'it' : 'them'}: ${unsaid.join(', ')}.\n` +
           `  For an event a page, a form or an island sends, write ${one}: browserAllowed(schema), ` +
           'or browserAllowed() for one with no payload.\n' +
           `  For an event only the server sends (an effect's completion, a timer, a flow), ` +
           `write ${one}: serverOnly<Payload>().\n` +
-          '  browserAllowed() opens the event to everyone the rule lets in. Who among them may ' +
-          'commit it is still the guard on its transition.',
+          '  browserAllowed() opens the event to every browser that can reach the machine. ' +
+          'Who among them may commit it is still the guard on its transition.',
       )
     }
   }

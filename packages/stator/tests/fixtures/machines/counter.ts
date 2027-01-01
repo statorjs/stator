@@ -1,9 +1,9 @@
-import { defineMachine, events } from '../../../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events } from '../../../src/server/define-machine.ts'
 
 export default defineMachine({
   name: 'CounterMachine',
   lifecycle: 'session',
-  events: events({ INCREMENT: null, DECREMENT: null }),
+  events: events({ INCREMENT: browserAllowed(), DECREMENT: browserAllowed() }),
   context: { count: 0 },
   initial: 'idle',
   states: {

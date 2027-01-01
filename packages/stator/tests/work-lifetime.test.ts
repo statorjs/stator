@@ -3,13 +3,12 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 import { createActor } from '../src/engine/actor.ts'
 import type { EffectInvocation } from '../src/engine/types.ts'
-import { defineMachine, events } from '../src/server/define-machine.ts'
+import { browserAllowed, defineMachine, events, serverOnly } from '../src/server/define-machine.ts'
 import { reenterSessionEvent, scheduleSessionEffects } from '../src/server/effects.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { SessionRuntime } from '../src/server/session-runtime.ts'
 import { InMemoryStore } from '../src/server/store.ts'
 import { useFakeTimers, waitFor } from './helpers/mocks.ts'
-import { payload } from './helpers/payload.ts'
 
 /**
  * The work-lifetime contract: state-anchored ongoing work (entry effects,
@@ -31,7 +30,7 @@ function makeLoader(delayed = false) {
   return defineMachine({
     name: 'M',
     lifecycle: 'session',
-    events: events({ LOADED: payload<{ v: string }>(), SKIP: null }),
+    events: events({ LOADED: serverOnly<{ v: string }>(), SKIP: browserAllowed() }),
     context: { v: '' },
     initial: 'loading',
     states: {
@@ -143,7 +142,7 @@ describe('timer wedge: `after` re-arms on hydration with elapsed credit', () => 
     const M = defineMachine({
       name: 'T',
       lifecycle: 'session',
-      events: events({ TIMEOUT: null }),
+      events: events({ TIMEOUT: serverOnly() }),
       context: {},
       initial: 'waiting',
       states: {
