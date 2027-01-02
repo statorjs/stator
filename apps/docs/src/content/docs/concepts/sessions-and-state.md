@@ -48,5 +48,5 @@ A shared machine can also have an instance for each key: one organization's cust
 Within one replica, concurrent events to the same session are serialized by a per-session async lock, so transitions never interleave.
 
 :::caution[Single replica]
-Scaling past one replica needs a Redis pub/sub backplane over the existing fan-out choke point, and reaching idle or non-connected sessions needs the durable inbox. Both are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). Because nothing is held between requests, that change stays local to the runtime and is not a rewrite.
+Running on more than one process is not shipped, and neither is the durable inbox that reaches idle or non-connected sessions. Both are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). A session machine holds nothing in the process between requests, which is one of the things that keeps more than one process possible. [Scaling](/guides/scaling/#where-this-is-going) lists the rest.
 :::

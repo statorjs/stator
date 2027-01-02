@@ -50,7 +50,7 @@ export default defineMachine({
   lifecycle: 'shared',
   // Polls and their results are public.
   access: () => true,
-  // Polls outlive a restart when the app has a durable app store
+  // Polls outlive a restart when the app has a durable shared store
   // (stator.config.ts); without one this is in memory, like everything else.
   persist: true,
   events: PollsEvents,

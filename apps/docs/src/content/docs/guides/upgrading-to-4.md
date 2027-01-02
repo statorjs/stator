@@ -35,6 +35,32 @@ stator secret   # prints a new one and writes nothing
 
 A visitor whose cookie was never signed starts a new session. A test that names its own session id must take the cookie from a first response instead.
 
+## Do these on 3.x first
+
+Several of the changes can be made on 3.x, one at a time, with the app still deployed. Each is one fewer thing to change at the cutover:
+
+- **Set `STATOR_SECRET`**, a full session lifetime before you upgrade. 3.x moves each visitor's cookie to a signed one as they return, and 4.0 takes only signed cookies. A visitor who has not been back since the secret was set is given a new session.
+- **Rename `reads` to `machines` on routes and to `peers` on machines.** Both names exist on 3.x.
+- **Declare events with `events({ … })`**, and mark the ones only the server sends with `serverOnly<T>()`.
+- **Move a `GET` handler from `defineApiRoute` to `defineDataRoute`.**
+- **Give every `each` over a machine's list a `key`.**
+- **Declare `zod` in the app** if the app imports it.
+
+What has to wait for 4.0: `shared` and `access`, flows, `browserAllowed`, rows as entries, and `read:` and `once:`.
+
+## What compiles and behaves differently
+
+Most of what 4.0 changes is a type error or stops the app at start, with the fix in the message. These are not. Each compiles, starts and does something else:
+
+- **A page that reads a shared machine with no `access` rule is a 403.** The fix is the rule. See the next two sections.
+- **A form is reset when its event commits.** A form that adds something is ready for the next one. A form whose event only starts the work, with a database still to answer, loses what was typed before the answer arrives: give it `{ reset: false }` as the third argument to `submit`. A form that edits a record and stays on the page should render the saved value in each control's `value`, not a starting value fixed with `once`. See [Forms](/guides/forms-and-inputs/).
+- **An event is taken only for a machine its page names or imports.** An island that dispatches to a machine the route does not name is refused. This includes a machine a library ships. Name it in the route's `machines`.
+- **A route's 404 is final**, and no longer falls through to a catch-all.
+- **A read renders inside a `<span data-slot>`.** A test that matches exact HTML, or CSS that counts children, may need a change.
+- **A request body over 1 MiB is refused.**
+- **A command route sets the session cookie only when its handler uses the session.** A test that took a cookie from any `POST` should take it from a page that reads a session machine.
+- **A file under `routes/` named with a leading underscore is not a route.**
+
 ## `app` machines are `shared` machines
 
 | 3.x | 4.0 |

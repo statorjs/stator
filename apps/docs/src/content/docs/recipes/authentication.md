@@ -241,12 +241,14 @@ When a guard needs a fact that lives in an async database, [Authorization with a
 // role — harbormaster only:
 MODERATE: { when: (ctx) => ctx.role === 'harbormaster', emit: 'moderationRequested' },
 
-// ownership — on the RECEIVING machine, against server-stamped identity:
+// ownership, on the machine that holds the notices:
 WITHDRAW: {
   when: (ctx, ev) => ctx.notices.some((n) => n.id === ev.noticeId && n.authorId === ev.requesterId),
   do: (ctx, ev) => { /* remove */ },
 },
 ```
+
+**`requesterId` is in the event, and it is safe only because of who sends the event.** `WITHDRAW` is declared `serverOnly<{ noticeId: string; requesterId: string }>()`, so no browser can post it. A flow sends it, from a fact the signed-in person's own session machine announced, and that machine put its own id in the fact. Marked `browserAllowed`, the same guard would let anyone withdraw anyone's notice by typing an id. On a machine a browser does send to, read the person from [`sender()`](/reference/machine/#reading-who-sent-the-event) and take no id from the event.
 
 **A shared machine belongs to no session, so identity is not addressing there.** Its `access` rule says who may reach it, every event only the server sends is marked `serverOnly`, and a guard reads who sent an event from `sender()` and never from the event. [Shared machines](/guides/shared-machines/) covers all three.
 

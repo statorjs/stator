@@ -138,7 +138,7 @@ Live updates come with three limits:
 - **Single-replica fan-out.** The fan-out happens inside one process, so every connection lives on the same server instance.
 
 :::caution[Single replica]
-Multi-replica fan-out (a Redis pub/sub backplane), the durable inbox (reaching sessions with no open connection, and transitions of session machines that the server starts), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live display updates across sessions work, and server code can transition [shared machines](/guides/shared-machines/) directly with `app.dispatch`.
+Fan-out across more than one process, the durable inbox (reaching sessions with no open connection, and transitions of session machines that the server starts), and horizontal scaling are [deferred](/introduction/why-stator/#what-ships-and-whats-deferred). On a single replica, live display updates across sessions work, and server code can transition [shared machines](/guides/shared-machines/) directly with `app.dispatch`.
 :::
 
 ## Next
