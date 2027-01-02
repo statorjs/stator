@@ -336,7 +336,7 @@ describe('idle on a definition', () => {
     lifecycle: 'shared' as const,
     // The rule is given the key. These tests are about how long an instance
     // is kept, so it lets every key through.
-    access: (claims: unknown, _key: string) => claims !== undefined,
+    access: (claims: unknown, _key: string | undefined) => claims !== undefined,
     events: events({}),
     context: {},
     initial: 'on' as const,
@@ -486,7 +486,7 @@ describe('an instance that reaches a final state', () => {
       lifecycle: 'shared' as const,
       // The rule is given the key. These tests are about how long an instance
       // is kept, so it lets every key through.
-      access: (claims: unknown, _key: string) => claims !== undefined,
+      access: (claims: unknown, _key: string | undefined) => claims !== undefined,
       events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'on' as const,
