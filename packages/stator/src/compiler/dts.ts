@@ -1,6 +1,7 @@
 import ts from 'typescript'
 import { analyzeScriptClasses } from './client-script.ts'
 import { splitStator } from './split.ts'
+import { controlsTypeOf } from './virtual-code.ts'
 
 /**
  * Generate a `<name>.stator.d.ts` for a component, giving callers real prop
@@ -28,7 +29,14 @@ export function generateDts(
   if (needsReadResult) lines.push(READ_RESULT_TYPE_IMPORT)
   if (hoisted) lines.push(hoisted)
   lines.push('')
-  lines.push(`declare const _default: (props: ${propsT}) => HtmlFragment`)
+  // The controls the template renders outside a form of its own, for a form
+  // that renders it to be checked with them.
+  const controls = controlsTypeOf(template)
+  lines.push(
+    controls
+      ? `declare const _default: ((props: ${propsT}) => HtmlFragment) & { readonly __controls?: ${controls} }`
+      : `declare const _default: (props: ${propsT}) => HtmlFragment`,
+  )
   lines.push('export default _default')
   return `${lines.join('\n')}\n`
 }

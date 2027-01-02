@@ -39,6 +39,20 @@ const { title } = Stator.props<{ title: string }>()
     assert.ok(dts.includes('(props: { children?: any }) => HtmlFragment'))
   })
 
+  it('says which controls a component renders, outside a form of its own', () => {
+    const dts = generateDts(`---
+const { disabled } = Stator.props<{ disabled: boolean }>()
+---
+<fieldset disabled={disabled}>
+  <input name="name" />
+  <input name="seats" type="number" />
+  <form on:submit={() => {}}><input name="search" /></form>
+</fieldset>`)!
+    assert.ok(dts.includes('& { readonly __controls?: { "name": string; "seats": number } }'), dts)
+    // A template that renders none says nothing.
+    assert.ok(!generateDts('---\n---\n<p>hi</p>')!.includes('__controls'))
+  })
+
   it('emits an empty props signature for a static component', () => {
     const dts = generateDts('<p>static</p>')!
     assert.ok(dts.includes('(props: Record<string, never>) => HtmlFragment'))

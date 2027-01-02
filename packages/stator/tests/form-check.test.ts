@@ -98,6 +98,41 @@ const CASES: Record<string, string> = {
     page(`<form on:submit={Math.random() > 2 ? desk.submit('RENAME', { id: 'r1' }) : desk.submit('RENAME')}>
   <input name="name" />
 </form>`),
+  // A component renders controls, and its type says which.
+  'fields.stator': `---
+---
+<label>Name <input name="name" /></label>
+`,
+  'extra-fields.stator': `---
+---
+<input name="name" /><input name="nickname" />
+`,
+  'number-fields.stator': `---
+---
+<input name="name" type="number" />
+`,
+  'child-fields': page(
+    `<form on:submit={desk.submit('RENAME', { id: 'r1' })}><Fields /></form>`,
+  ).replace(
+    "import Desk from './desk.ts'",
+    "import Desk from './desk.ts'\nimport Fields from './fields.stator'",
+  ),
+  'child-missing': page(`<form on:submit={desk.submit('RENAME')}><Fields /></form>`).replace(
+    "import Desk from './desk.ts'",
+    "import Desk from './desk.ts'\nimport Fields from './fields.stator'",
+  ),
+  'child-extra': page(
+    `<form on:submit={desk.submit('RENAME', { id: 'r1' })}><Fields /></form>`,
+  ).replace(
+    "import Desk from './desk.ts'",
+    "import Desk from './desk.ts'\nimport Fields from './extra-fields.stator'",
+  ),
+  'child-wrong-type': page(
+    `<form on:submit={desk.submit('RENAME', { id: 'r1' })}><Fields /></form>`,
+  ).replace(
+    "import Desk from './desk.ts'",
+    "import Desk from './desk.ts'\nimport Fields from './number-fields.stator'",
+  ),
   // A form shown only when a prop is there is checked with the prop as the
   // markup around it has narrowed it.
   narrowed: `---
@@ -246,6 +281,30 @@ describe('a form checked against its event', () => {
 
   it('a component with a literal name counts as a control of unknown type', () => {
     assert.deepStrictEqual(of('component'), [])
+  })
+
+  it('a component in a form supplies the controls it renders', () => {
+    assert.deepStrictEqual(of('fields.stator'), [])
+    assert.deepStrictEqual(of('child-fields'), [])
+  })
+
+  it('a field neither the form nor its components supply is an error on the form tag', () => {
+    const errors = of('child-missing')
+    assert.equal(errors.length, 1, JSON.stringify(errors))
+    assert.match(errors[0]!.message, /Property 'id' is missing/)
+    assert.equal(errors[0]!.at, 'form')
+  })
+
+  it('a control a component renders that the event has no field for is an error on its tag', () => {
+    const errors = of('child-extra')
+    assert.equal(errors.length, 1, JSON.stringify(errors))
+    assert.equal(errors[0]!.at, 'Fields')
+  })
+
+  it('a control of the wrong type in a component is an error on its tag', () => {
+    const errors = of('child-wrong-type')
+    assert.equal(errors.length, 1, JSON.stringify(errors))
+    assert.equal(errors[0]!.at, 'Fields')
   })
 
   it('a form inside a branch that narrows a prop is checked with it narrowed', () => {

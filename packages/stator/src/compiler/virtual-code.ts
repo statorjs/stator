@@ -25,7 +25,7 @@ import { analyzeScriptClasses, pascalToKebab } from './client-script.ts'
 import { parseDiagnosticsOf } from './diagnostics.ts'
 import { extractFrontmatterTypes, statorPropsType } from './dts.ts'
 import { CLIENT_AUTHOR_GLOBALS, TEMPLATE_AUTHOR_GLOBALS } from './emit-names.ts'
-import { type FormField, scanForms } from './form-check.ts'
+import { type FormField, fieldsType, scanControls, scanForms } from './form-check.ts'
 import { expandReadDirectives, notSourcesIn, propsIn } from './read-directive.ts'
 import { type ScannedRegions, scanRegions } from './split.ts'
 
@@ -120,6 +120,8 @@ const JSX_GLOBAL = `declare global {
 const FORM_CHECK_HELPERS = `type __SFormPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: __SFormPartial<T[K]> } : T;
 declare function __SFormShape<N>(d: { readonly __form?: N } | undefined): (fields: __SFormPartial<N>) => void;
 declare function __SFormNeeds<N>(d: { readonly __form?: N } | undefined): (fields: N) => void;
+declare function __SControlNames<T>(component: T): T extends { readonly __controls?: infer C } ? { [K in keyof NonNullable<C>]: any } : {};
+declare function __SFormOnly<N>(d: { readonly __form?: N } | undefined): <T>(component: T & (T extends { readonly __controls?: infer C } ? { readonly __controls?: __SFormPartial<N> & { [K in Exclude<keyof NonNullable<C>, keyof N>]: never } } : unknown)) => void;
 `
 
 /**
@@ -222,8 +224,13 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
   const tplCode = appendTemplateTsx('', tplMappings, tpl, tplOffset, false, fm)
   const forms = scanForms(tplCode).filter((f) => f.dynamic === undefined)
   if (forms.length > 0) code += FORM_CHECK_HELPERS
+  // The controls this template renders outside a form of its own, for a form
+  // that renders it to be checked with them.
+  const controls = scanControls(tplCode)
 
-  code += `export default function (_props: ${propsT}) {\n`
+  code += controls
+    ? `export default Object.assign(function (_props: ${propsT}) {\n`
+    : `export default function (_props: ${propsT}) {\n`
   for (const seg of body) code = emitSegment(mappings, `${code}  `, seg)
 
   // Copy a run of the template into the code, mapped as the template is.
@@ -248,7 +255,11 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
   // A form's controls as an object literal. `typed` gives each property the
   // type its control sends. Otherwise every property is `any`, for the call
   // that only asks whether a field is there.
-  const literal = (fields: Map<string, FormField>, typed: boolean): void => {
+  const literal = (
+    fields: Map<string, FormField>,
+    typed: boolean,
+    components: { start: number; end: number }[] = [],
+  ): void => {
     code += '{ '
     for (const [key, field] of fields) {
       if (/^[A-Za-z_$][\w$]*$/.test(key)) {
@@ -264,6 +275,12 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
       if (field.fields) literal(field.fields, typed)
       else code += `null! as ${typed ? field.type : 'any'}`
       code += ', '
+    }
+    // The names of what each component in the form renders, as its type says.
+    for (const c of components) {
+      code += '...__SControlNames('
+      copy(c.start, c.end)
+      code += '), '
     }
     code += '}'
   }
@@ -283,18 +300,28 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
     // A field the event needs and no control supplies is an error on the
     // form's own tag.
     code += '); { const __sfields = '
-    literal(form.fields, false)
+    literal(form.fields, false, form.components)
     code += '; const '
     copy(form.tag.start, form.tag.end)
     code += ' = __sfields; __SFormNeeds(__sform)('
     copy(form.tag.start, form.tag.end)
-    code += '); } return __sform })('
+    code += '); } '
+    // A control a component renders that the event has no field for, or of
+    // the wrong type, is an error on the component's tag.
+    for (const c of form.components) {
+      code += '__SFormOnly(__sform)('
+      copy(c.start, c.end)
+      code += '); '
+    }
+    code += 'return __sform })('
     copy(form.expr.start, form.expr.end)
     code += ')'
     at = form.expr.end
   }
   copy(at, tplCode.length)
-  code += '</>);\n}\n'
+  code += controls
+    ? `</>);\n}, {} as { readonly __controls?: ${fieldsType(controls)} })\n`
+    : '</>);\n}\n'
 
   return { lang: 'tsx', code, mappings }
 }
@@ -304,6 +331,14 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
  * and cannot be checked against their event, each as the source offset of the
  * control that makes it so.
  */
+/** The controls a template renders outside a form of its own, as a type, or
+ *  `undefined` when it renders none that can be read. */
+export function controlsTypeOf(template: string): string | undefined {
+  const tpl = template.replace(DOCTYPE_RE, '')
+  const controls = scanControls(appendTemplateTsx('', [], tpl, 0, false, ''))
+  return controls ? fieldsType(controls) : undefined
+}
+
 export function uncheckedForms(source: string): number[] {
   const regions = scanRegions(source)
   if (regions.scripts.length > 0) return []
