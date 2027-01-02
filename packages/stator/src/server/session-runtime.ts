@@ -312,7 +312,7 @@ export class SessionRuntime {
     origin?: Origin,
     /** The flows whose sends led to this event, when a flow sent it. */
     flowChain?: readonly string[],
-  ): { touched: Set<string>; refusal?: Refusal; navigate?: string } {
+  ): { touched: Set<string>; refusal?: Refusal; navigate?: string; started?: true } {
     // A session machine is this runtime's own. A shared machine is the
     // store's one instance, and the flows that hear it were set there.
     const handle = this.actors.get(machineName) ?? this.store.sharedInstance(machineName)
@@ -330,7 +330,7 @@ export class SessionRuntime {
     }
     const before = handle.actor.getCommitCount()
     let refusal: Refusal | undefined
-    const { navigate } = askedFrom(origin, () =>
+    const { navigate, started } = askedFrom(origin, () =>
       withDispatchContext(ctx, () => {
         refusal = handle.actor.send(event as never, sender)?.refusal
       }),
@@ -341,7 +341,12 @@ export class SessionRuntime {
       ctx.touched.delete(machineName)
       if (refusal) return { touched: ctx.touched, refusal }
     }
-    return navigate !== undefined ? { touched: ctx.touched, navigate } : { touched: ctx.touched }
+    return {
+      touched: ctx.touched,
+      ...(navigate !== undefined ? { navigate } : {}),
+      // What the event asked for is still being done, by an effect it started.
+      ...(started ? { started } : {}),
+    }
   }
 
   /** Write the current persisted snapshot for each touched machine back to

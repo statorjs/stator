@@ -1,0 +1,51 @@
+---
+import type { Customer } from '../lib/customers.ts'
+
+const { customer } = Stator.props<{ customer?: Customer }>()
+---
+{/* What a viewer is shown: the values, which they cannot change. */}
+<section>
+  {customer ? (
+    <dl>
+      <dt>Name</dt>
+      <dd>{customer.name}</dd>
+      <dt>Email</dt>
+      <dd>{customer.email}</dd>
+      <dt>Plan</dt>
+      <dd>{customer.plan}</dd>
+      <dt>Seats</dt>
+      <dd>{customer.seats}</dd>
+      <dt>Status</dt>
+      <dd>{customer.active ? 'Active' : 'Paused'}</dd>
+    </dl>
+  ) : null}
+  <p class="note">
+    Your account can view customers but not change them. <a href="/">Back to customers</a>
+  </p>
+</section>
+
+<style>
+  section {
+    max-width: 28rem;
+    padding: 1.25rem;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.35rem 1rem;
+    margin: 0 0 1rem;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+  }
+  .note {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+</style>

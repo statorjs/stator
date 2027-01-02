@@ -3,12 +3,12 @@ import type { Entry } from '@statorjs/stator/collection'
 import type { InstanceOf } from '@statorjs/stator/template'
 import type { Customer } from '../lib/customers.ts'
 import { MAX_SEATS } from '../lib/schemas.ts'
-import type OrgCustomers from '../machines/org-customers.ts'
+import type CustomerEditor from '../machines/customer-editor.ts'
 
-const { row, customers, canEdit } = Stator.props<{
+// An admin's list passes their editor, and a viewer's has none.
+const { row, editor } = Stator.props<{
   row: Entry<Customer>
-  customers: InstanceOf<typeof OrgCustomers>
-  canEdit: boolean
+  editor?: InstanceOf<typeof CustomerEditor>
 }>()
 
 // The row's key is its id as text. The id itself is read off the customer,
@@ -18,21 +18,22 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
 ---
 {/* One customer in the list. The row is an entry of the organisation's
     list, so each cell is a read of this customer and is patched alone. An
-    action is an event sent to the organisation's machine, which answers the
-    page that pressed and patches every other page showing this customer. */}
+    action is an event sent to the admin's own editor, which asks the
+    database. What it wrote reaches the organisation's list, and every page
+    showing this customer is patched. */}
 <tr>
   <td><a href={`/customers/${id}`}>{read(row, (c) => c.name)}</a></td>
   <td>{read(row, (c) => c.email)}</td>
   <td>{read(row, (c) => c.plan)}</td>
   <td class="number">
-    {canEdit ? (
+    {editor ? (
       <span class="steps">
         <button
           type="button"
           class="quiet"
           aria-label="Remove a seat"
           disabled={read(row, (c) => c.seats <= 1)}
-          on:click={() => customers.send({ type: 'SEATS', id, by: -1 })}
+          on:click={() => editor.send({ type: 'SEATS', id, by: -1 })}
         >−</button>
         <span>{read(row, (c) => c.seats)}</span>
         <button
@@ -40,7 +41,7 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
           class="quiet"
           aria-label="Add a seat"
           disabled={read(row, (c) => c.seats >= MAX_SEATS)}
-          on:click={() => customers.send({ type: 'SEATS', id, by: 1 })}
+          on:click={() => editor.send({ type: 'SEATS', id, by: 1 })}
         >+</button>
       </span>
     ) : read(row, (c) => c.seats)}
@@ -48,8 +49,8 @@ const since = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UT
   <td>{read(row, (c) => since.format(c.created_at))}</td>
   <td>
     <span class={read(row, (c) => (c.active ? '' : 'paused'))}>{read(row, (c) => (c.active ? 'Active' : 'Paused'))}</span>
-    {canEdit ? (
-      <button type="button" class="quiet" on:click={() => customers.send({ type: 'ACTIVE', id })}>
+    {editor ? (
+      <button type="button" class="quiet" on:click={() => editor.send({ type: 'ACTIVE', id })}>
         {read(row, (c) => (c.active ? 'Pause' : 'Resume'))}
       </button>
     ) : null}

@@ -102,12 +102,14 @@ export function emitDispatchRefused(
 export function answerOf(answer: { status: 200 | 422; envelope: WireEnvelope }): {
   committed: boolean
   refusal?: Refusal
+  started?: boolean
 } {
   if (answer.status === 422) {
     const { refusal } = answer.envelope
     return refusal !== undefined ? { committed: false, refusal } : { committed: false }
   }
-  return { committed: answer.envelope.committed ?? true }
+  const committed = answer.envelope.committed ?? true
+  return answer.envelope.started ? { committed, started: true } : { committed }
 }
 
 /** `fetch` with the app-level deadline applied via AbortController. */

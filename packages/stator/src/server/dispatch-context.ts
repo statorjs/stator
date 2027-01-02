@@ -79,6 +79,8 @@ export interface Origin {
 interface Asking {
   origin?: Origin
   navigate?: string
+  /** An effect was queued: what the event asked for is still being done. */
+  started?: boolean
 }
 
 let asking: Asking | null = null
@@ -92,13 +94,17 @@ let asking: Asking | null = null
 export function askedFrom<T>(
   origin: Origin | undefined,
   fn: () => T,
-): { result: T; navigate?: string } {
+): { result: T; navigate?: string; started?: true } {
   if (asking) return { result: fn() }
   const mine: Asking = origin ? { origin } : {}
   asking = mine
   try {
     const result = fn()
-    return mine.navigate !== undefined ? { result, navigate: mine.navigate } : { result }
+    return {
+      result,
+      ...(mine.navigate !== undefined ? { navigate: mine.navigate } : {}),
+      ...(mine.started ? { started: true as const } : {}),
+    }
   } finally {
     asking = null
   }
@@ -116,6 +122,7 @@ const origins = new WeakMap<object, Origin>()
 /** Remember, for an effect queued during this dispatch, the page whose event
  *  started it, so the effect's completion can answer that page. */
 export function stampOrigin(invocation: object): void {
+  if (asking) asking.started = true
   if (asking?.origin) origins.set(invocation, asking.origin)
 }
 

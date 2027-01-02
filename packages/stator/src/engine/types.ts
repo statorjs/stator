@@ -739,19 +739,19 @@ export interface NoAccessRule {
 /**
  * What a request holds for a machine it names, given what it would hold with
  * no rule in the way (`Open`):
- *   - a session machine, or a shared machine whose rule takes no argument
- *     (`access: () => true`), is that, at once
- *   - a shared machine whose rule reads the claims is that or `AskCanReachFirst`,
+ *   - a session machine with no rule, or any machine whose rule takes no
+ *     argument (`access: () => true`), is that, at once
+ *   - a machine whose rule reads the claims is that or `AskCanReachFirst`,
  *     until the request asks
  *   - a shared machine with no rule is `NoAccessRule`
  */
-export type Reached<D extends AnyMachineDef, Open> = D extends { lifecycle: 'shared' }
-  ? [D['access']] extends [undefined]
+export type Reached<D extends AnyMachineDef, Open> = [D['access']] extends [undefined]
+  ? D extends { lifecycle: 'shared' }
     ? NoAccessRule
-    : D['access'] extends () => boolean
-      ? Open
-      : Open | AskCanReachFirst
-  : Open
+    : Open
+  : D['access'] extends () => boolean
+    ? Open
+    : Open | AskCanReachFirst
 
 /** The state-name union a machine declares (the keys of its `states`). Threads
  *  the literal names into `instance.state` so a template comparison

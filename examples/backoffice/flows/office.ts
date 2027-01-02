@@ -1,4 +1,5 @@
 import { defineFlow, endSessions, Sessions, to } from '@statorjs/stator/server'
+import CustomerEditor from '../machines/customer-editor.ts'
 import OrgAudit from '../machines/org-audit.ts'
 import OrgCustomers from '../machines/org-customers.ts'
 import OrgStaff from '../machines/org-staff.ts'
@@ -19,16 +20,37 @@ export const signedIn = defineFlow({
 })
 
 /**
- * One organisation's customers to the same organisation's log. The row was
- * written to the audit table with the change, and this shows it to whoever
- * has the log open. The key is the announcing instance's own, so no other
- * organisation can be named.
+ * A form an admin's machine wrote. The organisation's list shows the row as
+ * the database now has it, and its log shows the audit row written with it.
+ * The organisation is the one the admin's own claims name, so no other can
+ * be.
  */
-export const noteCustomerWrite = defineFlow({
-  from: OrgCustomers,
+export const customerWritten = defineFlow({
+  from: CustomerEditor,
   event: 'CUSTOMER_WRITTEN',
-  when: (wrote) => wrote.entry,
-  send: (_wrote, { who }, entry) => to(OrgAudit.at(who.key), { type: 'NOTED', entry }),
+  when: (_wrote, { who }) => who.claims()?.org,
+  send: (wrote, _helpers, org) => [
+    wrote.row
+      ? to(OrgCustomers.at(org), { type: 'ROW_WRITTEN', row: wrote.row })
+      : to(OrgCustomers.at(org), { type: 'ROW_REMOVED', id: wrote.id }),
+    ...(wrote.entry ? [to(OrgAudit.at(org), { type: 'NOTED', entry: wrote.entry })] : []),
+  ],
+})
+
+/** A row action the database took, for every open list. */
+export const rowWritten = defineFlow({
+  from: CustomerEditor,
+  event: 'ROW_WRITTEN',
+  when: (_wrote, { who }) => who.claims()?.org,
+  send: (wrote, _helpers, org) => to(OrgCustomers.at(org), { type: 'ROW_WRITTEN', row: wrote.row }),
+})
+
+/** One it did not take. The list reads the table again. */
+export const rowFailed = defineFlow({
+  from: CustomerEditor,
+  event: 'ROW_FAILED',
+  when: (_failed, { who }) => who.claims()?.org,
+  send: (_failed, _helpers, org) => to(OrgCustomers.at(org), { type: 'RELOAD' }),
 })
 
 /**

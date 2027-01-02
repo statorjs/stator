@@ -134,6 +134,22 @@ describe('a form bound with machine.submit', () => {
     assert.equal(name.value, 'Grace')
   })
 
+  it('leaves a committed form as typed while the effect its event started is working', async () => {
+    const form = mount(REGISTER, CONTROLS)
+    stubGlobal(
+      'fetch',
+      mock.fn(async () => Response.json({ patches: [], committed: true, started: true })),
+    )
+    const name = form.querySelector<HTMLInputElement>('[name=name]')!
+    name.value = 'Ada'
+
+    submit(form)
+    await flush()
+
+    // What the effect finds out may refuse what was typed, so it stays.
+    assert.equal(name.value, 'Ada')
+  })
+
   it('leaves a committed form as typed when it asked not to be reset', async () => {
     const form = mount({ ...REGISTER, reset: false }, CONTROLS)
     stubGlobal(

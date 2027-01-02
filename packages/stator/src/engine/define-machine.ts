@@ -56,13 +56,14 @@ export interface DefineMachineConfig<
    *  instance starts when something first reaches it, and its effects are
    *  handed the key as `meta.key`. A key is a string or a number. */
   key?: K
-  /** SHARED machines only: who may reach this machine from a browser, to show
-   *  it on a page, hold a live connection to it or send it an event:
+  /** Who may reach this machine from a browser, to show it on a page, hold a
+   *  live connection to it or send it an event:
    *  `access: (claims) => claims?.role === 'admin'`, or `() => true` for a
-   *  machine anyone may reach. With none, no browser reaches it, and it is
-   *  the app's own: `boot`, effects, timers and peers still read it and send
-   *  to it. What a browser may send is then each event's own matter: mark the
-   *  ones only server code sends with `serverOnly()`. */
+   *  machine anyone may reach. A shared machine with none is reached by no
+   *  browser, and it is the app's own: `boot`, effects, timers and peers
+   *  still read it and send to it. A session machine with none is reached by
+   *  its own session. With one, only a session its rule lets in reaches it,
+   *  as a machine for one role is reached by that role alone. */
   access?: Acc
   /** Machines and keyed collections this one consults. Inferred as a tuple so
    *  `helpers.peers` is typed per peer (keyed by name: a machine's selectors,
@@ -418,11 +419,13 @@ export function defineMachine<
         'browserAllowed(schema) for one a page sends, serverOnly<T>() for one only the server sends.',
     )
   }
-  if (config.access !== undefined && config.lifecycle === 'session') {
+  // A session machine is only ever its own session's. A rule narrows that by
+  // the claims, as a machine for one role is reached by that role alone.
+  if (config.access !== undefined && config.lifecycle === 'session' && config.access.length > 1) {
     throw new Error(
-      `stator: machine "${config.name}" declares access but is session-lifecycle. A session ` +
-        'machine is reached by the session it belongs to and by nobody else, so it has no ' +
-        'rule to write. What its owner may do is a guard, which reads claims().',
+      `stator: machine "${config.name}" is a session machine whose access rule takes a key. ` +
+        'A session machine has no key. Its rule takes the claims alone: ' +
+        "access: (claims) => claims?.role === 'admin'.",
     )
   }
   if (config.name.includes('[')) {

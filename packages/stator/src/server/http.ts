@@ -1105,6 +1105,7 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
           touched,
           refusal,
           navigate: asked,
+          started,
         } = runtime.dispatchEvent(
           body.machine,
           event,
@@ -1168,6 +1169,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
               ? [{ type: 'navigate', to: navigate }]
               : [],
           committed,
+          // An effect the event started is still doing what it asked. Its
+          // outcome arrives later, over the page's live connection.
+          ...(committed && started ? { started: true } : {}),
           // Where this page's patches fall among the ones its event stream
           // delivers, when the response is what delivers them.
           ...originator,

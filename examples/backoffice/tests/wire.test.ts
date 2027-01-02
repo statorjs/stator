@@ -56,6 +56,7 @@ const page = (cookie: string, path: string) =>
 type Answer = {
   status: number
   committed?: boolean
+  started?: boolean
   refusal?: { code: string; message?: string; issues?: { path: string[]; message: string }[] }
   directives?: { type: string; to?: string }[]
 }
@@ -92,7 +93,7 @@ async function listPage(cookie: string, path = '/'): Promise<string> {
   return html
 }
 
-const NORTHWIND = 'OrgCustomers["northwind"]'
+const EDITOR = 'CustomerEditor'
 
 
 describe('the door', () => {
@@ -195,60 +196,56 @@ describe('an edit page', () => {
 })
 
 describe('an action on a row', () => {
-  const seatsOf = async (cookie: string, id: number) =>
-    Number(/name="seats"[^>]*value="(\d+)"/.exec(await (await page(cookie, `/customers/${id}`)).text())?.[1])
-  const pausedOf = async (cookie: string, id: number) =>
-    !/name="active"[^>]*checked/.test(await (await page(cookie, `/customers/${id}`)).text())
-  /** The database is written just after the list, by the event's effect. */
-  const settled = () => new Promise((r) => setTimeout(r, 40))
+  const rowOf = async (id: number) => (await import('../lib/customers.ts')).getCustomer('northwind', id)
+  /** The database is written just after the event, by the editor's effect. */
+  const settled = () => new Promise((r) => setTimeout(r, 60))
 
-  it('is offered to an admin and not to a viewer', async () => {
+  it('is offered to an admin and not to a viewer, whose session has no editor', async () => {
     const admin = await listPage(await signIn('admin@example.test'))
     assert.match(admin, /aria-label="Add a seat"/)
     assert.match(admin, />Pause</)
 
     const viewer = await signIn('viewer@example.test')
     assert.doesNotMatch(await listPage(viewer), /aria-label="Add a seat"|>Pause</)
-    const before = await seatsOf(viewer, 1)
-    // The buttons are not drawn for a viewer, and one who sends the event
-    // anyway is refused by the list's own guard, with the reason.
-    const answer = await send(viewer, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
-    assert.equal(answer.status, 422)
-    assert.equal(answer.refusal?.code, 'forbidden')
-    assert.match(answer.refusal?.message ?? '', /can view customers but not change them/)
+    const before = (await rowOf(1))!.seats
+    // A viewer's session is never handed an editor, so one who sends to it
+    // anyway is refused before any guard is asked.
+    const answer = await send(viewer, EDITOR, { type: 'SEATS', id: 1, by: 1 })
+    assert.equal(answer.status, 403)
     await settled()
-    assert.equal(await seatsOf(viewer, 1), before)
+    assert.equal((await rowOf(1))!.seats, before)
   })
 
-  it('is an event to the organisation’s list, answered with the cell that changed', async () => {
+  it('is asked of the database at once, and the list shows what it wrote', async () => {
     const cookie = await signIn('admin@example.test')
     await listPage(cookie)
-    const before = await seatsOf(cookie, 1)
+    const before = (await rowOf(1))!.seats
 
-    const added = await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
+    const added = await send(cookie, EDITOR, { type: 'SEATS', id: 1, by: 1 })
     assert.equal(added.status, 200)
     assert.equal(added.committed, true)
-    assert.ok(added.patches?.some((p) => p.value === String(before + 1)), JSON.stringify(added))
+    // The write is still under way when the answer is given.
+    assert.equal(added.started, true)
     await settled()
-    assert.equal(await seatsOf(cookie, 1), before + 1, 'the effect wrote the row')
+    assert.equal((await rowOf(1))!.seats, before + 1, 'the effect wrote the row')
+    assert.match(await (await page(cookie, '/customers/1')).text(), new RegExp(`name="seats"[^>]*value="${before + 1}"`))
 
-    assert.equal((await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: -1 })).committed, true)
+    assert.equal((await send(cookie, EDITOR, { type: 'SEATS', id: 1, by: -1 })).committed, true)
     await settled()
-    assert.equal(await seatsOf(cookie, 1), before)
+    assert.equal((await rowOf(1))!.seats, before)
 
-    const was = await pausedOf(cookie, 1)
-    assert.equal((await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 1 })).committed, true)
+    const was = (await rowOf(1))!.active
+    assert.equal((await send(cookie, EDITOR, { type: 'ACTIVE', id: 1 })).committed, true)
     await settled()
-    assert.equal(await pausedOf(cookie, 1), !was)
-    await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 1 })
+    assert.equal((await rowOf(1))!.active, !was)
+    await send(cookie, EDITOR, { type: 'ACTIVE', id: 1 })
+    await settled()
   })
 
-  it('refuses a step it does not offer, and a customer that is not in the list', async () => {
+  it('refuses a step it does not offer', async () => {
     const cookie = await signIn('admin@example.test')
     await listPage(cookie)
-    assert.equal((await send(cookie, NORTHWIND, { type: 'SEATS', id: 1, by: 50 })).status, 422)
-    const gone = await send(cookie, NORTHWIND, { type: 'ACTIVE', id: 99999 })
-    assert.equal(gone.committed, false)
+    assert.equal((await send(cookie, EDITOR, { type: 'SEATS', id: 1, by: 50 })).status, 422)
   })
 
   it('patches another person’s open list, and moves the row where the order asks', async () => {
@@ -288,7 +285,7 @@ describe('an action on a row', () => {
       const connected = framesSoFar().length
       // The admin gives that customer a second seat, so it no longer belongs
       // at the top of a list ordered by seats.
-      assert.equal((await send(admin, NORTHWIND, { type: 'SEATS', id, by: 1 })).committed, true)
+      assert.equal((await send(admin, EDITOR, { type: 'SEATS', id, by: 1 })).committed, true)
       await readUntil(() => framesSoFar().length > connected)
       const ops = framesSoFar()
         .slice(connected)
@@ -302,20 +299,20 @@ describe('an action on a row', () => {
     } finally {
       abort.abort()
       reader.cancel().catch(() => {})
-      await send(admin, NORTHWIND, { type: 'SEATS', id, by: -1 })
+      await send(admin, EDITOR, { type: 'SEATS', id, by: -1 })
+      await settled()
     }
   })
 
-  it('cannot be sent to another organisation’s list', async () => {
+  it('cannot change another organisation’s customer', async () => {
     const umbra = await signIn('admin@umbra.test')
     await listPage(umbra)
-    const northwind = await signIn('admin@example.test')
-    const before = await seatsOf(northwind, 1)
-    // Umbra's page, asked to change a Northwind customer.
-    const answer = await send(umbra, NORTHWIND, { type: 'SEATS', id: 1, by: 1 })
-    assert.equal(answer.status, 403)
+    const before = (await rowOf(1))!.seats
+    // An Umbra admin's editor, asked to change a Northwind customer. The
+    // write names the admin's own organisation, so it finds no row.
+    assert.equal((await send(umbra, EDITOR, { type: 'SEATS', id: 1, by: 1 })).committed, true)
     await settled()
-    assert.equal(await seatsOf(northwind, 1), before)
+    assert.equal((await rowOf(1))!.seats, before)
     // And the edit page for that customer is not found from Umbra.
     assert.equal((await page(umbra, '/customers/1')).status, 404)
   })
@@ -323,24 +320,31 @@ describe('an action on a row', () => {
 
 describe('a form', () => {
   const editPage = async (cookie: string, id: number) => (await page(cookie, `/customers/${id}`)).text()
-  /** The database answers a form just after the machine has taken it. */
+  const rowOf = async (id: number) => (await import('../lib/customers.ts')).getCustomer('northwind', id)
+  /** The database answers a form just after the editor has taken it. */
   const settled = () => new Promise((r) => setTimeout(r, 60))
   // What the form's controls send: a number and a yes or no, not text.
   const fields = { name: 'Wire Test', email: 'wire@test.example', plan: 'team', seats: 3, active: true }
   const submit = (cookie: string, event: Record<string, unknown>, path: string, client?: string) =>
-    send(cookie, NORTHWIND, event, path, client)
+    send(cookie, EDITOR, event, path, client)
+  /** An edit of a customer, made from the row as it stands now. */
+  const edit = async (id: number, change: Record<string, unknown> = {}) => ({
+    type: 'SAVE',
+    id,
+    version: (await rowOf(id))!.version,
+    ...fields,
+    ...change,
+  })
   /** The id of the one customer a search finds. */
   const idOf = async (cookie: string, q: string) =>
     Number(/href="\/customers\/(\d+)"/.exec(await listPage(cookie, `/?q=${encodeURIComponent(q)}`))?.[1])
 
-  it('is refused for a viewer, with the reason, and is not offered a save', async () => {
+  it('is not offered to a viewer, whose session has no editor to send it to', async () => {
     const viewer = await signIn('viewer@example.test')
     const answer = await submit(viewer, { type: 'CREATE', ...fields }, '/customers/new')
-    assert.equal(answer.status, 422)
-    assert.equal(answer.refusal?.code, 'forbidden')
-    assert.equal(answer.refusal?.message, 'Your account can view customers but not change them.')
+    assert.equal(answer.status, 403)
     const shown = await editPage(viewer, 3)
-    assert.match(shown, /<fieldset[^>]* disabled/)
+    assert.match(shown, /can view customers but not change them/)
     assert.doesNotMatch(shown, />Save</)
   })
 
@@ -352,16 +356,32 @@ describe('a form', () => {
     assert.deepStrictEqual(answer.refusal?.issues?.map((issue) => issue.path[0]).sort(), ['email', 'seats'])
   })
 
-  it('is answered with a working state, and the page is patched when the database has answered', async () => {
+  it('is taken at once, and the editor asks the database while the page waits', async () => {
     const cookie = await signIn('admin@example.test')
-    assert.doesNotMatch(await editPage(cookie, 7), /Saving…/)
-    const answer = await submit(cookie, { type: 'SAVE', id: 7, ...fields, name: 'Machine Saved', email: 'machine.saved@test.example' }, '/customers/7')
+    const answer = await submit(cookie, await edit(7, { name: 'Machine Saved', email: 'machine.saved@test.example' }), '/customers/7')
     assert.equal(answer.committed, true)
+    // What was typed stays in the form until the database has answered.
+    assert.equal(answer.started, true)
     assert.match(JSON.stringify(answer.patches), /Saving…/)
     await settled()
     const after = await editPage(cookie, 7)
     assert.doesNotMatch(after, /Saving…/)
     assert.match(after, /name="name"[^>]*value="Machine Saved"/)
+  })
+
+  it('holds this admin’s second form while the first is with the database, and nobody else’s', async () => {
+    const here = await signIn('admin@example.test')
+    const there = await signIn('admin@example.test')
+    // Sent together: the first puts this session's editor in `saving`.
+    const [first, second, elsewhere] = await Promise.all([
+      submit(here, await edit(13, { email: 'held.one@test.example' }), '/customers/13'),
+      submit(here, await edit(14, { email: 'held.two@test.example' }), '/customers/14'),
+      submit(there, await edit(15, { email: 'held.three@test.example' }), '/customers/15'),
+    ])
+    assert.equal(first.committed, true)
+    assert.equal(second.committed, false, 'this admin is still saving')
+    assert.equal(elsewhere.committed, true, 'another session’s editor is its own')
+    await settled()
   })
 
   it('creates, edits and deletes a customer, and the list says so each time until it is dismissed', async () => {
@@ -375,8 +395,7 @@ describe('a form', () => {
     const id = await idOf(cookie, 'wire@test')
     assert.ok(id > 0)
 
-    const edit = { type: 'SAVE', id, ...fields, name: 'Wire Edited', seats: 9, active: false }
-    assert.equal((await submit(cookie, edit, `/customers/${id}`)).committed, true)
+    assert.equal((await submit(cookie, await edit(id, { name: 'Wire Edited', seats: 9, active: false }), `/customers/${id}`)).committed, true)
     await settled()
     const row = await editPage(cookie, id)
     assert.match(row, /name="name"[^>]*value="Wire Edited"/)
@@ -392,47 +411,52 @@ describe('a form', () => {
     assert.equal((await page(cookie, `/customers/${id}`)).status, 404)
 
     // The note is this person's, and theirs to dismiss.
-    const viewer = await signIn('viewer@example.test')
-    assert.doesNotMatch(await listPage(viewer), /was deleted\./)
-    assert.equal((await send(cookie, NORTHWIND, { type: 'DISMISS' })).committed, true)
+    assert.doesNotMatch(await listPage(await signIn('viewer@example.test')), /was deleted\./)
+    assert.equal((await send(cookie, EDITOR, { type: 'DISMISS' })).committed, true)
     assert.doesNotMatch(await listPage(cookie), /was deleted\./)
   })
 
-  it('takes an email another customer has, and says so under the field once the database has refused it', async () => {
+  it('says under the form when the database refused an email another customer has, to this admin only', async () => {
     const cookie = await signIn('admin@example.test')
-    const taken = /name="email"[^>]*value="([^"]+)"/.exec(await editPage(cookie, 9))?.[1]
-    const answer = await submit(cookie, { type: 'SAVE', id: 8, ...fields, email: taken }, '/customers/8')
-    assert.equal(answer.committed, true)
+    const taken = (await rowOf(9))!.email
+    assert.equal((await submit(cookie, await edit(8, { email: taken }), '/customers/8')).committed, true)
     await settled()
-    const after = await editPage(cookie, 8)
-    assert.match(after, /Another customer already has that email\./)
-    assert.doesNotMatch(after, /name="name"[^>]*value="Wire Test"/)
+    assert.match(await editPage(cookie, 8), /Another customer already has that email\./)
+    // The refusal is this admin's editor's, and no other session's.
+    const viewer = await signIn('viewer@example.test')
+    assert.doesNotMatch(await editPage(viewer, 8), /already has that email/)
     // The new-customer form is another form, and shows nothing of this.
     assert.doesNotMatch(await (await page(cookie, '/customers/new')).text(), /already has that email/)
   })
 
+  it('refuses an edit made from a version someone has saved over since', async () => {
+    const cookie = await signIn('admin@example.test')
+    const opened = await edit(10)
+    assert.equal((await submit(cookie, await edit(10, { name: 'First Save', email: 'first.save@test.example' }), '/customers/10')).committed, true)
+    await settled()
+    assert.equal((await submit(cookie, { ...opened, name: 'Second Save', email: 'second.save@test.example' }, '/customers/10')).committed, true)
+    await settled()
+    assert.equal((await rowOf(10))!.name, 'First Save', 'the second save did not overwrite the first')
+    assert.match(await editPage(cookie, 10), /Someone else changed this customer since you opened it\./)
+  })
+
   it('says so when the customer was deleted while the form was open', async () => {
     const cookie = await signIn('admin@example.test')
+    const opened = await edit(12, { email: 'gone@test.example' })
     // The row leaves the table behind the machine's back, as a deploy's
     // script or another service would take it.
     const { sql } = await import('../lib/db.ts')
     await sql`delete from customers where id = 12 and org = 'northwind'`
-    const answer = await submit(cookie, { type: 'SAVE', id: 12, ...fields, email: 'gone@test.example' }, '/customers/12')
-    assert.equal(answer.committed, true)
+    assert.equal((await submit(cookie, opened, '/customers/12')).committed, true)
     await settled()
+    // The list still holds the row, so the edit page opens and says why.
     assert.match(await editPage(cookie, 12), /That customer no longer exists\./)
   })
 
   it('cannot be told by a browser what the database said', async () => {
     const cookie = await signIn('admin@example.test')
-    const res = await app.fetch(
-      new Request('http://test/__events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Stator-Route': 'GET /', Cookie: cookie },
-        body: JSON.stringify({ machine: NORTHWIND, event: { type: 'WROTE', by: 1, did: 'created', id: 1, name: 'x' } }),
-      }),
-    )
-    assert.equal(res.status, 403)
+    const answer = await send(cookie, EDITOR, { type: 'WROTE', did: 'created', id: 1, name: 'x' })
+    assert.equal(answer.status, 403)
   })
 
   it('sends the page that saved back to the list, over its live connection, and no other page', async () => {
@@ -475,7 +499,7 @@ describe('a form', () => {
     const form = await connect(path, 'edit-tab')
     const list = await connect('/', 'list-tab')
     try {
-      const event = { type: 'SAVE', id: 11, ...fields, name: 'Live Saved', email: 'live.saved@test.example' }
+      const event = await edit(11, { name: 'Live Saved', email: 'live.saved@test.example' })
       assert.equal((await submit(cookie, event, path, 'edit-tab')).committed, true)
       assert.match(await form.until(() => false, 300), /"type":"navigate","to":"\/"/)
       assert.doesNotMatch(await list.until(() => false, 200), /navigate/)
@@ -490,7 +514,7 @@ describe('the log', () => {
   const settled = () => new Promise((r) => setTimeout(r, 60))
   const fields = { plan: 'team', seats: 3, active: true }
   const create = (cookie: string, name: string, email: string) =>
-    send(cookie, 'OrgCustomers["northwind"]', { type: 'CREATE', ...fields, name, email }, '/customers/new')
+    send(cookie, EDITOR, { type: 'CREATE', ...fields, name, email }, '/customers/new')
   /** The log as a reader sees it, without its markup. */
   const log = async (cookie: string) => {
     const html = await (await page(cookie, '/log')).text()
@@ -515,7 +539,7 @@ describe('the log', () => {
 
   it('is not written for a write that was refused', async () => {
     const viewer = await signIn('viewer@example.test')
-    assert.equal((await create(viewer, 'Never Logged', 'never@test.example')).committed, false)
+    assert.equal((await create(viewer, 'Never Logged', 'never@test.example')).status, 403)
     await settled()
     assert.doesNotMatch(await log(viewer), /Never Logged/)
   })

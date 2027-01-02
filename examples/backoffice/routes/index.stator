@@ -1,6 +1,7 @@
 ---
 // @stator live
 import { type ListQuery, listHref, parseListQuery, type Sort } from '../lib/customers.ts'
+import CustomerEditor from '../machines/customer-editor.ts'
 import OrgCustomers from '../machines/org-customers.ts'
 import StaffMachine, { type StaffClaims } from '../machines/staff.ts'
 import CustomerRow from '../templates/customer-row.stator'
@@ -9,9 +10,10 @@ import Layout from '../templates/layout.stator'
 // The list is the organisation's, and the organisation is the one the
 // session signed in to. Which instance that is depends on the request, so
 // the page's machines are a function of it, run before anything else here.
-const [staff, customers] = Stator.machines((request) => [
+const [staff, customers, editor] = Stator.machines((request) => [
   StaffMachine,
   OrgCustomers.at(request.claims()?.org),
+  CustomerEditor,
 ])
 
 // The page asks before it reads: a session that may not reach this
@@ -22,7 +24,8 @@ if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login
 // search form changes the URL and the page is rendered again. The rows are
 // the machine's, so they stay current while the page is open.
 const query = parseListQuery(Stator.request.query)
-const staffId = Stator.request.claims()?.staffId ?? 0
+// Only an admin's session is handed an editor. A viewer's list has no controls.
+const canEdit = Stator.request.canReach(editor)
 
 const COLUMNS: { sort: Sort; label: string }[] = [
   { sort: 'name', label: 'Name' },
@@ -39,23 +42,19 @@ const sortHref = (q: ListQuery, sort: Sort) =>
 <Layout title="Customers" staff={staff}>
   <header>
     <h1>Customers</h1>
-    {when(read(staff, (s) => s.canEdit), () => (
-      <a class="button" href="/customers/new">New customer</a>
-    ))}
+    {canEdit ? <a class="button" href="/customers/new">New customer</a> : null}
   </header>
 
-  {/* The last write this person made. The organisation's machine keeps it
-      for them, so it stays until it is dismissed or their next write
-      replaces it. */}
-  {when(read(customers, (c) => c.last(staffId) !== undefined), () => (
-    <p role="status">
-      <span>{read(customers, (c) => {
-        const last = c.last(staffId)
-        return last ? `${last.name} was ${last.did}.` : ''
-      })}</span>
-      <button type="button" class="quiet" on:click={() => customers.send({ type: 'DISMISS' })}>Dismiss</button>
-    </p>
-  ))}
+  {/* The last form this admin's editor wrote. It stays until it is
+      dismissed or their next write replaces it. */}
+  {canEdit
+    ? when(read(editor, (e) => e.last !== null), () => (
+        <p role="status">
+          <span>{read(editor, (e) => (e.last ? `${e.last.name} was ${e.last.did}.` : ''))}</span>
+          <button type="button" class="quiet" on:click={() => editor.send({ type: 'DISMISS' })}>Dismiss</button>
+        </p>
+      ))
+    : null}
 
   <form method="get" action="/" role="search">
     <input name="q" type="search" value={query.q} placeholder="Search name or email" aria-label="Search customers" />
@@ -88,7 +87,7 @@ const sortHref = (q: ListQuery, sort: Sort) =>
       <tbody>
         {each(
           read(customers, (c) => c.page(query).rows),
-          (row) => <CustomerRow row={row} customers={customers} once:canEdit={staff.canEdit} />,
+          (row) => <CustomerRow row={row} editor={canEdit ? editor : undefined} />,
           { key: (customer) => customer.id },
         )}
       </tbody>

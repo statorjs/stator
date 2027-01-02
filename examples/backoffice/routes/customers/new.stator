@@ -1,20 +1,24 @@
 ---
 // @stator live
+import CustomerEditor from '../../machines/customer-editor.ts'
 import OrgCustomers from '../../machines/org-customers.ts'
 import StaffMachine, { type StaffClaims } from '../../machines/staff.ts'
 import CustomerForm from '../../templates/customer-form.stator'
+import CustomerView from '../../templates/customer-view.stator'
 import Layout from '../../templates/layout.stator'
 
-const [staff, customers] = Stator.machines((request) => [
+const [staff, customers, editor] = Stator.machines((request) => [
   StaffMachine,
   OrgCustomers.at(request.claims()?.org),
+  CustomerEditor,
 ])
 if (!Stator.request.canReach(customers)) return Stator.response.redirect('/login', 303)
 
-const staffId = Stator.request.claims()?.staffId ?? 0
-if (!staff.canEdit) Stator.response.status = 403
+// Only an admin's session is handed an editor.
+const canEdit = Stator.request.canReach(editor)
+if (!canEdit) Stator.response.status = 403
 ---
 <Layout title="New customer" staff={staff}>
   <h1>New customer</h1>
-  <CustomerForm customers={customers} staffId={staffId} once:canEdit={staff.canEdit} />
+  {canEdit ? <CustomerForm editor={editor} /> : <CustomerView />}
 </Layout>

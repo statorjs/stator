@@ -76,6 +76,10 @@ export interface WireEnvelope {
    *  patches, committed: false) from a committed one that happened to patch
    *  nothing on this page. */
   committed?: boolean
+  /** POST /__events only: the committed event started an effect, so what it
+   *  asked for is still being done and its outcome arrives later. A form
+   *  that sent it is not reset. */
+  started?: boolean
   /** Why the request was refused: from `/__events` with `committed: false`,
    *  when the target machine's guard said (`helpers.refuse`) or the event
    *  failed its schema, and from a command route whose body failed its schema

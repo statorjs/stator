@@ -36,6 +36,7 @@ const SCHEMA = `
     active boolean not null default true,
     created_at timestamptz not null default now()
   );
+  alter table customers add column if not exists version integer not null default 1;
   create index if not exists customers_org_idx on customers (org);
   create table if not exists audit (
     id serial primary key,

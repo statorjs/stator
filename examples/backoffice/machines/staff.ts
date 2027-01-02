@@ -73,8 +73,5 @@ export default defineMachine({
     name: (ctx) => ctx.name,
     org: (ctx) => ctx.org,
     role: (ctx) => ctx.role,
-    /** Whether this person may change customers, for a page to show or hide
-     *  its controls. The editor's guard reads the role from the claims. */
-    canEdit: (ctx) => ctx.role === 'admin',
   },
 })

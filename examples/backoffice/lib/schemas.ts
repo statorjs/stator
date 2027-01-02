@@ -52,5 +52,10 @@ export const CustomerFields = v.object({
 })
 export type CustomerFields = v.InferOutput<typeof CustomerFields>
 
-/** An edit: the fields, and the row they are for. */
-export const CustomerEdit = v.object({ id: CustomerId, ...CustomerFields.entries })
+/** An edit: the fields, the row they are for, and the version of the row the
+ *  form was opened with. */
+export const CustomerEdit = v.object({
+  id: CustomerId,
+  version: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ...CustomerFields.entries,
+})

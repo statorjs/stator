@@ -17,6 +17,9 @@ export type Customer = {
   seats: number
   active: boolean
   created_at: Date
+  /** Counts the row's writes. An edit names the one it was made from, and is
+   *  refused when the row has been written since. */
+  version: number
 }
 
 export const PAGE_SIZE = 20
@@ -71,7 +74,7 @@ export type CustomerPage = {
  */
 export function orgCustomers(org: string): Promise<Customer[]> {
   return sql<Customer>`
-    select id, name, email, plan, seats, active, created_at
+    select id, name, email, plan, seats, active, created_at, version
     from customers where org = ${org} order by id asc`
 }
 
@@ -109,19 +112,23 @@ export function pageOf(rows: readonly Customer[], query: ListQuery): CustomerPag
 
 export async function getCustomer(org: string, id: number): Promise<Customer | undefined> {
   const [row] = await sql<Customer>`
-    select id, name, email, plan, seats, active, created_at
+    select id, name, email, plan, seats, active, created_at, version
     from customers where id = ${id} and org = ${org}`
   return row
 }
 
-/** What a write came to. `email-taken` is the unique index on `email`
- *  refusing the row, `gone` is an id that no longer has one, and `forbidden`
- *  is the database finding that the person is not an admin of this
- *  organisation today. A form's write that worked carries the row as it now
- *  stands, for the organisation's machine, and the audit row written with it. */
+/** Why the database did not take a write. `email-taken` is the unique index
+ *  on `email` refusing the row, `gone` is an id that no longer has one,
+ *  `stale` is an edit made from a version someone has written over since, and
+ *  `forbidden` is the database finding that the person is not an admin of this
+ *  organisation today. */
+export type WriteProblem = 'email-taken' | 'gone' | 'stale' | 'forbidden'
+
+/** What a write came to. One that worked carries the row as it now stands, or
+ *  none for a delete, and the audit row written with it. */
 export type WriteResult =
   | { ok: true; id: number; name: string; row?: Customer; entry?: Entry }
-  | { ok: false; reason: 'email-taken' | 'gone' | 'forbidden' }
+  | { ok: false; reason: WriteProblem }
 
 /**
  * Whether `by` may change this organisation's customers, asked of the staff
@@ -165,28 +172,35 @@ export function insertCustomer(
     const { rows } = await tx.sql<Customer>`
       insert into customers (org, name, email, plan, seats, active)
       values (${org}, ${fields.name}, ${fields.email}, ${fields.plan}, ${fields.seats}, ${fields.active})
-      returning id, name, email, plan, seats, active, created_at`
+      returning id, name, email, plan, seats, active, created_at, version`
     const row = rows[0]!
     const entry = await note(tx, org, by, `created ${row.name} (${row.seats} seats)`)
     return { ok: true, id: row.id, name: row.name, row, entry }
   })
 }
 
+/**
+ * An edit, made from the version of the row the form was opened with. The
+ * database takes it only if the row is still that version, so of two people
+ * editing one customer the second to save is refused and told why, and
+ * neither write is lost without a word.
+ */
 export function updateCustomer(
   org: string,
   by: number,
   id: number,
+  version: number,
   fields: CustomerFields,
 ): Promise<WriteResult> {
   return asAdmin(org, by, async (tx) => {
     const { rows } = await tx.sql<Customer>`
       update customers
       set name = ${fields.name}, email = ${fields.email}, plan = ${fields.plan},
-          seats = ${fields.seats}, active = ${fields.active}
-      where id = ${id} and org = ${org}
-      returning id, name, email, plan, seats, active, created_at`
+          seats = ${fields.seats}, active = ${fields.active}, version = version + 1
+      where id = ${id} and org = ${org} and version = ${version}
+      returning id, name, email, plan, seats, active, created_at, version`
     const row = rows[0]
-    if (!row) return { ok: false, reason: 'gone' }
+    if (!row) return { ok: false, reason: (await exists(tx, org, id)) ? 'stale' : 'gone' }
     const entry = await note(tx, org, by, `updated ${row.name} (${row.seats} seats)`)
     return { ok: true, id, name: row.name, row, entry }
   })
@@ -203,17 +217,20 @@ export function deleteCustomer(org: string, by: number, id: number): Promise<Wri
   })
 }
 
-/** Pause or resume one customer. */
-export function setActive(
-  org: string,
-  by: number,
-  id: number,
-  active: boolean,
-): Promise<WriteResult> {
+async function exists(tx: Transaction, org: string, id: number): Promise<boolean> {
+  const { rows } = await tx.sql`select 1 from customers where id = ${id} and org = ${org}`
+  return rows.length > 0
+}
+
+/** Pause a customer that is active, or resume one that is paused. */
+export function toggleActive(org: string, by: number, id: number): Promise<WriteResult> {
   return asAdmin(org, by, async (tx) => {
-    const { rows } = await tx.sql<{ name: string }>`
-      update customers set active = ${active} where id = ${id} and org = ${org} returning name`
-    return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+    const { rows } = await tx.sql<Customer>`
+      update customers set active = not active, version = version + 1
+      where id = ${id} and org = ${org}
+      returning id, name, email, plan, seats, active, created_at, version`
+    const row = rows[0]
+    return row ? { ok: true, id, name: row.name, row } : { ok: false, reason: 'gone' }
   })
 }
 
@@ -226,9 +243,12 @@ export function adjustSeats(
   max: number,
 ): Promise<WriteResult> {
   return asAdmin(org, by, async (tx) => {
-    const { rows } = await tx.sql<{ name: string }>`
-      update customers set seats = greatest(1, least(${max}, seats + ${change}))
-      where id = ${id} and org = ${org} returning name`
-    return rows[0] ? { ok: true, id, name: rows[0].name } : { ok: false, reason: 'gone' }
+    const { rows } = await tx.sql<Customer>`
+      update customers
+      set seats = greatest(1, least(${max}, seats + ${change})), version = version + 1
+      where id = ${id} and org = ${org}
+      returning id, name, email, plan, seats, active, created_at, version`
+    const row = rows[0]
+    return row ? { ok: true, id, name: row.name, row } : { ok: false, reason: 'gone' }
   })
 }

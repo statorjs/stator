@@ -155,7 +155,11 @@ async function appOf(f: ReturnType<typeof fixture>) {
         body: JSON.stringify({ machine: 'Desk', event: { type } }),
       }),
     )
-    return (await res.json()) as { committed: boolean; directives: { type: string; to?: string }[] }
+    return (await res.json()) as {
+      committed: boolean
+      started?: boolean
+      directives: { type: string; to?: string }[]
+    }
   }
   /** A page's live connection, and what it has been sent so far. */
   const connect = async (client: string) => {
@@ -214,6 +218,8 @@ for (const lifecycle of ['session', 'shared'] as const) {
       const { send } = await appOf(fixture(lifecycle))
       const answer = await send('LEAVE', 'tab-a')
       assert.equal(answer.committed, true)
+      // Nothing is still being done, so a form that sent it resets.
+      assert.equal(answer.started, undefined)
       assert.deepEqual(answer.directives, [{ type: 'navigate', to: '/elsewhere' }])
       assert.deepEqual((await send('STAY', 'tab-a')).directives, [])
     })
@@ -234,6 +240,8 @@ for (const lifecycle of ['session', 'shared'] as const) {
       const other = await connect('tab-b')
       try {
         const answer = await send('SAVE', 'tab-a')
+        // The effect is still working, so a form that sent it keeps what was typed.
+        assert.equal(answer.started, true)
         assert.deepEqual(answer.directives, [])
         assert.match(await asked.until((t) => t.includes('navigate')), /"to":"\/saved\/1"/)
         await sleep(40)

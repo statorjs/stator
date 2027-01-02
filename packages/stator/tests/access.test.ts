@@ -214,6 +214,25 @@ describe('a shared machine open to some', () => {
   })
 })
 
+describe('a session machine open to some', () => {
+  it('is handed to a session its rule lets in, and to nobody else', async () => {
+    assert.equal(shown(await (await get('/desk', staff)).text()), '0')
+    assert.equal(shown(await (await get('/desk', visitor)).text()), 'not yours')
+    assert.equal(shown(await (await get('/desk')).text()), 'not yours')
+  })
+
+  it('takes an event from a session its rule lets in, and from nobody else', async () => {
+    for (const cookie of [undefined, visitor]) {
+      const refused = await send('/desk', 'StaffDesk', 'STAMP', cookie)
+      assert.equal(refused.status, 403)
+      assert.deepStrictEqual(await refused.json(), REFUSED)
+    }
+    const res = await send('/desk', 'StaffDesk', 'STAMP', staff)
+    assert.equal(((await res.json()) as { committed: boolean }).committed, true)
+    assert.equal(shown(await (await get('/desk', staff)).text()), '1')
+  })
+})
+
 describe('a page that names a machine and does not read it', () => {
   it('is shown to a visitor who may not reach the machine', async () => {
     for (const cookie of [undefined, visitor]) {
@@ -337,16 +356,24 @@ describe('declaring access', () => {
     states: { a: {} },
   }
 
-  it('is refused on a session machine', () => {
+  it('narrows a session machine by the claims, and takes no key', () => {
+    const admins = defineMachine({
+      ...base,
+      name: 'Mine',
+      lifecycle: 'session',
+      access: (claims: { role?: string } | undefined) => claims?.role === 'admin',
+    } as never) as { access?: (claims: unknown) => boolean }
+    assert.equal(admins.access?.({ role: 'admin' }), true)
+    assert.equal(admins.access?.({ role: 'viewer' }), false)
     assert.throws(
       () =>
         defineMachine({
           ...base,
           name: 'Mine',
           lifecycle: 'session',
-          access: () => true,
+          access: (_claims: unknown, _key: string) => true,
         } as never),
-      /declares access but is session-lifecycle/,
+      /session machine whose access rule takes a key/,
     )
   })
 

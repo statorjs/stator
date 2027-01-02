@@ -5,8 +5,9 @@ import { claimsNow, sessionUse } from './session.ts'
 
 /**
  * Whether the session behind a request may reach a machine. A session machine
- * is its owner's. A shared machine is reached by those its `access` rule lets
- * in, and by no browser when it has none.
+ * is its owner's, and with an `access` rule only an owner the rule lets in
+ * reaches it. A shared machine is reached by those its rule lets in, and by
+ * no browser when it has none.
  *
  * A rule that takes the claims makes the answer this visitor's own, so the
  * response is marked as having read them and is not cached for anyone else.
@@ -14,9 +15,8 @@ import { claimsNow, sessionUse } from './session.ts'
  * reads nothing, so a page of open machines stays as cacheable as it was.
  */
 export function mayReach(c: Context, def: AnyMachineDef, key?: InstanceKey): boolean {
-  if (def.lifecycle === 'session') return true
   const rule = def.access
-  if (!rule) return false
+  if (!rule) return def.lifecycle === 'session'
   // A page that names an instance by key is this visitor's own answer.
   if (key !== undefined) sessionUse(c).varied = true
   if (rule.length === 0) return rule(undefined, key) === true

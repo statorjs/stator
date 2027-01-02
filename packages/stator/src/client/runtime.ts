@@ -432,7 +432,8 @@ interface Descriptor {
  *
  * A committed event shows in the patches its machine's new state produced,
  * and the form is then reset, so that what was sent is not sitting in it to
- * be sent again. A refused event shows in the form's error elements, and the
+ * be sent again. A form whose event started an effect is not reset: the
+ * effect may yet refuse what was typed. A refused event shows in the form's error elements, and the
  * form is left as the visitor typed it, to be corrected.
  */
 async function submitFields(
@@ -446,7 +447,9 @@ async function submitFields(
   const answer = await dispatchEvent({ machine: descriptor.machine, event }, form)
   if (!answer) return
   if (!answer.committed) showRefusal(form, answer.refusal)
-  else if (descriptor.reset !== false) resetForm(form)
+  // An event whose effect is still working may yet be refused by what the
+  // effect finds out, so what was typed stays until the page moves on.
+  else if (descriptor.reset !== false && !answer.started) resetForm(form)
 }
 
 /**
@@ -463,7 +466,7 @@ function resetForm(form: HTMLFormElement): void {
 async function dispatchEvent(
   descriptor: { machine: string; event: { type: string } },
   el?: Element,
-): Promise<{ committed: boolean; refusal?: Refusal } | undefined> {
+): Promise<{ committed: boolean; refusal?: Refusal; started?: boolean } | undefined> {
   const routeKey = `GET ${location.pathname}${location.search}`
 
   if (el) beginPending(el)

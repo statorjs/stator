@@ -1,107 +1,95 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import type { Customer } from '../lib/customers.ts'
+import type CustomerEditor from '../machines/customer-editor.ts'
 import { MAX_SEATS, PLANS } from '../lib/schemas.ts'
-import type OrgCustomers from '../machines/org-customers.ts'
 
-// The page for a new customer passes no customer, and the form starts empty.
-const { customer, customers, staffId, canEdit } = Stator.props<{
+// Only an admin's page shows this form: a viewer's session is never handed
+// an editor, and its page shows the customer with `customer-view`.
+const { customer, editor } = Stator.props<{
   customer?: Customer
-  customers: InstanceOf<typeof OrgCustomers>
-  staffId: number
-  canEdit: boolean
+  editor: InstanceOf<typeof CustomerEditor>
 }>()
 
 // The customer this form is about, and 0 for the form that adds one.
 const id = customer?.id ?? 0
+const version = customer?.version ?? 0
 ---
 <section>
-  {/* The form is an event sent to the organisation's machine. The answer to
-      the submit says whether the machine took it, so a field the schema
-      refuses and a viewer the guard refuses are shown here at once. The
-      database answers after that, and what it said is the machine's state,
-      read below. A form it took sends this page back to the list.
-
-      The event commits before the database has answered, and the database
-      may still refuse an email that is taken. So the form is not reset when
-      the event commits: what was typed stays, to be corrected. */}
+  {/* The form is an event sent to this admin's own editor. The answer to
+      the submit says whether the editor took it: a field the schema
+      refuses is shown by the field at once. The editor then asks the
+      database, and while it does it is in its `saving` state, read below.
+      What the database says arrives over the page's live connection. A
+      form it took sends this page back to the list. One it refused is
+      shown here, with what was typed still in the form. */}
   <form
-    on:submit={
-      customer
-        ? customers.submit('SAVE', { id }, { reset: false })
-        : customers.submit('CREATE', {}, { reset: false })
-    }
+    on:submit={customer ? editor.submit('SAVE', { id, version }) : editor.submit('CREATE', {})}
     aria-label="Customer"
   >
-    {/* A viewer is shown the values and cannot change them. */}
-    <fieldset disabled={!canEdit}>
-    <label>
-      Name
-      <input name="name" type="text" required maxlength="80" value={customer?.name ?? ''} />
-    </label>
-    <p role="alert" error:for="name"></p>
+    <fieldset>
+      <label>
+        Name
+        <input name="name" type="text" required maxlength="80" value={customer?.name ?? ''} />
+      </label>
+      <p role="alert" error:for="name"></p>
 
-    <label>
-      Email
-      <input name="email" type="email" required value={customer?.email ?? ''} />
-    </label>
-    <p role="alert" error:for="email"></p>
-    {when(read(customers, (c) => c.write(staffId, id) === 'email-taken'), () => (
-      <p role="alert">Another customer already has that email.</p>
-    ))}
+      <label>
+        Email
+        <input name="email" type="email" required value={customer?.email ?? ''} />
+      </label>
+      <p role="alert" error:for="email"></p>
 
-    <label>
-      Plan
-      <select name="plan">
-        {PLANS.map((p) => (
-          <option value={p} selected={(customer?.plan ?? 'free') === p}>{p}</option>
-        ))}
-      </select>
-    </label>
-    <p role="alert" error:for="plan"></p>
+      <label>
+        Plan
+        <select name="plan">
+          {PLANS.map((p) => (
+            <option value={p} selected={(customer?.plan ?? 'free') === p}>{p}</option>
+          ))}
+        </select>
+      </label>
+      <p role="alert" error:for="plan"></p>
 
-    <label>
-      Seats
-      <input name="seats" type="number" required min="1" max={MAX_SEATS} value={customer?.seats ?? 1} />
-    </label>
-    <p role="alert" error:for="seats"></p>
+      <label>
+        Seats
+        <input name="seats" type="number" required min="1" max={MAX_SEATS} value={customer?.seats ?? 1} />
+      </label>
+      <p role="alert" error:for="seats"></p>
 
-    <label class="check">
-      <input name="active" type="checkbox" checked={customer?.active ?? true} />
-      Active
-    </label>
+      <label class="check">
+        <input name="active" type="checkbox" checked={customer?.active ?? true} />
+        Active
+      </label>
     </fieldset>
-
     <p role="alert" error:form></p>
-    {match(read(customers, (c) => c.write(staffId, id)), {
+    {match(read(editor, (e) => e.refused(id) ?? (e.saving(id) ? 'saving' : 'none')), {
       none: () => <></>,
-      working: () => <p role="status">Saving…</p>,
-      'email-taken': () => <></>,
+      saving: () => <p role="status">Saving…</p>,
+      'email-taken': () => <p role="alert">Another customer already has that email.</p>,
+      stale: () => (
+        <p role="alert">
+          Someone else changed this customer since you opened it. <a href={`/customers/${id}`}>Open it again</a> to see their change.
+        </p>
+      ),
       gone: () => <p role="alert">That customer no longer exists. Someone else may have deleted it.</p>,
       forbidden: () => <p role="alert">Your account may no longer change customers. Sign in again.</p>,
       unreachable: () => (
         <p role="alert">The database could not be reached, so nothing was saved. Try again.</p>
       ),
     })}
-    {canEdit ? (
-      <div>
-        <button type="submit" disabled={read(customers, (c) => c.write(staffId, id) === 'working')}>Save</button>
-        <a href="/">Cancel</a>
-      </div>
-    ) : (
-      <p class="note">
-        Your account can view customers but not change them. <a href="/">Back to customers</a>
-      </p>
-    )}
+    <div>
+      <button type="submit" disabled={read(editor, (e) => e.saving(id))}>Save</button>
+      <a href="/">Cancel</a>
+    </div>
   </form>
 
   {/* Deleting is its own form, since a form cannot sit inside another. */}
-  {customer && canEdit ? (
+  {customer ? (
     <details>
       <summary>Delete</summary>
-      <form on:submit={customers.submit('DELETE', { id })} aria-label="Delete customer">
+      <form on:submit={editor.submit('DELETE', { id })} aria-label="Delete customer">
         <p role="alert" error:form></p>
-        <button type="submit" class="danger" disabled={read(customers, (c) => c.write(staffId, id) === 'working')}>
+        <button type="submit" class="danger" disabled={read(editor, (e) => e.saving(id))}>
           Delete this customer
         </button>
       </form>
@@ -117,26 +105,27 @@ const id = customer?.id ?? 0
     border: 1px solid var(--rule);
     border-radius: 6px;
   }
-  form,
-  fieldset {
+  form {
     display: grid;
     gap: 0.35rem;
   }
   fieldset {
+    display: grid;
+    gap: 0.35rem;
     margin: 0;
     padding: 0;
     border: 0;
-  }
-  p[role='alert'] {
-    min-height: 1.2rem;
-    margin: 0;
-    font-size: 0.82rem;
   }
   label.check {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     color: var(--ink);
+  }
+  p[role='alert'] {
+    min-height: 1.2rem;
+    margin: 0;
+    font-size: 0.82rem;
   }
   div {
     display: flex;
@@ -154,9 +143,5 @@ const id = customer?.id ?? 0
   }
   details button {
     margin-top: 0.5rem;
-  }
-  .note {
-    color: var(--muted);
-    font-size: 0.9rem;
   }
 </style>

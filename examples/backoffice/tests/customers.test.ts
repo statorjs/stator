@@ -69,17 +69,25 @@ describe('the customers table', () => {
       reason: 'email-taken',
     })
 
-    const changed = await customers.updateCustomer(ORG, ADA, made.id, { ...fields, seats: 9 })
+    const changed = await customers.updateCustomer(ORG, ADA, made.id, 1, { ...fields, seats: 9 })
     assert.ok(changed.ok)
+    assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 9)
+    assert.equal(changed.row?.version, 2)
+
+    // An edit made from the version before is refused, and changes nothing.
+    assert.deepStrictEqual(await customers.updateCustomer(ORG, ADA, made.id, 1, fields), {
+      ok: false,
+      reason: 'stale',
+    })
     assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 9)
 
     const other = await list({})
     assert.deepStrictEqual(
-      await customers.updateCustomer(ORG, ADA, made.id, { ...fields, email: other.rows[0]!.email }),
+      await customers.updateCustomer(ORG, ADA, made.id, 2, { ...fields, email: other.rows[0]!.email }),
       { ok: false, reason: 'email-taken' },
     )
 
-    assert.ok((await customers.setActive(ORG, ADA, made.id, false)).ok)
+    assert.ok((await customers.toggleActive(ORG, ADA, made.id)).ok)
     assert.equal((await customers.getCustomer(ORG, made.id))?.active, false)
     assert.ok((await customers.adjustSeats(ORG, ADA, made.id, 1, 10)).ok)
     assert.equal((await customers.getCustomer(ORG, made.id))?.seats, 10)
@@ -93,7 +101,7 @@ describe('the customers table', () => {
     // Another organisation's id finds no row, to read or to write.
     assert.equal(await customers.getCustomer('umbra', made.id), undefined)
     const UMA = await idOf('admin@umbra.test')
-    assert.deepStrictEqual(await customers.setActive('umbra', UMA, made.id, true), {
+    assert.deepStrictEqual(await customers.toggleActive('umbra', UMA, made.id), {
       ok: false,
       reason: 'gone',
     })
@@ -107,7 +115,7 @@ describe('the customers table', () => {
       ok: false,
       reason: 'gone',
     })
-    assert.deepStrictEqual(await customers.updateCustomer(ORG, ADA, made.id, fields), {
+    assert.deepStrictEqual(await customers.updateCustomer(ORG, ADA, made.id, 1, fields), {
       ok: false,
       reason: 'gone',
     })
