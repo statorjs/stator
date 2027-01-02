@@ -79,7 +79,7 @@ Defines a machine: flat states, typed events and inline transitions. `events` ta
 
 A `load` that throws, or takes longer than `loadTimeout`, fails the requests that waited for it and is asked again by the next one. The `signal` it was handed is aborted when its time is up. Declaring it on a session machine is an error.
 
-**`load` is the guard on which keys exist.** A machine with a key whose `access` takes no claims must have a `load`, and `defineMachine` throws when it has none. Without one, anyone could start an instance for any key they make up. Answer `undefined` for every key that names nothing real.
+**`load` is the guard on which keys exist.** A machine with a key needs something that says which keys a visitor may reach: a `load`, or an `access` rule that takes the key as its second parameter. `defineMachine` throws when it has neither. A rule that takes the claims alone lets everyone it admits start an instance for any key they make up. Answer `undefined` for every key that names nothing real.
 
 **`persist` keeps a shared machine across restarts.** Its snapshot is saved through the [`SharedStore`](/reference/server/#shared-stores) and read back while the machine's code is unchanged. With a key, each instance is saved under its own id and read back when it is next reached. Declaring it on a session machine is an error, since a session machine is always saved through the session store.
 

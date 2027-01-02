@@ -95,7 +95,9 @@ function fixture() {
     name: 'Tally',
     lifecycle: 'shared',
     key: Name,
-    access: (claims: unknown) => claims !== undefined,
+    // The rule is given the key. These tests are about how long an instance
+    // is kept, so it lets every key through.
+    access: (claims: unknown, _key: string) => claims !== undefined,
     persist: true,
     idle: IDLE,
     events: events({ ADD: browserAllowed(), WAIT: browserAllowed(), RANG: serverOnly() }),
@@ -166,7 +168,9 @@ function fixture() {
     name: 'Scratch',
     lifecycle: 'shared',
     key: Name,
-    access: (claims: unknown) => claims !== undefined,
+    // The rule is given the key. These tests are about how long an instance
+    // is kept, so it lets every key through.
+    access: (claims: unknown, _key: string) => claims !== undefined,
     events: events({ ADD: browserAllowed() }),
     context: { count: 0 },
     initial: 'open',
@@ -330,7 +334,9 @@ describe('idle on a definition', () => {
   const base = {
     name: 'Bad',
     lifecycle: 'shared' as const,
-    access: (claims: unknown) => claims !== undefined,
+    // The rule is given the key. These tests are about how long an instance
+    // is kept, so it lets every key through.
+    access: (claims: unknown, _key: string) => claims !== undefined,
     events: events({}),
     context: {},
     initial: 'on' as const,
@@ -384,7 +390,9 @@ describe('a machine that holds as many instances as it may', () => {
       name: 'Fixed',
       lifecycle: 'shared',
       key: Name,
-      access: (claims: unknown) => claims !== undefined,
+      // The rule is given the key. These tests are about how long an instance
+      // is kept, so it lets every key through.
+      access: (claims: unknown, _key: string) => claims !== undefined,
       events: events({}),
       context: {},
       initial: 'on',
@@ -403,7 +411,9 @@ describe('an instance that reaches a final state', () => {
       name: 'Auction',
       lifecycle: 'shared',
       key: Name,
-      access: (claims: unknown) => claims !== undefined,
+      // The rule is given the key. These tests are about how long an instance
+      // is kept, so it lets every key through.
+      access: (claims: unknown, _key: string) => claims !== undefined,
       persist: true,
       events: events({ BID: browserAllowed(), CLOSE: browserAllowed() }),
       context: { bids: 0 },
@@ -427,7 +437,9 @@ describe('an instance that reaches a final state', () => {
       name: 'Round',
       lifecycle: 'shared',
       key: Name,
-      access: (claims: unknown) => claims !== undefined,
+      // The rule is given the key. These tests are about how long an instance
+      // is kept, so it lets every key through.
+      access: (claims: unknown, _key: string) => claims !== undefined,
       events: events({ END: browserAllowed() }),
       context: {},
       initial: 'on',
@@ -472,7 +484,9 @@ describe('an instance that reaches a final state', () => {
     const base = {
       name: 'Bad',
       lifecycle: 'shared' as const,
-      access: (claims: unknown) => claims !== undefined,
+      // The rule is given the key. These tests are about how long an instance
+      // is kept, so it lets every key through.
+      access: (claims: unknown, _key: string) => claims !== undefined,
       events: events({ GO: browserAllowed() }),
       context: {},
       initial: 'on' as const,
