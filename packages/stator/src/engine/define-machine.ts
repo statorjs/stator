@@ -509,13 +509,18 @@ export function defineMachine<
       )
     }
   }
-  // every key a visitor cares to type. `load` is what says which keys exist.
-  if (config.key && config.access && config.access.length === 0 && !config.load) {
+  // A browser names the key. Something has to say which keys this visitor
+  // may bring an instance into being for: a `load` that answers undefined
+  // for a key that names nothing, or an `access` rule that is given the key
+  // to check. A rule that takes the claims alone admits a visitor to every
+  // key they care to type.
+  if (config.key && config.access && config.access.length < 2 && !config.load) {
     throw new Error(
-      `stator: machine "${config.name}" has a key and an access rule that takes no claims, so ` +
-        'anyone could bring an instance into being for any key they make up. Give it a load, ' +
-        'which answers undefined for a key that names nothing, or an access rule that reads ' +
-        'the claims and the key.',
+      `stator: machine "${config.name}" has a key, and nothing says which keys a visitor may ` +
+        `reach. Its access rule ${config.access.length === 0 ? 'takes no claims' : 'takes the claims and not the key'}, ` +
+        'so anyone it lets in could bring an instance into being for any key they make up. ' +
+        'Give it a load, which answers undefined for a key that names nothing, or have the ' +
+        'rule take the key and check it: access: (claims, key) => claims?.org === key.',
     )
   }
   if (config.persist && config.lifecycle === 'session') {

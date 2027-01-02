@@ -228,17 +228,22 @@ describe('declaring load', () => {
     )
   })
 
-  it('is required of a machine with a key that anyone may reach', () => {
+  it('is required of a machine with a key when nothing else says which keys exist', () => {
+    const keyed = (access: (...args: never[]) => boolean) =>
+      defineMachine({ ...base, name: 'Open', lifecycle: 'shared', key: DocId, access } as never)
+
+    // A rule that takes nothing, and one that takes the claims and not the key.
     assert.throws(
-      () =>
-        defineMachine({
-          ...base,
-          name: 'Open',
-          lifecycle: 'shared',
-          key: DocId,
-          access: () => true,
-        } as never),
-      /anyone could bring an instance into being for any key they make up\. Give it a load/,
+      () => keyed(() => true),
+      /has a key, and nothing says which keys a visitor may reach\. Its access rule takes no claims/,
+    )
+    assert.throws(
+      () => keyed((claims: unknown) => claims !== undefined),
+      /Its access rule takes the claims and not the key, so anyone it lets in could bring an instance into being for any key they make up\. Give it a load/,
+    )
+    // A rule that is given the key says which keys this visitor may reach.
+    assert.doesNotThrow(() =>
+      keyed((claims: { org?: string } | undefined, key: string) => claims?.org === key),
     )
   })
 })
