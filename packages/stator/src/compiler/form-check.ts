@@ -34,6 +34,9 @@ export interface ScannedForm {
   /** The `form` tag name. */
   tag: { start: Offset; end: Offset }
   fields: Map<string, FormField>
+  /** The components rendered in the form, each by its tag name. A component
+   *  says in its type which controls it always renders. */
+  components: { start: Offset; end: Offset }[]
   /** Set when the form cannot be checked, at the control that makes it so. */
   dynamic?: Offset
 }
@@ -134,14 +137,43 @@ function submitCalls(form: ts.JsxElement, sf: ts.SourceFile): ts.Expression[] {
   return calls
 }
 
-function readForm(
-  form: ts.JsxElement,
+/**
+ * The controls a component's template always renders outside a form of its
+ * own, for a form in the template that renders the component. `undefined`
+ * when it renders none, or when which it renders cannot be read.
+ */
+export function scanControls(text: string): Map<string, FormField> | undefined {
+  const prefix = 'const __t = (<>'
+  const sf = ts.createSourceFile(
+    'controls.tsx',
+    `${prefix}${text}</>);`,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  )
+  const found = collect(sf, undefined, sf, (pos) => pos - prefix.length)
+  if (found.dynamic !== undefined || found.controls.length === 0) return undefined
+  return fieldsOf(found.controls)
+}
+
+/** A form's fields as a type, for a component's type to carry. */
+export function fieldsType(fields: Map<string, FormField>): string {
+  const parts = [...fields].map(
+    ([key, field]) =>
+      `${JSON.stringify(key)}: ${field.fields ? fieldsType(field.fields) : field.type}`,
+  )
+  return `{ ${parts.join('; ')} }`
+}
+
+/** The controls under `root`, leaving out any inside a form of their own. */
+function collect(
+  root: ts.Node,
+  form: ts.JsxElement | undefined,
   sf: ts.SourceFile,
   at: (pos: number) => Offset,
-): ScannedForm[] {
-  const calls = submitCalls(form, sf)
-  if (calls.length === 0) return []
+): { controls: Control[]; components: { start: Offset; end: Offset }[]; dynamic?: Offset } {
   const controls: Control[] = []
+  const components: { start: Offset; end: Offset }[] = []
   let dynamic: Offset | undefined
 
   const visit = (node: ts.Node, inCallback: boolean): void => {
@@ -158,6 +190,11 @@ function readForm(
       const tag = tagName(el, sf)
       // A form inside a form is its own form.
       if (tag === 'form' && node !== form) return
+      // A component with no name of its own may render controls, which its
+      // type says.
+      if (/^[A-Z]/.test(tag) && !attrNamed(el, 'name', sf) && !inCallback) {
+        components.push({ start: at(el.tagName.getStart(sf)), end: at(el.tagName.getEnd()) })
+      }
       const isControl =
         tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button'
       const isComponent = /^[A-Z]/.test(tag)
@@ -177,15 +214,27 @@ function readForm(
     }
     ts.forEachChild(node, (child) => visit(child, inCallback))
   }
-  ts.forEachChild(form, (child) => {
-    if (child !== form.openingElement) visit(child, false)
+  ts.forEachChild(root, (child) => {
+    if (!form || child !== form.openingElement) visit(child, false)
   })
+  return { controls, components, ...(dynamic !== undefined ? { dynamic } : {}) }
+}
+
+function readForm(
+  form: ts.JsxElement,
+  sf: ts.SourceFile,
+  at: (pos: number) => Offset,
+): ScannedForm[] {
+  const calls = submitCalls(form, sf)
+  if (calls.length === 0) return []
+  const { controls, components, dynamic } = collect(form, form, sf, at)
 
   const tag = form.openingElement.tagName
   return calls.map((call) => ({
     expr: { start: at(call.getStart(sf)), end: at(call.getEnd()) },
     tag: { start: at(tag.getStart(sf)), end: at(tag.getEnd()) },
     fields: dynamic === undefined ? fieldsOf(controls) : new Map(),
+    components,
     ...(dynamic !== undefined ? { dynamic } : {}),
   }))
 }
