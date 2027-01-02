@@ -26,7 +26,7 @@ If you come from a SPA plus an API, this replaces two layers at once: the client
 
 Typing says what an event looks like. It does not say who may send it, and in Stator **guards are what make an app secure**. Three things decide whether an event is taken:
 
-- **Whether the sender reaches the machine.** A session machine is reached by its own session and by no other. A [shared machine](/guides/shared-machines/) is reached by the sessions its `access` rule lets in, and with no rule no browser reaches it.
+- **Whether the sender reaches the machine.** A session machine is reached by its own session and by no other, and one with an `access` rule only by a session the rule lets in. A [shared machine](/guides/shared-machines/) is reached by the sessions its `access` rule lets in, and with no rule no browser reaches it.
 - **Whether a browser may send the event at all.** An event only server code raises is declared `serverOnly`, and a browser that sends it is refused.
 - **The transition's guard.** `when` is the machine's own rule, and it is the only place a rule about this event from this person can live. It reads who sent the event from `sender()`.
 

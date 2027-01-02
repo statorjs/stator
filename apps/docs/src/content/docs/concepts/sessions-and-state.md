@@ -39,7 +39,7 @@ A session ends when it clears itself, as a sign-out does, when its time runs out
 
 `lifecycle: 'shared'` machines are the exception to all of the above. They live in process memory, one instance for every session, and are loaded once when the app starts instead of per request. By default they are not persisted, and a machine whose state must survive restarts opts in.
 
-A session machine is reached by its own session and nobody else. **A shared machine says who reaches it with an `access` rule, and with none no browser reaches it.**
+A session machine is reached by its own session and nobody else, and an `access` rule can narrow that to the sessions whose claims it lets in. **A shared machine says who reaches it with an `access` rule, and with none no browser reaches it.**
 
 A shared machine can also have an instance for each key: one organization's customers, one place's forecast. An instance starts when something first reaches it, is kept while it is needed, and is let go after that. Its `load` fills it and decides which keys exist, so **a machine with a key that anyone may reach must have a `load`**, or a visitor could start an instance for any key they make up. See [Shared machines](/guides/shared-machines/).
 

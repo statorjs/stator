@@ -231,6 +231,8 @@ if (!member) return Stator.response.redirect('/login', 303)
 - **Removed exports:** `ReadsMap` is `PeersMap`, and `itemBind` and `renderListBody` are gone from `@statorjs/stator/template`.
 - **A library compiled before 4.0 is refused** until it is compiled again.
 - **An instance of a machine with a key** is let go a minute after nobody needs it, when it has a `persist` or a `load` to come back from.
+- **A form whose event starts an effect is not reset** when the event commits. It used to be, and a form that waits on a database opted out with `{ reset: false }`. That opt-out can go.
+- **`stator check` refuses a page that is not live** when it can send an event that enters a state with an entry effect. Mark such a page `// @stator live`.
 
 ## What is new
 
@@ -239,6 +241,7 @@ Nothing here needs a change, and each is worth a look once the app is running.
 - [Machines with a key](/guides/shared-machines/): an instance for each organization, document or place, with `load`, `persist` and `idle`.
 - [Flows](/guides/flows/): rules between machines, with `Sessions` and collections as sources. `Sessions` says when a session [opens a live page and when it leaves](/guides/flows/#who-is-on-a-page), asleep or offline.
 - `navigate` on a transition sends the page that asked somewhere when it commits.
+- [Where a write goes](/guides/writing-data/): one shape for a change the database decides, with a session machine per acting person. A session machine can have an `access` rule, so a machine for admins is handed to admins alone.
 - `final` states finish an instance of a machine with a key.
 - `sender()` in actions and effects says who sent the event.
 - [Say your claims type once](/guides/middleware/#saying-your-claims-type-once), and `sender()`, `who.claims()`, `request.claims()`, `setClaims` and `endSessions` are typed by it with no type written at the call.

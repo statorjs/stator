@@ -77,8 +77,12 @@ The completion an effect returns is sent by the system, whoever sent the event t
 
 The two effect positions carry different lifetime contracts:
 
-- **Entry effects are the load role**: how a state gets its data. If a process dies while one is in flight, the next restore of that state re-invokes it (same `effectId`), so the machine recovers instead of waiting forever for a completion that died with another process. Leaving the state aborts `meta.signal`, so pass it to `fetch` and the wasted request stops at the source. Write entry effects as re-runnable reads, and keep non-idempotent external writes out of them.
-- **Transition effects are the command role**: what a user action causes. They run at most once, and are never re-invoked or aborted. External writes (charge a card, send an email) belong here.
+- **Entry effects are for waiting that decides what happens next**: a state that loads its data, or a `saving` state that asks the database whether it takes a form. The machine shows it is waiting, because it is in the state. If a process dies while one is in flight, the next restore of that state re-invokes it (same `effectId`), so the machine recovers instead of waiting forever for a completion that died with another process. So an entry effect's work must be safe to repeat: a read, or a write keyed by an id the transition made in its `do`, or by `meta.effectId`. Leaving the state aborts `meta.signal`, so pass it to `fetch` and the wasted request stops at the source.
+- **Transition effects are for work after a change already made**: writing a row after the machine has changed it, sending an email. They run at most once, and are never re-invoked or aborted, so one is lost if the process dies mid-flight. Their completion repairs or reports, and does not decide what the person sees next.
+
+**Announce a database write from the completion that confirms it.** A flow acts on a fact as soon as it is announced. A fact announced on the transition that starts the write tells the rest of the app about a row the database may still refuse.
+
+**A page whose event has an outcome that arrives later must be live.** An event's answer says whether the machine took it. What an effect finds out is a later commit, and it reaches a page over the page's [live connection](/guides/realtime-sse/). `stator check` refuses a page that is not `// @stator live` when it can send an event that enters a state with an entry effect. In dev, a `navigate` that finds no live connection for the page that asked is reported in the terminal.
 
 ## Who owns the clock
 

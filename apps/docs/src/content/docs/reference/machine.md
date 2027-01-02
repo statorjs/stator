@@ -33,7 +33,7 @@ function defineMachine(config: DefineMachineConfig): MachineDef
                                 // of a machine with a key (see below)
   emits?: string[] | Record<string, { payload?: (ctx, ev) => object } | null>
                                 // the facts this machine announces, for flows to hear
-  access?: (claims, key) => boolean  // shared machines only: who may reach it from a browser
+  access?: (claims, key) => boolean  // who may reach it from a browser
                                 // (see below). With none, no browser does
   key?: Schema                  // shared machines only: an instance per key, named with
                                 // Machine.at(key). The schema gives a string or a number
@@ -55,12 +55,12 @@ function defineMachine(config: DefineMachineConfig): MachineDef
 
 Defines a machine: flat states, typed events and inline transitions. `events` takes the map [`events()`](#declaring-events) builds, and each transition's action and guard sees the event narrowed to its `on` key. [Shared machines](/guides/shared-machines/) explains `access`, `key`, `load`, `persist`, `idle`, `final` and `peers` in full.
 
-**`access` says who reaches a shared machine from a browser.** It is given the claims of the session asking, or `undefined` for a visitor with none. It gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person.
+**`access` says who reaches a machine from a browser.** It is given the claims of the session asking, or `undefined` for a visitor with none. It gates a page or data route that reads the machine, a live connection to such a page, and an event sent from a browser or by a route for a person.
 
-- With no `access`, no browser reaches the machine. `access: () => true` opens it to anyone.
+- With no `access`, no browser reaches a shared machine. `access: () => true` opens it to anyone.
+- A session machine with no `access` is reached by its own session. With one, only a session the rule lets in is handed it, as a machine for admins is reached by admins alone: `access: (claims) => claims?.role === 'admin'`. The rule takes the claims only, since a session machine has no key. A page asks `Stator.request.canReach(machine)` before it reads one, as for a shared machine.
 - A rule that takes no argument reads no claims, so a page of such machines keeps its [derived caching](/reference/config/).
 - Server code is not asked: `boot`, effects, timers, flows and `app.dispatch`.
-- Declaring it on a session machine is an error.
 
 **`access` is not the guard on what a session may do.** Every event is marked [`browserAllowed` or `serverOnly`](#declaring-events). A session the rule lets in may send any event marked `browserAllowed`. Write a guard that reads [`sender()`](#reading-who-sent-the-event) on every event that only some people may send.
 
