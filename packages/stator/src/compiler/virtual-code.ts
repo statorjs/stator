@@ -267,30 +267,33 @@ function buildServerTsx(regions: ScannedRegions, ambient: string): VirtualFile {
     }
     code += '}'
   }
-  forms.forEach((form, i) => {
-    const d = `__sform${i}`
-    code += `  const ${d} = `
-    copy(form.expr.start, form.expr.end)
+  // Each form is checked where it is written: its `on:submit` expression is
+  // handed to a function that checks it against the form's controls and
+  // gives it back. So the check sees what the expression sees, a prop that
+  // an enclosing `{editor ? … : …}` has narrowed included.
+  code += '  return (<>'
+  let at = 0
+  for (const form of [...forms].sort((a, b) => a.expr.start - b.expr.start)) {
+    copy(at, form.expr.start)
+    code += '((__sform) => { '
     // A control the event has no field for, or one of the wrong type, is an
     // error on that control's name.
-    code += `;\n  __SFormShape(${d})(`
+    code += '__SFormShape(__sform)('
     literal(form.fields, true)
     // A field the event needs and no control supplies is an error on the
     // form's own tag.
-    code += ');\n  { const __sfields = '
+    code += '); { const __sfields = '
     literal(form.fields, false)
-    code += `; const `
+    code += '; const '
     copy(form.tag.start, form.tag.end)
-    code += ` = __sfields; __SFormNeeds(${d})(`
+    code += ' = __sfields; __SFormNeeds(__sform)('
     copy(form.tag.start, form.tag.end)
-    code += '); }\n'
-  })
-
-  code += '  return (<>'
-  for (const m of tplMappings) {
-    push(mappings, m.sourceOffset, code.length + m.generatedOffset, m.length)
+    code += '); } return __sform })('
+    copy(form.expr.start, form.expr.end)
+    code += ')'
+    at = form.expr.end
   }
-  code += tplCode
+  copy(at, tplCode.length)
   code += '</>);\n}\n'
 
   return { lang: 'tsx', code, mappings }

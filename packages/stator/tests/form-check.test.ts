@@ -98,6 +98,22 @@ const CASES: Record<string, string> = {
     page(`<form on:submit={Math.random() > 2 ? desk.submit('RENAME', { id: 'r1' }) : desk.submit('RENAME')}>
   <input name="name" />
 </form>`),
+  // A form shown only when a prop is there is checked with the prop as the
+  // markup around it has narrowed it.
+  narrowed: `---
+import type { InstanceOf } from '@statorjs/stator/template'
+import type Desk from './desk.ts'
+const { desk } = Stator.props<{ desk?: InstanceOf<typeof Desk> }>()
+---
+{desk ? <form on:submit={desk.submit('RENAME', { id: 'r1' })}><input name="name" /></form> : null}
+`,
+  'narrowed-missing': `---
+import type { InstanceOf } from '@statorjs/stator/template'
+import type Desk from './desk.ts'
+const { desk } = Stator.props<{ desk?: InstanceOf<typeof Desk> }>()
+---
+{desk ? <form on:submit={desk.submit('RENAME')}><input name="name" /></form> : null}
+`,
   dynamic: page(`<form on:submit={desk.submit('REGISTER')}>
   {['name', 'email'].map((n) => <input name={n} />)}
 </form>`),
@@ -230,6 +246,14 @@ describe('a form checked against its event', () => {
 
   it('a component with a literal name counts as a control of unknown type', () => {
     assert.deepStrictEqual(of('component'), [])
+  })
+
+  it('a form inside a branch that narrows a prop is checked with it narrowed', () => {
+    assert.deepStrictEqual(of('narrowed'), [])
+    const errors = of('narrowed-missing')
+    assert.equal(errors.length, 1, JSON.stringify(errors))
+    assert.match(errors[0]!.message, /Property 'id' is missing/)
+    assert.equal(errors[0]!.at, 'form')
   })
 
   it('a form whose controls are rendered by a callback is not checked', () => {
