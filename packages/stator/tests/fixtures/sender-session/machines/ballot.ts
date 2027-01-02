@@ -43,6 +43,9 @@ export default defineMachine({
   },
   selectors: {
     votes: (ctx) => ctx.voted.length,
+    /** Whether this visitor has voted, for the page they are looking at. */
+    hasVoted: (ctx) => (session: SessionRef | undefined) =>
+      session !== undefined && ctx.voted.includes(session),
     voted: (ctx) => ctx.voted,
     noted: (ctx) => ctx.noted,
   },

@@ -18,7 +18,7 @@
  */
 
 import type { AnyMachineDef, KeySchema, MachineAt } from './engine/index.ts'
-import type { RouteRequest } from './server/routing.ts'
+import type { PageRequest, RouteRequest } from './server/routing.ts'
 import type { HandleOf, StatorIntrinsicElements } from './template/index.ts'
 
 /** The `Stator.*` macros a `.stator` frontmatter can use. The compiler
@@ -59,7 +59,7 @@ export interface StatorMacros {
   }
   /** A directive a parent forwarded onto this component (`on:*` only). */
   forwarded(name: `on:${string}`): (() => unknown) | undefined
-  request: RouteRequest
+  request: PageRequest
   response: {
     status: number
     headers: Headers

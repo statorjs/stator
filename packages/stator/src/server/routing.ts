@@ -1,3 +1,4 @@
+import type { SessionRef } from '../engine/flow.ts'
 import {
   type AskCanReachFirst,
   type NamedMachine as EngineNamedMachine,
@@ -71,6 +72,23 @@ export interface RouteRequest {
   text(): Promise<string>
   /** Raw binary body. */
   arrayBuffer(): Promise<ArrayBuffer>
+}
+
+/** The request a page is given. */
+export interface PageRequest extends RouteRequest {
+  /**
+   * Who is looking: a reference to the viewer's session, the same one a
+   * shared machine reads as `sender().session`. It is not the session's id and
+   * proves nothing, so a page hands it to a selector to ask what a machine
+   * holds about this visitor: `read(room, (r) => r.seatOf(me))`.
+   *
+   * A reference a page puts in an event's payload is a claim about someone,
+   * never proof of who sent it. A machine tells who sent an event by
+   * `sender().session`.
+   *
+   * A page that reads it is given a session, so it is never cached.
+   */
+  readonly session: SessionRef | undefined
 }
 
 /** Options for `response.cookies.set`. */
@@ -170,7 +188,7 @@ export interface RouteDefinition {
   machinesOf?: MachinesOf
   render: (
     ctx: RouteRenderContext,
-    request: RouteRequest,
+    request: PageRequest,
     /** The route's machines in the order it named them. */
     // biome-ignore lint/suspicious/noExplicitAny: each is the instance its machine's type gives
     machines: any[],
@@ -180,6 +198,8 @@ export interface RouteDefinition {
    *  any session, not just the viewer's own POSTs. Opt-in: routes without
    *  this flag operate purely on POST request/response. */
   live: boolean
+  /** The page reads `request.session`, so it is found before the render. */
+  session: boolean
 }
 
 export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> {
@@ -200,11 +220,14 @@ export interface DefineRouteConfig<TReads extends ReadonlyArray<AnyMachineDef>> 
   machines?: TReads | MachinesOf
   render: (
     ctx: RouteRenderContext,
-    request: RouteRequest,
+    request: PageRequest,
     // biome-ignore lint/suspicious/noExplicitAny: a route written by hand names its own types
     machines: any[],
   ) => PageResult
   live?: boolean
+  /** The page reads `request.session`: the viewer's session is established
+   *  and its reference found before the page renders. */
+  session?: boolean
   /** @internal The machines a compiled page's function names, read from its
    *  source: what a route's machines are known to be before any request. */
   __machines?: ReadonlyArray<AnyMachineDef>
@@ -220,6 +243,7 @@ export function defineRoute<TReads extends ReadonlyArray<AnyMachineDef>>(
     ...(machinesOf ? { machinesOf } : {}),
     render: config.render,
     live: config.live ?? false,
+    session: config.session ?? false,
   }
 }
 

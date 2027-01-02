@@ -1,21 +1,21 @@
 ---
 // @stator live
 import Room from '../../machines/room.ts'
-import Visitor from '../../machines/visitor.ts'
 import Layout from '../../templates/layout.stator'
 
-const [room, visitor] = Stator.machines((request) => [Room.at(request.params.id), Visitor])
-const id = Stator.request.params.id ?? ''
+const [room] = Stator.machines((request) => [Room.at(request.params.id)])
+// Who is looking. The room is asked what it holds about them.
+const me = Stator.request.session
 const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
   <header class="page-header">
     <p class="eyebrow">{read(room, (r) => (r.closed ? 'Vote closed' : 'Vote open'))}</p>
     <h1>{read(room, (r) => r.title)}</h1>
-    {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+    {when(read(room, (r) => r.seatOf(me).name !== null), () => (
       <p class="page-lede">
-        You are <strong>{read(visitor, (v) => v.seat(id).name ?? '')}</strong>
-        {when(read(visitor, (v) => v.seat(id).host), () => (
+        You are <strong>{read(room, (r) => r.seatOf(me).name ?? '')}</strong>
+        {when(read(room, (r) => r.seatOf(me).host), () => (
           <span class="badge">You made this room</span>
         ))}
       </p>
@@ -28,7 +28,7 @@ const link = Stator.request.url.split('?')[0]
     </p>
   ))}
 
-  {when(read(visitor, (v) => v.seat(id).name === null), () => (
+  {when(read(room, (r) => r.seatOf(me).name === null), () => (
     <section class="card">
       <h2>Join the room</h2>
       <form class="inline" on:submit={room.submit('GIVE_NAME')}>
@@ -50,10 +50,10 @@ const link = Stator.request.url.split('?')[0]
           <span class="bar" style={read(option, (o) => `width: ${o.share}%`)}></span>
           <span class="label">{read(option, (o) => o.text)}</span>
           <span class="votes">{read(option, (o) => o.votes)}</span>
-          {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).name !== null && v.seat(id).vote === null), () => (
+          {when(read(room, (r) => !r.closed && r.seatOf(me).name !== null && r.seatOf(me).vote === null), () => (
             <button class="btn btn-secondary" on:click={() => room.send({ type: 'VOTE', option: option.key })}>Vote</button>
           ))}
-          {when(read([visitor, option], (v, o) => v.seat(id).vote === o.text), () => (
+          {when(read([room, option], (r, o) => r.seatOf(me).vote === o.text), () => (
             <span class="badge">Your vote</span>
           ))}
         </li>
@@ -66,7 +66,7 @@ const link = Stator.request.url.split('?')[0]
   ))}
   <p class="count">{read(room, (r) => (r.cast === 1 ? '1 vote' : `${r.cast} votes`))}</p>
 
-  {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).name !== null), () => (
+  {when(read(room, (r) => !r.closed && r.seatOf(me).name !== null), () => (
     <form class="inline" on:submit={room.submit('PROPOSE')}>
       <label class="field">
         <span class="field-label">Propose something</span>
@@ -94,7 +94,7 @@ const link = Stator.request.url.split('?')[0]
     </label>
   </section>
 
-  {when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
+  {when(read(room, (r) => !r.closed && r.seatOf(me).host), () => (
     <section class="card host">
       <h2>You made this room</h2>
       <p>Ending the vote stops it for everyone and shows what won.</p>

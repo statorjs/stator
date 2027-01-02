@@ -4,8 +4,7 @@ import { describe, it } from 'node:test'
 import PollsMachine from '../machines/polls.ts'
 
 // The machine alone, no server: events in, context and selectors out. In the
-// app a vote's `session` is supplied by the flow that sends it; here the test
-// supplies it.
+// app the framework says which session a vote came from. Here the test does.
 const start = () => {
   const polls = createActor(PollsMachine).start()
   polls.send({ type: 'CREATE_POLL', question: 'Tabs or spaces?', options: ['Tabs', 'Spaces'] })
@@ -13,13 +12,13 @@ const start = () => {
   const poll = () => PollsMachine.selectors.summaries(ctx())[0]!
   const results = () => PollsMachine.selectors.results(ctx())(poll().id)
   const vote = (optionId: string, session: string) =>
-    polls.send({
-      type: 'RECORD_VOTE',
-      pollId: poll().id,
-      optionId,
-      session: session as SessionRef,
-    })
-  return { polls, poll, results, vote }
+    polls.send(
+      { type: 'VOTE', pollId: poll().id, optionId },
+      { system: false, claims: undefined, session: session as SessionRef },
+    )
+  const votedFor = (session: string) =>
+    PollsMachine.selectors.votedFor(ctx())(poll().id, session as SessionRef)
+  return { polls, poll, results, vote, votedFor }
 }
 
 describe('polls', () => {
@@ -34,6 +33,20 @@ describe('polls', () => {
       ['Tabs', 1, '50.0'],
       ['Spaces', 1, '50.0'],
     ])
+  })
+
+  it('tells each session what it voted for, and nobody else', () => {
+    const { results, vote, votedFor } = start()
+    const [tabs] = results()
+    vote(tabs!.id, 'a')
+    assert.equal(votedFor('a'), tabs!.id)
+    assert.equal(votedFor('b'), null)
+  })
+
+  it('refuses a vote that names no session', () => {
+    const { poll, polls, results } = start()
+    polls.send({ type: 'VOTE', pollId: poll().id, optionId: results()[0]!.id }, { system: true })
+    assert.equal(poll().votes, 0)
   })
 
   it('refuses a vote for an option the poll does not have', () => {

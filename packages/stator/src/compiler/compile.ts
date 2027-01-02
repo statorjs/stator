@@ -487,6 +487,9 @@ interface FrontmatterParts {
   machinesFn?: string
   /** Route only: pragma flags (`// @stator live`). */
   pragmas: Set<string>
+  /** Route only: the frontmatter reads `Stator.request.session`, or hands the
+   *  request on whole, so the page may read who is looking. */
+  readsSession?: boolean
 }
 
 const VALID_PRAGMAS = new Set(['live'])
@@ -522,6 +525,7 @@ function processFrontmatter(
   // Which spelling the fence used first; mixing the two is an error.
   let machinesMacro: 'machines' | 'reads' | undefined
   let machinesFn: string | undefined
+  let readsSession = false
 
   const locInFm = (node: ts.Node): DiagnosticLocation =>
     locAt(source, fmStart + node.getStart(sf), file)
@@ -733,6 +737,7 @@ function processFrontmatter(
       }
       if (ts.isPropertyAccessExpression(n) && isStatorMember(n, 'request')) {
         requireRoute('Stator.request', kind, locInFm(n))
+        if (mayReadSession(n)) readsSession = true
         repls.push([n.getStart(sf), n.getEnd(), '__req'])
         return
       }
@@ -766,6 +771,7 @@ function processFrontmatter(
     reads,
     ...(machinesFn ? { machinesFn } : {}),
     pragmas,
+    ...(readsSession ? { readsSession } : {}),
   }
 }
 
@@ -1013,6 +1019,9 @@ function emitRoute(fm: FrontmatterParts, htmlExpr: string, _meta: LowerMeta): st
     lines.push(`  machines: [${fm.reads.join(', ')}],`)
   }
   if (fm.pragmas.has('live')) lines.push('  live: true,')
+  // A page that reads who is looking is given the viewer's session reference,
+  // which has to be found before the page renders.
+  if (fm.readsSession) lines.push('  session: true,')
   lines.push(fm.machinesFn ? '  render: (__ctx, __req, __m) => {' : '  render: (__ctx, __req) => {')
   if (fm.body) lines.push(fm.body)
   lines.push(`    return ${htmlExpr}`)
@@ -1102,6 +1111,28 @@ function isBareStator(id: ts.Identifier): boolean {
 
 function isStatorCall(call: ts.CallExpression, member: string): boolean {
   return ts.isPropertyAccessExpression(call.expression) && isStatorMember(call.expression, member)
+}
+
+/**
+ * Whether a use of `Stator.request` may read the viewer's session. A member
+ * read names what it takes, and so does a destructuring that names each part.
+ * A request handed on whole, or destructured with a rest, may be read for
+ * anything, so it counts.
+ */
+function mayReadSession(request: ts.PropertyAccessExpression): boolean {
+  const parent = request.parent
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === request) {
+    return parent.name.text === 'session'
+  }
+  if (ts.isVariableDeclaration(parent) && parent.initializer === request) {
+    if (!ts.isObjectBindingPattern(parent.name)) return true
+    return parent.name.elements.some((el) => {
+      if (el.dotDotDotToken) return true
+      const name = el.propertyName ?? el.name
+      return !ts.isIdentifier(name) || name.text === 'session'
+    })
+  }
+  return true
 }
 
 function isStatorMember(e: ts.PropertyAccessExpression, member: string): boolean {

@@ -14,10 +14,10 @@ import {
 } from './render-context.ts'
 import {
   machinesFor,
+  type PageRequest,
   type RequestMachine,
   type RouteDefinition,
   type RouteRenderContext,
-  type RouteRequest,
   type RouteResponseContext,
 } from './routing.ts'
 import type { SessionRuntime } from './session-runtime.ts'
@@ -239,7 +239,7 @@ export async function renderRoute(
   routeKey: string,
   sessionId: string,
   runtime: SessionRuntime,
-  request: RouteRequest,
+  request: PageRequest,
   opts: RenderRouteOptions = {},
 ): Promise<RenderResult> {
   const state = createRenderState(sessionId, routeKey)

@@ -273,7 +273,7 @@ SAVE: {
 ```
 
 - `who.claims` exists only once `who.system` is ruled out, so a rule written for people cannot be applied to the system by accident.
-- `who.session` names the session the event came from, as a `SessionRef`: a reference that is not the session's id, that stays the same when the id changes, and that is safe to keep in context. It is how a guard on a shared machine tells one visitor from another when neither has signed in, as in one vote for each visitor. It is absent when no session is behind the event.
+- `who.session` names the session the event came from, as a `SessionRef`: a reference that is not the session's id, that stays the same when the id changes, and that is safe to keep in context. It is how a guard on a shared machine tells one visitor from another when neither has signed in, as in one vote for each visitor. It is absent when no session is behind the event. A page is given its own viewer's reference as [`Stator.request.session`](/guides/routing/#who-is-looking), to pass to a selector that answers what the machine holds about them.
 - An effect's completion is a new event, sent by the system. A guard on the completion that needs the person who started the effect finds them in the context or the event, where the first transition put them.
 - A state's entry effect follows no event, so its `meta` has no `sender`.
 

@@ -186,6 +186,31 @@ const [cart] = Stator.machines([Cart])
     })
   })
 
+  describe('a page that reads who is looking', () => {
+    const emitted = (frontmatter: string) =>
+      compile(`---\n${frontmatter}\n---\n<p>{String(x)}</p>`, {
+        id: 'routes/index.stator',
+        kind: 'route',
+      }).serverCode.includes('session: true,')
+
+    it('is given the session when it reads Stator.request.session', () => {
+      assert.ok(emitted('const x = Stator.request.session'))
+      assert.ok(emitted('const { session: x } = Stator.request'))
+    })
+
+    it('is given the session when the request is handed on whole', () => {
+      assert.ok(emitted('const req = Stator.request\nconst x = req'))
+      assert.ok(emitted('const { params, ...x } = Stator.request'))
+      assert.ok(emitted('const x = String(Stator.request)'))
+    })
+
+    it('is not given one when it reads only other parts of the request', () => {
+      assert.ok(!emitted('const x = Stator.request.params.id'))
+      assert.ok(!emitted('const { params: x, query } = Stator.request'))
+      assert.ok(!emitted('const x = Stator.request.claims()'))
+    })
+  })
+
   it('emits live: true for the // @stator live pragma', () => {
     const src = `---
 // @stator live

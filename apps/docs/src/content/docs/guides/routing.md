@@ -42,7 +42,23 @@ const { params, query } = Stator.request
 ---
 ```
 
-`query` collapses repeated keys to the first value. The request also carries `claims()`, the session's [claims](/guides/middleware/), and `canReach(machine)`, which asks whether this visitor may reach a [shared machine](#asking-before-reading-a-shared-machine).
+`query` collapses repeated keys to the first value. The request also carries `claims()`, the session's [claims](/guides/middleware/), `canReach(machine)`, which asks whether this visitor may reach a [shared machine](#asking-before-reading-a-shared-machine), and `session`, described next.
+
+## Who is looking
+
+`Stator.request.session` is the viewer's session reference, the same one a shared machine's guard reads as [`sender().session`](/reference/machine/#reading-who-sent-the-event). A page hands it to a selector to ask what a machine holds about the person looking:
+
+```astro
+---
+const [polls] = Stator.machines([PollsMachine])
+const me = Stator.request.session
+---
+{match(read(polls, (p) => (p.votedFor(pollId, me) ? 'voted' : 'voting')), { … })}
+```
+
+- **It is not the session's id, and it proves nothing.** A reference in an event's payload is a claim about someone. A machine tells who sent an event by `sender().session`, never by a field.
+- **A page that reads it is never cached.** It is given a session on a first visit, so what it shows is this visitor's alone. On a busy page, read it in the part that needs it.
+- **Only a page is given it.** A command or data route is not. `Stator.machines` runs before the page is given it, so a key cannot come from it.
 
 ## Declare machine reads
 

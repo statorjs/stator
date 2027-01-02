@@ -1,13 +1,13 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import type PollsMachine from '../machines/polls.ts'
-import type VoterMachine from '../machines/voter.ts'
+import type { SessionRef } from '@statorjs/stator/machine'
 import VotePanel from './vote-panel.stator'
 import ResultsPanel from './results-panel.stator'
 
-const { polls, voter, pollId } = Stator.props<{
+const { polls, me, pollId } = Stator.props<{
   polls: InstanceOf<typeof PollsMachine>
-  voter: InstanceOf<typeof VoterMachine>
+  me: SessionRef | undefined
   pollId: string
 }>()
 ---
@@ -23,10 +23,10 @@ const { polls, voter, pollId } = Stator.props<{
   </header>
 
   {match(
-    read(voter, (v) => (v.votedFor(pollId) ? 'voted' : 'voting')),
+    read(polls, (p) => (p.votedFor(pollId, me) ? 'voted' : 'voting')),
     {
-      voting: () => <VotePanel polls={polls} voter={voter} pollId={pollId} />,
-      voted: () => <ResultsPanel polls={polls} voter={voter} pollId={pollId} />,
+      voting: () => <VotePanel polls={polls} pollId={pollId} />,
+      voted: () => <ResultsPanel polls={polls} me={me} pollId={pollId} />,
     },
   )}
 

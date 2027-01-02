@@ -1,17 +1,18 @@
 ---
 // @stator live
 import PollsMachine from '../../machines/polls.ts'
-import VoterMachine from '../../machines/voter.ts'
 import Layout from '../../templates/layout.stator'
 import PollPage from '../../templates/poll-page.stator'
 
-const [polls, voter] = Stator.machines([PollsMachine, VoterMachine])
+const [polls] = Stator.machines([PollsMachine])
+// Who is looking. The polls are asked whether they have voted.
+const me = Stator.request.session
 const pollId = Stator.request.params.id ?? ''
 if (polls.byId(pollId) === undefined) Stator.response.status = 404
 ---
 <Layout>
   {when(read(polls, (p) => p.byId(pollId) !== undefined), () => (
-    <PollPage polls={polls} voter={voter} pollId={pollId} />
+    <PollPage polls={polls} me={me} pollId={pollId} />
   ))}
   {when(read(polls, (p) => p.byId(pollId) === undefined), () => (
     <header class="page-header">
