@@ -70,7 +70,6 @@ const presence = {
     do: (ctx: RoomContext, _ev: unknown, { sender }: Helpers) => {
       ctx.here[from(sender)!] = 'here'
     },
-    emit: 'SEAT_CHANGED',
   },
   LEAVE: (ctx: RoomContext, ev: { asleep: boolean }, { sender }: Helpers) => {
     const session = from(sender)
@@ -85,7 +84,6 @@ const presence = {
       const seat = ctx.people[session]?.seat ?? Object.keys(ctx.people).length + 1
       ctx.people[session] = { seat, name: ev.name }
     },
-    emit: 'SEAT_CHANGED',
     effect: save,
   },
 } as const
@@ -103,8 +101,6 @@ export default defineMachine({
   },
   events: RoomEvents,
   refusals: {} as 'no-name' | 'voted' | 'not-the-host',
-  // Something the room holds about one visitor changed. A flow tells them.
-  emits: { SEAT_CHANGED: null },
   context: {
     title: '',
     closed: false,
@@ -124,8 +120,7 @@ export default defineMachine({
           do: (ctx, _ev, { sender }) => {
             ctx.host = from(sender)!
           },
-          emit: 'SEAT_CHANGED',
-          effect: save,
+                effect: save,
         },
         PROPOSE: {
           // Only someone who gave a name proposes, and nothing is proposed twice.
@@ -151,8 +146,7 @@ export default defineMachine({
           do: (ctx, ev, { sender }) => {
             ctx.votes[from(sender)!] = ev.option
           },
-          emit: 'SEAT_CHANGED',
-          effect: save,
+                effect: save,
         },
         END_VOTE: {
           // Only the visitor who made the room ends the vote.
@@ -169,8 +163,8 @@ export default defineMachine({
     // Not `final`: the link goes on showing the winner and who is here.
     closed: { on: presence },
   },
-  // No selector hands a page a session's reference. A visitor is shown by
-  // seat number, and `seatOf` is asked by a flow, which has the reference.
+  // No selector hands out a session's reference. `seatOf` is given one: a
+  // page passes its own viewer's, and is told what the room holds about them.
   selectors: {
     title: (ctx) => ctx.title,
     closed: (ctx) => ctx.closed,
@@ -189,10 +183,10 @@ export default defineMachine({
         })
         .sort((a, b) => a.seat - b.seat),
     unnamed: (ctx) => Object.keys(ctx.here).filter((session) => !ctx.people[session]).length,
-    seatOf: (ctx) => (session: SessionRef) => ({
-      name: ctx.people[session]?.name ?? null,
-      vote: ctx.votes[session] ?? null,
-      host: ctx.host === session,
+    seatOf: (ctx) => (session: SessionRef | undefined) => ({
+      name: (session && ctx.people[session]?.name) ?? null,
+      vote: (session && ctx.votes[session]) ?? null,
+      host: session !== undefined && ctx.host === session,
     }),
   },
 })

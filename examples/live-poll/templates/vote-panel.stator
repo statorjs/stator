@@ -1,11 +1,9 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import type PollsMachine from '../machines/polls.ts'
-import type VoterMachine from '../machines/voter.ts'
 
-const { polls, voter, pollId } = Stator.props<{
+const { polls, pollId } = Stator.props<{
   polls: InstanceOf<typeof PollsMachine>
-  voter: InstanceOf<typeof VoterMachine>
   pollId: string
 }>()
 ---
@@ -16,7 +14,7 @@ const { polls, voter, pollId } = Stator.props<{
     read(polls, (p) => p.choices(pollId)),
     (option) => (
       <li>
-        <button on:click={() => voter.send({ type: 'VOTE', pollId, optionId: option.key })}>
+        <button on:click={() => polls.send({ type: 'VOTE', pollId, optionId: option.key })}>
           {read(option, (o) => o.text)}
         </button>
       </li>

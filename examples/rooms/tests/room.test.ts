@@ -37,22 +37,8 @@ async function rowWhen(id: string, landed: (row: NonNullable<Awaited<ReturnType<
   }
 }
 
-/** A session store that can be told to lose every Visitor machine it holds,
- *  as a deploy that changed that machine's code does. */
-class Sessions extends InMemoryStore {
-  #lost: Set<string> | undefined
-  loseVisitors() {
-    this.#lost = new Set()
-  }
-  override async get(sessionId: string, machine: string) {
-    if (machine === 'Visitor' && this.#lost && !this.#lost.has(sessionId)) {
-      this.#lost.add(sessionId)
-      return null
-    }
-    return super.get(sessionId, machine)
-  }
-}
-const sessions = new Sessions()
+// The sessions outlive the app, as they do in a real store.
+const sessions = new InMemoryStore()
 
 /** Start the app. The sessions outlive it, as they do in a real store. */
 async function start() {
@@ -302,20 +288,19 @@ describe('a room', () => {
     // A real restart is a new process. This one is not, so wait out the
     // moment in which a page that reconnects is taken never to have left.
     await sleep(GRACE * 3)
-    sessions.loseVisitors()
     await start()
 
     // The room is read back from the table. Nobody is here yet.
     assert.match(await html(id), /Bowling<\/span><\/span><span class="votes"[^>]*><span[^>]*>1</)
     assert.deepEqual(await present(id), [])
-    // Ada's session machine started over, so her first page asks her name again.
-    assert.ok((await html(id, ada.cookie)).includes('Your name'))
+    // The room knows Ada by her session's reference, so her first page
+    // already says who she is. Nothing of hers had to be refilled.
+    const mine = await html(id, ada.cookie)
+    assert.ok(mine.includes('You are'))
 
-    // Her page reconnects: she is here again, and the room tells her session
-    // what it holds about her.
+    // Her page reconnects, and she is here again.
     const back = await join(id, ada.cookie)
     assert.deepEqual(await present(id), ['Ada'])
-    const mine = await html(id, ada.cookie)
     assert.ok(!mine.includes('Your name'))
     assert.ok(!mine.includes('>Vote</button>'))
     assert.ok(mine.includes('End the vote'))

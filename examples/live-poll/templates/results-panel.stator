@@ -1,17 +1,17 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
 import type PollsMachine from '../machines/polls.ts'
-import type VoterMachine from '../machines/voter.ts'
+import type { SessionRef } from '@statorjs/stator/machine'
 
-const { polls, voter, pollId } = Stator.props<{
+const { polls, me, pollId } = Stator.props<{
   polls: InstanceOf<typeof PollsMachine>
-  voter: InstanceOf<typeof VoterMachine>
+  me: SessionRef | undefined
   pollId: string
 }>()
 ---
 <div class="results">
   <p>
-    You voted for <strong>{read([polls, voter], (p, v) => p.byId(pollId)?.options.find((o) => o.id === v.votedFor(pollId))?.text)}</strong>. Live results below.
+    You voted for <strong>{read(polls, (p) => p.byId(pollId)?.options.find((o) => o.id === p.votedFor(pollId, me))?.text)}</strong>. Live results below.
   </p>
 
   <ul>

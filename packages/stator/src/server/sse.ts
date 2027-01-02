@@ -6,7 +6,7 @@ import type { Origin } from './dispatch-context.ts'
 import { logSid, scopedLogger } from './logger.ts'
 import { recompute } from './recompute.ts'
 import { type RenderState, setCollectionBoundHook, sourceId } from './render-context.ts'
-import type { RouteDefinition, RouteRequest } from './routing.ts'
+import type { PageRequest, RouteDefinition } from './routing.ts'
 import type { SessionRuntime } from './session-runtime.ts'
 import type { Store } from './store.ts'
 
@@ -53,7 +53,7 @@ export interface Connection {
    *  open and reused by every fan-out recompute. Parameterized routes
    *  carry the resolved path params here (`/p/:id` connection knows its
    *  specific id). */
-  request: RouteRequest
+  request: PageRequest
   runtime: SessionRuntime
   renderState: RenderState
   send: (data: string) => Promise<void>

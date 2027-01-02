@@ -1,10 +1,12 @@
 ---
 import type { InstanceOf } from '@statorjs/stator/template'
-import VisitorMachine from '../machines/visitor.ts'
+import type { SessionRef } from '@statorjs/stator/machine'
+import type BookMachine from '../machines/book.ts'
 
-const { error, visitor } = Stator.props<{
+const { error, book, me } = Stator.props<{
   error: string | null
-  visitor: InstanceOf<typeof VisitorMachine>
+  book: InstanceOf<typeof BookMachine>
+  me: SessionRef | undefined
 }>()
 ---
 <section aria-label="Sign the guestbook">
@@ -23,7 +25,7 @@ const { error, visitor } = Stator.props<{
       <button type="submit">Sign the book</button>
     </div>
   </form>
-  {when(read(visitor, (v) => v.hasSigned), () => (
+  {when(read(book, (b) => b.hasSigned(me)), () => (
     <p role="status">Thanks for signing — your note is in the book below.</p>
   ))}
 </section>

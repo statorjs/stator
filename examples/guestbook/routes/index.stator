@@ -1,13 +1,13 @@
 ---
 // @stator live
 import BookMachine from '../machines/book.ts'
-import VisitorMachine from '../machines/visitor.ts'
 import Layout from '../templates/layout.stator'
 import SignForm from '../templates/sign-form.stator'
 import Entry from '../templates/entry.stator'
 
-const [book, visitor] = Stator.machines([BookMachine, VisitorMachine])
-const { query } = Stator.request
+const [book] = Stator.machines([BookMachine])
+// Who is looking, for the book to say whether they have signed.
+const { query, session: me } = Stator.request
 
 // The POST half (index.ts) bounces bad submissions back with ?error=…
 const error =
@@ -29,7 +29,7 @@ const error =
     <p class="count-line"><strong>{read(book, (b) => b.count)}</strong> signatures</p>
   </header>
 
-  <SignForm error={error} visitor={visitor} />
+  <SignForm error={error} book={book} me={me} />
 
   <ol>
     {each(

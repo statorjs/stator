@@ -1,4 +1,11 @@
-import { defineMachine, events, type SessionRef, serverOnly } from '@statorjs/stator/machine'
+import {
+  browserAllowed,
+  defineMachine,
+  events,
+  type SessionRef,
+  serverOnly,
+} from '@statorjs/stator/machine'
+import * as v from 'valibot'
 
 export type PollOption = {
   id: string
@@ -11,23 +18,20 @@ export type Poll = {
   question: string
   options: PollOption[]
   createdAt: number
-  /** The sessions that have already voted in this poll, each by its
-   *  reference. Strict one-per-session. */
-  voterSessions: Record<string, true>
+  /** The option each session voted for, by the session's reference. One
+   *  vote for each session. */
+  voterSessions: Record<SessionRef, string>
 }
 
 type PollsContext = { polls: Record<string, Poll> }
 
-// A browser reads the polls and sends them nothing. Both events are sent by
-// the flows in `flows/polls.ts`, from the session's VoterMachine. A vote
-// carries the reference of the session that cast it, which the framework
-// supplied: that is how a vote is attributed, and it is never something the
-// browser sent. The payloads were checked against VoterMachine's schemas on
-// the way in, so both events are `serverOnly` here: typed, with no validator
-// to run.
+// A vote comes straight from the page. Who cast it is not in the payload:
+// the guard reads the session the event came from, which the framework
+// supplies and a browser cannot. A poll is made by the form on /new, whose
+// route sends CREATE_POLL, so no browser sends that one.
 const PollsEvents = events({
   CREATE_POLL: serverOnly<{ question: string; options: string[] }>(),
-  RECORD_VOTE: serverOnly<{ pollId: string; optionId: string; session: SessionRef }>(),
+  VOTE: browserAllowed(v.object({ pollId: v.string(), optionId: v.string() })),
 })
 
 const genId = (length: number): string =>
@@ -74,21 +78,26 @@ export default defineMachine({
             }
           },
         },
-        RECORD_VOTE: {
+        VOTE: {
           // The rule this app exists to show: one vote per session per poll.
           // A refused event changes nothing, so nothing is pushed to anyone.
-          when: (ctx, ev) => {
+          when: (ctx, ev, { sender }) => {
+            const from = sender()
             const poll = ctx.polls[ev.pollId]
             return (
+              !from.system &&
+              from.session !== undefined &&
               !!poll &&
-              !poll.voterSessions[ev.session] &&
+              !Object.hasOwn(poll.voterSessions, from.session) &&
               poll.options.some((o) => o.id === ev.optionId)
             )
           },
-          do: (ctx, ev) => {
+          do: (ctx, ev, { sender }) => {
+            const from = sender()
+            if (from.system || from.session === undefined) return
             const poll = ctx.polls[ev.pollId]!
             poll.options.find((o) => o.id === ev.optionId)!.count += 1
-            poll.voterSessions[ev.session] = true
+            poll.voterSessions[from.session] = ev.optionId
           },
         },
       },
@@ -98,7 +107,21 @@ export default defineMachine({
   // `voterSessions`, and a list that shows no counts is not re-rendered by a
   // vote.
   selectors: {
-    byId: (ctx) => (id: string): Poll | undefined => ctx.polls[id],
+    /** A poll's question and options, without who voted. */
+    byId:
+      (ctx) =>
+      (id: string): Omit<Poll, 'voterSessions'> | undefined => {
+        const poll = ctx.polls[id]
+        if (!poll) return undefined
+        const { voterSessions: _, ...shown } = poll
+        return shown
+      },
+    /** The option a session voted for in a poll, or null. A page passes its
+     *  own viewer, `Stator.request.session`. */
+    votedFor:
+      (ctx) =>
+      (id: string, session: SessionRef | undefined): string | null =>
+        (session && ctx.polls[id]?.voterSessions[session]) ?? null,
     totalCount: (ctx) => Object.keys(ctx.polls).length,
     /** The home page's rows, newest first. */
     summaries: (ctx) =>

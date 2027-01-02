@@ -13,7 +13,7 @@ The shape of the answer:
 - **The page sends to the room, and the room reads who from [`sender().session`](/reference/machine/#reading-who-sent-the-event).** No payload says who a visitor is.
 - **The room's guards decide.** One vote for each visitor and a host-only ending compare that reference with what the room holds.
 - **Who is here comes from the `Sessions` source**, and the room holds the list in memory.
-- **What a visitor's own page shows about them** is a copy in their session machine, which a [flow](/guides/flows/) keeps.
+- **What a visitor's own page shows about them** the page asks the room for, by passing `Stator.request.session` to a selector.
 - **What must outlast a deploy is a row in a table.**
 
 ## The table
@@ -129,7 +129,6 @@ VOTE: {
   do: (ctx, ev, { sender }) => {
     ctx.votes[from(sender)!] = ev.option
   },
-  emit: 'SEAT_CHANGED',
   effect: save,
 },
 END_VOTE: {
@@ -187,7 +186,6 @@ SET_HOST: {
   do: (ctx, _ev, { sender }) => {
     ctx.host = from(sender)!
   },
-  emit: 'SEAT_CHANGED',
   effect: save,
 },
 ```
@@ -231,7 +229,6 @@ const presence = {
     do: (ctx: RoomContext, _ev: unknown, { sender }: Helpers) => {
       ctx.here[from(sender)!] = 'here'
     },
-    emit: 'SEAT_CHANGED',
   },
   LEAVE: (ctx: RoomContext, ev: { asleep: boolean }, { sender }: Helpers) => {
     const session = from(sender)
@@ -246,7 +243,6 @@ const presence = {
       const seat = ctx.people[session]?.seat ?? Object.keys(ctx.people).length + 1
       ctx.people[session] = { seat, name: ev.name }
     },
-    emit: 'SEAT_CHANGED',
     effect: save,
   },
 } as const
@@ -262,79 +258,35 @@ const presence = {
 
 ## The page, and what it shows a visitor about themself
 
-A page is never given a session's reference, so it cannot pick its own visitor out of the room. It cannot ask whether this visitor has voted or is the host. The room tells the visitor instead. It announces `SEAT_CHANGED` when what it holds about a visitor changes, and a flow hands that visitor's part to their own session machine:
-
-```ts title="flows/room.ts"
-export const seat = defineFlow({
-  from: Room,
-  event: 'SEAT_CHANGED',
-  peers: (who) => [Room.at(who.key)],
-  when: (_changed, { who }) => who.session,
-  send: (_changed, { peers, who }, session: SessionRef) => {
-    const seat = peers.Room?.seatOf(session)
-    return seat ? to(Visitor, { type: 'SEATED', room: who.key, ...seat }) : null
-  },
-})
-```
+The page names its room from the URL and asks it what it holds about the person looking. `Stator.request.session` is the viewer's reference, the same one the room's guards read from `sender().session`, and the page hands it to a selector:
 
 ```ts title="machines/room.ts"
-seatOf: (ctx) => (session: SessionRef) => ({
-  name: ctx.people[session]?.name ?? null,
-  vote: ctx.votes[session] ?? null,
-  host: ctx.host === session,
+seatOf: (ctx) => (session: SessionRef | undefined) => ({
+  name: (session && ctx.people[session]?.name) ?? null,
+  vote: (session && ctx.votes[session]) ?? null,
+  host: session !== undefined && ctx.host === session,
 }),
 ```
-
-The flow has the reference and the selector takes one, so the reference never reaches a template. A flow reaches a session machine in the session the fact came from, and in no other. `ARRIVE` announces `SEAT_CHANGED` too, so a visitor whose session machine started over after a deploy is told again when their page connects.
-
-The session machine is only that copy. A browser sends it nothing:
-
-```ts title="machines/visitor.ts"
-export default defineMachine({
-  name: 'Visitor',
-  lifecycle: 'session',
-  events: events({
-    // Sent by a flow: what the room holds about this visitor.
-    SEATED: serverOnly<{ room: string } & Seat>(),
-  }),
-  context: { seats: {} } as VisitorContext,
-  initial: 'ready',
-  states: {
-    ready: {
-      on: {
-        SEATED: (ctx, ev) => {
-          ctx.seats[ev.room] = { name: ev.name, vote: ev.vote, host: ev.host }
-        },
-      },
-    },
-  },
-  selectors: {
-    seat: (ctx) => (room: string): Seat => ctx.seats[room] ?? { name: null, vote: null, host: false },
-  },
-})
-```
-
-The page names its room from the URL and reads both machines. Its top says who the visitor is, once they have given a name:
 
 ```astro title="routes/r/[id].stator"
 ---
 // @stator live
 import Room from '../../machines/room.ts'
-import Visitor from '../../machines/visitor.ts'
 import Layout from '../../templates/layout.stator'
 
-const [room, visitor] = Stator.machines((request) => [Room.at(request.params.id), Visitor])
-const id = Stator.request.params.id ?? ''
+const [room] = Stator.machines((request) => [Room.at(request.params.id)])
+// Who is looking. The room is asked what it holds about them.
+const me = Stator.request.session
 const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
   <header class="page-header">
     <p class="eyebrow">{read(room, (r) => (r.closed ? 'Vote closed' : 'Vote open'))}</p>
     <h1>{read(room, (r) => r.title)}</h1>
-    {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+    {when(read(room, (r) => r.seatOf(me).name !== null), () => (
       <p class="page-lede">
-        You are <strong>{read(visitor, (v) => v.seat(id).name ?? '')}</strong>
-        {when(read(visitor, (v) => v.seat(id).host), () => (
+        You are <strong>{read(room, (r) => r.seatOf(me).name ?? '')}</strong>
+        {when(read(room, (r) => r.seatOf(me).host), () => (
           <span class="badge">You made this room</span>
         ))}
       </p>
@@ -342,10 +294,16 @@ const link = Stator.request.url.split('?')[0]
   </header>
 ```
 
+Three things hold:
+
+- **The reference shows nothing.** The selector answers with a name, a vote and a yes or no. The page never prints the reference.
+- **The reference proves nothing.** Put in an event's payload, it would be a claim about someone. The room tells who sent an event by `sender().session` and never by a field.
+- **A page that reads it is never cached.** It is given a session on a first visit, so what it shows is this visitor's alone.
+
 The forms and the buttons send to the room: `room.submit('GIVE_NAME')` for the name, and `room.send({ type: 'VOTE', option })` for a vote. What only the host may do sits in its own panel, apart from what everyone does:
 
 ```astro title="routes/r/[id].stator"
-{when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
+{when(read(room, (r) => !r.closed && r.seatOf(me).host), () => (
   <section class="card host">
     <h2>You made this room</h2>
     <p>Ending the vote stops it for everyone and shows what won.</p>
@@ -371,14 +329,12 @@ closed: { on: presence },
 | --- | --- | --- |
 | the title, the options, the votes, the names and the host | the rooms table | losing them is an incident |
 | who is here | the room's context, in memory | it is true of this process and this minute |
-| what the room holds about me | the visitor's session machine | a copy for display, refilled by `SEATED` |
 
 `persist: true` alone is not enough for the votes. A saved snapshot is [discarded when the machine's code changes](/guides/persistence/#what-survives-a-deploy), so a deploy that touches `room.ts` would empty every room.
 
 ## What to watch for
 
 - **The host is a session, not a person.** A host whose session expires, or who opens the link on another device, is a stranger to the room. `sessions.ttlSeconds` sets how long a session is kept.
-- **The page's copy is not the rule.** After a deploy that changes `visitor.ts`, the first render asks for a name again until `SEATED` arrives. The room still holds the name and the vote, and its guards go by what it holds.
 - **`save` writes the whole record.** In a database, write one row for each vote, so two writes that finish out of order cannot undo each other.
 - **A session that ends with the page open comes off the list.** `Sessions` announces `disconnected` for each page it had open, with the reason `offline`, and then `ended`. The same flow that hears a closed tab hears it.
 

@@ -105,3 +105,39 @@ describe('sender().session', () => {
     assert.equal(ballot().noted.at(-1), own)
   })
 })
+
+describe('a page given its viewer', () => {
+  const show = async (path: string, cookie?: string) => {
+    const res = await app.fetch(
+      new Request(`http://localhost${path}`, cookie ? { headers: { Cookie: cookie } } : {}),
+    )
+    return { res, text: await res.text() }
+  }
+
+  it('asks a shared machine what it holds about the person looking', async () => {
+    const ada = await visitor()
+    const bo = await visitor()
+    await ada.send('Ballot', 'VOTE')
+    assert.match((await show('/mine', ada.cookie)).text, /voted/)
+    assert.match((await show('/mine', bo.cookie)).text, /not yet/)
+  })
+
+  it('is the reference the machine was told by sender().session', async () => {
+    const ada = await visitor()
+    await ada.send('Ballot', 'VOTE')
+    const page = await show('/mine', ada.cookie)
+    assert.match(page.text, /voted/)
+    assert.ok(!page.text.includes(ballot().voted.at(-1)!), 'the page does not print it')
+  })
+
+  it('gives a first visit a session, so it is never cached', async () => {
+    const { res } = await show('/mine')
+    assert.ok(cookieOf(res), 'a session was made')
+    assert.doesNotMatch(res.headers.get('Cache-Control') ?? '', /public/)
+  })
+
+  it('is not given to a page that does not say it reads it', async () => {
+    const ada = await visitor()
+    assert.match((await show('/unasked', ada.cookie)).text, /nobody/)
+  })
+})

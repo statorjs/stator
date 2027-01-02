@@ -1,13 +1,12 @@
-import { createActor } from '@statorjs/stator/machine'
+import { createActor, type SessionRef } from '@statorjs/stator/machine'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import BookMachine, { MAX_ENTRIES } from '../machines/book.ts'
-import VisitorMachine from '../machines/visitor.ts'
+import BookMachine, { type BookContext, MAX_ENTRIES } from '../machines/book.ts'
 
 /** The book's rules, tested without a browser — events in, state out. */
 
 const sign = (name: string, message: string) => ({
-  type: 'RECORD_SIGNATURE' as const,
+  type: 'SIGN' as const,
   name,
   message,
 })
@@ -48,11 +47,24 @@ describe('the book', () => {
   })
 })
 
-describe('the visitor', () => {
-  it('counts only signatures the rules accept', () => {
-    const actor = createActor(VisitorMachine).start()
-    actor.send({ type: 'SIGN', name: 'June', message: 'hello' })
-    actor.send({ type: 'SIGN', name: '', message: 'anonymous drive-by' })
-    assert.equal(actor.getSnapshot().context.signedCount, 1)
+describe('the person who signed', () => {
+  const as = (session: string) => ({ system: false as const, claims: undefined, session: session as SessionRef })
+  const hasSigned = (actor: { getSnapshot(): { context: BookContext } }, session: string) =>
+    BookMachine.selectors.hasSigned(actor.getSnapshot().context)(session as SessionRef)
+
+  it('is told they signed, when the rules took the signature', () => {
+    const actor = createActor(BookMachine).start()
+    actor.send(sign('June', 'hello'), as('june'))
+    actor.send(sign('', 'anonymous drive-by'), as('nobody'))
+    assert.equal(hasSigned(actor, 'june'), true)
+    assert.equal(hasSigned(actor, 'nobody'), false)
+  })
+
+  it('is forgotten when their entry falls out of the book', () => {
+    const actor = createActor(BookMachine).start()
+    actor.send(sign('June', 'first'), as('june'))
+    for (let i = 0; i < MAX_ENTRIES; i++) actor.send(sign(`Visitor ${i}`, 'later'))
+    assert.equal(hasSigned(actor, 'june'), false)
+    assert.equal(Object.keys(actor.getSnapshot().context.signedBy).length, 0)
   })
 })

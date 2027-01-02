@@ -50,8 +50,7 @@ describe('the /feed.xml route', () => {
   })
 
   it('serves the book as application/xml, with a signature escaped', async () => {
-    // Sign through the real form route so the entry takes the real path
-    // (session SIGN → emit → BookMachine).
+    // Sign through the real form route so the entry takes the real path.
     const page = await app.fetch(new Request('http://test/'))
     const cookie = page.headers.get('set-cookie')!.split(';')[0]!
     await app.fetch(
@@ -71,5 +70,24 @@ describe('the /feed.xml route', () => {
     assert.ok(xml.includes('Åse &amp; Co signed the book'))
     assert.ok(xml.includes('Hello &lt;world&gt;'))
     assert.ok(!xml.includes('<world>'))
+  })
+
+  it('thanks the person who signed, and nobody else', async () => {
+    const visit = async (cookie?: string) => {
+      const res = await app.fetch(new Request('http://test/', cookie ? { headers: { Cookie: cookie } } : {}))
+      const set = res.headers.getSetCookie().find((c) => c.startsWith('stator_sid='))
+      return { text: await res.text(), cookie: cookie ?? set!.split(';')[0]! }
+    }
+    const june = await visit()
+    const ketil = await visit()
+    await app.fetch(
+      new Request('http://test/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: june.cookie },
+        body: new URLSearchParams({ name: 'June', message: 'hello' }),
+      }),
+    )
+    assert.match((await visit(june.cookie)).text, /Thanks for signing/)
+    assert.doesNotMatch((await visit(ketil.cookie)).text, /Thanks for signing/)
   })
 })

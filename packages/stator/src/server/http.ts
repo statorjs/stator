@@ -6,6 +6,7 @@ import { build } from 'esbuild'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { SessionRef } from '../engine/flow.ts'
 import {
   type AnyMachineDef,
   checkKey,
@@ -48,7 +49,12 @@ import {
 import { endIfRevoked } from './revocations.ts'
 import type { DiscoveredRoute } from './route-discovery.ts'
 import { buildRouteRequest } from './route-request.ts'
-import { isStatorQueryRoute, machinesFor, type RouteDefinition } from './routing.ts'
+import {
+  isStatorQueryRoute,
+  machinesFor,
+  type PageRequest,
+  type RouteDefinition,
+} from './routing.ts'
 import {
   CLAIMS_KEY,
   claimsNow,
@@ -700,13 +706,15 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
     // The SSE endpoint's own Request becomes the connection's request
     // object for fan-out renders. params come from the matched literal path;
     // the page's ?query rides in the route key.
+    const { sessionId } = getOrCreateSessionId(c)
     const request = {
       ...buildRouteRequest(c, matched.route.paramNames),
       params: matched.params,
       query: parsed.query,
+      session: route.session
+        ? await sessionRef(config.store, { id: sessionId, held: true })
+        : undefined,
     }
-
-    const { sessionId } = getOrCreateSessionId(c)
 
     // Tell intermediate proxies (Fly edge, nginx, others) not to buffer the
     // response. Without this, small SSE messages can accumulate in a proxy
@@ -919,6 +927,9 @@ export async function buildHonoApp(config: HttpConfig): Promise<Hono> {
       ...buildRouteRequest(c, matched.route.paramNames),
       params: matched.params,
       query: parsed.query,
+      session: route.session
+        ? await sessionRef(config.store, { id: sessionId, held: true })
+        : undefined,
     }
 
     // An event is a type and a few fields. A body past the cap is refused
@@ -1506,18 +1517,22 @@ async function renderGetCandidate(
   // app-only (or read-free) page renders against the resumed sid when a
   // cookie arrived, or an inert placeholder — loadGraph loads session
   // machines only, so the placeholder never reaches the store.
-  const request = {
+  const request: PageRequest & { session: SessionRef | undefined } = {
     ...buildRouteRequest(c, discovered.paramNames),
     params,
     ...(error === undefined ? {} : { error }),
+    session: undefined,
   }
   // The route's machines for this request, named before anything is loaded.
   const named = machinesFor(route, request)
   const machines = named.map((machine) => machine.def)
   const needsSession = machines.some((def) => def.lifecycle === 'session')
-  const sessionId = needsSession
-    ? getOrCreateSessionId(c).sessionId
-    : (peekSessionId(c) ?? ANONYMOUS_SID)
+  const sessionId =
+    needsSession || route.session
+      ? getOrCreateSessionId(c).sessionId
+      : (peekSessionId(c) ?? ANONYMOUS_SID)
+  // A page that reads who is looking is told before it renders.
+  if (route.session) request.session = await sessionRef(store, { id: sessionId, held: true })
   const literalPath = c.req.path
   const routeKey = `GET ${literalPath}`
 
