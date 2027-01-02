@@ -537,20 +537,19 @@ describe('the log', () => {
 
 describe('suspending a staff member', () => {
   const settled = () => new Promise((r) => setTimeout(r, 80))
-  const STAFF = 'OrgStaff["northwind"]'
+  const ADMIN = 'StaffAdmin'
   const idOf = async (email: string) => {
     const { sql } = await import('../lib/db.ts')
     return (await sql<{ id: number }>`select id from staff where email = ${email}`)[0]!.id
   }
-  const suspend = (cookie: string, id: number) => send(cookie, STAFF, { type: 'SUSPEND', id }, '/staff')
+  const suspend = (cookie: string, id: number) => send(cookie, ADMIN, { type: 'SUSPEND', id }, '/staff')
 
-  it('is refused by the guard for a viewer, and for an admin who names themself', async () => {
+  it('is not offered to a viewer, whose session has no machine to send it to, and is refused for an admin who names themself', async () => {
     const vic = await signIn('viewer@example.test')
     const ada = await signIn('admin@example.test')
-    const refused = await suspend(vic, await idOf('mia@example.test'))
-    assert.equal(refused.committed, false)
-    assert.equal(refused.refusal?.code, 'forbidden')
-    assert.equal((await suspend(ada, await idOf('admin@example.test'))).refusal?.code, 'forbidden')
+    assert.doesNotMatch(await (await page(vic, '/staff')).text(), />Suspend</)
+    assert.equal((await suspend(vic, await idOf('mia@example.test'))).status, 403)
+    assert.equal((await suspend(ada, await idOf('admin@example.test'))).refusal?.code, 'yourself')
   })
 
   it('is refused when it names someone outside the organisation', async () => {
@@ -564,8 +563,8 @@ describe('suspending a staff member', () => {
     const ada = await signIn('admin@example.test')
     const forged = await send(
       ada,
-      STAFF,
-      { type: 'SUSPENDED', by: 1, id: await idOf('mia@example.test'), entry: { id: 1, at: 0, who: 'x', what: 'y' } },
+      ADMIN,
+      { type: 'SUSPENDED', id: await idOf('mia@example.test'), entry: { id: 1, at: 0, who: 'x', what: 'y' } },
       '/staff',
     )
     assert.equal(forged.status, 403)

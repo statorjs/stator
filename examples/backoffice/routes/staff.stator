@@ -1,25 +1,29 @@
 ---
 // @stator live
 import OrgStaff from '../machines/org-staff.ts'
+import StaffAdmin from '../machines/staff-admin.ts'
 import StaffMachine from '../machines/staff.ts'
 import Layout from '../templates/layout.stator'
 import MemberRow from '../templates/member-row.stator'
 
 // The organisation is the one the session signed in to.
-const [staff, members] = Stator.machines((request) => [
+const [staff, members, admin] = Stator.machines((request) => [
   StaffMachine,
   OrgStaff.at(request.claims()?.org),
+  StaffAdmin,
 ])
 if (!Stator.request.canReach(members)) return Stator.response.redirect('/login', 303)
 
 const me = Stator.request.claims()
+// Only an admin's session is handed the machine that suspends.
+const isAdmin = Stator.request.canReach(admin)
 ---
 <Layout title="Staff" staff={staff}>
   <h1>Staff</h1>
   <ul>
     {each(
       read(members, (s) => s.members),
-      (row) => <MemberRow row={row} staff={members} me={me?.staffId ?? 0} isAdmin={me?.role === 'admin'} />,
+      (row) => <MemberRow row={row} me={me?.staffId ?? 0} admin={isAdmin ? admin : undefined} />,
       { key: (member) => member.id },
     )}
   </ul>

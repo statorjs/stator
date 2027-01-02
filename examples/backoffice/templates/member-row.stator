@@ -2,13 +2,13 @@
 import type { Entry } from '@statorjs/stator/collection'
 import type { InstanceOf } from '@statorjs/stator/template'
 import type { Member } from '../lib/staff.ts'
-import type OrgStaff from '../machines/org-staff.ts'
+import type StaffAdmin from '../machines/staff-admin.ts'
 
-const { row, staff, me, isAdmin } = Stator.props<{
+// An admin's page passes their machine, and a viewer's has none.
+const { row, me, admin } = Stator.props<{
   row: Entry<Member>
-  staff: InstanceOf<typeof OrgStaff>
   me: number
-  isAdmin: boolean
+  admin?: InstanceOf<typeof StaffAdmin>
 }>()
 
 const id = once(row, (m) => m.id)
@@ -16,19 +16,21 @@ const id = once(row, (m) => m.id)
 <li>
   <strong>{read(row, (m) => m.name)}</strong>
   <small>{read(row, (m) => (m.suspended ? 'suspended' : m.role))}</small>
-  {match(read(staff, (s) => s.write(me, id)), {
-    none: () => <></>,
-    working: () => <span role="status">Suspending…</span>,
-    refused: () => <span role="alert">The database refused. Sign in again and retry.</span>,
-  })}
-  {/* The button is drawn for an admin. The guard is what refuses everyone else. */}
-  {isAdmin && id !== me ? (
-    <button
-      type="button"
-      class="quiet"
-      disabled={read(row, (m) => m.suspended)}
-      on:click={() => staff.send({ type: 'SUSPEND', id })}
-    >Suspend</button>
+  {/* Only an admin's session has the machine that suspends. */}
+  {admin && id !== me ? (
+    <>
+      {match(read(admin, (a) => a.about(id)), {
+        none: () => <></>,
+        working: () => <span role="status">Suspending…</span>,
+        refused: () => <span role="alert">The database refused. Sign in again and retry.</span>,
+      })}
+      <button
+        type="button"
+        class="quiet"
+        disabled={read(row, (m) => m.suspended)}
+        on:click={() => admin.send({ type: 'SUSPEND', id })}
+      >Suspend</button>
+    </>
   ) : null}
 </li>
 

@@ -3,6 +3,7 @@ import CustomerEditor from '../machines/customer-editor.ts'
 import OrgAudit from '../machines/org-audit.ts'
 import OrgCustomers from '../machines/org-customers.ts'
 import OrgStaff from '../machines/org-staff.ts'
+import StaffAdmin from '../machines/staff-admin.ts'
 import StaffMachine from '../machines/staff.ts'
 
 // What happens between the back office's machines.
@@ -54,19 +55,18 @@ export const rowFailed = defineFlow({
 })
 
 /**
- * A suspended person's sessions carry claims that are no longer true, so
- * they are ended. The id is the one the database took, and the organisation
- * is the announcing instance's own key.
+ * A suspension the database took. The suspended person's sessions carry
+ * claims that are no longer true, so they are ended. The organisation's list
+ * and its log show it. The id is the one the database took, and the
+ * organisation is the one the admin's own claims name.
  */
-export const endSuspended = defineFlow({
-  from: OrgStaff,
+export const memberSuspended = defineFlow({
+  from: StaffAdmin,
   event: 'MEMBER_SUSPENDED',
-  send: (gone, { who }) => endSessions({ staffId: gone.staffId, org: who.key }),
-})
-
-/** And the suspension is shown in the organisation's log. */
-export const noteSuspension = defineFlow({
-  from: OrgStaff,
-  event: 'MEMBER_SUSPENDED',
-  send: (gone, { who }) => to(OrgAudit.at(who.key), { type: 'NOTED', entry: gone.entry }),
+  when: (_gone, { who }) => who.claims()?.org,
+  send: (gone, _helpers, org) => [
+    endSessions({ staffId: gone.staffId, org }),
+    to(OrgStaff.at(org), { type: 'MEMBER_SUSPENDED', id: gone.staffId }),
+    to(OrgAudit.at(org), { type: 'NOTED', entry: gone.entry }),
+  ],
 })
