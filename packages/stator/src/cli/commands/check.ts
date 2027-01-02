@@ -7,6 +7,7 @@ import { flowLoopErrors } from '../../build/flow-loops.ts'
 import { syncTypes } from '../../build/index.ts'
 import { walkFiles } from '../../build/islands.ts'
 import { contractErrors, reachIslands } from '../../build/library-islands.ts'
+import { liveOutcomeErrors } from '../../build/live-outcomes.ts'
 import { islandMachineErrors } from '../../build/machines.ts'
 import { routeOfferedEvents } from '../../build/offered-events.ts'
 import { flowOpenEventErrors, timerOpenEventErrors } from '../../build/open-events.ts'
@@ -86,6 +87,16 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
   if (openEventErrors.length > 0) process.stderr.write(`${openEventErrors.join('\n\n')}\n\n`)
 
   const routesDir = opts.routesDir ? resolve(root, opts.routesDir) : join(dir, 'routes')
+
+  // Pages that send an event whose outcome arrives later, and hold no live
+  // connection to hear it.
+  const liveErrors = existsSync(routesDir)
+    ? await liveOutcomeErrors(root, [
+        ...files.filter((f) => f.startsWith(routesDir)),
+        ...(await walkFiles(routesDir, (f) => /\.(ts|js)$/.test(f) && !/\.stator\.ts$/.test(f))),
+      ])
+    : []
+  if (liveErrors.length > 0) process.stderr.write(`${liveErrors.join('\n\n')}\n\n`)
   let stampErrors: string[] = []
   if (existsSync(routesDir)) {
     const reach = await reachIslands({ routesDir, baseDir: root, shells: new Map() })
@@ -149,6 +160,7 @@ export async function checkStack(root: string, opts: CheckOptions = {}): Promise
     machineErrors.length +
     loopErrors.length +
     openEventErrors.length +
+    liveErrors.length +
     stampErrors.length +
     plainErrors.length +
     diagnostics.length

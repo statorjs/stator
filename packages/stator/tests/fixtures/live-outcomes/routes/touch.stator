@@ -1,0 +1,5 @@
+---
+import Editor from '../machines/editor.ts'
+const [editor] = Stator.machines([Editor])
+---
+<button on:click={() => editor.send({ type: 'TOUCH' })}>Touch</button>
