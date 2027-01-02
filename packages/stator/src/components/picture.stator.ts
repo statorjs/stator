@@ -1,4 +1,4 @@
-/* @stator contract=2 compiler=3.7.1 */
+/* @stator contract=2 compiler=4.0.0-next.0 */
 import {
   classList,
   defer,

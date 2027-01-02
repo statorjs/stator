@@ -1,5 +1,12 @@
 # @statorjs/language-server
 
+## 0.2.16-next.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @statorjs/stator@4.0.0-next.0
+
 ## 0.2.15
 
 ### Patch Changes

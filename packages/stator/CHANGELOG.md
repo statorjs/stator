@@ -1,5 +1,386 @@
 # @statorjs/stator
 
+## 4.0.0-next.0
+
+### Major Changes
+
+- A shared machine with an `access` rule says who sends each of its events.
+
+  An `access` rule lets browsers reach a shared machine, and until now every event not marked `serverOnly` was then open to them. Adding the rule to show a machine on a page opened its events without anyone deciding to.
+
+  - **`browserAllowed(schema)` marks an event a page, a form or an island sends**, and `browserAllowed()` marks one with no payload. The payload is checked as any event's is.
+  - **A shared machine with an `access` rule must mark every event** `browserAllowed` or `serverOnly`. A bare schema or `null` there is a type error on the `events` line, and `defineMachine` throws for it and names the event.
+  - **A session machine and a shared machine with no `access` rule are unchanged.** Only its own session reaches the first and no browser reaches the second, so a bare entry is fine. `browserAllowed` may still be written there.
+
+  `browserAllowed` says a browser may send the event. It does not say which visitor may: that is still the guard on the transition.
+
+  To move a machine over, go through the events of each shared machine that has `access`. One a template's `send`, a form or an island's `dispatch` sends becomes `browserAllowed(…)`. One that only an effect, a timer, a flow or server code sends becomes `serverOnly<T>()`. (08c7b4f)
+
+- A request body is limited to 1 MiB by default. A route that takes more sets `maxBodyBytes` on its `defineApiRoute`, and `requests.maxBodyBytes` in `stator.config.ts` sets the project's own, with `Infinity` for no limit. A body over the limit is answered `413`, as it was when a limit was set. The warning 3.x logged for a large body with no limit is gone, since there is always a limit. `/__events` keeps its own, `events.maxBytes`.
+
+  `zod` is no longer a dependency of the framework, which stopped importing it in 3.2. An app that imported `zod` without declaring it now needs it in its own `package.json`. (ec12dff)
+
+- A session is ended from outside it by a flow, and a session's id is no longer handed to app code.
+
+  ```ts
+  import { defineFlow, endSessions } from "@statorjs/stator/server";
+
+  export const cutOff = defineFlow({
+    from: Accounts,
+    event: "SUSPENDED",
+    send: (suspended) => endSessions<Staff>({ staffId: suspended.staffId }),
+  });
+  ```
+
+  - **`endSessions<Claims>({ field: value })`** ends every session whose claims hold those values. **`endSession(session)`** ends one, named by its `SessionRef`. Either takes effect only as something a flow's `send` returns, so a session is ended because a machine announced a fact. **Who may cause that is the machine's guard to say, and nothing else decides it. Write that guard.**
+  - **A session named is refused from that moment.** Its live pages are hung up at once. The rest are ended as they are next used or as a background search finds them, which gives way while the server is busy. `Sessions` announces `ended` for each as it is found.
+  - **A value is matched as it stands**: `'7'` is not `7`. The claims type is required, a match with no fields or an absent value throws, and a person who signs in again afterwards keeps the new session.
+  - **Removed: `sid` and `revokeSession`** on a route handler and on `stator(c)`, **`sessions.revoke`** on the app and in `boot.ts`, and **`sessionId`** on a presence entry. **`meta.session.id`** in an effect and **`session.id`** in `seed` are removed too. A session's id is its credential and stays inside the framework. `rotateSession()` returns nothing.
+  - **A session that gains claims is given a new id by the framework.** A session that arrived with a cookie, held no claims and is given some is rotated whether or not the route asks, so a cookie planted before a sign-in is worth nothing after it.
+  - **A request that finds its session ended is given a new cookie** with the response.
+
+  **To move a `revokeSession(id)` call:** have the machine that knows the reason emit a fact, and end the sessions in a flow that hears it. Record a `SessionRef` or a claim such as the account's id where the session id was recorded. (cb2194a)
+
+- A machine's events are declared with `events()` and nowhere else, so every event the server takes has something to check it against.
+
+  - **`events: {} as MyEvents` is gone.** It is a type error on the `events` line, and `defineMachine` throws for it. Declare the map: a schema for each event, `null` for one with no payload, `serverOnly<T>()` for one only server code raises.
+  - **A machine with no `events` handles none.** A handler for an event that is not declared is a type error, and an error when the machine is defined. A machine that only holds state needs no `events` at all.
+  - **The `serverOnly: [...]` list is removed.** Mark the event in the map with `serverOnly<T>()`, or `serverOnly(schema)` to keep a schema. A machine that still lists an unmarked event throws with that instruction.
+  - **`events.schemas` is removed from the config**, along with the list `stator dev` printed and the pass `stator check` ran under `'require'`. A config that still sets it throws and says to remove the key.
+  - `events()` takes a map. Called with none it declared nothing that could be checked.
+  - A def's `events` is always there, empty for a machine that declares none, and `describeMachine().declared` is always a list.
+
+  The value `events()` returns is still the event union, so `type CartEvent = typeof CartEvents` goes on naming it for an effect's return type. A client `machine()` is not affected: its events never come from outside, so `events: {} as MyEvents` there stays a type and nothing more. (9cc070c)
+
+- Every event of every machine says who sends it.
+
+  In an `events()` map each entry is now `browserAllowed(schema)` or `browserAllowed()` for an event a page, a form or an island may send, or `serverOnly<T>()` or `serverOnly(schema)` for one only server code sends. A bare schema or `null` is a type error, and `defineMachine` throws for it and names the event. The rule held only for a shared machine with an `access` rule. It now holds for session machines and for shared machines with no rule as well.
+
+  The reason is the session machine. Its own browser could post any event it handled, and that included an effect's completion, such as the event that says a charge was approved. Nothing asked whether a browser was meant to send it. Marking is how the question gets asked.
+
+  To migrate, go through each machine's `events()` map. An event a template, a form or an island sends becomes `browserAllowed(…)`. An event an effect returns, an `after` timer sends or a flow delivers becomes `serverOnly(…)`. A shared machine with no `access` rule takes nothing from a browser, so all of its events are `serverOnly`. (9d8c599)
+
+- A state of a machine with a key can be `final`, which finishes the instance that enters it.
+
+  - **`final: true` on a state** deletes the instance's saved snapshot and lets the instance go as soon as no live page that named it is open. The next reach of that key starts a new instance, from `load` when the machine has one.
+  - **A `SharedStore` you wrote yourself needs `delete(name)`.** The stores that ship with Stator have it. (4afd688)
+
+- What happens between machines is a flow, and a machine no longer has `subscribes`.
+
+  ```ts
+  // flows/orders.ts
+  import { defineFlow, to } from "@statorjs/stator/server";
+
+  export const reserve = defineFlow({
+    from: Cart,
+    event: "CHECKED_OUT",
+    send: (order) => to(Inventory, { type: "RESERVE", items: order.items }),
+  });
+  ```
+
+  - **A flow is one rule**: it hears one fact a machine emits and says what to send. It lives in `flows/` beside `machines/`, each flow a named export, and the framework finds it there. `event` may be a list of facts that are handled alike.
+  - **`send` names where each event goes**: `to(Machine, event)` or `to(Machine.at(key), event)`. It returns one, a list, or nothing. Nothing is delivered to a machine a flow did not name, so a fact reaches the instances that need it and no others.
+  - **A session machine is reached in the session the fact came from**, and in no other.
+  - **`when` decides whether to act.** What it returns is handed to `send` as its third argument, and anything falsy refuses. `peers: (who) => […]` names machines the flow reads, and each is loaded before `when` is asked.
+  - **A machine a flow sends to is loaded first**, then handed the event.
+  - **A flow holds nothing and awaits nothing.** `when` and `send` are synchronous. Work that waits belongs in an effect of the machine the flow sends to.
+  - **`Sessions` is a source**: `claimsChanged` when a request changes a session's claims, and `ended` when a session ends, with the reason `cleared`, `ended` or `expired`.
+  - **A keyed collection is a source**: `defineFlow({ from: collection, event: 'changed', send: (change) => … })` hears the keys written and removed, a batch at a time. Nobody is behind that fact, so it cannot be sent on to a session machine.
+  - **Flows run on the server only.** An island that imports `defineFlow` is refused by the build.
+  - **A chain of flows 16 deep is taken for a loop** and stopped, with an error that names the chain.
+  - **No event is handed a session's id.** The `sourceSessionId` a subscription added to an event is gone. An event that needs to name a session carries a `SessionRef`, which a flow's `who.session` gives.
+
+  **To move a subscription:** take the entry out of the machine's `subscribes` and write it as a flow from the machine that emits, sending to the machine that subscribed. A machine that still declares `subscribes` throws where it is defined and says so.
+
+  `stator build` carries the `flows/` directory, and a change to a flow does not reset any machine's stored state. (c2d067c)
+
+- A form is reset when its event commits.
+
+  A form bound with `machine.submit(...)` was left as the visitor typed it after its event committed, so a form that adds something still held what had just been added. The page runtime now resets the form on a committed answer, with the browser's own reset: each control goes back to the value it was rendered with. A refused event still leaves the form as typed, to be corrected. A form posted to a command route with `data-stator-enhance` is reset the same way when the route takes it.
+
+  To keep what was typed after a commit, pass the new third argument: `machine.submit('SAVE', {}, { reset: false })`. An enhanced form says `data-stator-reset="false"`.
+
+  A form that edits a record and stays on the page should render the saved value in each control's `value`. The patch for it lands before the reset, so the form shows what a reload would. (063da28)
+
+- The framework expires a session itself when its time comes, and a session store has four more methods to provide.
+
+  - **A session whose life runs out is deleted by the framework**, its live pages are disconnected, and `Sessions` announces `ended` with the reason `expired`. A flow can hear it, so a machine that tracks who is signed in learns of an expiry as it learns of a sign-out.
+  - **A session past its time is refused** by a request, an effect, a timer and a flow alike, whichever comes first.
+  - **Sessions that fell due while the server was not running** are expired when it starts.
+  - **The store keeps sessions in the order they fall due.** The server holds one timer, set for the first, and nothing for each session.
+
+  **A custom `Store` must now provide** `renameSession(from, to)`, `expiresAt(sessionId)`, `sessionIds()` and `sessionsDue(at, limit)`. An app whose store lacks one refuses to start and names it. The built-in stores have all four.
+
+  **A store no longer drops a session at its time.** It holds a due session, still readable, until the framework deletes it, which is what lets the framework say whose session ended. A store may drop one on its own a day past due. The Redis store keeps a sorted set at `<prefix>-due` beside its session keys. (f1b8d3e)
+
+- Two things that broke on a later change are refused when they are written.
+
+  A row of a live list needs an element of its own. A row whose root is a `when()`, `match()` or `each()` had no element when that region rendered nothing, and rows are found by position, so every later insert, remove and move landed one row off. It now throws at render and names the fix: put the region inside the row's element, `<li>{when(…)}</li>`, or leave the row out of the list in its selector.
+
+  A `defer()` cannot sit in a part of the page that is rendered again: an arm of a `when()` or `match()` that a read drives, or a row of `each()`. A defer is filled once, as the page is first sent, so when the arm or row was rendered again it came back empty. It is a compile error where the compiler can see it, and throws at render where it is reached through a component. Move the defer outside, or load the data in a machine and show it with `read()`. (6dc7c0c)
+
+- A shared machine can have an instance per key.
+
+  - **`key` on a shared machine** is a schema for a key, a string or a number, and gives the machine an instance for each one. `Machine.at(key)` names an instance on a page, in a route's `dispatch` and in `app.dispatch`. Naming a machine that has a key without one is a type error.
+  - **A page's machines can be a function of the request**: `Stator.machines((request) => [StaffMachine, OrgCustomers.at(request.params.org)])`. It is how a page names an instance, since which one is the request's to say. The function runs before the rest of the frontmatter, the page renders once every instance it names is ready, and it uses the request and nothing else the frontmatter declares. The compiler holds it to reading: it is an arrow that returns its array directly, and a key is made of the request and what is on it, a constant and `??`. A change of shape is the key schema's. A list still works for machines with no key.
+  - **`access` is given the key** as its second argument: `access: (claims: Member | undefined, key: string) => claims?.orgId === key`. The key's type is checked against what the schema gives, and `meta.key` in an effect is typed from it, so a branded key stays branded. The key is checked against the schema first, and the rule is asked before an instance is started.
+  - **An instance starts when something first reaches it** and is held in memory. Each instance has its own state, effects and `after` timers, and effects read the key as `meta.key`.
+  - **`load` fills a shared machine before anything reads it**: `load: async (key) => ({ context: { rows: await rowsOf(key) } })`. The framework awaits it between naming a route's machines and rendering, all of a route's at once, so the first reader is shown a full page and a render stays synchronous. Answering `undefined` says the key names nothing, which is a page that is not found and an event that is refused. A machine with one instance is loaded when the app starts. A `load` that takes longer than `loadTimeout` (ten seconds when not set) fails the requests that waited for it, as one that throws does, and the `signal` it is handed is aborted.
+  - **A machine with a key that anyone may reach must have a `load`**, or it is an error when it is defined: with none, anyone could start an instance for any key they make up.
+  - **A page is patched by its own instance.** Fan-out is by instance, so a change to one key reaches the pages that show that key.
+  - **A page's events go to the instance it named.** An event for an instance the page's render did not reach is refused.
+  - A key that does not fit its schema is a page that is not found, and a refusal with `code: 'invalid'` from `dispatch`.
+  - `at(undefined)` and `at(null)` name nothing, for a key read from claims a visitor may not have. The page's `canReach` says no.
+  - `defineRoute` and `defineDataRoute` take the same function as `machines`, and a page's `render` is handed its machines in order as a third argument.
+  - A machine's name cannot hold a `[`.
+
+  An island sends to an instance with `dispatch(Machine.at(key), event)`, which reaches an instance its page named. (ad06efe)
+
+- `stator check` refuses a machine's value that reaches markup outside a `read`. `{cart.total}`, a name the frontmatter set from a machine (`const p = catalog.bySlug(slug)`, then `{p.name}`), and a frontmatter function that reaches one are each rendered once, so the page keeps the value when the machine changes. Each is now an error that names the machine. A machine handed on whole, anything inside a `read`, and an event a handler describes are left alone.
+
+  `once` says a value is rendered once on purpose, such as the starting value of a field someone will type in. It has the two forms `read` has:
+
+  - `once:value={todo.title}` on an element or a component, for an attribute, a prop, `once:text` or `once:html`.
+  - `once(source, selector)` and `once(value)` anywhere a value goes: a condition, a list that is mapped, a field of an object.
+
+  `once` takes a machine, an entry, a collection or a read, and gives the plain value as it is when that part of the page renders. Nothing is bound, so a later change sends no patch. Inside an arm it is taken again each time the arm is rendered.
+
+  A `read` in a route's frontmatter gives the page one read to build on: `const product = read(catalog, (c) => c.bySlug(slug))`, then `read:text={product.name}`.
+
+  An island's template refuses a member of the island's class outside a `read` or a handler. `{qty.count}` for a machine the island runs, and `{label}` or `{total()}` for a field or a method, compiled to a server render that has no instance to take them from, and `stator check` passed them. Each is now a compile error. A machine's names `read(qty, (s) => …, fallback)`. (4b96e83)
+
+- The row of a keyed live list is an entry. `each(read(cart, (c) => c.lines), (line) => …, { key: (l) => l.id })` hands its callback an `Entry<T>` that has `key` and nothing else, and every field is read with `read(line, (l) => l.field)`. The entry is live wherever it is passed, a component included, and in any placement: an arm, an arm's condition, a nested list, `class:list`, an island's attribute. A change to one row runs that row's reads and no other's.
+
+  To move a list over, change `row.id` to `row.key` and `{row.name}` to `{read(row, (r) => r.name)}`. The key is a string, as a collection entry's is, so a list keyed by a number writes `Number(row.key)` where an event wants the number. A row's markup can move into a component whose prop is `Entry<T>`.
+
+  `read` takes another read as its source: `read(colorway, (c) => plateStyle(c))`. A component that is handed a read as a prop computes from it this way, and the result is live on whatever that read is live on.
+
+  A read in text position can give markup: `{read(post, (p) => raw(renderContent(p.content)))}` renders it with no element around it and replaces it when it changes. Until now such a read printed `[object Object]`. (8b66b03)
+
+- `each` is for live lists only. It takes a read or a collection, its rows are entries, and a list of a machine's own items takes a `key`. A plain array is rendered once with `map`: `{tags.map((tag) => <li>{tag}</li>)}`. A row of a mapped array can hold reads, arms and live lists like any other markup.
+
+  Removed with the older row:
+
+  - `each(array, fn)` and `each(array, fn, { key })`. Use `array.map(fn)`, or hand `each` a read when the list is a machine's.
+  - `each(read(…), fn)` with no `key`. Give the list a key. A list whose rows have no identity of their own is keyed by position: map the index onto each item in the selector and key by it.
+  - The second argument of the callback. A position that an event needs is the key, as `Number(row.key)`, and a position that is shown is a field of the item.
+  - `read(value, selector)` for any value. A read takes a machine, an entry, a collection, a read, or a list of them, and anything else is a type error. `stator check` no longer has a separate pass for it.
+  - Every placement rule for a row's read. An entry's read is an ordinary read, so the compiler has nothing to refuse.
+  - `itemBind` and `renderListBody` from `@statorjs/stator/template`.
+
+  Each removed form is a type error, and `each` over an array or over a read with no key throws at render with the form to use.
+
+  An island's own machine is read with or without a fallback: `read(qty, (q) => q.count)` and `read(qty, (q) => q.count, 1)`. (a49d7c0)
+
+- A machine's `peers` may be a function of who it is, so it can read one instance of a machine with a key.
+
+  ```ts
+  peers: (who) => [Plan.at(who.key)];
+  ```
+
+  - **`who` is the machine's own key or session**: `who.key` on a machine with a key, and `who.claims<Staff>()` on a session machine. Nothing is written on the parameter, and the list it returns types every guard, action and selector.
+  - **A keyed peer may be absent**, so it is typed `T | undefined`: its key may name nothing, or the claims it is read from may not be there.
+  - **The instance read is held in memory while its reader is.**
+  - **Peers stay read-only.** A machine reads a peer's state and never sends to it. Sending between machines is a flow's.
+  - **Machines that read one another in a circle are refused** where they are defined, by name, with what to change. Two machines that each wait on the other's `load` are told so when the app starts. (d9f4876)
+
+- Every refusal says who refused. `Refusal.source` is required in the type, and has a third value: `'route'`, for a command route's handler that refuses on its own account.
+
+  A handler writes no `source`. A refusal it returns with none goes out as `source: 'route'`, and one it passes on from `dispatch` keeps the `'schema'` or `'guard'` it came with. `ApiRouteEnvelope`'s refusal is typed `HandlerRefusal`, where `source` is optional, so existing handlers compile as they are.
+
+  A `Refusal` written by hand elsewhere, such as a test's fixture or a mocked response, now needs a `source`. (cdaa2ba)
+
+- The names 3.1 deprecated are removed.
+
+  | Removed                                | Use                          | Where                                              |
+  | -------------------------------------- | ---------------------------- | -------------------------------------------------- |
+  | `Stator.reads([...])`                  | `Stator.machines([...])`     | a route's frontmatter                              |
+  | `reads: [...]`                         | `machines: [...]`            | `defineRoute`, `defineApiRoute`, `defineDataRoute` |
+  | `reads: [...]`                         | `peers: [...]`               | `defineMachine`                                    |
+  | `helpers.reads`, `{ reads }`           | `helpers.peers`, `{ peers }` | actions, guards and selectors                      |
+  | `ReadsMap`                             | `PeersMap`                   | types                                              |
+  | `defineApiRoute({ method: 'GET', … })` | `defineDataRoute({ … })`     | a read-only data route                             |
+
+  Each is a type error where it is written. A definer that is still handed `reads` or `method` at runtime throws with the new name, so a plain JavaScript app is told too. A definition no longer carries a `reads` alias beside `machines` or `peers`, `describeMachine()` no longer lists `reads`, and a helpers object built by hand for a test needs `peers` alone.
+
+  Renaming inside a machine changes its source, so that machine's persisted state is reset once, as it is for any change to a machine. (ec508ec)
+
+- Five rules that were loose are now firm, and a page can end early.
+
+  **A route's 404 is final.** A GET is answered by the first route that matches and takes it, and a 404 no longer falls through to a catch-all. A page's 404 is shown by `routes/404.stator` when the app has one, and by the route's own markup when it has none. A data route's 404 is its own response either way.
+
+  **`pass()` hands a request to the next route.** A route that finds the request is not its own to answer calls `Stator.response.pass()` in a page, or `pass()` from a data route's helpers. Nothing after the call runs, and the next route that matches the path is tried. When every route passes, the request is not found. A route that relied on its 404 falling through to a catch-all calls `pass()` there instead.
+
+  **A page can stop without markup.** `Stator.response.notFound()` sets the status to 404 and stops the route, and a `return` with no value in a route's frontmatter ends it under whatever status it set, which is how a page answers a redirect too. Both read well after `return`: `if (!post) return Stator.response.notFound()`. Setting `Stator.response.status = 404` and going on to render still works, for a route that draws its own not-found markup.
+
+  **`Stator.response.redirect(to, status)` sends the visitor somewhere else and stops the route.** The status is said each time, 302 for a move that may change and 301 for one that will not, with 303, 307 and 308 taken too. The target is typed as a path on this site: a string written in place that starts with `/`, or what `safeLocalPath` returns, which is now typed `LocalPath`. A value from the request is a type error until it has been through `safeLocalPath`, and an external URL is one without `{ external: true }` as a third argument, so both are caught in the editor and by `stator check`. A target that would leave the site and got past the types throws.
+
+  **Every file under `routes/` is a route.** A file that exports none stops the app at start and names the file, where it used to be skipped and its URL a 404 with no explanation. A file or directory whose name starts with `_` is never loaded and never a route, so a helper or an island that has to sit beside a route is named `_helper.ts`. A route file named `_x.ts` no longer serves `/_x`.
+
+  **A machine's `send` outside a render throws.** In a template it describes an event for the page to send. Called anywhere else on the server it used to send outside the dispatch path, so nothing was saved and no page was told. Server code sends with `dispatch` in a command route, `app.dispatch` for a shared machine, and a flow between machines.
+
+  **An attribute spread refuses `srcdoc` and the runtime's own attributes** (`data-stator-*`, `data-event-*`, `data-slot`, `data-ref`), with an error. `style` and `class` spread as before. (2c2ef06)
+
+- An app needs a secret, and the session cookie is always signed. The server takes back only a session id it issued, so a client can no longer send one of its own making and be given a session under it.
+
+  - **In production an app does not start without one.** `stator start`, and `createApp` under `NODE_ENV=production`, throw at boot and name the fix: set `STATOR_SECRET` where the app runs, or `secret` in `stator.config.ts`. `stator build` prints a note when none is set where it builds.
+  - **The dev server needs none.** It makes a secret the first time and keeps it in `.stator/dev-secret`, which is not committed, so a session outlives a restart of the dev server.
+  - **Outside production `createApp` makes one for the process**, which covers tests and a preview run with `NODE_ENV` set to something else.
+  - **A session id with no signature is not taken.** 3.5 kept one when the store already held that session, to carry visitors over to a signed cookie. That is gone: a visitor whose cookie was never signed starts a new session.
+  - **A test that names its own session id** must sign it. Take the cookie from a first response instead, which is signed already.
+  - The signed-cookie methods no longer throw for a missing secret, since there always is one.
+
+  Set `STATOR_SECRET` on every deployment before upgrading. `stator secret` prints a new one and writes nothing, so it works on any machine Stator runs on. (cdaa2ba)
+
+- Calling `claims()` in a shared machine's guard is a type error.
+
+  A shared machine belongs to no session, so `claims()` there always returned `undefined`, and a guard written with it refused everyone. Read `sender()`, which says who sent the event and carries that person's claims. A session machine's guard is unchanged. (843d3ff)
+
+- An app machine is now a shared machine, it says who may reach it from a browser, and a browser it lets in can send it events.
+
+  - **`lifecycle: 'app'` is `lifecycle: 'shared'`.** A machine that still says `'app'` throws when it is defined and says what to write.
+  - **`access` says who reaches a shared machine.** `access: (claims) => claims?.role === 'staff'` is given the claims of the session asking, or `undefined` for a visitor with none. It gates a page or data route that reads the machine, a live connection to such a page, and an event sent to the machine by a browser or by a route for a person. A session it refuses gets a `403`.
+  - **A shared machine with no `access` is reached by no browser.** A machine a page shows to everyone writes `access: () => true`. Until it does, the page that reads it answers `403`, so every app machine shown on a page needs the line.
+  - **A browser sends events to a shared machine it may reach.** `machine.send(…)` in a template and `dispatch(Machine, …)` in an island work as they do for a session machine, with patches in the answer and fan-out to every other page that reads the machine. Any event not marked `serverOnly` is open to a session the rule lets in, so mark each event only server code sends.
+  - **A route's `dispatch(Machine, event)` reaches a shared machine.** It sends for the person whose request it is, so `access` is asked, and a refused dispatch answers the request with a `403`. `{ as: system }` is the app's own authority and is not asked.
+  - **Server code is not asked.** `boot`, effects, timers, flows and `app.dispatch` act as the app itself.
+  - **A page asks before it reads.** `Stator.request.canReach(machine)`, and `request.canReach(machine)` in a data route, says whether this visitor may reach a machine. A machine whose rule reads the claims cannot be read until the route has asked: a `read`, a `send` or a property of it before the question is a type error in the editor and in `stator check`. A page for guests and members alike names a members' machine for both, asks in its frontmatter, and reads it only where the answer is yes.
+  - **A file named for a status is the app's page for it.** `routes/403.stator`, `routes/410.stator` and `routes/503.stator` are shown when a page answers with that status, as `404.stator` is for 404, and the nearest one above the path wins. A page that reads a machine its visitor may not reach answers 403, so `403.stator` is what that visitor sees, and it can redirect to sign-in. A file named for a status from 400 to 599 is no longer a page at its own path.
+  - **A page that throws is shown `routes/500.stator`**, which reads what was thrown from `Stator.request.error`. With no such file the answer is the plain 500 it was.
+  - **`Stator.request` is typed** as the route's request. It was `any`, so a mistake such as `Stator.request.query.get('q')` is now an error: `query` is a plain object.
+  - A rule that takes no argument reads no claims, so a page of machines open to anyone keeps its derived `Cache-Control`.
+  - The `BrowserEventOf` refusal type `AppMachineSendRefused` is `SharedMachineClosed`, and applies only to a shared machine with no `access`. (bad0add)
+
+- The names that still said "app" for a shared machine say "shared".
+
+  - **`app.dispatchToApp(Machine, event)` is `app.dispatch(Machine, event)`**, on the app object and in `boot`'s context. Code that still calls `dispatchToApp` throws and says what to write.
+  - **`persistence.app` is `persistence.shared`.** A config that still sets `persistence.app` throws.
+  - **`AppStore`, `InMemoryAppStore` and `RedisAppStore` are `SharedStore`, `InMemorySharedStore` and `RedisSharedStore`**, and the `appStore()` helper is `sharedStore()`.
+  - The standalone `dispatchToApp(store, machine, event)` export is `dispatchShared(store, machine, event)`.
+  - **A `SharedStore`'s methods are `load(name)` and `save(name, snapshot)`**, where they were `loadAppMachine` and `saveAppMachine`. A store you wrote yourself that still has the old names stops the app at start and says so.
+  - `RedisSharedStore` keeps its keys under `stator:shared` when no prefix is given, where it was `stator:app`.
+  - The storage line `stator start` prints says `shared` where it said `app`. (f1ca927)
+
+### Minor Changes
+
+- `stator check` refuses two mistakes between machines.
+
+  - **Flows that set one another off without end.** A chain of flows that leads back to where it began is an error that names each flow in it.
+  - **An event a flow or an `after` timer sends to a shared machine that a browser may send too.** A browser the machine's `access` rule lets in could send the same event and be taken for the server. Mark the event `serverOnly`. A shared machine with no `access` rule is reached by no browser and is not held to this, and neither is a session machine.
+
+  Both are read from the source, so a flow or a timer written in a way the check cannot follow is not covered.
+
+  The list of open events printed when the dev server starts is gone. The check replaces it. (c2d067c)
+
+- The event gate checks the machine as well as the event type.
+
+  A page's events were taken when the page sent that event type to any machine. One page that sent `CLEAR` to its cart let a browser post `CLEAR` to every other machine it could reach. An event is now taken only when its machine is one of the page's own, and its type is one the page sends. A page's own machines are those the route names and those its code imports, however far down, as an island that dispatches does.
+
+  - **A route with a send the build cannot read is still open, but only for its own machines.** It used to accept every event of every machine.
+  - **The build manifest lists each route's machines** beside its event types. A `dist` built before this has none listed and is gated by type alone until it is built again.
+  - A machine whose `name` is not written as a literal cannot be listed, and leaves the routes that import it gated by type alone.
+  - An island that dispatches to a machine imported from outside the app, which the route does not name, is refused. Name the machine in the route's `machines`.
+
+  `serverOnly`, `access` and guards are unchanged, and are still what decides who may send an event. (c979150)
+
+- An instance of a machine with a key is kept while it is needed, and `persist` works for one.
+
+  - **`persist: true` on a machine with a key** saves each instance under its own id and reads it back when the instance is next reached, in this process or a later one.
+  - **An instance nobody needs is let go.** It is needed while a live page that named it is open and while one of its effects is running. A minute after it was last reached it leaves memory and its timers are cancelled. Its own timers firing and its own effects finishing are not a reach, so a machine that polls on a timer stops when nobody needs it. `idle` sets the time in milliseconds.
+  - **The next reach brings it back**, from its snapshot with `persist` and from `load` otherwise. A machine with neither keeps its instances until the process ends.
+  - **At 10,000 instances** a machine lets go the one reached longest ago that nobody needs, and refuses a new key only when none can be let go. (61eda28)
+
+- A transition can send the page that asked somewhere: `navigate: '/thanks'`, or a function of the context and the event.
+
+  - **The page whose event led to the transition is the one that goes.** For the event it sent, the answer carries the navigation. For an effect that event started, the page is sent on over its live connection when the effect completes, however many effects it took.
+  - **Nothing else moves.** Other pages reading a shared machine are patched and stay. An event with no page behind it moves nobody, and neither does a completion that arrives after the page has gone.
+  - A route's `dispatch` and `createActor(...).send()` report it as `navigate` on their result. (28d7f9d)
+
+- `Sessions` says when a session opens a live page and when it leaves, so a machine can keep a list of who is here.
+
+  ```ts
+  export const joined = defineFlow({
+    from: Sessions,
+    event: "connected",
+    when: (_page, { who }) => who.session,
+    send: (page, _helpers, session) =>
+      to(Room.at(page.params.id), { type: "JOINED", session }),
+  });
+  ```
+
+  - **`connected`** is announced when a session opens a live page it did not already have open, with the page's `route` and `params`.
+  - **`disconnected`** is announced when the session's last connection to that page goes, with a `reason`: `asleep` when the browser let the connection go because the tab was hidden, and `offline` for a closed tab or a lost network.
+  - **Two tabs on one page are one arrival and one departure**, and a page that reconnects within 30 seconds never left. `realtime.offlineAfterMs` sets that wait.
+  - **A hidden tab tells the server why it is letting go**, with a small request to `/__away` before it closes its connection.
+  - **These are this process's alone.** A restart announces nothing for the connections it dropped, so a list kept from these facts is held in memory and not persisted. Each page reconnects and is announced again.
+
+  An app with no flow that hears them pays nothing. (b7f8fab)
+
+- A `read:` directive writes a read of one source in place. `<td read:text={row.sku}></td>` is the element's content, `<a read:href={row.url}>` is an attribute, and `<div read:html={renderContent(post.content)}></div>` is the content as trusted markup. On a component it sets a prop: `<Plate read:colorway={line.colorway} />`.
+
+  The source is the one name in the expression that a field is read from, so `read:text={formatPrice(cart.total)}` reads `cart`. A prop or a callback's parameter used whole is a source too, as in `read:style={plateStyle(colorway)}`. A constant, a function or a namespace import declared in the frontmatter is never one, so `labels[row.status]` reads `row`. Two candidates are a compile error that names both, and a read of several sources stays `read([a, b], …)`.
+
+  `read:text` puts the value on the element itself, with no `<span>` around it. `stator check` and the editor see the `read()` call a directive stands for, and report a wrong field at the directive.
+
+  Compiled output imports two more names from the runtime, so the compiled-shape contract is now 2. A library compiled before this is refused until it is compiled again. (c3c9f90)
+
+- An app says its claims type once, and reading claims needs no type written at the call.
+
+  ```ts
+  declare module "@statorjs/stator/machine" {
+    interface Register {
+      claims: { userId: string; role: "admin" | "member" };
+    }
+  }
+  ```
+
+  - **Typed from the registration:** `sender()` in a guard, an action and an effect, a flow's `who.claims()`, `request.claims()`, `stator(c).claims()`, `session.claims()` in `seed`, and `setClaims`, which is checked against it.
+  - **`endSessions({ … })` needs no type argument** once claims are registered. Its fields are checked against the registered type.
+  - **An `access` rule still writes the type on its parameter.** A rule written for a type other than the registered one is a type error.
+  - **A library does not register.** There is one registration in a project, and a package that ships machines names the type at the call.
+
+  Nothing changes for an app that registers nothing: claims are `unknown` until a call names a type, as before. (731bb2b)
+
+- An action and a transition's effect are told who sent the event, as a guard is.
+
+  - **`sender()` is in an action's helpers**: `do: (ctx, ev, { sender }) => …`.
+  - **`meta.sender()` is in a transition's effect**, and says who sent the event the effect follows. The effect's completion is still sent by the system.
+
+  A shared machine can now keep something for the person who asked without an id in the event. A state's entry effect follows no event and has no `sender`. (683a4a2)
+
+- `sender()` says which session an event came from.
+
+  A person's `sender()` now carries `session`, a `SessionRef`: the same reference a flow reads as `who.session`. It is not the session's id, it stays the same when the id changes, and it is safe to keep in context. A guard on a shared machine can tell one visitor from another by it when neither has signed in, so one vote for each visitor no longer needs a session machine and a flow in between.
+
+  It is set for an event a browser sends, for one a command route dispatches for the person behind the request, and for one a flow sends on their behalf. It is absent for the system, and for an event server code sends with `{ as: claims }`. (33dd039)
+
+### Patch Changes
+
+- A page whose fence redirects is not given a live connection or sent its events.
+
+  When a session's claims change, its live connections close and each page connects again. A page that reads a machine the session may no longer reach was already told to load again. A page that asks `canReach` first and redirects was connected as before. It is now told to load again too, and an event sent from it is not taken, so the redirect its fence writes is what the visitor gets. (ed4f563)
+
+- Closing an app cancels its `after` timers. `app.close()` used to leave them armed, so in a process that went on running, such as a test, a timer could still fire into a store that had stopped. A timer is not durable: a machine that is restored later arms it again with the time already served. (fd1c457)
+- A command route gives a browser a session cookie when its handler uses the session, and not before.
+
+  Every request to a command route was answered with a new `stator_sid` cookie if it arrived without one, including a webhook and a request refused before it did anything. The cookie is now set when the route names machines, when the handler sends an event for the person behind the request, or when it sets, clears or rotates the session. A handler that only dispatches with `{ as: system }`, or that answers without touching the session, sets none. (d0cd45d)
+
+- A session that ends with a live page open is announced as `disconnected` from that page.
+
+  `Sessions` announced `ended` for it and nothing for the page, and `ended` does not say which page, so a list of who is on a page kept the visitor on it for good. `disconnected` is now announced first, with the reason `offline`, and then `ended`.
+
+  Also: an app closed and started again in the same process no longer inherits the first one's record of who is on which page, `stator dev`'s app stops its timers when it is closed, and `createDevApp`'s config type takes `realtime`. (1fba592)
+
+- Sessions a flow ended and that are still being found are saved with the sessions.
+
+  They were saved with the shared machines, which are held in memory unless the app configures a shared store. An app that kept its sessions in Redis and its shared machines in memory lost the list on a restart, and a session that had not been found yet could be used again. The list is now kept in the session store, so it is as durable as the sessions it names.
+
+  The `Store` contract no longer says every session has the same life. Sessions are answered in the order they fall due whatever life each was given, which both shipped stores already did. (d0bc877)
+
+- A cookie from before a sign-in is no longer led to the signed-in session.
+
+  Signing in moves a session to a new id, and the framework remembers where it went so that work in flight can follow it. A later request that still carried the old cookie, and whose middleware called `rotateSession()` or `clearSession()`, was treated as such work: it was handed the signed-in session's cookie, or ended that session. Only a move made while the request is in flight is followed now. A request that arrives with an id its session has already left is given a new session of its own. (9f8a650)
+
 ## 3.7.1
 
 ### Patch Changes
