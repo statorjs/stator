@@ -96,6 +96,7 @@ examples/minimal         # one machine, one page
 examples/todomvc         # server-owned todos
 examples/desksmith       # the tutorial's companion app (cart/checkout, all .stator)
 examples/live-poll       # shared-machine state + cross-session SSE
+examples/rooms           # a link you share: a machine per room, who is here, one vote each
 examples/with-auth       # accounts, guarded login, roles, session rotation
 examples/weather         # live forecasts over SSE, a canvas island
 examples/registration    # the forms pattern

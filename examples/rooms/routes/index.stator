@@ -1,0 +1,41 @@
+---
+import Layout from '../templates/layout.stator'
+---
+<Layout>
+  <header class="page-header">
+    <h1>Decide something with your group</h1>
+    <p class="page-lede">You make a room and share its link. Everyone who opens it can propose options and vote once, and you all watch the votes arrive. Nobody signs in.</p>
+  </header>
+
+  <section class="card">
+    <h2>Make a room</h2>
+    <form action="/rooms" method="POST" class="form" data-stator-enhance>
+      <label class="field">
+        <span class="field-label">What are you deciding?</span>
+        <input
+          type="text"
+          name="title"
+          maxlength="80"
+          required
+          autocomplete="off"
+          placeholder="What are we doing on Friday?"
+        />
+      </label>
+      <p class="hint">The room is yours: only you can end the vote.</p>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Make the room</button>
+      </div>
+    </form>
+  </section>
+</Layout>
+
+<style>
+  .card h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+  }
+  .hint {
+    margin: 0;
+    color: var(--muted);
+  }
+</style>

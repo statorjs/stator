@@ -18,7 +18,7 @@ The shape of the answer:
 
 ## The table
 
-The room's record is everything worth keeping. In the app this recipe was run from, `lib/rooms.ts` is a JSON file standing in for a database table:
+The room's record is everything worth keeping. The code is the [`rooms` example](https://github.com/statorjs/stator/tree/main/examples/rooms), where `lib/rooms.ts` is a JSON file standing in for a database table:
 
 ```ts title="lib/rooms.ts"
 /** What a room must still hold after a deploy. */
@@ -314,7 +314,7 @@ export default defineMachine({
 })
 ```
 
-The page names its room from the URL and reads both machines. The forms, the options and the styles are left out:
+The page names its room from the URL and reads both machines. Its top says who the visitor is, once they have given a name:
 
 ```astro title="routes/r/[id].stator"
 ---
@@ -325,35 +325,34 @@ import Layout from '../../templates/layout.stator'
 
 const [room, visitor] = Stator.machines((request) => [Room.at(request.params.id), Visitor])
 const id = Stator.request.params.id ?? ''
+const link = Stator.request.url.split('?')[0]
 ---
 <Layout>
-  <h2>Here now</h2>
-  <ul class="here">
-    {each(
-      read(room, (r) => r.present),
-      (person) => (
-        <li class={read(person, (p) => (p.asleep ? 'asleep' : ''))}>{read(person, (p) => p.name)}</li>
-      ),
-      { key: (person) => person.seat },
-    )}
-  </ul>
-
-  {match(read(room, (r) => (r.closed ? 'closed' : 'open')), {
-    open: () => (
-      <div>
+  <header class="page-header">
+    <p class="eyebrow">{read(room, (r) => (r.closed ? 'Vote closed' : 'Vote open'))}</p>
+    <h1>{read(room, (r) => r.title)}</h1>
+    {when(read(visitor, (v) => v.seat(id).name !== null), () => (
+      <p class="page-lede">
+        You are <strong>{read(visitor, (v) => v.seat(id).name ?? '')}</strong>
         {when(read(visitor, (v) => v.seat(id).host), () => (
-          <button class="btn btn-primary" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
+          <span class="badge">You made this room</span>
         ))}
-      </div>
-    ),
-    closed: () => (
-      <p class="winner">The vote is over. We are doing: <strong>{read(room, (r) => r.winner?.text ?? 'nothing')}</strong></p>
-    ),
-  })}
-</Layout>
+      </p>
+    ))}
+  </header>
 ```
 
-The list is keyed by a seat number the room hands out. The forms and the buttons send to the room: `room.submit('GIVE_NAME')` for the name, and `room.send({ type: 'VOTE', option })` for a vote.
+The forms and the buttons send to the room: `room.submit('GIVE_NAME')` for the name, and `room.send({ type: 'VOTE', option })` for a vote. What only the host may do sits in its own panel, apart from what everyone does:
+
+```astro title="routes/r/[id].stator"
+{when(read([room, visitor], (r, v) => !r.closed && v.seat(id).host), () => (
+  <section class="card host">
+    <h2>You made this room</h2>
+    <p>Ending the vote stops it for everyone and shows what won.</p>
+    <button class="btn btn-danger" on:click={() => room.send({ type: 'END_VOTE' })}>End the vote</button>
+  </section>
+))}
+```
 
 ## Ending it
 
