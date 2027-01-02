@@ -11,8 +11,10 @@ import { property, readFlows, text } from './flow-loops.ts'
  * event, the machine that announced the fact was meant to decide whether it
  * happens, and a browser can send the event without asking it.
  *
- * A session machine is left alone: a browser reaches only its own, so what
- * it sends there it could have done anyway.
+ * A session machine is left alone here. A flow that sends to one sends to
+ * the session its fact was about, so the event is that session's either
+ * way. What a session's browser must not send is an effect's completion,
+ * and that is the mark on the event to say, which this check does not read.
  *
  * This reads what is written plainly: a `to(Machine, { type })` with a
  * literal type, and a machine whose `events` is an `events({ … })` map in

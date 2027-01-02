@@ -20,8 +20,16 @@ export default defineBoot(async ({ dispatch }) => {
   await dispatch(FleetMachine, { type: 'CONFIGURED', cfg })
 
   // then a long-lived poll feeding the graph
+  let polling = false
   const timer = setInterval(async () => {
-    await dispatch(FleetMachine, { type: 'TICK', data: await poll() })
+    // A poll that takes longer than the interval is not joined by another.
+    if (polling) return
+    polling = true
+    try {
+      await dispatch(FleetMachine, { type: 'TICK', data: await poll() })
+    } finally {
+      polling = false
+    }
   }, 30_000)
 
   // teardown — composed into graceful shutdown
@@ -128,6 +136,7 @@ const [forecast] = Stator.machines((request) => [Forecast.at(request.params.id)]
 
 What this gets you:
 
+- **Give the fetch a deadline.** `fetchPlace` has to answer, with data or with a failure, in a bounded time: pass `AbortSignal.timeout(ms)` to its `fetch` and catch what it throws. A request that never answers leaves the instance in `fetching` with nothing to retry it, and an instance with an effect running is not let go.
 - **It stops when nobody needs it.** An instance leaves memory a minute after it was last reached, and its timers are cancelled. Its own timer firing is not a reach, so polling does not keep itself alive.
 - **It starts again on the next visit.** The next reach brings the instance back through `load`, so the page is shown a fresh forecast and never an empty one.
 - **Ten tabs cost one fetch.** Everybody who opens the same key reads the same instance.

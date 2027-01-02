@@ -17,7 +17,7 @@ The `on:` directive attaches an event handler. The handler sends a typed event t
 </button>
 ```
 
-`cart.send(...)` dispatches to the cart machine. The cart declared its events (`events({ ADD_ITEM: ByProduct, … })`), so this call is type-checked: a wrong `type` or a missing `productId` is a compile error. Each event also has a schema, so a request that did not come from this button, with a `productId` that is not a string, is refused with a 422 before the machine sees it.
+`cart.send(...)` dispatches to the cart machine. The cart declared its events (`events({ ADD_ITEM: browserAllowed(ByProduct), … })`), so this call is type-checked: a wrong `type` or a missing `productId` is a compile error. Each event also has a schema, so a request that did not come from this button, with a `productId` that is not a string, is refused with a 422 before the machine sees it.
 
 ### payload events
 

@@ -21,7 +21,7 @@ export interface Notice {
   postedAt: number
 }
 
-// Every event is delivered by a subscription and none is sent by a browser,
+// Every event is delivered by a flow and none is sent by a browser,
 // so each is `serverOnly`: typed, with no validator to run.
 const BoardEvents = events({
   ADD: serverOnly<{

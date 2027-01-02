@@ -51,7 +51,7 @@ Stator is a strong fit when:
 
 This is the full list of limits. Other pages give a short version and link here.
 
-- **Single replica.** SSE fan-out, shared machines and keyed collections live in one process. Horizontal scaling over a Redis backplane is designed and not shipped.
+- **Single replica.** SSE fan-out, shared machines and keyed collections live in one process. Running on more than one process is on the roadmap and not shipped. [Scaling](/guides/scaling/) says where that stands.
 - **No offline or local-first mode.** Every change to server state needs the server. A dropped connection is handled (a failed POST retries under an idempotency key, and a live page resyncs when it reconnects), but the app does not work offline.
 - **Not for canvas-heavy client-state apps.** A design tool or a whiteboard keeps nearly all of its state in the browser. Islands are for the parts of a page that belong there, not for a whole application.
 - **Not a static site generator.** Every page needs a running server. A server-rendered content site is a fit, and a site that must deploy as static files is not.
@@ -70,8 +70,8 @@ Stator ships today:
 - **The toolchain**: the [`stator` CLI](/reference/cli/) with [`stator.config.ts`](/reference/config/), a [native dev server](/reference/dev-and-build/) with an inspector for the wire and every machine's live state, and a [production build](/guides/production/).
 - **The security substrate**: a [`middleware.ts` seam](/guides/middleware/) with framework defaults, a signed session cookie, claims and rotation, [sealed cookies](/recipes/sealed-state/), sessions the framework expires and a flow can end, `access` rules on shared machines, [`serverOnly` events](/recipes/server-only-events/), and a [`boot.ts` hook](/recipes/startup-and-background-work/) for long-lived server sources.
 
-Deferred, each with a designed path:
+Deferred:
 
 - **The durable inbox**: delivering an event to another session's machines, and reaching sessions with no open connection.
-- **Horizontal scaling**: a Redis pub/sub backplane over the existing fan-out choke point.
+- **Horizontal scaling**: more than one process. Which design fits best is under investigation, and [Scaling](/guides/scaling/#where-this-is-going) lists what in today's architecture keeps it open.
 - **Statechart richness**: nested/parallel/history/invoke. Machines are flat, with extension points where depth would land.

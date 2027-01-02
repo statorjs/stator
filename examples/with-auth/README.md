@@ -32,7 +32,7 @@ The numbers match the `TEACHING MOMENT` comments in the code.
 - **The board** → `BoardMachine` (shared, `persist: true`): shared, live over SSE.
 - **Watched notices** → `PrefsMachine` (shared, `persist: true`, keyed by *userId*): per-**user** state.
 
-`persist: true` saves shared machines to the app store in `stator.config.ts`: Redis when `REDIS_URL` is set. Without it the store is in memory, so the board and watches reset when the server restarts while accounts don't.
+`persist: true` saves shared machines to the shared store in `stator.config.ts`: Redis when `REDIS_URL` is set. Without it the store is in memory, so the board and watches reset when the server restarts while accounts don't.
 
 ## In production you'd add
 
