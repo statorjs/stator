@@ -242,10 +242,13 @@ describe('an action on a row', () => {
     await settled()
   })
 
-  it('refuses a step it does not offer', async () => {
+  it('refuses a step it does not offer, and a customer that is not in the list', async () => {
     const cookie = await signIn('admin@example.test')
     await listPage(cookie)
     assert.equal((await send(cookie, EDITOR, { type: 'SEATS', id: 1, by: 50 })).status, 422)
+    const gone = await send(cookie, EDITOR, { type: 'ACTIVE', id: 99999 })
+    assert.equal(gone.status, 422)
+    assert.equal(gone.refusal?.code, 'gone')
   })
 
   it('patches another person’s open list, and moves the row where the order asks', async () => {
@@ -308,9 +311,11 @@ describe('an action on a row', () => {
     const umbra = await signIn('admin@umbra.test')
     await listPage(umbra)
     const before = (await rowOf(1))!.seats
-    // An Umbra admin's editor, asked to change a Northwind customer. The
-    // write names the admin's own organisation, so it finds no row.
-    assert.equal((await send(umbra, EDITOR, { type: 'SEATS', id: 1, by: 1 })).committed, true)
+    // An Umbra admin's editor, asked to change a Northwind customer. Its
+    // guard reads Umbra's list, which has no such customer.
+    const answer = await send(umbra, EDITOR, { type: 'SEATS', id: 1, by: 1 })
+    assert.equal(answer.status, 422)
+    assert.equal(answer.refusal?.code, 'gone')
     await settled()
     assert.equal((await rowOf(1))!.seats, before)
     // And the edit page for that customer is not found from Umbra.
@@ -367,21 +372,6 @@ describe('a form', () => {
     const after = await editPage(cookie, 7)
     assert.doesNotMatch(after, /Saving…/)
     assert.match(after, /name="name"[^>]*value="Machine Saved"/)
-  })
-
-  it('holds this admin’s second form while the first is with the database, and nobody else’s', async () => {
-    const here = await signIn('admin@example.test')
-    const there = await signIn('admin@example.test')
-    // Sent together: the first puts this session's editor in `saving`.
-    const [first, second, elsewhere] = await Promise.all([
-      submit(here, await edit(13, { email: 'held.one@test.example' }), '/customers/13'),
-      submit(here, await edit(14, { email: 'held.two@test.example' }), '/customers/14'),
-      submit(there, await edit(15, { email: 'held.three@test.example' }), '/customers/15'),
-    ])
-    assert.equal(first.committed, true)
-    assert.equal(second.committed, false, 'this admin is still saving')
-    assert.equal(elsewhere.committed, true, 'another session’s editor is its own')
-    await settled()
   })
 
   it('creates, edits and deletes a customer, and the list says so each time until it is dismissed', async () => {

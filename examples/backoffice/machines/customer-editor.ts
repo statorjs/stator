@@ -12,6 +12,7 @@ import {
   type WriteResult,
 } from '../lib/customers.ts'
 import { CustomerEdit, CustomerFields, CustomerId, MAX_SEATS } from '../lib/schemas.ts'
+import OrgCustomers from './org-customers.ts'
 import type { StaffClaims } from './staff.ts'
 
 /** What a form did, for the list to say so. */
@@ -55,6 +56,9 @@ const me = (claims: () => StaffClaims | undefined) => {
   return { org: who?.org ?? '', by: who?.staffId ?? 0 }
 }
 
+const GONE = 'That customer no longer exists. Someone else may have deleted it.'
+const BUSY = 'Your last change is still being saved. Try again in a moment.'
+
 /** Ask the database, and say what it made of it. */
 const asked = async (write: () => Promise<WriteResult>, did: Did): Promise<EditorEvent> => {
   try {
@@ -89,15 +93,20 @@ const rowAction = async (write: () => Promise<WriteResult>): Promise<EditorEvent
  * flows tell the organisation's list and its log. What it refused stays
  * here, for this admin's form to show.
  *
- * The database is the last word: each write asks the staff table whether
- * this person is an admin today, and an edit names the version it was made
- * from.
+ * Its guards read the organisation's list, the one the admin's claims name,
+ * so a customer of another organisation, or one that has gone, is refused
+ * before anything is written. The database is still the last word: each
+ * write asks the staff table whether this person is an admin today, and an
+ * edit names the version it was made from.
  */
 export default defineMachine({
   name: 'CustomerEditor',
   lifecycle: 'session',
   access: (claims: StaffClaims | undefined) => claims?.role === 'admin',
+  // The organisation's list, read by the guards. One copy, whoever reads it.
+  peers: (who) => [OrgCustomers.at(who.claims<StaffClaims>()?.org)],
   events: EditorEvents,
+  refusals: {} as 'gone' | 'busy',
   emits: {
     /** A form the database took. */
     CUSTOMER_WRITTEN: {
@@ -119,12 +128,19 @@ export default defineMachine({
   // every list. It is not waited on: a click is not a form.
   on: {
     SEATS: {
+      when: (_ctx, ev, { peers, refuse }) => {
+        const row = peers.OrgCustomers?.customer(ev.id)
+        if (!row) return refuse('gone', { message: GONE })
+        return row.seats + ev.by >= 1 && row.seats + ev.by <= MAX_SEATS
+      },
       effect: async (_ctx, ev, meta) => {
         const { org, by } = me(() => meta.session?.claims<StaffClaims>())
         return rowAction(() => adjustSeats(org, by, ev.id, ev.by, MAX_SEATS))
       },
     },
     ACTIVE: {
+      when: (_ctx, ev, { peers, refuse }) =>
+        peers.OrgCustomers?.customer(ev.id) !== undefined || refuse('gone', { message: GONE }),
       effect: async (_ctx, ev, meta) => {
         const { org, by } = me(() => meta.session?.claims<StaffClaims>())
         return rowAction(() => toggleActive(org, by, ev.id))
@@ -147,6 +163,8 @@ export default defineMachine({
           },
         },
         SAVE: {
+          when: (_ctx, ev, { peers, refuse }) =>
+            peers.OrgCustomers?.customer(ev.id) !== undefined || refuse('gone', { message: GONE }),
           to: 'saving',
           do: (ctx, { id, version, ...fields }) => {
             ctx.asked = { did: 'updated', on: id, version, fields }
@@ -154,6 +172,8 @@ export default defineMachine({
           },
         },
         DELETE: {
+          when: (_ctx, ev, { peers, refuse }) =>
+            peers.OrgCustomers?.customer(ev.id) !== undefined || refuse('gone', { message: GONE }),
           to: 'saving',
           do: (ctx, { id }) => {
             ctx.asked = { did: 'deleted', on: id }
@@ -177,6 +197,11 @@ export default defineMachine({
         }
       },
       on: {
+        // One form at a time: a second is turned away, with why, while the
+        // database answers the first.
+        CREATE: { when: (_ctx, _ev, { refuse }) => refuse('busy', { message: BUSY }) },
+        SAVE: { when: (_ctx, _ev, { refuse }) => refuse('busy', { message: BUSY }) },
+        DELETE: { when: (_ctx, _ev, { refuse }) => refuse('busy', { message: BUSY }) },
         WROTE: {
           to: 'ready',
           do: (ctx, ev) => {
