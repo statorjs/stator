@@ -1,5 +1,16 @@
 # stator-vscode
 
+## 1.4.7-next.0
+
+### Patch Changes
+
+- The bundled compiler reports a `defer()` inside a live arm or a row of `each()`. (6dc7c0c)
+- The editor understands `Stator.machines((request) => [...])` and `Machine.at(key)` inside it: it types each binding as that machine's instance, and reports a machine with a key that is named without one. (ad06efe)
+- The editor type-checks a `once:` directive as the `once()` call it stands for, and knows `once` as a template name. (4b96e83)
+- The bundled compiler leaves the reads of a keyed list's row as written, so a row read in a component, an arm or a nested list is no longer reported as misplaced. (8341ff8)
+- The bundled compiler no longer rewrites a row's read or checks where one is placed. (a49d7c0)
+- The editor type-checks a `read:` directive as the `read()` call it stands for, with completions and errors at the directive's expression. (c3c9f90)
+
 ## 1.4.6
 
 ### Patch Changes
