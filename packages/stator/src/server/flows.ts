@@ -378,18 +378,22 @@ async function deliverToSession(
     try {
       const touched = new Set<string>()
       let navigate: string | undefined
+      let asked: { machine: string; event: string } | undefined
       for (const { def, event, sender, chain } of deliveries) {
         await runtime.loadGraph([def])
         const result = runtime.dispatchEvent(def.name, event, sender, origin, chain)
         for (const name of result.touched) touched.add(name)
-        navigate ??= result.navigate
+        if (navigate === undefined && result.navigate !== undefined) {
+          navigate = result.navigate
+          asked = { machine: def.name, event: event.type }
+        }
       }
       navigate ??= await runtime.settleFlows(touched, origin)
       const toPersist = new Set([...touched, ...runtime.entryFiredMachines()])
       // A flow's send is the machines' own work, and does not keep a session alive.
       await runtime.persistTouched(toPersist, { refreshTtl: false })
       await fanOut(touched, { sessionId })
-      if (navigate !== undefined && origin) navigateOrigin(origin, navigate)
+      if (navigate !== undefined && origin) navigateOrigin(origin, navigate, asked)
       scheduleSessionEffects(runtime, store, sessionId)
     } finally {
       runtime.dispose()

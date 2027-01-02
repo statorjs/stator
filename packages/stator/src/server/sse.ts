@@ -111,7 +111,12 @@ export function isInstanceWatched(id: string): boolean {
  * because it has closed, has moved on, or was never live. Then nothing is
  * sent, and nobody is moved from a page they did not ask from.
  */
-export function navigateOrigin(origin: Origin, to: string): boolean {
+export function navigateOrigin(
+  origin: Origin,
+  to: string,
+  /** The transition that named where to go, for the report when it cannot. */
+  asked?: { machine: string; event: string },
+): boolean {
   for (const conn of connections.values()) {
     if (conn.closed || conn.sessionId !== origin.sessionId || conn.clientId !== origin.clientId) {
       continue
@@ -119,7 +124,22 @@ export function navigateOrigin(origin: Origin, to: string): boolean {
     enqueueOrdered(conn, { patches: [], directives: [{ type: 'navigate', to }] })
     return true
   }
-  sseLog.debug({ to }, 'navigate: the page that asked holds no live connection, so it is not sent')
+  // In production the page is left where it is and nothing is said. In dev
+  // this is almost always a page that should be live, so it is reported.
+  if (process.env.NODE_ENV !== 'production' && asked) {
+    sseLog.error(
+      { machine: asked.machine, event: asked.event, to },
+      `${asked.machine} took ${asked.event} and named ${to} for the page that asked, and that ` +
+        'page holds no live connection, so it was not moved. The event was answered before ' +
+        'this, so only a live connection could have told it. A page whose event has an ' +
+        'outcome that arrives later must be `// @stator live`.',
+    )
+  } else {
+    sseLog.debug(
+      { to },
+      'navigate: the page that asked holds no live connection, so it is not sent',
+    )
+  }
   return false
 }
 

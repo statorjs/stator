@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, mock } from 'node:test'
+import pino from 'pino'
 import { defineFlow, to } from '../src/engine/flow.ts'
 import {
   browserAllowed,
@@ -10,6 +11,7 @@ import {
 } from '../src/engine/index.ts'
 import { wireAppEffects } from '../src/server/effects.ts'
 import { buildHonoApp } from '../src/server/http.ts'
+import { logger, setLogLevel } from '../src/server/logger.ts'
 import { MachineStore } from '../src/server/machine-store.ts'
 import { type DiscoveredRoute, sortRoutes } from '../src/server/route-discovery.ts'
 import { defineRoute } from '../src/server/routing.ts'
@@ -263,14 +265,29 @@ for (const lifecycle of ['session', 'shared'] as const) {
       }
     })
 
-    it('sends nobody anywhere when the page that asked has gone', async () => {
+    it('sends nobody anywhere when the page that asked has gone, and says so in dev', async () => {
       const { send, connect } = await appOf(fixture(lifecycle))
       const other = await connect('tab-b')
+      const lines: { msg?: string; machine?: string; event?: string }[] = []
+      const stream = (logger as unknown as Record<symbol, { write: (s: string) => void }>)[
+        pino.symbols.streamSym
+      ]!
+      mock.method(stream, 'write', (line: string) => {
+        lines.push(JSON.parse(line))
+        return true
+      })
+      setLogLevel('error')
       try {
         await send('SAVE', 'tab-a')
         await sleep(60)
         assert.doesNotMatch(await other.until(() => false, 60), /navigate/)
+        const report = lines.find((l) => /holds no live connection/.test(l.msg ?? ''))
+        assert.ok(report, JSON.stringify(lines))
+        assert.match(report.msg!, /must be `\/\/ @stator live`/)
+        assert.equal(report.event, 'SAVED')
       } finally {
+        mock.restoreAll()
+        setLogLevel('silent')
         other.close()
       }
     })

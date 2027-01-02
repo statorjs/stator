@@ -149,7 +149,9 @@ async function runAppEffect(invocation: EffectInvocation, store: MachineStore): 
         origin,
         false,
       )
-      if (result.navigate !== undefined && origin) navigateOrigin(origin, result.navigate)
+      if (result.navigate !== undefined && origin) {
+        navigateOrigin(origin, result.navigate, { machine: machineName, event: completion.type })
+      }
       // A completion has no caller to tell: the reason goes to the log only.
       if (result.refusal) logRefusal(effectLog, machineName, completion.type, result.refusal.code)
     } catch (err) {
@@ -343,7 +345,9 @@ export async function reenterSessionEvent(
       await runtime.persistTouched(toPersist, { refreshTtl: false })
       await fanOut(touched, { sessionId })
       // After the patches, so the page is not sent on before it is told why.
-      if (navigate !== undefined && opts?.origin) navigateOrigin(opts.origin, navigate)
+      if (navigate !== undefined && opts?.origin) {
+        navigateOrigin(opts.origin, navigate, { machine: machineName, event: event.type })
+      }
       // A transition or entry effect chained off this event surfaces here.
       scheduleSessionEffects(runtime, store, sessionId)
     } finally {
